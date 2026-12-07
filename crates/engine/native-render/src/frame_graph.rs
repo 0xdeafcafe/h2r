@@ -693,9 +693,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
         let scope = self.open(gfx::timing::StageKey::frame("clouds"));
+        // The clouds' block is copied in record order, ahead of its passes.
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
         let passes = self.targets.clouds(self.gpu.device).apply(
-            self.gpu.device,
-            &mut self.encoder,
+            &mut uploads,
             &scene.view,
             scene.size,
             &depth.texture,

@@ -233,8 +233,11 @@ fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, store
     }
     let clock = Clock { seconds: 4.0, frame: 9 };
     let rect = [0.0, 0.0, W as f32, H as f32];
-    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, &look(), Sun::Fallback(look().fallback_sun()), clock);
+    let arena = gfx::ring::UploadPool::default().begin();
+    let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
+    let passes = clouds.apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, camera, &look(), Sun::Fallback(look().fallback_sun()), clock);
     assert!(passes >= 3);
+    arena.flush(&ctx.queue);
     ctx.queue.submit([enc.finish()]);
     read(ctx, &colour)
 }
@@ -654,7 +657,10 @@ fn preview_frames() {
                 let clock = Clock { seconds: shot.seconds, frame };
                 // The item's sun (or the map's own), as in a game without
                 // the Dynamic lighting; the painted glow is round it.
-                clouds.apply(&ctx.device, &mut enc, &scene.view, (w, h), &depth, 0, rect, &shot.camera, &look, Sun::Fallback(sun), clock);
+                let arena = gfx::ring::UploadPool::default().begin();
+                let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
+                clouds.apply(&mut uploads, &scene.view, (w, h), &depth, 0, rect, &shot.camera, &look, Sun::Fallback(sun), clock);
+                arena.flush(&ctx.queue);
                 ctx.queue.submit([enc.finish()]);
                 frame += 1;
             }

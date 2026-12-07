@@ -1247,6 +1247,9 @@ impl native_render::stage::Stage for WorldPass {
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &cull_camera, t.lighting, accumulation, occlusion);
         let sun = self.sun_frame(gpu, t, &view);
+        // A stage that draws nothing drops the sun frame's writes: the kept
+        // caster meshes and face rows are then written again in full.
+        let has_sun = sun.is_some();
         let encoded = culled.map(|mut culled| {
             if let Some(sun) = &sun {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
@@ -1256,7 +1259,12 @@ impl native_render::stage::Stage for WorldPass {
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
-            Err(why) => logging::gap!(skipped(), "world: {why}; the stage draws nothing"),
+            Err(why) => {
+                if has_sun {
+                    native_render::sun_world::writes_lost();
+                }
+                logging::gap!(skipped(), "world: {why}; the stage draws nothing")
+            }
         }
     }
 
@@ -1308,6 +1316,9 @@ impl native_render::stage::Stage for WorldPass {
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &cull_camera, t.lighting, None, None);
         let sun = self.sun_frame(gpu, t, &view);
+        // A stage that draws nothing drops the sun frame's writes: the kept
+        // caster meshes and face rows are then written again in full.
+        let has_sun = sun.is_some();
         let encoded = culled.map(|mut culled| {
             if let Some(sun) = &sun {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
@@ -1318,7 +1329,12 @@ impl native_render::stage::Stage for WorldPass {
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
-            Err(why) => logging::gap!(skipped(), "world stereo: {why}; the stage draws nothing"),
+            Err(why) => {
+                if has_sun {
+                    native_render::sun_world::writes_lost();
+                }
+                logging::gap!(skipped(), "world stereo: {why}; the stage draws nothing")
+            }
         }
     }
 }
@@ -1340,7 +1356,6 @@ impl WorldPass {
             gpu.note_sun();
             return gpu.bounce_frame();
         }
-        let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
         // The view's local lights (the light stages' offer) are planned
         // with it and published for the light passes after this stage;
         // a view with no sun withdraws the last frame's.
@@ -1348,7 +1363,12 @@ impl WorldPass {
         // The cascades are fitted to the depth slices the view's pixels
         // pick them by: an eye's own camera while one walks.
         let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
-        let frame = gpu.sun_frame(view, &sun_camera, &casters, &lights);
+        // The casters are skinned only for a frame that draws the
+        // cascades: a level with no sun bake skins and uploads none.
+        let casters = |writes: &mut Vec<native_render::sun_tiles_gpu::BufferWrite>| {
+            native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes)
+        };
+        let frame = gpu.sun_frame(view, &sun_camera, casters, &lights);
         native_render::sun_world::set_cascades_live(frame.is_some());
         if frame.is_none() {
             native_render::local_shadows::withdraw(&t.device);

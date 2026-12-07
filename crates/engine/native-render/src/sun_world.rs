@@ -556,10 +556,92 @@ pub struct SunDepth {
     layout: wgpu::BindGroupLayout,
     rows: Vec<wgpu::Buffer>,
     groups: Vec<wgpu::BindGroup>,
-    /// The per-face uniforms and groups [`Self::record_faces`] made, by face
-    /// index, with the rows each holds: a face whose rows are the last
-    /// frame's (a light that has not moved) keeps its buffer and group.
-    faces: std::sync::Mutex<Vec<([[f32; 4]; 4], wgpu::BindGroup)>>,
+    /// The local lights' face slots ([`Self::face_writes`],
+    /// [`Self::record_faces`]).
+    faces: std::sync::Mutex<Faces>,
+}
+
+/// One local-light face's uniform and group, kept and rewritten in place,
+/// with the rows written into it.
+struct FaceSlot {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    rows: [[f32; 4]; 4],
+}
+
+/// What a face layer was last drawn with: the layer, its rows, the
+/// world (its vertices, its ranges and the edits made to it so far) and
+/// the revisions of the casters that met it ([`SunMesh::revision`]). The
+/// same again draws the same depth, so the layer is not drawn.
+struct FaceDrawn {
+    layer: wgpu::TextureView,
+    rows: [[f32; 4]; 4],
+    world: wgpu::Buffer,
+    ranges: Arc<Vec<Range<u32>>>,
+    edits: u64,
+    casters: Vec<u64>,
+}
+
+impl PartialEq for FaceDrawn {
+    fn eq(&self, o: &Self) -> bool {
+        self.layer == o.layer
+            && self.rows == o.rows
+            && self.world == o.world
+            && Arc::ptr_eq(&self.ranges, &o.ranges)
+            && self.edits == o.edits
+            && self.casters == o.casters
+    }
+}
+
+/// Edits made to a world's vertices in place (`GpuWorld::write_run`).
+static WORLD_EDITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Says a world's vertices were rewritten in place: every local light's
+/// face is drawn again.
+pub fn world_edited() {
+    WORLD_EDITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[derive(Default)]
+struct Faces {
+    slots: Vec<FaceSlot>,
+    /// What each layer the last call named holds, by layer.
+    drawn: Vec<FaceDrawn>,
+    /// [`writes_lost`]'s count when the slots' rows were last trusted.
+    lost: u64,
+}
+
+/// Frames whose writes ([`crate::gpu::SunFrame::writes`]) were made and
+/// then not run: the stage that carried them drew nothing.
+static WRITES_LOST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Says a sun frame's writes were not run (its stage drew nothing): the
+/// kept caster meshes and face rows they would have filled are written
+/// again in full by the next frame.
+pub fn writes_lost() {
+    WRITES_LOST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn lost_count() -> u64 {
+    WRITES_LOST.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the sphere `(centre, radius)` meets the clip volume of `rows`
+/// (clip x, y, depth and w; inside is `-w <= x, y <= w`, `0 <= depth <= w`).
+/// A degenerate plane rules nothing out.
+pub fn sphere_meets(rows: &[[f32; 4]; 4], (centre, radius): ([f32; 3], f32)) -> bool {
+    let [x, y, z, w] = *rows;
+    let add = |a: [f32; 4], b: [f32; 4], s: f32| std::array::from_fn::<f32, 4, _>(|i| a[i] + s * b[i]);
+    let planes = [add(w, x, 1.0), add(w, x, -1.0), add(w, y, 1.0), add(w, y, -1.0), z, add(w, z, -1.0)];
+    planes.iter().all(|p| {
+        let n = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        if !n.is_finite() || n <= 1e-12 {
+            return true;
+        }
+        let d = (p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3]) / n;
+        // A distance that is not a number rules nothing out either.
+        d.is_nan() || d >= -radius
+    })
 }
 
 impl SunDepth {
@@ -709,13 +791,68 @@ impl SunDepth {
         }
     }
 
+    /// A face slot holding `rows`: its uniform and group, made with them.
+    fn face_slot(&self, device: &wgpu::Device, rows: &[[f32; 4]; 4]) -> FaceSlot {
+        let buffer = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+            label: Some("local shadow face rows"),
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: true,
+        });
+        buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
+        buffer.unmap();
+        let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+            label: Some("local shadow face rows"),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        });
+        FaceSlot { buffer, group, rows: *rows }
+    }
+
+    /// Puts `rows` (each face's clip x, y, depth and w, by face index) in
+    /// the face slots [`Self::record_faces`] draws with: a slot made where
+    /// there are more faces than ever before, and a write pushed to
+    /// `writes` (run ahead of the faces in their submission) for each slot
+    /// whose rows differ from the last written. The slots are kept, so a
+    /// view's lights make no buffer or group once there are slots for
+    /// them, and a light that has not moved writes nothing
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    pub fn face_writes(&self, device: &wgpu::Device, rows: &[[[f32; 4]; 4]], writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>) {
+        let mut faces = self.faces.lock().unwrap_or_else(|e| e.into_inner());
+        let lost = lost_count();
+        if faces.lost != lost {
+            // The last writes may not have run: write every slot again.
+            for slot in &mut faces.slots {
+                slot.rows = [[f32::NAN; 4]; 4];
+            }
+            faces.drawn.clear();
+            faces.lost = lost;
+        }
+        for (i, r) in rows.iter().enumerate() {
+            match faces.slots.get_mut(i) {
+                Some(slot) if slot.rows == *r => {}
+                Some(slot) => {
+                    writes.push((slot.buffer.clone(), 0, bytemuck::bytes_of(r).to_vec()));
+                    slot.rows = *r;
+                }
+                None => {
+                    let slot = self.face_slot(device, r);
+                    faces.slots.push(slot);
+                }
+            }
+        }
+    }
+
     /// Draws the depth of `faces` (a view of one depth layer and the rows
     /// of its clip x, y, depth and w) with the world and `casters`, the
     /// pass the cascades use with a perspective's fourth row. Each face
-    /// gets a uniform of its own, so any number of faces may be recorded in
-    /// one submission; a face whose rows are the last record's keeps its
-    /// uniform and group, as a light that has not moved (docs/engine/native-render/lighting/dynamic-lighting.md,
-    /// slice 6).
+    /// reads its slot's uniform, which [`Self::face_writes`] filled ahead
+    /// of the pass; a face whose slot does not hold its rows (a caller that
+    /// wrote none) gets a new slot made with them. A face whose layer
+    /// already holds the same rows drawn over the same world and the same
+    /// casters (those whose sphere meets it, by revision) is not drawn
+    /// again: a still light over still casters costs nothing
+    /// (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6).
     pub fn record_faces(
         &self,
         device: &wgpu::Device,
@@ -723,33 +860,46 @@ impl SunDepth {
         faces: &[(&wgpu::TextureView, [[f32; 4]; 4])],
         world: &SunGeometry,
         casters: &[SunMesh],
-    ) {
-        let mut cache = self.faces.lock().unwrap_or_else(|e| e.into_inner());
-        cache.truncate(faces.len());
+    ) -> usize {
+        let mut held = self.faces.lock().unwrap_or_else(|e| e.into_inner());
+        let held = &mut *held;
+        // What each layer of this call holds after it; a layer this call
+        // does not name is let go (with the array a resize replaced), and
+        // is drawn again when named.
+        let mut records = Vec::with_capacity(faces.len());
+        let mut drawn = 0;
         for (i, (view, rows)) in faces.iter().enumerate() {
-            let fresh = cache.get(i).is_none_or(|(held, _)| held != rows);
-            if fresh {
-                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("local shadow face rows"),
-                    size: 64,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                    mapped_at_creation: true,
-                });
-                buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
-                buffer.unmap();
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("local shadow face rows"),
-                    layout: &self.layout,
-                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
-                });
-                if i < cache.len() {
-                    cache[i] = (*rows, group);
+            if held.slots.get(i).is_none_or(|s| s.rows != *rows) {
+                let slot = self.face_slot(device, rows);
+                if i < held.slots.len() {
+                    held.slots[i] = slot;
                 } else {
-                    cache.push((*rows, group));
+                    held.slots.push(slot);
                 }
             }
-            self.draw_layer(encoder, view, &cache[i].1, world, casters);
+            let mut meeting: Vec<u64> = casters
+                .iter()
+                .filter(|m| m.sphere.is_none_or(|s| sphere_meets(rows, s)))
+                .map(|m| m.revision)
+                .collect();
+            meeting.sort_unstable();
+            let now = FaceDrawn {
+                layer: (*view).clone(),
+                rows: *rows,
+                world: world.vertices.clone(),
+                ranges: Arc::clone(&world.ranges),
+                edits: WORLD_EDITS.load(std::sync::atomic::Ordering::Relaxed),
+                casters: meeting,
+            };
+            let holds = held.drawn.iter().find(|d| d.layer == now.layer).is_some_and(|d| *d == now);
+            if !holds {
+                self.draw_layer(encoder, view, &held.slots[i].group, world, casters);
+                drawn += 1;
+            }
+            records.push(now);
         }
+        held.drawn = records;
+        drawn
     }
 
     fn draw_layer(
@@ -863,19 +1013,34 @@ fn cut_depth_pipeline(
 /// the object it falls from), in world space. An object whose model has not loaded for map `map_epoch`,
 /// whose nodes are not finite or that has no triangle is left out, as the
 /// object shadows' casters are ([`crate::sun_casters::gather`]).
+///
+/// Each caster's mesh is kept by game view `view` and object handle
+/// (`HeldCasters`): a caster whose definition, nodes and sphere are the
+/// last frame's is neither skinned nor uploaded again, and one that moved
+/// is skinned into its kept buffers, the bytes pushed to `writes` (run
+/// ahead of the cascades in their submission), so a settled scene makes
+/// no buffer a frame (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
 pub fn caster_meshes<'a>(
     device: &wgpu::Device,
     map_epoch: u64,
+    view: u8,
     casters: impl IntoIterator<Item = &'a frame_scene::NearbyCaster>,
+    writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>,
 ) -> Vec<SunMesh> {
     let Some(models) = crate::sun_casters::models_for(map_epoch) else {
         return Vec::new();
     };
-    casters
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    held.begin(device, map_epoch, lost_count());
+    let out = casters
         .into_iter()
         .filter(|c| c.strength > crate::sun_casters::DRAW_THRESHOLD)
         .filter(|c| !c.nodes.is_empty() && c.nodes.iter().all(frame_scene::NodeMatrix::is_finite))
         .filter_map(|c| {
+            let key = (view, c.handle);
+            if let Some(kept) = held.still(key, c) {
+                return Some(kept);
+            }
             // A triangle reaching past the caster's sphere is left out, as
             // in the tiles; an alpha-tested material's triangles keep its
             // holes, as in the tiles.
@@ -887,12 +1052,111 @@ pub fn caster_meshes<'a>(
             );
             crate::sun_casters::report_skin(c.definition, &skinned);
             let mesh = skinned.mesh;
-            SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices)
-                .and_then(|m| m.with_cutouts(device, &mesh.uvs, &mesh.cutouts))
-                .ok()
+            let sphere = crate::sun_casters::tight_sphere(&mesh);
+            let made = SunMesh::refill(
+                held.mesh(key),
+                device,
+                &mesh.positions,
+                &mesh.normals,
+                &mesh.indices,
+                &mesh.uvs,
+                &mesh.cutouts,
+                sphere,
+                writes,
+            )
+            .ok()?;
+            held.keep(key, c, made.clone());
+            Some(made)
         })
-        .collect()
+        .collect();
+    held.end();
+    out
 }
+
+/// Calls of [`caster_meshes`] a caster may miss before its kept mesh goes:
+/// a few frames of every view.
+const KEEP_CALLS: u64 = 32;
+
+/// One caster's kept mesh and the pose it was skinned at.
+struct HeldCaster {
+    definition: u32,
+    nodes: Vec<frame_scene::NodeMatrix>,
+    sphere: ([f32; 3], f32),
+    mesh: SunMesh,
+    /// The [`HeldCasters::call`] that last used it.
+    used: u64,
+}
+
+/// The cascades' caster meshes, kept by (game view, object handle) for
+/// one device and map: each view has its own, so two views posing one
+/// object apart never share bytes within a submission.
+#[derive(Default)]
+struct HeldCasters {
+    device: Option<wgpu::Device>,
+    epoch: u64,
+    lost: u64,
+    call: u64,
+    by: std::collections::HashMap<(u8, u32), HeldCaster>,
+    gauge: Option<mem_watch::Gauge>,
+}
+
+impl HeldCasters {
+    /// Starts a call: everything goes for another device or map, and every
+    /// mesh is written again in full after lost writes.
+    fn begin(&mut self, device: &wgpu::Device, epoch: u64, lost: u64) {
+        if self.device.as_ref() != Some(device) || self.epoch != epoch {
+            self.by.clear();
+            self.device = Some(device.clone());
+            self.epoch = epoch;
+        }
+        if self.lost != lost {
+            // Keep the buffers; forget the poses, so each is refilled.
+            for h in self.by.values_mut() {
+                h.nodes.clear();
+            }
+            self.lost = lost;
+        }
+        self.call += 1;
+    }
+
+    /// The kept mesh of `key` when `c` is posed as it was skinned.
+    fn still(&mut self, key: (u8, u32), c: &frame_scene::NearbyCaster) -> Option<SunMesh> {
+        let call = self.call;
+        let h = self.by.get_mut(&key)?;
+        if h.definition != c.definition || h.sphere != c.sphere || h.nodes != c.nodes {
+            return None;
+        }
+        h.used = call;
+        Some(h.mesh.clone())
+    }
+
+    /// The kept mesh of `key` whose buffers a new pose is written into.
+    fn mesh(&self, key: (u8, u32)) -> Option<&SunMesh> {
+        self.by.get(&key).map(|h| &h.mesh)
+    }
+
+    fn keep(&mut self, key: (u8, u32), c: &frame_scene::NearbyCaster, mesh: SunMesh) {
+        let used = self.call;
+        self.by.insert(key, HeldCaster { definition: c.definition, nodes: c.nodes.clone(), sphere: c.sphere, mesh, used });
+    }
+
+    /// Drops what has not been used for [`KEEP_CALLS`] calls, and
+    /// publishes the kept bytes (`native.sun_caster_mesh_bytes`).
+    fn end(&mut self) {
+        let call = self.call;
+        self.by.retain(|_, h| h.used + KEEP_CALLS >= call);
+        let bytes = self
+            .by
+            .values()
+            .map(|h| h.mesh.vertices.size() + h.mesh.indices.size() + h.mesh.uvs.as_ref().map_or(0, wgpu::Buffer::size))
+            .sum();
+        self.gauge.get_or_insert_with(|| MESH_BYTES.track(0)).set(bytes);
+    }
+}
+
+static MESH_BYTES: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_mesh_bytes");
+
+static HELD: std::sync::LazyLock<std::sync::Mutex<HeldCasters>> = std::sync::LazyLock::new(Default::default);
 
 /// The static world as the depth pass draws it: the placed vertices, the
 /// indices and the index ranges of every opaque part, adjacent parts
@@ -928,6 +1192,22 @@ pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A face's clip volume: a sphere inside or straddling a plane meets
+    /// it, one wholly past any plane does not, and rows with no plane rule
+    /// nothing out.
+    #[test]
+    fn a_sphere_meets_a_faces_clip_volume_unless_wholly_past_a_plane() {
+        // x and y in [-1, 1], depth in [0, 1], w = 1.
+        let rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        assert!(sphere_meets(&rows, ([0.0, 0.0, 0.5], 0.1)), "inside");
+        assert!(!sphere_meets(&rows, ([5.0, 0.0, 0.5], 1.0)), "past x = 1 by 4, radius 1");
+        assert!(sphere_meets(&rows, ([5.0, 0.0, 0.5], 4.5)), "reaches back over x = 1");
+        assert!(!sphere_meets(&rows, ([0.0, 0.0, -2.0], 1.0)), "behind the near plane");
+        assert!(!sphere_meets(&rows, ([0.0, 0.0, 3.0], 1.0)), "past the far plane");
+        assert!(sphere_meets(&[[0.0; 4]; 4], ([1e6, 0.0, 0.0], 1.0)), "degenerate rows rule nothing out");
+        assert!(sphere_meets(&rows, ([f32::NAN, 0.0, 0.0], 1.0)), "a centre that is not a number is drawn");
+    }
 
     #[test]
     fn the_cascade_cutout_program_validates() {

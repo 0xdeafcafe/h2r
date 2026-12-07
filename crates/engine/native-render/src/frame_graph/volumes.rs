@@ -108,7 +108,10 @@ impl Stage for VolumesStage {
             cut: self.cut,
             lights: &self.lights,
         };
-        let Some((commands, builds)) = volumes.encode(&t.device, &work) else {
+        // The blocks are staged in the submission's upload ring and copied
+        // in by the commands, ahead of the passes.
+        let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
+        let Some((commands, builds)) = volumes.encode(&t.device, &work, &stage) else {
             return StageWork::Encoded(nothing());
         };
         StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 1, passes: 1 + usize::from(builds), commands })
