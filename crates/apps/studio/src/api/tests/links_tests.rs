@@ -293,7 +293,7 @@ fn a_bad_id_a_missing_package_and_an_item_past_the_end_are_refused() {
 #[test]
 fn a_script_document_is_the_item_of_the_package_that_carries_it() {
     use crate::app::{Doc, assets::read_set, links::item_id};
-    use content::package::Kind;
+    use ::content::package::Kind;
     let (t, mut app, _api) = setup("links-doc-asset");
     let script = |f: &str| Some(t.path(&format!("data/packages/modes-test/scripts/{f}")));
     app.rules.path = script("hill.rules");

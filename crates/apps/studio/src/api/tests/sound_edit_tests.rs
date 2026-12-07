@@ -239,7 +239,7 @@ fn permutations_are_files_of_the_package() {
     // The files are sound items now, and the package checks clean.
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     let manifest =
-        content::package::Manifest::from_toml(&std::fs::read_to_string(dir.join("package.toml")).unwrap()).unwrap();
+        ::content::package::Manifest::from_toml(&std::fs::read_to_string(dir.join("package.toml")).unwrap()).unwrap();
     assert!(manifest.items.iter().any(|i| i.source.as_deref() == Some("sounds/ramp_b.wav")));
     assert_eq!(::workspace::check_package(&loaded), vec![]);
 

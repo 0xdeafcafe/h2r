@@ -6910,7 +6910,7 @@ fn card_render_one_level_from_the_store() {
     let level = std::env::var("H2_CARD_LEVEL").unwrap_or_else(|_| "bloodgulch".into());
     let out = std::env::temp_dir().join(format!("h2-card-{level}.png"));
     let mut app = App::new();
-    app.set_data_root(content::store::default_data_root());
+    app.set_data_root(::content::store::default_data_root());
     let mut api = Api::new();
     let r = call(
         &mut api,

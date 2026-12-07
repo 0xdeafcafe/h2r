@@ -245,14 +245,14 @@ fn save_puts_a_map_patch_in_the_edit_target_that_rebuilds_the_edited_map() {
     assert_eq!(manifest.matches("map-patch").count(), 1, "{manifest}");
 
     // The patch over the disc map is the map with the edit.
-    let edited = match content::patch::Patch::parse(&patch).unwrap() {
-        content::patch::Patch::Ppf(ppf) => {
-            let mut o = content::patch::Overlay::new(base.len() as u64);
+    let edited = match ::content::patch::Patch::parse(&patch).unwrap() {
+        ::content::patch::Patch::Ppf(ppf) => {
+            let mut o = ::content::patch::Overlay::new(base.len() as u64);
             o.apply(&ppf.patch).unwrap();
             o.materialise(base.clone())
         }
-        content::patch::Patch::Bps(b) => b.apply(&base).unwrap(),
-        content::patch::Patch::Ips(_) => panic!("never written"),
+        ::content::patch::Patch::Bps(b) => b.apply(&base).unwrap(),
+        ::content::patch::Patch::Ips(_) => panic!("never written"),
     };
     let changes = app.geometry_changes();
     assert_eq!(edited, geometry_map(app.session.source().unwrap(), &changes).unwrap());

@@ -266,7 +266,7 @@ fn a_variant_saved_in_the_game_saves_as_a_new_item_and_its_file_stays() {
     assert_eq!(std::fs::read(&file).unwrap(), before);
     let loaded = ::workspace::Loaded::from_dir(&data.join("packages/mine")).unwrap();
     let item = &loaded.package.manifest.items[0];
-    assert_eq!(item.kind, content::package::Kind::MapVariant);
+    assert_eq!(item.kind, ::content::package::Kind::MapVariant);
     assert_eq!(item.source.as_deref(), Some(SOURCE));
     assert_eq!(::workspace::check_package(&loaded), vec![]);
     // A second save writes the same item.
