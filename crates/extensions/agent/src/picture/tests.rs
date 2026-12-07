@@ -358,7 +358,7 @@ fn a_game_with_no_surfaces_refuses_and_a_ring_still_opens() {
     let e = p.open_surface(1, &surface_params(), None).unwrap_err();
     assert_eq!(e.code, code::UNAVAILABLE, "the client falls back to a ring");
     assert_eq!(e.message, agent_proto::picture_surface::NO_SURFACE);
-    assert!(p.open_ring(1, &ring_params(8), None).is_ok());
+    assert!(p.open_ring(1, &ring_params(16), None).is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
 
