@@ -200,6 +200,9 @@ impl WeaponHost for Fake {
         self.calls.push(format!("heat byte {w} {s}"));
         0x42
     }
+    async fn step_effect_at(&mut self, _: &mut ObjectRecord, effect: u32, position: [f32; 3], forward: [f32; 3]) {
+        self.calls.push(format!("effect at {effect:#x} {position:?} {forward:?}"));
+    }
 }
 
 fn weapon() -> ObjectRecord {
@@ -217,6 +220,22 @@ fn def() -> Definition {
 
 fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
     block_on(update(host, body, OBJECT))
+}
+
+#[test]
+fn a_queued_clang_effect_plays_first_and_once() {
+    crate::melee_hook::queue_effect(crate::melee_hook::PendingEffect {
+        effect: 0x33,
+        position: [1.0, 2.0, 3.0],
+        forward: [0.0, 1.0, 0.0],
+    });
+    let mut host = Fake { def: def(), ..Default::default() };
+    let mut body = weapon();
+    run(&mut host, &mut body);
+    assert_eq!(host.calls[0], "effect at 0x33 [1.0, 2.0, 3.0] [0.0, 1.0, 0.0]");
+    let mut again = Fake { def: def(), ..Default::default() };
+    run(&mut again, &mut body);
+    assert!(!again.calls.iter().any(|c| c.starts_with("effect at")), "{:?}", again.calls);
 }
 
 #[test]

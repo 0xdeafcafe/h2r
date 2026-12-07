@@ -31,6 +31,52 @@ pub enum Hook {
     Clang { effect: Option<u32> },
 }
 
+/// A clang effect waiting to play: the effect (a tag datum), where the two
+/// blows met and the direction between the units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PendingEffect {
+    pub effect: u32,
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+}
+
+/// The most effects held between two weapon updates.
+const PENDING_MAX: usize = 8;
+
+/// The clang effects the hit test's hook has queued. The hook runs at an
+/// instruction entry, which cannot make a guest call, so the next weapon
+/// update plays them ([`take_effects`], `weapon::update`).
+#[cfg(not(test))]
+static PENDING: std::sync::Mutex<Vec<PendingEffect>> = std::sync::Mutex::new(Vec::new());
+
+fn with_pending<R>(f: impl FnOnce(&mut Vec<PendingEffect>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut PENDING.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<PendingEffect>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+/// Queues a clang effect to play at the next weapon update; the oldest goes
+/// when [`PENDING_MAX`] are waiting.
+pub fn queue_effect(effect: PendingEffect) {
+    with_pending(|p| {
+        if p.len() >= PENDING_MAX {
+            p.remove(0);
+        }
+        p.push(effect);
+    });
+}
+
+/// The queued clang effects, in order, emptying the queue.
+pub fn take_effects() -> Vec<PendingEffect> {
+    with_pending(std::mem::take)
+}
+
 /// The decision for `weapon` (the object handle the step is asked about;
 /// its definition is `definition`, in `format`) under the match's `model`.
 pub fn decide(
@@ -110,6 +156,26 @@ mod tests {
 
     fn run(steps: &WeaponSteps, model: MovementModel, format: TagFormat) -> Hook {
         decide(steps, model, format, 7, 0x2000_0001, &MeleeIn::default(), &mut NoHost)
+    }
+
+    #[test]
+    fn a_queued_effect_is_taken_once_in_order() {
+        let a = PendingEffect { effect: 1, position: [1.0, 2.0, 3.0], forward: [0.0, 0.0, 1.0] };
+        let b = PendingEffect { effect: 2, ..a };
+        queue_effect(a);
+        queue_effect(b);
+        assert_eq!(take_effects(), [a, b]);
+        assert!(take_effects().is_empty());
+    }
+
+    #[test]
+    fn the_queue_keeps_the_newest_effects() {
+        for effect in 0..(PENDING_MAX as u32 + 2) {
+            queue_effect(PendingEffect { effect, position: [0.0; 3], forward: [0.0; 3] });
+        }
+        let taken = take_effects();
+        assert_eq!(taken.len(), PENDING_MAX);
+        assert_eq!(taken[0].effect, 2);
     }
 
     #[test]

@@ -35,9 +35,12 @@
 //! object order; when neither unit is known to be meleeing at the first
 //! test, that first blow lands (docs/games/h3/notes/2026-12-07-h3-weapons-melee.md).
 //!
-//! The clang effect is not played: no guest effect call is made (a gap is
-//! logged once). No guest function is called, so the lift's keep list does
-//! not change; the one new instruction entry is [`points::UNIT_MELEE_TARGET`].
+//! The clang effect is queued, not played here: an instruction entry cannot
+//! make a guest call. The hook queues it with the point halfway between the
+//! two units ([`meeting_point`], [`melee_hook::queue_effect`]) and the next
+//! weapon update plays it through Halo 2's effect spawn `0x175fa0`
+//! (`WeaponHost::step_effect_at`, `sim_weapon`). The one new instruction
+//! entry is [`points::UNIT_MELEE_TARGET`].
 
 use std::sync::{Arc, Mutex};
 
@@ -46,7 +49,7 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use guest_layout::unit::MODE_MELEE;
 use hooks::{Builder, Flow};
-use sim_objects::melee_hook::{self, Hook};
+use sim_objects::melee_hook::{self, Hook, PendingEffect};
 use sim_objects::weapon_steps::{self, MeleeIn, WeaponStepHost};
 use sim_tags::generated::Weap;
 use sim_world::Store;
@@ -63,6 +66,8 @@ const UNIT_SLOT: u32 = 0x212;
 const UNIT_WEAPONS: u32 = 0x218;
 /// Object body: the object type (`u8`, 0 biped, 1 vehicle).
 const OBJECT_TYPE: u32 = 0xaa;
+/// Object body: the position (three `f32`, `guest_layout::object`).
+const OBJECT_POSITION: u32 = 0x64;
 /// Biped body: the physics mode (`u8`).
 const BIPED_MODE: u32 = 0x3dc;
 /// Weapon body: magazine 0's rounds (`i16`, magazines `0x10` apart).
@@ -291,6 +296,26 @@ pub(crate) fn at_target(
     }
 }
 
+/// Where two blows meet: halfway between the two units' positions (the hit
+/// test's own contact point is not read here), the direction from `unit` to
+/// `target` as the effect's forward (up when they share a position). `None`
+/// when either object is not in the table.
+pub(crate) fn meeting_point(m: &dyn GuestMemory, unit: u32, target: u32, effect: u32) -> Option<PendingEffect> {
+    let position = |handle: u32| -> Option<[f32; 3]> {
+        let body = object_at(m, handle)?;
+        let mut v = [0.0f32; 3];
+        for (i, c) in v.iter_mut().enumerate() {
+            *c = f32::from_bits(m.u32(body.wrapping_add(OBJECT_POSITION + 4 * i as u32)).ok()?);
+        }
+        Some(v)
+    };
+    let (a, b) = (position(unit)?, position(target)?);
+    let between = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let length = (between[0] * between[0] + between[1] * between[1] + between[2] * between[2]).sqrt();
+    let forward = if length > 1e-6 { between.map(|c| c / length) } else { [0.0, 0.0, 1.0] };
+    Some(PendingEffect { effect, position: [0, 1, 2].map(|i| (a[i] + b[i]) * 0.5), forward })
+}
+
 /// The game's tick: the game time record's word at `+8`.
 fn now(m: &dyn GuestMemory) -> Option<u32> {
     let time = m.u32(points::GAME_TIME.base).ok()?;
@@ -310,6 +335,7 @@ pub(crate) fn install(b: &mut Builder) {
             return Ok(Flow::Continue);
         };
         let now = now(&*mem).unwrap_or(0);
+        let target = c.cpu.ecx;
         let edit = {
             let mut guard = ledger();
             let led = guard.get_or_insert_with(Ledger::default);
@@ -327,11 +353,12 @@ pub(crate) fn install(b: &mut Builder) {
                 // at `[esp+0x2c]` both `-1` and skips the damage.
                 c.cpu.ecx = u32::MAX;
                 let _ = mem.write(esp.wrapping_add(FRAME_TARGET_WORD), 0xffffu16.to_le_bytes());
-                if effect.is_some() {
-                    let _ = logging::gap!(
-                        false,
-                        "melee clang: the clang effect is not played (no guest effect call is made here)"
-                    );
+                // The clang effect plays at the next weapon update, where a
+                // guest call can be made (`WeaponHost::step_effect_at`).
+                if let Some(effect) = effect {
+                    if let Some(at) = meeting_point(&*mem, unit, target, effect) {
+                        melee_hook::queue_effect(at);
+                    }
                 }
             }
         }
@@ -387,6 +414,24 @@ mod tests {
         let m = world(0, 3);
         let h = held(&m, A).unwrap();
         assert_eq!((h.weapon, h.definition, h.empty), (0xe1e1_0002, 5, false));
+    }
+
+    #[test]
+    fn two_blows_meet_halfway_with_the_direction_between_the_units() {
+        let mut m = world(0, 3);
+        for (body, p) in [(UNIT, [0.0f32, 0.0, 1.0]), (FOE, [4.0, 0.0, 1.0])] {
+            for (i, c) in p.iter().enumerate() {
+                put(&mut m, body + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+            }
+        }
+        let at = meeting_point(&m, A, B, 0x33).unwrap();
+        assert_eq!((at.effect, at.position, at.forward), (0x33, [2.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
+        // Units on the same spot: up.
+        for (i, c) in [0.0f32, 0.0, 1.0].iter().enumerate() {
+            put(&mut m, FOE + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+        }
+        assert_eq!(meeting_point(&m, A, B, 0x33).unwrap().forward, [0.0, 0.0, 1.0]);
+        assert_eq!(meeting_point(&m, A, u32::MAX, 0x33), None);
     }
 
     #[test]

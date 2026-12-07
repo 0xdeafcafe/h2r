@@ -116,13 +116,22 @@ pub struct Motion {
     /// A player's gravity scale (its traits' gravity, `0x820f0748`); `None`
     /// for an object without a player, whose scale is its definition's.
     pub player_gravity: Option<f32>,
+    /// The game tick, which the ground carry cap compares with the tick its
+    /// kept anchor was stored on (0 when the host has no clock).
+    pub tick: u32,
+    /// The globals' `full_speed_multiplier` (retail 1) and the ramp's
+    /// fraction (0 to 1, how far the player has come to full speed); the
+    /// full-speed factor is `(multiplier - 1) x ramp + full_speed`.
+    pub full_speed_multiplier: f32,
+    pub full_speed_ramp: f32,
 }
 
 /// What the ground carry cap reads (`0x820e81e4`), the vectors of the
 /// input record, named by where the retail code reads them. The host fills
-/// it only on a tick that follows the one the per-biped anchor was stored
-/// on, and when the object's first flag word bit 2 and the input's bit 2
-/// are both clear.
+/// `origin` and `moved_to` (the position the move starts from and where the
+/// ground carries it in the tick); the game's step fills the anchors (the
+/// animation velocity and the one it kept) and drops the cap on a tick that
+/// does not follow the one the anchor was kept on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GroundCarry {
     /// The object record's vector at `+0x64`, which the move's offset is
@@ -170,6 +179,9 @@ impl Default for Motion {
             world_gravity: None,
             ground_carry: None,
             player_gravity: None,
+            tick: 0,
+            full_speed_multiplier: 1.0,
+            full_speed_ramp: 0.0,
         }
     }
 }
