@@ -157,21 +157,21 @@ the flag as an unknown field: `h2 lab update --host laptop` first.
 
 The folder beside the lab's disc image (`disc/` in the checkout) also holds
 `halo1.iso`, `halo3.iso`, `mappack.iso`, `h1pc/` and `h1pcce/`. `h2 play`
-only reports those; `h2 ark` installs them. Before every `--own-data`,
+only reports those; `h2 import` installs them. Before every `--own-data`,
 `--serve` or `bench` run and every bake (not a dedicated host, sim or
 build-time job) the host runs, niced on the job's image and with the
 environment of an own-data run (`H2_DATA` kept, so it installs into the
 player's data root):
 
 ```
-nice -n 15 <image h2> ark --disc <folder of --disc> --yes
+nice -n 15 <image h2> import --disc <folder of --disc> --yes
 ```
 
 `--yes` installs only a source that is new or stale, so a no-op is a dry
-look at each one. Its output goes into `run.log` after an `ark |` prefix. A
+look at each one. Its output goes into `run.log` after an `import |` prefix. A
 failure is a note on the job and never stops it; `h2 lab stop` ends it like
 any step. `h2 lab status` reports the folder's files as `disc_folder`.
-Code: `install_sources` and `ark_command` in `crates/apps/h2-lab/src/host.rs`.
+Code: `install_sources` and `import_command` in `crates/apps/h2-lab/src/host.rs`.
 
 ### `--serve` and `bench`
 

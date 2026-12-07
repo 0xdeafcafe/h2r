@@ -332,11 +332,11 @@ the workspace checks are in
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `cmd` | apps | The shared h2 command modules: bitmap export, play sessions, the tunnel, the web build and the Live account store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
-| `cmd-ark` | apps | H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md) | [ark.md](apps/cli/ark.md) |  |
 | `cmd-dev` | apps | H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-drive` | apps | H2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-h1` | apps | H2's Halo 1 commands: h1 and the Halo 1 import and its package (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-host` | apps | H2's dedicated-host commands: the host supervisor and the server's map (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
+| `cmd-import` | apps | H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `cmd-live` | apps | H2's Live commands: accounts, admin, art, maps, mods and their captures, the Map Pack and lighting (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `h2-lab` (bin `h2-lab`) | apps | The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |

@@ -82,13 +82,13 @@ Sections 5 and 6 describe the join and action path.
   the activated play copy and leaves the on-disk meshes untouched.
   A bound campaign map or a play copy with automatic navigation off
   has no mesh.
-- **Built for you** (`bots::autonav`; `h2 ark`'s "Finishing" step,
-  [ark.md](../../apps/cli/ark.md#finishing), `game::bots_nav_auto`). `h2 ark`
+- **Built for you** (`bots::autonav`; `h2 import`'s "Finishing" step,
+  [import.md](../../apps/cli/import.md#finishing), `game::bots_nav_auto`). `h2 import`
   builds the stale multiplayer meshes of the disc's maps into `<data>/bots`
   (the worker below, in the foreground). Each boot's `bots-nav` worker stays
-  for every other map (Studio package maps, mod maps, and what ark has not
+  for every other map (Studio package maps, mod maps, and what the import has not
   built yet): it builds only a requested map whose file is missing or stale,
-  so a map ark built costs it a header check.
+  so a map the import built costs it a header check.
   - **Background work.** The worker runs on `background::spawn` and
     splits collision probes, tactical place scoring and grid rows
     across `background::workers` lowered threads

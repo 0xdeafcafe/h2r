@@ -29,13 +29,13 @@ crate_tree(
 )
 
 workspace_library(
-    name = "cmd-ark",
-    crate = "cmd_ark",
-    crate_root = "crates/apps/cmd-ark/src/lib.rs",
-    description = "H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md)",
+    name = "cmd-import",
+    crate = "cmd_import",
+    crate_root = "crates/apps/cmd-import/src/lib.rs",
+    description = "H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md)",
     features = [],
-    manifest = "crates/apps/cmd-ark",
-    package = "cmd-ark",
+    manifest = "crates/apps/cmd-import",
+    package = "cmd-import",
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
@@ -49,12 +49,12 @@ workspace_library(
 
 workspace_test(
     name = "unit-tests",
-    crate = "cmd_ark",
-    crate_root = "crates/apps/cmd-ark/src/lib.rs",
-    description = "H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md)",
+    crate = "cmd_import",
+    crate_root = "crates/apps/cmd-import/src/lib.rs",
+    description = "H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md)",
     features = [],
-    manifest = "crates/apps/cmd-ark",
-    package = "cmd-ark",
+    manifest = "crates/apps/cmd-import",
+    package = "cmd-import",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [

@@ -42,6 +42,8 @@ struct Fake {
     fail: Vec<String>,
     /// Output its own command made is in place.
     kept: bool,
+    /// The converter's version: a bump changes every unit's key.
+    version: String,
     ran: RefCell<Vec<String>>,
 }
 
@@ -57,6 +59,7 @@ impl Fake {
             stop_after: None,
             fail: Vec::new(),
             kept: false,
+            version: "1".into(),
             ran: RefCell::new(Vec::new()),
         }
     }
@@ -72,7 +75,7 @@ impl Converter for Fake {
     }
 
     fn version(&self) -> String {
-        "1".into()
+        self.version.clone()
     }
 
     fn input(&self, _: &ConvertSpec) -> Result<Input, String> {
@@ -214,6 +217,44 @@ fn a_stale_stamp_reruns_one_map() {
     conv.disc = Some("disc-2".into());
     run(&data, &p, &conv, false);
     assert_eq!(conv.take_ran(), ["a", "b", "c"]);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// What `h2 import` and `h2 play` ask before they convert: `pending` says
+/// how many units are stale, so a version bump is stale and a current
+/// stamp is nothing to do.
+#[test]
+fn a_converter_version_bump_is_stale_and_a_current_stamp_is_not() {
+    let data = temp("bump");
+    let p = package("converter = \"fake\"\n");
+    let mut conv = Fake::new(&data.join("out"), &ABC);
+    let look = |conv: &Fake| {
+        pending(
+            &data,
+            std::slice::from_ref(&p),
+            &[conv as &dyn Converter],
+            &mut |_| {},
+        )
+    };
+    // Never converted: everything is stale.
+    assert_eq!(look(&conv).to_convert, 3);
+    run(&data, &p, &conv, false);
+    conv.take_ran();
+
+    // Current: nothing is stale, and a run converts nothing.
+    let current = look(&conv);
+    assert_eq!((current.to_convert, current.held), (0, 3));
+    run(&data, &p, &conv, false);
+    assert!(conv.take_ran().is_empty());
+
+    // The converter's version goes up: every unit is stale (none held), and
+    // the next run converts them all again.
+    conv.version = "2".into();
+    let bumped = look(&conv);
+    assert_eq!((bumped.to_convert, bumped.held), (3, 0));
+    run(&data, &p, &conv, false);
+    assert_eq!(conv.take_ran(), ["a", "b", "c"]);
+    assert_eq!(look(&conv).to_convert, 0);
     let _ = std::fs::remove_dir_all(&data);
 }
 
