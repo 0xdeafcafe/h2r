@@ -295,6 +295,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 win(W::SnapAngles),
                 cmd(MenuCommand::Overlay),
                 win(W::GameWindow),
+                win(W::LightLens),
                 sep(),
                 item(Entry::Home),
                 item(Entry::Review),

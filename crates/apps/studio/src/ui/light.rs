@@ -119,8 +119,8 @@ fn no_game(ui: &Ui, run: &str, paired: bool) -> Option<Request> {
     }
     theme::section(ui, "No game paired");
     ui.text_wrapped(
-        "The dials here are the running game's own: the sun, the lightmap's brightness, the live bounce \
-         and the clouds, changed live while you look. Start a game on this level, then tune it here.",
+        "Sun, atmosphere, fog, haze and shafts, clouds, live bounce and lightmap brightness are the running \
+         game's own dials, changed live while you look. Start a game on this level and they appear here.",
     );
     let start = controls::action(ui, run, "light-start");
     ui.set_item_tooltip("Starts the level in the World, as the scenario's run action does");

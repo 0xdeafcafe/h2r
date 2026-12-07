@@ -1055,6 +1055,7 @@ impl Studio {
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             self.window_menu_item(ui, app, GameWindow, actions);
+            self.window_menu_item(ui, app, LightLens, actions);
             ui.separator();
             // The panels the drawer does not hold.
             if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {

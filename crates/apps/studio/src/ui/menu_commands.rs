@@ -47,6 +47,9 @@ impl Studio {
             Edit => self.play.play.displayed_link(app).state.can_edit(),
             // Snapping back is always open; a pop-out needs the window.
             GameWindow => app.game_window.hosted() || app.game_window.popped(),
+            // The level's Light lens: time of day, sun, sky, atmosphere,
+            // clouds, bake (docs/apps/studio/light-lens.md).
+            LightLens => app.surface().is_map(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
             | SnapAngles | PauseEditing => true,
         }
@@ -120,6 +123,7 @@ impl Studio {
             }
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
+            LightLens => super::bsp_edit::open_light_lens(app),
             CommandBar => self.palette.open(palette::Mode::All),
             QuickOpen => self.palette.open(palette::Mode::Open),
             Move => self.viewport.op = GizmoOp::Translate,

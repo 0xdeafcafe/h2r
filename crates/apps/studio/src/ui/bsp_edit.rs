@@ -113,7 +113,7 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 }
 
 /// The level's Light lens, where Bake is.
-fn open_light_lens(app: &mut App) {
+pub(super) fn open_light_lens(app: &mut App) {
     app.choose_level_tab(LevelTab::Scenario);
     app.frame.chain.restore(None);
     app.frame.level_lens = super::frame::LEVEL_LENSES

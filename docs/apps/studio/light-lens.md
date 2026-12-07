@@ -16,8 +16,9 @@ Studio and the paired game reloads them without a map reload, and
 
 ## How it works
 
-Open a level, then pick **Light** in the Bench's lens tabs (Playtest, Light,
-Cinematics, Scripts, Live). The Environment section comes first, then Bake
+Open a level, then pick **View > Light, sky & atmosphere** (Shift+Cmd+L,
+also in the command bar), or **Light** in the Bench's lens tabs (Playtest,
+Light, Cinematics, Scripts, Live). The Environment section comes first, then Bake
 and Recipe, the power rows (Quick, A/B, Term view), the groups, and the
 light inspector (Lights).
 
