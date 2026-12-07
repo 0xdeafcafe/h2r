@@ -3,53 +3,69 @@
 //! textures and pipelines, kept across frames a device, and one view's
 //! commands ([`Volumes::encode`]).
 //!
-//! | Texture | Format | Size |
+//! | Resource | Format | Size |
 //! |---|---|---|
-//! | Scattering, two (this frame's and last frame's, the history) | `Rgba16Float`, rgb in-scatter, a extinction | the grid |
+//! | Visibility, two (this frame's and last frame's, the history) | `Rgba8Unorm`: r the sun's, g the sky's, b held | the grid |
 //! | Integrated | `Rgba16Float`, rgb in-scatter to the slice's far side, a transmittance | the grid |
+//! | Tiles | `f32` a column: the farthest view depth under it | [`volumes::COLUMNS`] x the most rows |
+//! | Blue noise | [`volumes::NOISE`], 64 KiB, a storage buffer a device | 64 x 64 x 16 |
+//!
+//! The lit in-scatter is never kept: the froxel pass lights and integrates
+//! each column in one go, so the only per-froxel volumes are the two
+//! visibility textures and the integrated one, 16 bytes a froxel.
 //!
 //! A flat view builds its grid every frame. In a two-eye draw the first
 //! eye's walk builds one grid over both eyes' cover and the second reads
 //! it ([`crate::immersive::WalkEyes::draw`]); each eye's apply pass reads
-//! the grid through its own lens.
+//! the grid through its own lens. Only a flat view's grid has the tile
+//! pass (its lens is the grid's).
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use wgpu::util::DeviceExt;
 
-use crate::volumes::{self, ApplyBlock, GridBlock, GridCamera, Inputs, Status, VolLight};
+use crate::volumes::{self, ApplyBlock, Built, GridBlock, GridCamera, Inputs, Status, VolLight};
 
 const WGSL: &str = include_str!("volumes.wgsl");
 /// The group the local lights' shadows sit in, at bindings 0 to 3.
 const LOCAL_GROUP: u32 = 1;
-/// The inject and integrate passes' workgroup edge.
+/// The passes' workgroup edge, in grid columns.
 const TILE: u32 = 8;
 
-/// The module's source: `volumes.wgsl` and the local lights' lookup
-/// (`shaders::psh::LOCAL_SHADOW_WGSL`) in [`LOCAL_GROUP`].
+/// The module's source: `volumes.wgsl`, the local lights' lookup
+/// (`shaders::psh::LOCAL_SHADOW_WGSL`) in [`LOCAL_GROUP`] and the lamps'
+/// window the solve shares ([`crate::live_bounce::attached::WINDOW_WGSL`]).
 pub fn source() -> String {
-    format!("{WGSL}\n{}", shaders::psh::local_shadow_wgsl_at(LOCAL_GROUP, [0, 1, 2, 3]))
+    format!(
+        "{WGSL}\n{}\n{}",
+        shaders::psh::local_shadow_wgsl_at(LOCAL_GROUP, [0, 1, 2, 3]),
+        crate::live_bounce::attached::WINDOW_WGSL
+    )
 }
 
 /// The commands of one view's grid and apply pass.
 pub type Commands = Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>;
 
+/// Bytes a froxel takes: two visibility texels and an integrated one.
+pub const FROXEL_BYTES: u64 = 4 + 4 + 8;
+
 struct Textures {
     size: [u32; 3],
-    scatter: [wgpu::TextureView; 2],
+    visibility: [wgpu::TextureView; 2],
     integrated: wgpu::TextureView,
 }
 
 impl Textures {
     fn new(device: &wgpu::Device, size: [u32; 3]) -> Self {
-        let make = |label| {
+        let make = |label, format| {
             gfx::churn::create_texture(device, &wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D3,
-                format: volumes::FORMAT,
+                format,
                 usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
@@ -57,30 +73,33 @@ impl Textures {
         };
         Self {
             size,
-            scatter: [make("volumes scattering a"), make("volumes scattering b")],
-            integrated: make("volumes integrated"),
+            visibility: [make("volumes visibility a", volumes::VISIBILITY_FORMAT), make("volumes visibility b", volumes::VISIBILITY_FORMAT)],
+            integrated: make("volumes integrated", volumes::FORMAT),
         }
     }
 
     fn bytes(&self) -> u64 {
-        3 * u64::from(self.size[0]) * u64::from(self.size[1]) * u64::from(self.size[2]) * 8
+        FROXEL_BYTES * u64::from(self.size[0]) * u64::from(self.size[1]) * u64::from(self.size[2])
     }
 }
 
 /// One view's grid, kept for its history.
 struct Grid {
     textures: Textures,
-    /// The scattering texture the last build wrote.
+    /// The visibility texture the last build wrote.
     current: usize,
-    /// Builds so far: the jitter's count.
+    /// Builds so far: the blue noise's frame.
     builds: u64,
-    /// The lens of the last build.
+    /// The lens of the last build, and when it was.
     camera: Option<GridCamera>,
+    last: Option<Instant>,
     /// The grid's block, rewritten in place by each build; a second eye's
     /// apply pass reads the last build's.
     block: wgpu::Buffer,
     /// The apply pass's block, rewritten in place ahead of each apply.
     apply: wgpu::Buffer,
+    /// The tile pass's farthest depths, a column each.
+    tiles: wgpu::Buffer,
     /// The two-eye draw the last build was for.
     draw: Option<u64>,
     /// The groups made over the kept textures and blocks, by what else
@@ -88,20 +107,26 @@ struct Grid {
     groups: Groups,
 }
 
-/// Inject groups by the scattering texture read and the sun's, the far
-/// map's and the cloud map's bindings.
-type InjectKey = (usize, Option<(wgpu::Buffer, wgpu::TextureView)>, Option<wgpu::TextureView>, Option<wgpu::TextureView>);
+/// Froxel groups by the visibility texture read and the sun's, the far
+/// map's, the cloud map's and the roof map's bindings.
+type FroxelKey = (
+    usize,
+    Option<(wgpu::Buffer, wgpu::TextureView)>,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+);
 
 /// A grid's bind groups, kept across frames: each is made once for what it
 /// binds, so a settled view makes no group a frame
 /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
 #[derive(Default)]
 struct Groups {
-    inject: Vec<(InjectKey, wgpu::BindGroup)>,
+    froxels: Vec<(FroxelKey, wgpu::BindGroup)>,
     /// By the local lights' publication ([`crate::local_shadows::Published::generation`]).
     local: Vec<(Option<u64>, wgpu::BindGroup)>,
-    /// By the scattering texture written.
-    integrate: [Option<wgpu::BindGroup>; 2],
+    /// By the depth texture the tile pass reads, with the view made for it.
+    tiles: Vec<(wgpu::Texture, (wgpu::TextureView, wgpu::BindGroup))>,
     /// By the apply pipeline's format, the depth texture and the aerial
     /// LUT, with the depth view made for them.
     apply: Vec<((wgpu::TextureFormat, wgpu::Texture, Option<wgpu::TextureView>), (wgpu::TextureView, wgpu::BindGroup))>,
@@ -123,23 +148,26 @@ fn kept<K: PartialEq, V: Clone>(list: &mut Vec<(K, V)>, key: K, make: impl FnOnc
     v
 }
 
+/// The tile buffer's bytes: a word for every column of the tallest grid.
+fn tile_bytes() -> u64 {
+    4 * u64::from(volumes::COLUMNS) * u64::from(volumes::ROWS.1)
+}
+
 impl Grid {
     fn new(device: &wgpu::Device, size: [u32; 3]) -> Self {
-        let uniform = |label, size: usize| {
-            gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+        let buffer = |label, size: u64, usage| {
+            gfx::churn::create_buffer(device, &wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
+        let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         Grid {
             textures: Textures::new(device, size),
             current: 0,
             builds: 0,
             camera: None,
-            block: uniform("volumes grid", std::mem::size_of::<GridBlock>()),
-            apply: uniform("volumes apply", std::mem::size_of::<ApplyBlock>()),
+            last: None,
+            block: buffer("volumes grid", std::mem::size_of::<GridBlock>() as u64, uniform),
+            apply: buffer("volumes apply", std::mem::size_of::<ApplyBlock>() as u64, uniform),
+            tiles: buffer("volumes tiles", tile_bytes(), wgpu::BufferUsages::STORAGE),
             draw: None,
             groups: Groups::default(),
         }
@@ -179,6 +207,7 @@ impl Fallbacks {
         use wgpu::{TextureDimension as D, TextureFormat as F};
         Self {
             sun_block: zeros("volumes no sun", std::mem::size_of::<crate::sun_world::SunBlock>() as u64, wgpu::BufferUsages::UNIFORM),
+            // Also the roof map's: the block says none is bound.
             depth: texture("volumes no map", F::Depth32Float, D::D2, None),
             depth_array: texture("volumes no cascades", F::Depth32Float, D::D2, Some(wgpu::TextureViewDimension::D2Array)),
             // Zero optical depth: the sun unclouded.
@@ -191,15 +220,17 @@ impl Fallbacks {
     }
 }
 
-/// A device's pipelines, samplers, stand-ins and grids.
+/// A device's pipelines, samplers, stand-ins, blue noise and grids.
 pub struct Volumes {
-    inject: wgpu::ComputePipeline,
-    integrate: wgpu::ComputePipeline,
+    tiles: wgpu::ComputePipeline,
+    froxels: wgpu::ComputePipeline,
     module: wgpu::ShaderModule,
     applies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     linear: wgpu::Sampler,
     compare: wgpu::Sampler,
     fallbacks: Fallbacks,
+    /// [`volumes::NOISE`], four texels a word.
+    noise: wgpu::Buffer,
     grids: Vec<(u8, Grid)>,
 }
 
@@ -216,11 +247,15 @@ pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<Volumes>> {
     made
 }
 
-/// The grids' bytes on every device, for `render.stats`' budget.
+/// The grids' bytes on every device, for `render.stats`' budget: each
+/// grid's volumes and tiles, and a device's blue noise.
 pub fn bytes() -> u64 {
     let all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     all.iter()
-        .map(|(_, v)| v.lock().unwrap_or_else(|e| e.into_inner()).grids.iter().map(|(_, g)| g.textures.bytes()).sum::<u64>())
+        .map(|(_, v)| {
+            let v = v.lock().unwrap_or_else(|e| e.into_inner());
+            volumes::NOISE.len() as u64 + v.grids.iter().map(|(_, g)| g.textures.bytes() + tile_bytes()).sum::<u64>()
+        })
         .sum()
 }
 
@@ -245,6 +280,8 @@ pub struct ViewWork<'a> {
     pub cut: bool,
     /// The chosen lights' records and their handles (for the local shadows).
     pub lights: &'a [(u32, frame_scene::Light)],
+    /// The view's planar fog ([`volumes::planar_row`]).
+    pub planar: Option<[f32; 4]>,
 }
 
 impl Volumes {
@@ -281,14 +318,20 @@ impl Volumes {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
+        let noise = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("volumes blue noise"),
+            contents: volumes::NOISE,
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         Self {
-            inject: compute("cs_inject"),
-            integrate: compute("cs_integrate"),
+            tiles: compute("cs_tiles"),
+            froxels: compute("cs_froxels"),
             module,
             applies: Vec::new(),
             linear,
             compare,
             fallbacks: Fallbacks::new(device),
+            noise,
             grids: Vec::new(),
         }
     }
@@ -336,6 +379,7 @@ impl Volumes {
     /// each view and each eye reads its own in record order. The groups
     /// are kept (`Groups`): a settled view makes no buffer and no group
     /// a frame (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    /// Nothing here runs per froxel on the CPU.
     pub fn encode(
         &mut self,
         device: &wgpu::Device,
@@ -367,9 +411,11 @@ impl Volumes {
         let to_sun = crate::glamour::sun();
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
+        // A flat view's grid is its own lens: the tile pass's early out.
+        let tiles = w.draw.is_none();
         // Staged bytes for a kept block: (source, offset, block, length).
         type Staged = (wgpu::Buffer, u64, wgpu::Buffer, u64);
-        let mut build: Option<(Staged, wgpu::BindGroup, wgpu::BindGroup, wgpu::BindGroup, [u32; 3])> = None;
+        let mut build: Option<(Staged, Option<wgpu::BindGroup>, wgpu::BindGroup, wgpu::BindGroup, [u32; 3])> = None;
         let mut status = None;
         if !built {
             let grid = &mut self.grids[at].1;
@@ -378,6 +424,8 @@ impl Volumes {
                 grid.camera = None;
                 grid.groups = Groups::default();
             }
+            let now = Instant::now();
+            let dt = grid.last.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
             let prev = grid.camera.filter(|_| !w.cut && dials.history > 0.0 && grid.builds > 0);
             let sun = crate::sun_world::registered(device);
             let local = crate::local_shadows::published(device);
@@ -397,44 +445,52 @@ impl Volumes {
                 cloud: cloud.clone(),
                 local: local.is_some(),
                 lights,
+                planar: w.planar,
             };
-            let block: GridBlock = volumes::grid_block(&w.grid, size, grid.builds, prev.as_ref(), &inputs);
+            let block: GridBlock = volumes::grid_block(&w.grid, size, Built { frame: grid.builds, prev: prev.as_ref(), dt, tiles }, &inputs);
             let bytes = bytemuck::bytes_of(&block);
             let (src, src_at) = stage(bytes);
             let copy = (src, src_at, grid.block.clone(), bytes.len() as u64);
             let (read, write) = (grid.current, 1 - grid.current);
-            let far = inputs.live.as_ref().and_then(|l| l.far.as_ref()).map(|f| f.view.clone());
+            let live = inputs.live.as_ref();
+            let far = live.and_then(|l| l.far.as_ref()).map(|f| f.view.clone());
+            let roof = live.and_then(|l| l.roof.as_ref()).map(|r| r.view.clone());
             let f = &self.fallbacks;
-            let (inject, integrate, linear, compare) = (&self.inject, &self.integrate, &self.linear, &self.compare);
+            let (froxels, tile_pass, linear, compare, noise) = (&self.froxels, &self.tiles, &self.linear, &self.compare, &self.noise);
             let textures = &grid.textures;
-            let buffer = &grid.block;
-            let inject_key: InjectKey = (
+            let (buffer, apply_buffer, tile_buffer) = (&grid.block, &grid.apply, &grid.tiles);
+            let key: FroxelKey = (
                 read,
                 sun.as_ref().map(|s| (s.block.clone(), s.map.clone())),
                 far.clone(),
                 cloud.as_ref().map(|c| c.view.clone()),
+                roof.clone(),
             );
-            let inject_group = kept(&mut grid.groups.inject, inject_key, || {
+            let froxel_group = kept(&mut grid.groups.froxels, key, || {
                 gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-                    label: Some("volumes inject"),
-                    layout: &inject.get_bind_group_layout(0),
+                    label: Some("volumes froxels"),
+                    layout: &froxels.get_bind_group_layout(0),
                     entries: &[
                         entry(0, buffer.as_entire_binding()),
-                        entry(1, wgpu::BindingResource::TextureView(&textures.scatter[read])),
-                        entry(2, wgpu::BindingResource::TextureView(&textures.scatter[write])),
+                        entry(1, wgpu::BindingResource::TextureView(&textures.visibility[read])),
+                        entry(2, wgpu::BindingResource::TextureView(&textures.visibility[write])),
                         entry(3, wgpu::BindingResource::Sampler(linear)),
                         entry(4, sun.as_ref().map_or(f.sun_block.as_entire_binding(), |s| s.block.as_entire_binding())),
                         entry(5, wgpu::BindingResource::TextureView(sun.as_ref().map_or(&f.depth_array, |s| &s.map))),
                         entry(6, wgpu::BindingResource::Sampler(compare)),
                         entry(7, wgpu::BindingResource::TextureView(far.as_ref().unwrap_or(&f.depth))),
                         entry(8, wgpu::BindingResource::TextureView(cloud.as_ref().map_or(&f.cloud, |c| &c.view))),
+                        entry(10, wgpu::BindingResource::TextureView(&textures.integrated)),
+                        entry(15, wgpu::BindingResource::TextureView(roof.as_ref().unwrap_or(&f.depth))),
+                        entry(16, noise.as_entire_binding()),
+                        entry(17, tile_buffer.as_entire_binding()),
                     ],
                 })
             });
             let local_group = kept(&mut grid.groups.local, local.as_ref().map(|p| p.generation), || {
                 gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes local shadows"),
-                    layout: &inject.get_bind_group_layout(LOCAL_GROUP),
+                    layout: &froxels.get_bind_group_layout(LOCAL_GROUP),
                     entries: &match &local {
                         Some(p) => [
                             entry(0, p.lights.as_entire_binding()),
@@ -451,19 +507,23 @@ impl Volumes {
                     },
                 })
             });
-            let integrate_group = grid.groups.integrate[write]
-                .get_or_insert_with(|| {
-                    gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-                        label: Some("volumes integrate"),
-                        layout: &integrate.get_bind_group_layout(0),
+            let tile_group = tiles.then(|| {
+                kept(&mut grid.groups.tiles, depth_texture.clone(), || {
+                    let depth_only = depth_view(depth_texture);
+                    let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                        label: Some("volumes tiles"),
+                        layout: &tile_pass.get_bind_group_layout(0),
                         entries: &[
                             entry(0, buffer.as_entire_binding()),
-                            entry(9, wgpu::BindingResource::TextureView(&textures.scatter[write])),
-                            entry(10, wgpu::BindingResource::TextureView(&textures.integrated)),
+                            entry(11, apply_buffer.as_entire_binding()),
+                            entry(12, wgpu::BindingResource::TextureView(&depth_only)),
+                            entry(18, tile_buffer.as_entire_binding()),
                         ],
-                    })
+                    });
+                    (depth_only, group)
                 })
-                .clone();
+                .1
+            });
             status = Some(Status {
                 grid: size,
                 grids: 0,
@@ -478,10 +538,12 @@ impl Volumes {
             grid.current = write;
             grid.builds += 1;
             grid.camera = Some(w.grid);
+            grid.last = Some(now);
             grid.draw = w.draw;
-            build = Some((copy, inject_group, local_group, integrate_group, size));
+            build = Some((copy, tile_group, froxel_group, local_group, size));
         }
         let linear = &self.linear;
+        let noise = &self.noise;
         let grid = &mut self.grids[at].1;
         let frame = grid.builds;
         let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame);
@@ -492,11 +554,7 @@ impl Volumes {
         let aerial_view = aerial.as_ref().map(|a| a.view.clone());
         let fallback_aerial = &self.fallbacks.aerial;
         let apply_group = kept(&mut grid.groups.apply, (w.format, depth_texture.clone(), aerial_view.clone()), || {
-            let depth_only = depth_texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("volumes depth"),
-                aspect: wgpu::TextureAspect::DepthOnly,
-                ..Default::default()
-            });
+            let depth_only = depth_view(depth_texture);
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes apply"),
                 layout: &apply.get_bind_group_layout(0),
@@ -507,13 +565,14 @@ impl Volumes {
                     entry(12, wgpu::BindingResource::TextureView(&depth_only)),
                     entry(13, wgpu::BindingResource::TextureView(integrated)),
                     entry(14, wgpu::BindingResource::TextureView(aerial_view.as_ref().unwrap_or(fallback_aerial))),
+                    entry(16, noise.as_entire_binding()),
                 ],
             });
             (depth_only, group)
         })
         .1;
         volumes::note_drawn(w.view, status);
-        let (inject, integrate, colour) = (self.inject.clone(), self.integrate.clone(), w.colour.clone());
+        let (tile_pass, froxels, colour) = (self.tiles.clone(), self.froxels.clone(), w.colour.clone());
         let builds = build.is_some();
         let commands: Commands = Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             // The blocks first, in record order: this view's (or eye's)
@@ -523,18 +582,21 @@ impl Volumes {
             }
             let (src, from, dst, len) = &apply_copy;
             encoder.copy_buffer_to_buffer(src, *from, dst, 0, *len);
-            if let Some((_, inject_group, local_group, integrate_group, size)) = &build {
+            if let Some((_, tile_group, froxel_group, local_group, size)) = &build {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("volumes"),
                     timestamp_writes: gfx::timing::pass_stamps("volumes grid").compute(),
                 });
-                pass.set_pipeline(&inject);
-                pass.set_bind_group(0, inject_group, &[]);
+                let groups = (size[0].div_ceil(TILE), size[1].div_ceil(TILE));
+                if let Some(tile_group) = tile_group {
+                    pass.set_pipeline(&tile_pass);
+                    pass.set_bind_group(0, tile_group, &[]);
+                    pass.dispatch_workgroups(groups.0, groups.1, 1);
+                }
+                pass.set_pipeline(&froxels);
+                pass.set_bind_group(0, froxel_group, &[]);
                 pass.set_bind_group(LOCAL_GROUP, local_group, &[]);
-                pass.dispatch_workgroups(size[0].div_ceil(TILE), size[1].div_ceil(TILE), size[2]);
-                pass.set_pipeline(&integrate);
-                pass.set_bind_group(0, integrate_group, &[]);
-                pass.dispatch_workgroups(size[0].div_ceil(TILE), size[1].div_ceil(TILE), 1);
+                pass.dispatch_workgroups(groups.0, groups.1, 1);
             }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volumes apply"),
@@ -558,6 +620,39 @@ impl Volumes {
     }
 }
 
+/// A depth-only view of the scene's depth, made once a kept group.
+fn depth_view(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor { label: Some("volumes depth"), aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
+}
+
 fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The grid's memory: 16 bytes a froxel, two visibility volumes and an
+    /// integrated one, no lit history (the research note's rank 1).
+    #[test]
+    fn a_froxel_is_sixteen_bytes() {
+        assert_eq!(volumes::VISIBILITY_FORMAT.block_copy_size(None), Some(4));
+        assert_eq!(volumes::FORMAT.block_copy_size(None), Some(8));
+        assert_eq!(FROXEL_BYTES, 2 * 4 + 8);
+        let flat = FROXEL_BYTES * 160 * 90 * 64;
+        assert_eq!(flat, 14_745_600, "a 16:9 view's grid, 14.7 MB");
+    }
+
+    /// Each pass's entry points are in the module, and the passes' blocks
+    /// and bindings validate (naga).
+    #[test]
+    fn the_passes_are_in_the_module() {
+        let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
+        let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply"] {
+            assert!(entries.contains(&name), "{name} in {entries:?}");
+        }
+        assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
+    }
 }

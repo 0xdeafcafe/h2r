@@ -26,6 +26,7 @@ pub mod bsp;
 pub mod bump;
 pub mod disc;
 pub mod phase;
+pub mod protect;
 mod format;
 mod reader;
 pub mod resource;
@@ -35,6 +36,7 @@ mod space;
 pub mod testing;
 
 pub use bump::BumpPalette;
+pub use protect::Protection;
 pub use format::*;
 pub use reader::{H1Map, Resolved, ResourceReport, SND_HEADER_LEN, parse_header};
 pub use resource::{ResourceKind, ResourceMap, ResourceMaps, TextDonor};
@@ -84,3 +86,5 @@ mod tests;
 mod bitmap_tests;
 #[cfg(test)]
 mod ce_tests;
+#[cfg(test)]
+mod protect_tests;

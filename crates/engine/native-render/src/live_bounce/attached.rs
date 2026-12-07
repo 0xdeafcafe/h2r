@@ -22,6 +22,23 @@ use frame_scene::{FrameScene, Light, LightVolume, ViewKind};
 use crate::cone_shadows::Cone;
 use crate::local_shadows::{CUBE_FACES, Source, cube_face_at};
 
+/// A lamp's window over its reach, the one the solve's relight
+/// (`live_bounce.wgsl`, `attached_light`) and the froxel grid's lamps
+/// (`volumes.wgsl`, `lamp`) share, so a lamp's volume and the wall it lights
+/// agree: a sphere's at `t` its distance over its reach; a cone's at `edge`
+/// (0 the axis, 1 the frustum's side, soft from 0.75) and `t` its depth over
+/// its far depth.
+pub const WINDOW_WGSL: &str = r#"
+fn lamp_sphere_window(t: f32) -> f32 {
+    let a = 1.0 - t * t;
+    return a * a;
+}
+
+fn lamp_cone_window(edge: f32, t: f32) -> f32 {
+    return (1.0 - smoothstep(0.75, 1.0, edge)) * (1.0 - t) * (1.0 - t);
+}
+"#;
+
 /// Lights the solve takes.
 pub const MAX: usize = 4;
 /// A cube face's edge in texels.

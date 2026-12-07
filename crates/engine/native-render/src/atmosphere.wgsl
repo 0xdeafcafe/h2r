@@ -10,6 +10,8 @@
 //   cs_multi          32 x 32: psi_ms, the multiple scattering's light per
 //                     unit scattering at altitude h (v = h / H) under a sun
 //                     of cos-zenith mu_s (u = (mu_s + 1) / 2)
+//                     (both written with texel i at u = i / (n - 1) and
+//                     read through `unit_to_uv`, Bruneton's remap)
 //   cs_sky_view       192 x 108: the sky's radiance by world direction
 //                     (u: azimuth / 2 pi, v: (1 - cos zenith) / 2) from the
 //                     eye's altitude, times the sun's light
@@ -101,14 +103,22 @@ fn mie_phase(c: f32) -> f32 {
     return k * (1.0 + c * c) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
 }
 
+// Bruneton's unit-range remap: the LUT passes write texel i at x =
+// i / (n - 1), so x 0 and 1 are the end texels' centres, half a texel in
+// from the edges (atmosphere::model's `bilinear` reads the same way).
+fn unit_to_uv(x: vec2f, n: vec2u) -> vec2f {
+    let size = vec2f(n);
+    return 0.5 / size + x * (1.0 - 1.0 / size);
+}
+
 fn transmittance_at(h: f32, mu: f32) -> vec3f {
-    let uv = vec2f((clamp(mu, -1.0, 1.0) + 1.0) * 0.5, sqrt(clamp(h / height_span(), 0.0, 1.0)));
-    return textureSampleLevel(transmittance_lut, smp, uv, 0.0).rgb;
+    let x = vec2f((clamp(mu, -1.0, 1.0) + 1.0) * 0.5, sqrt(clamp(h / height_span(), 0.0, 1.0)));
+    return textureSampleLevel(transmittance_lut, smp, unit_to_uv(x, textureDimensions(transmittance_lut)), 0.0).rgb;
 }
 
 fn multi_at(h: f32, mu_s: f32) -> vec3f {
-    let uv = vec2f((clamp(mu_s, -1.0, 1.0) + 1.0) * 0.5, clamp(h / height_span(), 0.0, 1.0));
-    return textureSampleLevel(multi_lut, smp, uv, 0.0).rgb;
+    let x = vec2f((clamp(mu_s, -1.0, 1.0) + 1.0) * 0.5, clamp(h / height_span(), 0.0, 1.0));
+    return textureSampleLevel(multi_lut, smp, unit_to_uv(x, textureDimensions(multi_lut)), 0.0).rgb;
 }
 
 @compute @workgroup_size(8, 8)

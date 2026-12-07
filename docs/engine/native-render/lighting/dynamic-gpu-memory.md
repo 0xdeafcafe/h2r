@@ -21,7 +21,8 @@ other each read their own. A buffer is replaced only when it has to grow.
 | Local face rows (`SunDepth::face_writes`) | One uniform and group per face slot, written when its rows change | more faces than ever before |
 | Local face depth (`SunDepth::record_faces`) | The layer itself | its rows, the world (vertices, ranges, an in-place edit, `sun_world::world_edited`) or the revisions of the casters whose sphere meets it change (`sun_world::sphere_meets`, `SunMesh::revision`) |
 | Clouds' params and groups (`Clouds::apply`) | One params buffer; inputs groups by depth texture and sky cube; pair groups by history slot | the targets are resized |
-| Volumetrics' grid and apply blocks and groups (`Volumes::encode`) | Each view's grid holds both blocks and its groups (`Groups`), keyed by what else they bind | the grid is resized |
+| Volumetrics' grid and apply blocks, tile buffer and groups (`Volumes::encode`) | Each view's grid holds both blocks, its tile buffer (sized for the tallest grid) and its groups (`Groups`: froxels, local, tiles, apply), keyed by what else they bind; the blue noise is one buffer a device | the grid is resized |
+| The roof map (`LiveBounce::record`) | One texture a BSP, drawn through its own `SunDepth`, whose kept face skips the draw until the world changes | the BSP goes |
 | Glow texture groups (`QuadDrawer`) | The last 8 per program, by stage views and wrap | the stages bind other views |
 
 A level with no sun bake skins no caster: `GpuWorld::sun_frame` takes the

@@ -97,20 +97,50 @@ is not written and `0x84c00` does not run.
 ### Biped step
 
 Order is Halo 1's biped update (`0x0004c980`, **E**), the update slot of the
-biped type definition at `0x001fc228`. Roles marked **S** are read from call
-shape and constants; the oracle slice confirms them.
+biped type definition at `0x001fc228`, read instruction by instruction for
+slice 13 (`h2 disasm` on the extracted `default.xbe`). The handle comes in
+`ecx`; both exits answer 1 (`0x4cd19`, `0x4cd29`). Roles still marked **S**
+are read from call shape; their slices confirm them.
 
 | # | Stage | Halo 1 routine |
 |---|---|---|
-| 1 | Airborne and landing timers, hard and soft landing (reads gravity) | `0x4b580` (**S**) |
-| 2 | Seat and parent handling: a seated biped takes its seat's pose and skips 4 to 6 | `0x428f0`, `0x425d0` (**S**) |
-| 3 | Facing and aim from control | `0x478d0` (**S**) |
-| 4 | Movement: throttle, crouch and slope to a wanted velocity; air control | `0x48090` (**S**) |
-| 5 | Physics: picks ground, air or limp handling | `0x4b9d0`, `0x4bc90` |
-| 6 | Move and slide on collision features (reads gravity) | `0x49600`, calls `0x171f10`, `0x864c0` |
-| 7 | Ground fit and the feet-on-surface state | `0x4a9f0`, `0x4dec0`, `0x4d6c0` (**S**) |
-| 8 | Jump; sets the launch velocity from `biped` jump velocity | `0x4b170` (**E**: the only reader of the super jump cheat byte) |
-| 9 | Crouch, landing and stun animation requests, handed to the converted graph | `0x4b000`, `0x4b3a0`, `0x4b410` (**S**) |
+| 1 | Parent branch (`+0xcc` not -1): in a vehicle (the parent's `+0x64` is 1) the seat routine and the seat's own (`+0x1b8` bit 6), then a dismount test; a biped parent sets a flag. Skips 2 to 9 | `0x4b580`, `0x428f0`, `0x425d0` (**E** call order, roles **S**) |
+| 2 | Orientation: forward and up by kind (flying, climbing, limp, upright) | `0x478d0` (**E**, ported) |
+| 3 | The head: desired facing `+0x1d4` flattened unless the biped flies or climbs, the turn mode `+0x42a` from the animation turn byte `+0x253` (table `0x4cd3c`), throttle `+0x228` under 0.1 cleared, the counters `+0x459` and `+0x45a` of `+0x424` bits 0 and 1 | inline (**E**, ported) |
+| 4 | Facing: forward turned toward the desired facing, or the turn request byte (2, 3) for the animation; not for a limp biped (`+0xb6` bit 2) | `0x48090` (**E**, ported; its flying head and `0x3d320` are a gap) |
+| 5 | Physics: the throttle to a velocity, ground, air or limp handling, then move and slide | `0x4b9d0`, `0x4bc90` (reads `+0x228`), `0x49600` (slice 14) |
+| 6 | Ground fit (limp), the airborne stage (`+0x424` bit 0), `+0x460` or `+0x424` bit 1 stages | `0x4a9f0`, `0x48e10`, `0x4b410`, `0x4b3a0` (slice 15) |
+| 7 | Melee timer `+0x45d`, then `0x4b000`, `0x49280`, `0x493e0` | (slice 15) |
+| 8 | The unit animation update; its answer 1 launches the jump | `0x41b40` (**E**), then `0x4b170` (**E**, ported: the only reader of the super jump cheat byte) |
+| 9 | A limp biped at rest (`+0x04` bit 5) counts its ticks in `+0x6c` | inline (**E**, ported) |
+
+`0x478d0` (`eax` the handle; **E**):
+
+| Biped | Forward and up |
+|---|---|
+| flying (`bipd +0x2f4` bit 2), not limp | up made square to forward and the world's up, turned about forward by `+0x468` (the cosine in a register, the sine stored) |
+| climbing (bit 6), not limp | with a surface (`+0x430` not -1), up turned toward the normal `+0x46c` about `up x normal` by 10 degrees (`0x1f0d68`), the normal itself when that passes it, about forward when they are opposite; forward square to it, from the old up when forward is parallel |
+| limp, not airborne | up and forward turned by `acos(up . normal)` about `up x normal` (`0x1d05c`, the CRT's `acos`), unless within `1e-4` |
+| otherwise | forward's z cleared and normalised (the world's forward without length), up the world's |
+
+`0x48090` (stack: handle, the two request bytes; **E**): nothing with the
+animation state `+0x257` at 0. The wanted direction is the desired facing's
+x and y (`0x110d0`), or for a climbing biped `(up x facing) x up`; the sine
+and cosine of the angle to forward pick: turn mode 1 or `bipd` flag bit 0,
+forward turned by `bipd +0x2f0` over 30 and snapped onto the wanted
+direction when the sine changes sign (no turn with control flag bit 8);
+turn mode 0, the request 3 or 2 when the cosine is under `bipd +0x4c8` (0.99
+with control flag bit 5), held back by state 5, unit flag bit 14, control
+flag bit 8 and the unit flag bit 20 of `bipd +0x17c`. A cosine under -0.9
+takes the side from the animation turn byte.
+
+`0x4b170` (stack: handle; **E**): refused when airborne or `+0x460` is 1.
+The speed is `bipd +0x3b4`; a player's (`+0x1c8`) times `1 - [[0x39be4c]
++0x174] +0x84 x +0x3d4`, times 4 under the cheat byte `0x2fab54`. Up times
+the speed less the velocity along up is added when that is positive; an
+actor (`+0x1a8`, else `+0x1a4`) aims it through `0x157fb0` (answers 1 on
+every path); airborne set, `+0x45c` cleared, `+0x430` -1, effect 4 at
+contact points 0 and 1 (`0x4af60`).
 
 Being thrown is not a separate path: an impulse (a blast, a Havok vehicle
 contact) changes the object's velocity, and stages 5 and 6 carry it as
@@ -164,7 +194,7 @@ per operation.
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
 | 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
 | 3 | `0x39450` | a driven vehicle of each type, scripted control |
-| 4 | `0x48090`, `0x4b9d0`, `0x4b170` | a biped walking, jumping, falling |
+| 4 | `0x478d0`, `0x48090`, `0x4b170` | a biped turning, jumping and falling with the move stubbed to a free plane, a limp, a climbing and a flying biped (`tests/h1_oracle_biped.rs`); `0x4b9d0` joins with slice 14 |
 
 ## Parity cases
 
@@ -210,7 +240,8 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Features in a sphere; feature tests | `0x171f10`; `0x86720`, `0x864c0`, `0x172940`, `0x172bf0` | **S** |
 | BSP leaf at a point | `0x17a8b0` | **E** (ecx the BSP, edx the point) |
 | Unit update; biped update | `0x44ad0`; `0x4c980` | **E** |
-| Biped movement, physics, move and slide; jump | `0x48090`, `0x4b9d0`, `0x4bc90`, `0x49600`; `0x4b170` | **E** (call graph), roles **S** |
+| Biped orientation, facing; physics, move and slide; jump | `0x478d0`, `0x48090`; `0x4b9d0`, `0x4bc90`, `0x49600`; `0x4b170` | **E** (orientation, facing and jump read whole; the rest call graph, roles **S**) |
+| Biped constants: world vectors, tick, thresholds | `0x206f90` to `0x206f9c` (zero, forward, left, up), `0x1f0aac` (1/30), `0x1f0d70` (-0.9), `0x1f0d74` (0.99), `0x1f0d78` (0.01), `0x1f0d68` (10 degrees, a double), `0x1f0b50` (4), `0x1f0af8` (1e-4, a double) | **E** |
 | Biped placement test (seat exit, teleport) | `0x4aa90` | **S** |
 | Turret call: `0x84d40` takes `(handle, 0, mass point state array, 0, 0)`, each state `0x130` bytes, cleared by `0x83970` | `0x39b92` | **E** |
 | Physics frame: handle, `phys` pointer (`vehi +0x8c`), mass point count at `phys +0x74` | `0x81900`, `0x83970` | **E** |

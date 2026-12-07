@@ -278,14 +278,16 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     }
     // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
     // and shafts"): the Studio Light lens's Volumetrics group.
-    let volumes: [(&str, f32, &str, fn(f32)); 8] = [
+    let volumes: [(&str, f32, &str, fn(f32)); 10] = [
         ("vol.on", 1.0, "Dynamic: the froxel grid's haze and shafts (1 on, 0 off)", native_render::volumes::set_on),
         ("vol.density", 1.0, "Dynamic: the haze's density, a scale of the base extinction", native_render::volumes::set_density),
         ("vol.g", 0.7, "Dynamic: the sun's scattering anisotropy g (0 even, towards 1 forward)", native_render::volumes::set_g),
         ("vol.sun", 1.0, "Dynamic: the sun's in-scatter strength", native_render::volumes::set_sun),
-        ("vol.lamps", 1.0, "Dynamic: the lamps' and flashlights' in-scatter strength", native_render::volumes::set_lamps),
+        ("vol.lamps", 1.0, "Dynamic: the lamps' and flashlights' in-scatter over the light they give a wall", native_render::volumes::set_lamps),
         ("vol.sky", 1.0, "Dynamic: the sky light's in-scatter strength", native_render::volumes::set_sky),
-        ("vol.history", 0.9, "Dynamic: the share of last frame's grid kept (0: one frame)", native_render::volumes::set_history),
+        ("vol.history", 0.1, "Dynamic: the sun and sky visibility history's time constant, seconds (0: one frame)", native_render::volumes::set_history),
+        ("vol.height", 40.0, "Dynamic: the haze's height scale over the level's floor, world units (0: even)", native_render::volumes::set_height),
+        ("vol.planar", 1.0, "Dynamic: the level's planar fog in the air (0: none)", native_render::volumes::set_planar),
         ("vol.vr", 0.0, "Dynamic: the froxel grid in VR (1 on, 0 off)", native_render::volumes::set_vr),
     ];
     for (name, default, about, set) in volumes {

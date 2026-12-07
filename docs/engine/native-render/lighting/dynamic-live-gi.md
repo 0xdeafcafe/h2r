@@ -75,7 +75,7 @@ share.
 
 | Part | Built | The full design |
 |---|---|---|
-| The model | on the CPU, small tables (`atmosphere::model`: transmittance 64 x 32, multi-scattering 16 x 16, radiance by a march through both), cached per look; on the GPU the transmittance (256 x 64), multi-scattering (32 x 32) and sky-view (192 x 108) LUTs from `atmosphere.wgsl`, the first two redrawn when the look changes, the sky-view when the sun moves | as built; nothing reads the sky-view yet |
+| The model | on the CPU, small tables (`atmosphere::model`: transmittance 64 x 32, multi-scattering 16 x 16, radiance by a march through both), cached per look; on the GPU the transmittance (256 x 64), multi-scattering (32 x 32) and sky-view (192 x 108) LUTs from `atmosphere.wgsl`, the first two redrawn when the look changes, the sky-view when the sun moves. Both tables put texel i at i / (n - 1) of their range; the GPU reads go through Bruneton's remap `0.5 / n + x (1 - 1 / n)` (`unit_to_uv`), the CPU's `bilinear` reads the same texels | as built; nothing reads the sky-view yet |
 | Sky shape | quadratic SH (9 a channel) of `(1 - a) * M + a * M_ref * lum(mean M) / lum(mean M_ref)` over the upper hemisphere (`atmosphere::sky_shape`), `a` = `sky.authored`; `P`, the painted sky, is `M_ref` | `P` from the clouds' sky cube |
 | `E_sky` through the bent cone | each texel's and surfel's sky times `cone_mean(SH, b, sqrt(1 - o)) / cone_mean(SH_ref, up, 0)` a channel (`live_bounce.wgsl` `sky_scale`; `live_bounce::sky_scale` on the CPU), dimmed and greyed by `sky.cloud * cover` | as built |
 | `k'` | the live sun's colour `k * T(sun) * fade / (T(sun_ref) * fade_ref)`, in the sun block's free words (`SunBlock::tinted`, `xps_lm_sun_tint`) and the surfels' relight | as built |
@@ -249,26 +249,40 @@ volumes, and reads the aerial haze (Wronski; Hillaire's unified
 volumetrics). `volumes.rs`, `volumes.wgsl`, `volumes_gpu.rs`.
 
 ```text
-grid      160 x rows x 64, rows from the view's aspect (90 at 16:9, 64..160), Rgba16Float
-          slices exponential from 0.1 to 400 units (or the far plane)
-inject    sigma = DENSITY (0.0015 a unit) * vol.density
-          L_in  = k * vol.sun * HG(g) * S * cloud            sun: cascades near, the solve's whole-level map past them
-                + sky * vol.sky / 4pi                         sky fill: the clusters' mean flat sky
-                + sum of chosen lights * falloff * shadow     lamp volumes, at most 16, HG(g/3), * LAMP_GAIN * vol.lamps
-          the froxel's sample jittered in depth; blended with last frame's grid, reprojected, by vol.history
-integrate front to back, Frostbite's energy-conserving step: (in-scatter, transmittance) per froxel
+grid      160 x rows x 64, rows from the view's aspect (90 at 16:9, 64..160)
+          slices in Unreal's mixed spacing, 0.1 to 400 units (or the far plane):
+          z(t) = (exp2(t * 64 / 14) - o) / b; first slice ends at 1 unit, 9 inside 10 units
+tiles     flat views: the farthest scene depth under each column (cs_tiles)
+froxels   a thread a column, front to back, to the farthest depth of its 3 x 3 tiles (cs_froxels):
+          sigma = DENSITY * vol.density * exp(-(z - floor) / vol.height)
+                + PLANAR_DENSITY * vol.planar * depth under the view's fog plane / its depth
+          V_sun = cascades | solve's whole-level map, * cloud         } blended with last frame's
+          V_sky = 4 roof-map taps (static world seen from above)     } V, reprojected, w = exp(-dt / vol.history)
+          L_in  = k * vol.sun * P(theta) * V_sun                     fresh every frame
+                + sky * vol.sky * V_sky / 2                          the open upper hemisphere, isotropic
+                + sum of the column's lamps * window * shadow * P * vol.lamps
+          P = mix((HG(g) + HG(g/2) / 2) / 1.5, 1 / 4pi, 0.1), one phase for sun and lamps
+          the sample jittered over the whole froxel by 64 x 64 x 16 blue noise; 4 samples where V has no history
+          integrated in place, Frostbite's energy-conserving step
 apply     one full-size pass at the view's last opaque op: scene * T + L, a trilinear fetch at the
-          pixel's depth, then the aerial volume over it, plus an ordered dither
+          pixel's depth, then the aerial volume over it, plus a triangular blue-noise dither of 2 LSB
 ```
 
 | Part | Built |
 |---|---|
-| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Dynamic with `vol.on` 1 (`volumes::runs`); Retail and Evolved never build it. Passes: inject (8 x 8 x 1 groups), integrate (a column a thread), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept) |
-| Sun shafts | the sun from the view's own `SunBlock` and cascades (`sun_world::registered`); past the cascades, the live solve's 2048 x 2048 whole-BSP sun map (`volumes::FarMap`, noted by `LiveBounce::plan`), so a beam through a doorway or a cloud gap keeps its shape in true depth with the sun off screen. Phase: Henyey-Greenstein, `vol.g` 0.7 |
-| Sun colour and sky | the solve's `k` and the mean of the clusters' flat skies times `gi.sky / pi` (`volumes::LiveSun`); the block's own sun colour and no sky fill when the solve has not run |
-| Lamp volumes | the view's chosen lights (`light_choice::choose`, at most 16): a sphere's window falloff, a cone's (`cone_shadows::Cone::of`) edge, each with its local shadow map where Ultra drew one (`local_shadows::published`); `LAMP_GAIN` 150 over the sun, a **Guess** |
-| History | each froxel's sample is jittered in depth by a hash and a golden-ratio step of the grid's build count (never the clock), and blended with last frame's grid reprojected through last frame's grid camera, weight `vol.history` (0.9). A cut, a new grid or a sample off the old grid takes none. `vol.history 0` makes a capture one frame ([lighting-tiers.md](lighting-tiers.md), "Dynamic" rules) |
-| Bands | 64 slices, the jitter and history, and an ordered dither on the apply's 8-bit result |
+| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Dynamic with `vol.on` 1 (`volumes::runs`); Retail and Evolved never build it. Passes: tiles and froxels (a column a thread, 8 x 8 columns a group, one compute pass), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept). No CPU work runs per froxel; the blocks, buffers and groups are kept across frames |
+| Memory | 16 bytes a froxel: two `Rgba8Unorm` visibility volumes and one `Rgba16Float` integrated volume (R16Float and Rg16Float are not WebGPU storage formats). A 16:9 view's grid (160 x 90 x 64) is 14.7 MB, a two-eye cover's (160 x 150 x 64) 24.6 MB; a grid's tiles 100 KB; the blue noise 64 KB a device; the roof map 4 MB a BSP |
+| Cost (**Estimate**, unmeasured) | a 1080p flat view: tiles about 0.05 ms, froxels 0.3 to 0.8 ms (a fifth to a half of it skipped indoors by the early out; up to about 1.5 ms on a cut, every froxel taking four samples), apply 0.15 to 0.25 ms. A two-eye grid: froxels 0.5 to 1.3 ms once, apply 0.3 to 0.5 ms an eye. `render.frame`'s "volumes grid" and "volumes apply" measure them |
+| Sun shafts | the sun from the view's own `SunBlock` and cascades (`sun_world::registered`); past the cascades, the live solve's 2048 x 2048 whole-BSP sun map (`volumes::FarMap`, noted by `LiveBounce::plan`), so a beam through a doorway or a cloud gap keeps its shape in true depth with the sun off screen |
+| Phase | one for the medium (RDR2): two Henyey-Greenstein octaves, `vol.g` (0.7) then half of it at half weight, over a tenth of even scatter (`PHASE_FLOOR`, a **Guess**), so a flashlight's cone still shows from behind |
+| Sun colour and sky | the solve's `k` and the mean of the clusters' flat skies times `gi.sky / pi` (`volumes::LiveSun`); the block's own sun colour and a flat 0.2 sky when the solve has not run. The sky fill is the radiance of the open upper hemisphere scattered evenly, `L / 2`, times the froxel's sky visibility; the ground's light is left out |
+| Sky visibility | the live solve's roof map (`live_bounce::ROOF_EDGE` 1024 x 1024 `Depth32Float`, the static world's depth from straight above, drawn once a BSP by its own `SunDepth` and redrawn after a world edit; `volumes::LiveSun::roof`): four compare taps `ROOF_TAPS` (2 units) out on a cross turned by the noise. Under a roof the haze takes no sky; an overhang reads as a roof. Open with no solve |
+| Lamp volumes | the view's chosen lights (`light_choice::choose`, at most 16), binned once a column (a light's sphere against the column's cone, with the slices it spans), never looped per froxel. Each gives the air the irradiance the solve's relight gives a wall: its colour through the shared window (`live_bounce::attached::WINDOW_WGSL`: a sphere's `(1 - t^2)^2`, a cone's soft edge times `(1 - t)^2`), its local shadow map where Ultra drew one (`local_shadows::published`), through the phase, times `vol.lamps` alone |
+| Density | `DENSITY` (0.0015 a unit, a **Guess**) thinning above the level's floor (`LiveSun::floor`, the surfels' lowest z) by `exp(-h / vol.height)` (40 units; even with no solve), plus the level's planar fog: the view's fog block's plane (`c[13]`, `volumes::planar_row`; the view in a fog plane's cluster, `+0xac` not 0) as `PLANAR_DENSITY` (0.05, a **Guess**) times its depth under the plane over the fog's depth, clamped to 1. The fog quad still draws the retail fog's own colour over it |
+| History | on the sun's and sky's visibility only (RDR2), never on the lit result: a flashlight, a plasma bolt or a shield flash is lit fresh every frame and leaves no trail. Two `Rgba8Unorm` visibility volumes (r sun, g sky, b held), written with a blue-noise dither of one step; last frame's read through last frame's grid camera, weight `exp(-dt / vol.history)` (`volumes::history_weight`, 0.1 s, at most 0.98), so 30, 60 and 120 Hz and VR keep one look. A cut, a new grid, a froxel off the old grid or past last frame's reach takes none and four samples instead (Unreal's `HistoryMissSupersampleCount`). `vol.history 0` makes a capture one frame ([lighting-tiers.md](lighting-tiers.md), "Dynamic" rules) |
+| Jitter | each sample's offset is over the whole froxel, from a 64 x 64 x 16 spatiotemporal blue-noise mask (`volumes::NOISE`, made by `scripts/stbn.c`, Wolfe et al. 2022's energy), three reads a quarter tile apart, each slice shifted, the frame the grid's build count (never the clock) |
+| Early out | a flat view's tile pass gives each column the farthest scene depth under it; the froxel pass stops one slice past the farthest of its 3 x 3 tiles (the apply's trilinear read) and marks the rest of the column's history missing. A sky pixel lets the column run to the far slice. A two-eye grid (the cover is not an eye's lens) runs every slice |
+| Bands | 64 slices, the blue-noise jitter and visibility history, and a triangular-PDF blue-noise dither over two 8-bit steps on the apply's result (Gjøl 2016) |
 | Sky pixels | a stored depth past `SKY_DEPTH` takes the grid's far slice's light, not its extinction: the painted sky is not darkened |
 | The clouds' shafts | `fs_composite`'s screen shafts (`clouds.wgsl`) light sky pixels only where the grid drew the view (`volumes::drawn`, the cloud block's `blend.w`), and everywhere elsewhere |
 | Aerial perspective | slice 2's camera volume, read through `volumes::AerialBinding` (below) in the apply pass at the pixel's view uv and depth (a sky pixel at the far slice), laid on at `fog.aerial`'s share: `scene * mix(1, T, s) + L * s` |
@@ -387,9 +401,10 @@ into the item.
 | Atmosphere | `atmo.rayleigh` (1), `atmo.mie` (1), `atmo.albedo` (0.3), `atmo.scale` (0.05 km a world unit) | the model's two scales; ground albedo; distance stretch | yes; `atmo.scale` not fitted |
 | | `gi.attached` (1, at most 8) | the attached lights' strength in the solve | yes |
 | Volumetrics | `vol.on` (1), `vol.vr` (0) | the grid under Dynamic; the grid in a two-eye draw | yes |
-| | `vol.density` (1, at most 16), `vol.g` (0.7, ±0.95) | the air's density over `DENSITY`; the sun's anisotropy (lamps take a third) | yes |
-| | `vol.sun` (1), `vol.lamps` (1), `vol.sky` (1) | the sun's, the chosen lights' and the sky's light in the air | yes |
-| | `vol.history` (0.9, at most 0.98) | last frame's grid's weight; 0 a one-frame capture | yes |
+| | `vol.density` (1, at most 16), `vol.g` (0.7, ±0.95) | the air's density over `DENSITY`; the medium's anisotropy, sun and lamps alike | yes |
+| | `vol.height` (40 units, 0 even), `vol.planar` (1, at most 16) | the haze's height scale over the level's floor; the level's planar fog over `PLANAR_DENSITY` | yes |
+| | `vol.sun` (1, at most 8), `vol.lamps` (1, at most 256), `vol.sky` (1, at most 4) | the sun's and the sky's light in the air; the chosen lights' over the light they give a wall | yes |
+| | `vol.history` (0.1 s, at most 1) | the sun and sky visibility history's time constant; 0 a one-frame capture | yes |
 | Haze | `fog.aerial` (0.5) | the aerial haze's share in the grid's apply pass | yes; Halo's fog is not yet scaled by it |
 
 `gi.bounce` and `gi.bounce.view` keep their meaning
@@ -473,11 +488,13 @@ of version 2's `.h2lb` and pages:
   the world's arm only, not on objects; objects' live ambient a few frames
   late; Halo's fog not yet scaled by `1 - fog.aerial`.
 - Slice 3's limits: the aerial volume is drawn for the sun frame's camera,
-  so a second view or eye reads the first's; the grid's air is even (no
-  height falloff, no fog volumes); transparents take no haze; the attached
-  lights are the first game view's only; a lamp is not binned to tiles,
-  every froxel loops the at most 16 chosen lights; `DENSITY` and
-  `LAMP_GAIN` are guesses for the lab sheet to tune.
+  so a second view or eye reads the first's; the grid's air has no local
+  fog volumes beyond the view's own fog plane, no wind noise); transparents
+  take no haze; the attached lights are the first game view's only;
+  `DENSITY`, `PLANAR_DENSITY`, `PHASE_FLOOR` and `vol.height`'s 40 units are
+  guesses for the lab sheet to tune. A lamp's volume is as bright as the
+  light it gives a wall times the air's density, which is faint in the
+  default haze: `vol.lamps` (up to 256) is the dial that brings beams up.
 - `sim.hashes` are equal across the row: the solve reads the scene and
   writes pixels.
 - The solve, the meter and the grid hold no random number and no clock:
@@ -490,8 +507,9 @@ of version 2's `.h2lb` and pages:
 | The disc's emitters explain 60% of the lightmap (03a: 61.8%, [note](../notes/2026-12-05-gi-checkpoint-03a.md)), so interiors rest on the fill | slice 1's interiors dim with `gi.fill 0` | the fill stays an emitter; the report names each cluster's share |
 | Linear SH visibility is blunt: a slot of sky reads as a dim wide cone | soft light under ledges where Retail has a gradient | the cone read with quadratic sky SH (slice 2), no re-bake |
 | The palette drifts from Halo's as the model takes over | a sheet reads "generic blue" | `sky.authored`; the key; the authored sun is always retail's colours |
-| The froxels' history | shafts that smear or ghost behind a fast turn | reprojected through last frame's grid camera, none at a cut; `vol.history` lower, or 0 for a capture |
-| 8-bit targets band a faint haze | steps in a dusk sky's haze | ordered dither in the apply pass |
+| The visibility history | sun shafts that smear behind a fast turn; a moving object's shaft shadow lags | history on visibility only, reprojected through last frame's grid camera, none at a cut; `vol.history` (seconds) lower, or 0 for a capture |
+| Lamps lit fresh every frame | a lamp cone's edge shimmers with no TAA | blue-noise jitter over the whole froxel, four samples on a history miss |
+| 8-bit targets band a faint haze | steps in a dusk sky's haze | triangular blue-noise dither in the apply pass |
 | The painted sun glow stays where it was painted | a turned sun and a glow that disagree | `sky.repaint` dims it; the clouds item's sun is already the live one |
 | Clouds keep the solve in trickle for ever | 0.3 ms that never ends | cloud change under a threshold skips the relight |
 | Objects trail the world by the readback | a Spartan lit a few frames late at a cut | a cut waits for the readback, as the reference phase does today |
@@ -511,7 +529,9 @@ of version 2's `.h2lb` and pages:
 - That a 2048 x 2048 solve sun map and the cascades agree at shaft edges.
 - Slice 3 has not been compiled, run or seen: its WGSL is checked by
   naga in its tests only, and the auto-layout bindings, the apply blend,
-  the reprojection and the VR grid are unchecked on a GPU.
+  the reprojection, the tile early out, the column-a-thread froxel pass's
+  occupancy (14,400 threads at 16:9), the roof map, the planar fog's sign
+  and the VR grid are unchecked on a GPU.
 
 ## Sources
 

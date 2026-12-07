@@ -221,6 +221,11 @@ impl Cameras {
         self.sealed.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
+    /// The view's fog block words; `None` for a view with none.
+    pub fn view_fog(&self, view: u8) -> Option<frame_scene::ViewFog> {
+        self.fog.iter().find(|(v, _)| *v == view).map(|(_, f)| *f)
+    }
+
     /// The view's `c[12..17]` for its camera as drawn
     /// ([`frame_scene::ViewFog::constants`]); `None` for a view with no
     /// fog block.

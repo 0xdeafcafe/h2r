@@ -125,7 +125,8 @@ fn cube_face(d: vec3f) -> u32 {
 
 // The attached lights' direct light at a surfel at p facing n: each
 // light's colour, n.l, a window over its reach (a cone's frustum, soft at
-// its sides, falling off to its far depth), and its cube's visibility.
+// its sides, falling off to its far depth: live_bounce::attached::WINDOW_WGSL),
+// and its cube's visibility.
 fn attached_light(p: vec3f, n: vec3f) -> vec3f {
     let scale = attached[0].y;
     if attached[0].x < 0.5 || scale <= 0.0 {
@@ -175,11 +176,9 @@ fn attached_light(p: vec3f, n: vec3f) -> vec3f {
             if edge >= 1.0 || z < 0.0 || z > 1.0 {
                 continue;
             }
-            let t = clamp(w / info.w, 0.0, 1.0);
-            shape = (1.0 - smoothstep(0.75, 1.0, edge)) * (1.0 - t) * (1.0 - t);
+            shape = lamp_cone_window(edge, clamp(w / info.w, 0.0, 1.0));
         } else {
-            let t = dist / pr.w;
-            shape = (1.0 - t * t) * (1.0 - t * t);
+            shape = lamp_sphere_window(dist / pr.w);
         }
         let uv = clamp(vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5), vec2f(0.0), vec2f(1.0));
         let seen = textureSampleCompareLevel(attached_map, attached_cmp, uv, i32(layer), clamp(z, 0.0, 1.0));

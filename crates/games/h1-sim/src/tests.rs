@@ -172,7 +172,17 @@ fn a_biped(handle: u32) -> H1Object {
         entry: ENTRY,
         force: [0.0; 3],
         torque: [0.0; 3],
-        body: Body::Biped(BipedState { airborne_ticks: 9, landing_ticks: 2, landing: 1 }),
+        body: Body::Biped(BipedState {
+            flags: 3,
+            turn_mode: 1,
+            ground: 0x0007_0001,
+            airborne_ticks: 9,
+            state_ticks: 2,
+            landing: 1,
+            action: 1,
+            bank: -0.25,
+            normal: [0.0, 0.6, 0.8],
+        }),
     }
 }
 

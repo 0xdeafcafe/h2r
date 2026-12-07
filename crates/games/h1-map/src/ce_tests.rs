@@ -530,3 +530,31 @@ fn the_resource_maps_name_the_tags_that_point_into_them() {
         assert!(m.resources().get(ResourceKind::Sounds).unwrap().find(&t.name).is_some());
     }
 }
+
+/// Yoyorast Island V2, a protected community map: `h1pcce` beside
+/// `$H1_CE_DIR`, read with that folder's resource maps. Every group comes
+/// back (docs/games/h1/assets/map-format.md, "Protected maps"), and every
+/// bitmap, the 141 local ones put back by reference among them, reads.
+#[test]
+#[ignore = "needs the Custom Edition maps in $H1_CE_DIR and h1pcce beside it"]
+fn yoyorast_island_v2_gets_every_group_back_and_its_bitmaps_read() {
+    let dir = ce_dir();
+    let file = dir.join("../h1pcce/Yoyorast Island V2.map");
+    let m = H1Map::open_ce(&file, &dir).unwrap();
+    let p = m.protection().expect("a protected map");
+    eprintln!("{}", p.line());
+    assert_eq!(p.regrouped.len(), 1300);
+    assert!(p.unknown.is_empty());
+    assert_eq!(p.renamed.len(), 1838);
+    assert_eq!(m.scenario().group, Group::SCENARIO);
+    assert_eq!(m.structure_bsps().unwrap().len(), 1);
+    for t in m.tags() {
+        assert!(crate::protect::is_group(t.group), "{} {}", t.id, t.group);
+        if t.group == BITM {
+            let bm = Bitmap::read(&m, t).unwrap_or_else(|e| panic!("{} {}: {e}", t.id, t.name));
+            for i in 0..bm.images.len() {
+                bm.pixels(&m, i).unwrap_or_else(|e| panic!("{} {}: {e}", t.id, t.name));
+            }
+        }
+    }
+}
