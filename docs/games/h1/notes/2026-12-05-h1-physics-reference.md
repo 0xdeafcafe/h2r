@@ -12,7 +12,7 @@ Reference for [h1-physics](../physics.md). Commit 6cfb99a77e.
 | `unit` | the unit block (`+0x17c..+0x2f0`; its blocks keep their counts only) | acceleration words, aiming and looking limits and rates, the seat list's order (pairs a rider with its seat) |
 | `materials` | the vehicle terrain words (`+0x94`) of `matg`'s 32 material rows (`+0x194`, `0x374` each) | ground friction, normal, depth and damping scales per material type |
 | `nodes` | the model's node names in Halo 1's order | pairs a mass point's node with the converted model's node |
-| `player` | the first `0x88` bytes of `matg`'s player information element (`+0x170`; the step reaches it as `[[0x39be4c] +0x174]`, `0x4c14f`, **E**), empty for a `matg` with none | walking, double, run and sneak speeds and accelerations, airborne acceleration, stun movement and jumping penalties (`h1_contract::physics::player`) |
+| `player` | the first `0x88` bytes of `matg`'s player information element (`+0x170`; the step reaches it as `[[0x39be4c] +0x174]`, `0x4c14f`, **E**), empty for a `matg` with none | walking, double, run and sneak speeds and accelerations, airborne acceleration, stun movement and jumping penalties, the grenade origin; then the difficulty speed variance row and the falling damage words (`h1_contract::physics::player`) |
 
 The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair
 at `obje +0xa4`, the four characters `H1MV` and the entry's datum (the route
@@ -167,9 +167,9 @@ are read from call shape; their slices confirm them.
 | 1 | Parent branch (`+0xcc` not -1): in a vehicle (the parent's `+0x64` is 1) the seat routine and the seat's own (`+0x1b8` bit 6), then a dismount test; a biped parent sets a flag. Skips 2 to 9 | `0x4b580`, `0x428f0`, `0x425d0` (**E** call order, roles **S**) |
 | 2 | Orientation: forward and up by kind (flying, climbing, limp, upright) | `0x478d0` (**E**, ported) |
 | 3 | The head: desired facing `+0x1d4` flattened unless the biped flies or climbs, the turn mode `+0x42a` from the animation turn byte `+0x253` (table `0x4cd3c`), throttle `+0x228` under 0.1 cleared, the counters `+0x459` and `+0x45a` of `+0x424` bits 0 and 1 | inline (**E**, ported) |
-| 4 | Facing: forward turned toward the desired facing, or the turn request byte (2, 3) for the animation; not for a limp biped (`+0xb6` bit 2) | `0x48090` (**E**, ported; its flying head and `0x3d320` are a gap) |
-| 5 | Physics: the throttle to a velocity, ground, air or limp handling, then move and slide | `0x4b9d0` (its throttle branch at `0x4bc90` reads `+0x228`), `0x49600` (slice 14) |
-| 6 | Ground fit (limp), the airborne stage (`+0x424` bit 0), `+0x460` or `+0x424` bit 1 stages | `0x4a9f0`, `0x48e10`, `0x4b410`, `0x4b3a0` (slice 15) |
+| 4 | Facing: forward turned toward the desired facing, or the turn request byte (2, 3) for the animation; not for a limp biped (`+0xb6` bit 2) | `0x48090` (**E**, ported with its flying head and `0x3d320`) |
+| 5 | Physics: the throttle to a velocity, ground, air or limp handling, then move and slide | `0x4b9d0` (its throttle branch at `0x4bc90` reads `+0x228`), `0x49600` (**E**, ported, slice 14) |
+| 6 | Ground fit (limp), the airborne stage (`+0x424` bit 0), `+0x460` or `+0x424` bit 1 stages | `0x4a9f0`, `0x48e10`, `0x4b410`, `0x4b3a0` (**E**, ported, slice 15) |
 | 7 | Melee timer `+0x45d`, then `0x4b000`, `0x49280`, `0x493e0` | (slice 15) |
 | 8 | The unit animation update; its answer 1 launches the jump | `0x41b40` (**E**), then `0x4b170` (**E**, ported: the only reader of the super jump cheat byte) |
 | 9 | A limp biped at rest (`+0x04` bit 5) counts its ticks in `+0x6c` | inline (**E**, ported) |

@@ -296,7 +296,7 @@ pub struct StructureView<'a> {
 
 /// Something a step asks the host's own systems to do for its object
 /// (effects, seats, removal): the step's game decides when, the host how.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     /// Play the definition's contact effect `effect` at its contact point
     /// `contact` (footsteps, landings, a jump).
@@ -309,6 +309,12 @@ pub enum Request {
     Eject,
     /// The object is removed from the game (it left the world).
     Remove,
+    /// A hard landing: the game globals' falling damage effect at `scale`
+    /// (0 to 1 between the harmful landing speeds).
+    FallingDamage { scale: f32 },
+    /// A fall past the terminal speed: the game globals' distance damage
+    /// effect, whole.
+    TerminalDamage,
 }
 
 /// What a step may reach beyond its object handle; the host owns all of

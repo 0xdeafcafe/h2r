@@ -133,7 +133,7 @@ pub struct Live {
 /// The seam hands the host the ones its systems carry out
 /// ([`Action::request`]); the AI's and the ragdoll's are asked only of an
 /// actor's or a limp biped, which a live frame never is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     /// `0x4af60`: `effect` at contact point `contact`.
     Effect { effect: u16, contact: u16 },
@@ -151,6 +151,10 @@ pub enum Action {
     ExitSeat,
     /// `0x425d0`: thrown out of the seat.
     Eject,
+    /// `0x95680` with the falling damage effect at `scale` (`0x4b93e`).
+    FallingDamage(f32),
+    /// `0x94280`, `0x95680` with the distance damage effect (`0x4b97c`).
+    TerminalDamage,
 }
 
 impl Stages for Live {
@@ -200,6 +204,12 @@ impl Stages for Live {
     fn eject(&mut self, _: &Biped) {
         self.actions.push(Action::Eject);
     }
+    fn falling_damage(&mut self, _: &Biped, scale: f32) {
+        self.actions.push(Action::FallingDamage(scale));
+    }
+    fn terminal_damage(&mut self, _: &Biped) {
+        self.actions.push(Action::TerminalDamage);
+    }
 }
 
 impl Action {
@@ -213,6 +223,8 @@ impl Action {
             Action::Remove => Some(Request::Remove),
             Action::ExitSeat => Some(Request::ExitSeat),
             Action::Eject => Some(Request::Eject),
+            Action::FallingDamage(scale) => Some(Request::FallingDamage { scale }),
+            Action::TerminalDamage => Some(Request::TerminalDamage),
             Action::Ragdoll | Action::ActorFall(_) | Action::VehicleCallout(_) => None,
         }
     }
@@ -288,6 +300,11 @@ mod tests {
         assert_eq!(Action::Effect { effect: 4, contact: 2 }.request(), Some(Request::ContactEffect { effect: 4, contact: 2 }));
         assert_eq!(Action::Remove.request(), Some(Request::Remove));
         assert_eq!(Action::ActorFall(7).request(), None);
+        let b = Biped { frame: Frame::default(), state: BipedState::default() };
+        live.falling_damage(&b, 0.25);
+        live.terminal_damage(&b);
+        let asked: Vec<_> = live.actions.drain(1..).filter_map(Action::request).collect();
+        assert_eq!(asked, vec![Request::FallingDamage { scale: 0.25 }, Request::TerminalDamage]);
         assert_eq!(frame(&Motion { tick: 90, ..Motion::default() }).game_time, 90);
     }
 

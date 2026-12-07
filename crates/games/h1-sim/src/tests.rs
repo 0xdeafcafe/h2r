@@ -251,6 +251,16 @@ fn a_biped(handle: u32) -> H1Object {
 }
 
 #[test]
+fn the_kept_words_go_into_the_frame_and_come_back_whole() {
+    let Body::Biped(state) = a_biped(1).body else { panic!("a biped") };
+    let mut frame = crate::biped::Frame::default();
+    state.kept.load(&mut frame);
+    assert_eq!((frame.ride_ticks, frame.bump_object, frame.last_position), (-3, 0x000a_0003, [1.5, -2.0, 0.25]));
+    assert_eq!(Kept::keep(&frame), state.kept);
+    assert_eq!(Kept::default(), Kept::keep(&crate::biped::Frame::default()));
+}
+
+#[test]
 fn a_save_restores_byte_equal_and_into_the_same_objects() {
     let mut s = H1Store::new();
     for o in [a_vehicle(0x0003_0001), a_biped(0x0004_0002)] {
