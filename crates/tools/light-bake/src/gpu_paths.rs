@@ -18,8 +18,17 @@
 //! triangles' normals, materials and clusters, the looks, the suns, the
 //! lights, the sky's bins and fitted radiance, each cluster's sky, the
 //! surfels' cell table and their solved radiance.
-use crate::accumulate::{Accumulator, BakedPage, SunInput};
+//!
+//! After the first round, a round traces only its live rays
+//! (`PathTracer::trace_compacted`; `gpu_paths.wgsl` says how), and the
+//! shadow rays stop at their first hit (`gpu::Tracer::record_any`). At a
+//! fixed sample count (Draft, Standard) the passes are submitted ahead of
+//! the sums ([`crate::memory::Memory::passes_in_flight`]) and each chunk's
+//! samples are summed on every core straight from the mapped read back.
+//! None of it changes a sample.
+use crate::accumulate::{self, Accumulator, BakedPage, Sums, SunInput};
 use crate::gpu::{self, Tracer};
+use crate::memory::Memory;
 use crate::paths::{self, Lights, Look, Plan, SUN_DISC_DEGREES, Sample, frame_of};
 use crate::receivers::{self, Mesh, Page};
 use crate::solve::Solved;
@@ -125,9 +134,23 @@ const UPLOAD_BLOCK: usize = 1 << 14;
 /// block, its two halves and the queue's staging copy.
 pub(crate) const UPLOAD_BYTES: usize = 5 * UPLOAD_BLOCK * TEXEL_IN_BYTES;
 
+/// The bytes a path's sample takes in a read-back buffer (the shader's
+/// `Sample`): each pass in flight maps one of `chunk` of them, summed in
+/// place.
+pub(crate) const SAMPLE_BYTES: usize = std::mem::size_of::<GpuSample>();
+
 /// The most the CPU holds per pass's chunk of [`CHUNK`] paths read back:
-/// the `Sample`s made from the mapped samples in place.
-pub(crate) const READ_BACK_BYTES: usize = CHUNK * std::mem::size_of::<Sample>();
+/// the mapped samples.
+pub(crate) const READ_BACK_BYTES: usize = CHUNK * SAMPLE_BYTES;
+
+/// The shader's `Compact`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct CompactParams {
+    count: u32,
+    groups_x: u32,
+    pad: [u32; 2],
+}
 
 /// Where a texel's sky is looked up ([`SkyTable::texel_sky`]): its centre
 /// lifted [`paths::LIFT`] along its triangle's normal, as the CPU's first
@@ -362,6 +385,15 @@ pub struct PathTracer<'a> {
     shade: wgpu::ComputePipeline,
     resolve: wgpu::ComputePipeline,
     emit: wgpu::ComputePipeline,
+    compact: wgpu::ComputePipeline,
+    settle: wgpu::ComputePipeline,
+    scatter: wgpu::ComputePipeline,
+    /// Paths in flight at once ([`PathTracer::chunk`]).
+    chunk: usize,
+    /// Passes submitted ahead of the sums at a fixed sample count.
+    in_flight: usize,
+    /// Rounds after the first trace only their live rays.
+    compacting: bool,
 }
 
 /// One page's buffers and bindings, sized for its chunk.
@@ -373,11 +405,38 @@ struct Work {
     shadows: wgpu::Buffer,
     shadow_hits: wgpu::Buffer,
     samples: wgpu::Buffer,
-    read: wgpu::Buffer,
+    /// One read-back buffer a pass in flight.
+    reads: Vec<wgpu::Buffer>,
     generate: wgpu::BindGroup,
     shade: wgpu::BindGroup,
     resolve: wgpu::BindGroup,
     emit: wgpu::BindGroup,
+    /// `None` where the passes trace every slot.
+    compaction: Option<Compaction>,
+}
+
+/// The buffers and bindings a round's compaction goes through, shared by
+/// the rounds of rays and of shadow rays (one round at a time).
+struct Compaction {
+    rays_params: wgpu::Buffer,
+    shadow_params: wgpu::Buffer,
+    counter: wgpu::Buffer,
+    args: wgpu::Buffer,
+    /// The tracer over the compacted rays and their hits.
+    trace: gpu::Bound,
+    compact_rays: wgpu::BindGroup,
+    compact_shadows: wgpu::BindGroup,
+    settle: wgpu::BindGroup,
+    scatter_rays: wgpu::BindGroup,
+    scatter_shadows: wgpu::BindGroup,
+}
+
+/// A pass submitted: its submission, its read-back buffer and the bytes
+/// of samples it maps.
+struct Flight {
+    index: wgpu::SubmissionIndex,
+    slot: usize,
+    size: u64,
 }
 
 /// The device's largest storage binding, in bytes.
@@ -431,6 +490,95 @@ fn dispatch(
     pass.dispatch_workgroups(groups[0], groups[1], 1);
 }
 
+/// [`dispatch`] over the workgroups the device wrote to `args`.
+fn dispatch_indirect(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::ComputePipeline,
+    group: &wgpu::BindGroup,
+    args: &wgpu::Buffer,
+) {
+    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some("light bake paths, compacted"),
+        timestamp_writes: None,
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
+    pass.dispatch_workgroups_indirect(args, 0);
+}
+
+/// `n` rounded up to whole workgroups.
+fn whole_groups(n: usize) -> usize {
+    n.div_ceil(GROUP as usize) * GROUP as usize
+}
+
+/// A sample read back.
+fn sample_of(b: &[u8]) -> Sample {
+    let s: GpuSample = bytemuck::pod_read_unaligned(b);
+    Sample {
+        dir: s.dir,
+        radiance: s.radiance,
+        buried: s.buried != 0,
+    }
+}
+
+/// Adds the samples in `bytes` to their texels' sums, in order.
+fn add_run(rows: &mut [Sums], bytes: &[u8]) {
+    for (sums, b) in rows.iter_mut().zip(bytes.chunks_exact(SAMPLE_BYTES)) {
+        accumulate::add_to(sums, &sample_of(b));
+    }
+}
+
+/// Adds a chunk's samples, read back for the covered texels `first..` in
+/// order (page after page, as `accumulate` lists them), to `accs`, on
+/// every core: each texel's sums take its samples in pass order, as one
+/// thread adds them.
+fn add_samples(accs: &mut [Accumulator], first: usize, bytes: &[u8]) {
+    const RUN: usize = 1 << 14;
+    let mut runs: Vec<(&mut [Sums], &[u8])> = Vec::new();
+    let (mut skip, mut left) = (first, bytes);
+    for acc in accs.iter_mut() {
+        if left.is_empty() {
+            break;
+        }
+        let rows = acc.rows_mut();
+        if skip >= rows.len() {
+            skip -= rows.len();
+            continue;
+        }
+        let (_, rows) = rows.split_at_mut(skip);
+        skip = 0;
+        let take = rows.len().min(left.len() / SAMPLE_BYTES);
+        let (rows, _) = rows.split_at_mut(take);
+        let (b, rest) = left.split_at(take * SAMPLE_BYTES);
+        left = rest;
+        runs.extend(rows.chunks_mut(RUN).zip(b.chunks(RUN * SAMPLE_BYTES)));
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(runs.len());
+    if threads <= 1 {
+        runs.into_iter().for_each(|(r, b)| add_run(r, b));
+        return;
+    }
+    let mut shares: Vec<Vec<(&mut [Sums], &[u8])>> = (0..threads).map(|_| Vec::new()).collect();
+    for (k, run) in runs.into_iter().enumerate() {
+        shares[k % threads].push(run);
+    }
+    std::thread::scope(|s| {
+        for share in shares {
+            s.spawn(move || share.into_iter().for_each(|(r, b)| add_run(r, b)));
+        }
+    });
+}
+
+/// `want` paths in flight, or as many whole workgroups of them as the
+/// device's largest storage binding `limit` holds: a path's state, its
+/// shadow rays (`stride` a path) and their compacted copies are its
+/// largest buffers.
+fn chunk_within(want: usize, stride: u32, limit: u64) -> usize {
+    let per = (PATH_BYTES as usize).max(32 * stride as usize);
+    let most = (limit as usize / per).saturating_sub(GROUP as usize);
+    want.min(most / GROUP as usize * GROUP as usize).max(GROUP as usize)
+}
+
 /// Workgroups for `count` invocations: along x, then rows of x.
 fn groups(count: u32) -> [u32; 2] {
     let g = count.div_ceil(GROUP).max(1);
@@ -481,7 +629,48 @@ impl<'a> PathTracer<'a> {
             shade: pipeline("shade"),
             resolve: pipeline("resolve"),
             emit: pipeline("emit"),
+            compact: pipeline("compact"),
+            settle: pipeline("settle"),
+            scatter: pipeline("scatter"),
+            chunk: chunk_within(CHUNK, stride.max(1), binding_limit(device)),
+            in_flight: 1,
+            compacting: true,
         })
+    }
+
+    /// The paths sized for `memory`: its paths in flight, as many as the
+    /// device's largest storage binding holds, and its passes in flight.
+    pub fn with_memory(mut self, memory: Memory) -> Self {
+        let limit = binding_limit(self.tracer.device());
+        self.chunk = chunk_within(memory.chunk(), self.stride.max(1), limit);
+        self.in_flight = memory.passes_in_flight();
+        self
+    }
+
+    /// Whether rounds after the first trace only their live rays (on by
+    /// default); off, every round traces every slot, as the tests compare.
+    pub fn compacting(mut self, on: bool) -> Self {
+        self.compacting = on;
+        self
+    }
+
+    /// Paths in flight at once: a pass over more covered texels runs in
+    /// chunks of this many.
+    pub fn chunk(&self) -> usize {
+        self.chunk
+    }
+
+    /// The most covered texels a group's one set of buffers holds: a
+    /// chunk, and no more inputs than the device's largest storage binding
+    /// takes (a texel's footprint is its largest).
+    pub fn group_covered(&self) -> usize {
+        let limit = binding_limit(self.tracer.device()) as usize;
+        self.chunk.min(limit / (POINT_FLOATS * 4)).max(1)
+    }
+
+    /// Passes submitted ahead of the sums.
+    pub fn passes_in_flight(&self) -> usize {
+        self.in_flight
     }
 
     /// Covered texel `i` of `page` as `generate` reads it, and its 16
@@ -533,6 +722,12 @@ impl<'a> PathTracer<'a> {
         let slots = slots as u64;
         let shadow = slots * u64::from(self.stride.max(1));
         let limit = binding_limit(device);
+        // The compacted rays: the larger round, in whole workgroups, which
+        // one dispatch along x reaches.
+        let dense = whole_groups(slots.max(shadow) as usize) as u64;
+        let compacting = self.compacting
+            && dense / u64::from(GROUP) <= u64::from(device.limits().max_compute_workgroups_per_dimension)
+            && dense * 32 <= limit;
         for (what, bytes) in [
             ("texels", (count * std::mem::size_of::<TexelIn>()) as u64),
             ("footprints", (count * POINT_FLOATS * 4) as u64),
@@ -585,12 +780,72 @@ impl<'a> PathTracer<'a> {
             slots * 32,
             storage | wgpu::BufferUsages::COPY_SRC,
         );
-        let read = plain(
-            device,
-            "light bake paths read back",
-            slots * 32,
-            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        );
+        let reads = (0..self.in_flight.max(1))
+            .map(|_| {
+                plain(
+                    device,
+                    "light bake paths read back",
+                    slots * 32,
+                    wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                )
+            })
+            .collect();
+        let compaction = compacting.then(|| {
+            let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+            let size = std::mem::size_of::<CompactParams>() as u64;
+            let rays_params = plain(device, "light bake compact rays params", size, uniform);
+            let shadow_params = plain(device, "light bake compact shadows params", size, uniform);
+            let counter = plain(device, "light bake compact counter", 16, dst);
+            let args = plain(
+                device,
+                "light bake compact dispatch",
+                16,
+                storage | wgpu::BufferUsages::INDIRECT,
+            );
+            let dense_rays = plain(device, "light bake compacted rays", dense * 32, storage);
+            let dense_hits = plain(device, "light bake compacted hits", dense * 16, storage);
+            let order = plain(device, "light bake compacted slots", dense * 4, storage);
+            let compact = |params: &wgpu::Buffer, rays: &wgpu::Buffer, hits: &wgpu::Buffer| {
+                bind(
+                    device,
+                    &self.compact,
+                    "light bake compact",
+                    &[
+                        (5, rays),
+                        (12, params),
+                        (14, hits),
+                        (15, &dense_rays),
+                        (16, &order),
+                        (17, &counter),
+                    ],
+                )
+            };
+            let scatter = |hits: &wgpu::Buffer| {
+                bind(
+                    device,
+                    &self.scatter,
+                    "light bake scatter",
+                    &[(14, hits), (16, &order), (17, &counter), (19, &dense_hits)],
+                )
+            };
+            Compaction {
+                trace: self.tracer.bind(&dense_rays, &dense_hits, count(dense as usize)),
+                compact_rays: compact(&rays_params, &rays, &hits),
+                compact_shadows: compact(&shadow_params, &shadows, &shadow_hits),
+                settle: bind(
+                    device,
+                    &self.settle,
+                    "light bake settle",
+                    &[(15, &dense_rays), (17, &counter), (18, &args)],
+                ),
+                scatter_rays: scatter(&hits),
+                scatter_shadows: scatter(&shadow_hits),
+                rays_params,
+                shadow_params,
+                counter,
+                args,
+            }
+        });
         Ok(Work {
             generate: bind(
                 device,
@@ -638,13 +893,15 @@ impl<'a> PathTracer<'a> {
             shadows,
             shadow_hits,
             samples,
-            read,
+            reads,
+            compaction,
         })
     }
 
-    /// One pass over the texels `chosen` (indices into the page's covered
-    /// texels): each one's sample, in order.
-    fn run(&self, work: &Work, chosen: &[u32], pass: u32) -> Vec<Sample> {
+    /// Submits one pass over the texels `chosen` (indices into the group's
+    /// covered texels), its samples copied to read-back buffer `slot` and
+    /// mapped; `PathTracer::collect` reads them.
+    fn submit(&self, work: &Work, chosen: &[u32], pass: u32, slot: usize) -> Flight {
         let (device, queue) = (self.tracer.device(), self.tracer.queue());
         let n = count(chosen.len());
         let g = groups(n);
@@ -656,43 +913,80 @@ impl<'a> PathTracer<'a> {
         };
         queue.write_buffer(&work.params, 0, bytemuck::bytes_of(&params));
         queue.write_buffer(&work.chosen, 0, bytemuck::cast_slice(chosen));
+        let shadow_count = n * self.stride;
+        if let Some(c) = &work.compaction {
+            for (buffer, count) in [(&c.rays_params, n), (&c.shadow_params, shadow_count)] {
+                let p = CompactParams {
+                    count,
+                    groups_x: groups(count)[0],
+                    ..CompactParams::default()
+                };
+                queue.write_buffer(buffer, 0, bytemuck::bytes_of(&p));
+            }
+        }
         let trace = self.tracer.bind(&work.rays, &work.hits, n);
         let shadow =
-            (self.stride > 0).then(|| self.tracer.bind(&work.shadows, &work.shadow_hits, n * self.stride));
+            (self.stride > 0).then(|| self.tracer.bind(&work.shadows, &work.shadow_hits, shadow_count));
         let mut encoder = device.create_command_encoder(&Default::default());
         dispatch(&mut encoder, &self.generate, &work.generate, g);
         for depth in 0..3 {
-            self.tracer.record(&mut encoder, &trace);
+            // Every path is alive for its first ray.
+            match &work.compaction {
+                Some(c) if depth > 0 => self.trace_compacted(&mut encoder, c, false, n),
+                _ => self.tracer.record(&mut encoder, &trace),
+            }
             dispatch(&mut encoder, &self.shade, &work.shade, g);
             if let Some(s) = shadow.as_ref().filter(|_| depth < 2) {
-                self.tracer.record(&mut encoder, s);
+                match &work.compaction {
+                    Some(c) => self.trace_compacted(&mut encoder, c, true, shadow_count),
+                    None => self.tracer.record_any(&mut encoder, s),
+                }
                 dispatch(&mut encoder, &self.resolve, &work.resolve, g);
             }
         }
         dispatch(&mut encoder, &self.emit, &work.emit, g);
-        let size = u64::from(n) * 32;
-        encoder.copy_buffer_to_buffer(&work.samples, 0, &work.read, 0, size);
-        queue.submit([encoder.finish()]);
-        let slice = work.read.slice(..size);
-        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
-        self.tracer.wait();
-        // Read in place: the CPU holds only the `Sample`s
-        // ([`READ_BACK_BYTES`]).
-        let out: Vec<Sample> = {
-            let mapped = slice.get_mapped_range().expect("mapped");
-            mapped
-                .chunks_exact(std::mem::size_of::<GpuSample>())
-                .map(|b| {
-                    let s: GpuSample = bytemuck::pod_read_unaligned(b);
-                    Sample {
-                        dir: s.dir,
-                        radiance: s.radiance,
-                        buried: s.buried != 0,
-                    }
-                })
-                .collect()
+        let size = u64::from(n) * SAMPLE_BYTES as u64;
+        let read = &work.reads[slot];
+        encoder.copy_buffer_to_buffer(&work.samples, 0, read, 0, size);
+        let index = queue.submit([encoder.finish()]);
+        read.slice(..size)
+            .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
+        Flight { index, slot, size }
+    }
+
+    /// One round's rays (`shadows`: the shadow rays, to their first hit),
+    /// `count` slots of them, traced through the compaction: the live ones
+    /// gathered, traced and their hits returned to their slots, a dead
+    /// slot given the miss.
+    fn trace_compacted(&self, encoder: &mut wgpu::CommandEncoder, c: &Compaction, shadows: bool, count: u32) {
+        encoder.clear_buffer(&c.counter, 0, None);
+        let (compact, scatter) = if shadows {
+            (&c.compact_shadows, &c.scatter_shadows)
+        } else {
+            (&c.compact_rays, &c.scatter_rays)
         };
-        work.read.unmap();
+        dispatch(encoder, &self.compact, compact, groups(count));
+        dispatch(encoder, &self.settle, &c.settle, [1, 1]);
+        self.tracer.record_indirect(encoder, &c.trace, &c.args, shadows);
+        dispatch_indirect(encoder, &self.scatter, scatter, &c.args);
+    }
+
+    /// Waits for `flight`'s pass (not later ones) and hands its samples, in
+    /// the order its texels were chosen, to `read` in place.
+    fn collect<R>(&self, work: &Work, flight: Flight, read: impl FnOnce(&[u8]) -> R) -> R {
+        self.tracer
+            .device()
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(flight.index),
+                timeout: None,
+            })
+            .expect("wait for the light bake paths");
+        let buffer = &work.reads[flight.slot];
+        let out = {
+            let mapped = buffer.slice(..flight.size).get_mapped_range().expect("mapped");
+            read(&mapped)
+        };
+        buffer.unmap();
         out
     }
 
@@ -744,12 +1038,35 @@ impl<'a> PathTracer<'a> {
         if at.is_empty() {
             return Ok(accs);
         }
-        let work = self.work(at.len(), at.len().min(CHUNK), |first, n| {
+        let chunk = self.chunk;
+        let work = self.work(at.len(), at.len().min(chunk), |first, n| {
             crate::transport::par_map(n, |c| {
                 let (k, i) = at[first + c];
                 self.texel(mesh, pages[k], i)
             })
         })?;
+        if !plan.relative && plan.bar < 0.0 {
+            // No texel is ever done: every pass takes every texel, so the
+            // passes go ahead of the sums, a read-back buffer each.
+            let all: Vec<u32> = (0..count(at.len())).collect();
+            let slots = work.reads.len();
+            let mut flights: std::collections::VecDeque<(Flight, usize)> = std::collections::VecDeque::new();
+            let mut submitted = 0usize;
+            for pass in 0..plan.passes {
+                for (c, chosen) in all.chunks(chunk).enumerate() {
+                    if flights.len() == slots {
+                        let (f, first) = flights.pop_front().expect("a pass in flight");
+                        self.collect(&work, f, |bytes| add_samples(&mut accs, first, bytes));
+                    }
+                    flights.push_back((self.submit(&work, chosen, pass, submitted % slots), c * chunk));
+                    submitted += 1;
+                }
+            }
+            while let Some((f, first)) = flights.pop_front() {
+                self.collect(&work, f, |bytes| add_samples(&mut accs, first, bytes));
+            }
+            return Ok(accs);
+        }
         for pass in 0..plan.passes {
             let chosen: Vec<u32> = (0..count(at.len()))
                 .filter(|&c| {
@@ -760,11 +1077,14 @@ impl<'a> PathTracer<'a> {
             if chosen.is_empty() {
                 break;
             }
-            for chunk in chosen.chunks(CHUNK) {
-                for (&c, s) in chunk.iter().zip(self.run(&work, chunk, pass)) {
-                    let (k, i) = at[c as usize];
-                    accs[k].add(i, &s);
-                }
+            for part in chosen.chunks(chunk) {
+                let f = self.submit(&work, part, pass, 0);
+                self.collect(&work, f, |bytes| {
+                    for (&c, b) in part.iter().zip(bytes.chunks_exact(SAMPLE_BYTES)) {
+                        let (k, i) = at[c as usize];
+                        accs[k].add(i, &sample_of(b));
+                    }
+                });
             }
         }
         Ok(accs)

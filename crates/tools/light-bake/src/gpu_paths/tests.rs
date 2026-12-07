@@ -328,6 +328,152 @@ fn the_gpu_paths_match_the_cpu_on_rooms() {
             assert_eq!(*got, gpu.bake_page(&mesh, page, plan, None).unwrap());
         }
     }
+    // The compaction, the passes in flight and chunks smaller than a page
+    // change no sample: every profile, and chunks of three workgroups,
+    // bake what passes over every slot bake.
+    let inputs = Inputs {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: Some((&transport, &solved)),
+        sky: &sky_table,
+    };
+    let every_slot = PathTracer::new(&tracer, &inputs).unwrap().compacting(false);
+    for plan in [plan, adaptive] {
+        let want = every_slot.bake_pages(&mesh, &refs, plan).unwrap();
+        for memory in Memory::ALL {
+            let p = PathTracer::new(&tracer, &inputs).unwrap().with_memory(memory);
+            assert_eq!(p.passes_in_flight(), memory.passes_in_flight());
+            assert_eq!(p.bake_pages(&mesh, &refs, plan).unwrap(), want, "{memory}");
+        }
+        let mut small = PathTracer::new(&tracer, &inputs).unwrap().with_memory(Memory::High);
+        small.chunk = 3 * GROUP as usize;
+        assert!(pages.iter().map(|p| p.covered()).sum::<usize>() > small.chunk);
+        assert_eq!(small.bake_pages(&mesh, &refs, plan).unwrap(), want, "chunks of {}", small.chunk);
+    }
+}
+
+/// The profiles' paths in flight: `low` keeps `CHUNK`, the others take
+/// more up to what the device's largest binding holds (128 MiB by
+/// default), in whole workgroups.
+#[test]
+fn the_paths_in_flight_fit_the_device() {
+    let limit = 128u64 << 20;
+    assert_eq!(chunk_within(Memory::Low.chunk(), 1, limit), CHUNK);
+    assert_eq!(chunk_within(Memory::Balanced.chunk(), 1, limit), 1 << 20);
+    let high = chunk_within(Memory::High.chunk(), 1, limit);
+    assert!(high > 1 << 20 && high < Memory::High.chunk() && high % GROUP as usize == 0);
+    assert!(high * PATH_BYTES as usize <= limit as usize);
+    // Four suns' shadow rays a path: 32 bytes each.
+    let four = chunk_within(Memory::High.chunk(), 4, limit);
+    assert!(four * 4 * 32 <= limit as usize && four >= CHUNK / 2);
+}
+
+/// Every memory profile bakes the same bundle, bit for bit, and so do
+/// groups of a page each, with a group's shade and finish beside the next
+/// group's paths: three pages of a room open to a sun, at Standard.
+#[test]
+fn every_memory_profile_bakes_the_same_bundle() {
+    let Some(ctx) = device() else { return };
+    let level = rooms::level([2, 2], 2, 13);
+    let masks = Masks::new(&level.coverage);
+    let materials = vec![
+        Material {
+            albedo: [0.7, 0.6, 0.5],
+            ..Material::default()
+        };
+        level.coverage.len()
+    ];
+    let world = World::new(open_top(&level), materials, &masks);
+    let (transport, solved) = surfels(&world.tris, 0.1, |_| true, |i| [0.1 + 0.2 * hash01(i as u32), 0.2, 0.3]);
+    let mut tris = sheet(0, [0.02, 0.02, 0.0], [7.96, 0.0, 0.0], [0.0, 7.96, 0.0], [0.0, 0.0, 1.0]).to_vec();
+    tris.extend(sheet(1, [0.0, 0.02, 0.02], [0.0, 7.96, 0.0], [0.0, 0.0, 2.96], [1.0, 0.0, 0.0]));
+    tris.extend(sheet(2, [0.02, 0.0, 0.02], [7.96, 0.0, 0.0], [0.0, 0.0, 2.96], [0.0, 1.0, 0.0]));
+    let mesh = Mesh { tris };
+    let pages = [
+        PageSpec {
+            index: 0,
+            size: [16, 16],
+        },
+        PageSpec {
+            index: 1,
+            size: [16, 6],
+        },
+        PageSpec {
+            index: 2,
+            size: [16, 6],
+        },
+    ];
+    let suns = [SunBake {
+        sky: 0,
+        light: 0,
+        direction: [0.3, 0.2, 0.9],
+        colour: [2.0, 1.8, 1.5],
+    }];
+    let dirs = fibonacci(SKY_BINS);
+    let table: Vec<V3> = dirs
+        .iter()
+        .map(|d| [0.2 + 0.3 * d[2].max(0.0), 0.3, 0.4 + 0.1 * d[0]])
+        .collect();
+    let sky = |_: V3, d: V3| cache::sky_radiance(&dirs, &table, 0, d);
+    let texel_sky = |_: V3| Some(0u32);
+    let cluster_sky = vec![Some(0u32)];
+    let recipe = content::lightmap_recipe::Recipe::default();
+    let input = BspInput {
+        map: "invented",
+        map_checksum: 7,
+        structure_checksum: 9,
+        bsp: 0,
+        recipe: &recipe,
+        state_hash: content::Sha256::of(b"invented state"),
+        world: &world,
+        masks: &masks,
+        mesh: &mesh,
+        pages: &pages,
+        suns: &suns,
+        transfer: content::lightmap_bundle::Transfer::Linear,
+        sky: &sky,
+        sky_table: Some(SkyTable {
+            dirs: &dirs,
+            radiance: &table,
+            cluster_sky: &cluster_sky,
+            texel_sky: &texel_sky,
+        }),
+    };
+    let bake = |memory: Memory, bounds: Option<bsp::Bounds>| {
+        bsp::bake_bsp_within(
+            &input,
+            Tier::Standard,
+            memory,
+            bounds,
+            &ctx.device,
+            &ctx.queue,
+            Some((&transport, &solved)),
+        )
+        .unwrap()
+    };
+    let low = bake(Memory::Low, None);
+    assert_eq!((low.pages, low.gpu_pages, low.phases.groups), (3, 3, 1));
+    assert!(low.bundle.pages.iter().any(|p| p.shade.is_some()), "the sun's shade is baked");
+    let bytes = low.bundle.to_bytes().unwrap();
+    let a_page_each = bsp::Bounds {
+        covered: 1,
+        ..bsp::Bounds::LOW
+    };
+    for (memory, bounds, groups) in [
+        (Memory::Balanced, None, 1),
+        (Memory::High, None, 1),
+        (Memory::Low, Some(a_page_each), 3),
+        (Memory::Balanced, Some(a_page_each), 3),
+        (Memory::High, Some(a_page_each), 3),
+    ] {
+        let b = bake(memory, bounds);
+        assert_eq!((b.memory, b.phases.groups), (memory, groups));
+        assert_eq!((b.texels, b.samples, b.skyless_texels), (low.texels, low.samples, low.skyless_texels));
+        assert!(b.bundle == low.bundle, "{memory} in {groups} groups");
+        assert!(b.bundle.to_bytes().unwrap() == bytes, "{memory} in {groups} groups: other bytes");
+    }
 }
 
 /// Albedo and the tail's radiance of the white box.
@@ -485,6 +631,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
     let baked = bsp::bake_bsp(
         &input,
         Tier::Draft,
+        crate::Memory::default(),
         &ctx.device,
         &ctx.queue,
         Some((&transport, &solved)),

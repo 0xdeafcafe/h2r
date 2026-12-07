@@ -37,6 +37,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
     a.disc = Some(disc.clone());
     let data = a.data.clone().unwrap_or_else(content::store::default_data_root);
     a.data = Some(data.clone());
+    // The `lighting.bake_memory` setting where no --memory was given.
+    if a.memory.is_none() {
+        let (store, _) = boot::setting_defs::load(&data, &[]);
+        a.memory_from_setting(boot::setting_defs::bake_memory(&store));
+    }
     let out = a
         .out
         .clone()

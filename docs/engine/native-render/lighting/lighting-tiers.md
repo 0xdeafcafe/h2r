@@ -58,7 +58,7 @@ BSPs is over 51% covered.
 | Bundle bytes a BSP, Quest | 48 MB (**Design**) | the same picker, with `shade` capped at 2x |
 | A layer's edge | 4096 texels | the picker clamps a page's density to it |
 | Bake footprint | 12 GiB, not raised ([lab-bakes.md](../../../apps/cli/lab-bakes.md)) | the transport sets the peak, 6.8 GB on 05a; this design adds under 200 MB |
-| Working memory a page group | `bsp::GROUP_BYTES`, 384 MiB | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
+| Working memory a page group | the memory profile's (`memory::Memory::group_bytes`): 384 MiB under `low` (`bsp::GROUP_BYTES`), 768 MiB under `balanced`, 2 GiB under `high`, two groups at once above `low` ([gpu-paths.md](gpu-paths.md#memory-profiles)) | the shade step runs a page at a time after its group's paths, a strip of rows at a time, in `bsp::group_bytes` as `shade::WORK_BYTES` (112 MiB) whatever the page's size; its layers, 2 bytes a shade texel a sun, are the bundle's |
 | Bake time a BSP | the transport's, about 110 s on 05a BSP 0 | the new steps add under 5 s (**Estimate**, "The shade layer") |
 
 In VR the Retail and Vibey tiers add one texture fetch a lit pixel and no

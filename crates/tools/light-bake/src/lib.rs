@@ -18,6 +18,7 @@ pub mod flat;
 pub mod gpu;
 pub mod gpu_paths;
 pub mod mask;
+pub mod memory;
 pub mod paths;
 pub mod rays;
 pub mod receivers;
@@ -28,6 +29,7 @@ pub mod sun;
 pub mod transport;
 
 pub use bsp::{BAKE_VERSION, BspInput, PageSpec, SunBake, Tier, bake_bsp};
+pub use memory::Memory;
 /// The wgpu the bake runs on, for a caller that hands it the game's device.
 pub use wgpu;
 

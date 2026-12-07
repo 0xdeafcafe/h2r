@@ -36,6 +36,7 @@ pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
             "--map" => req.maps.push(val()?),
             "--all" => req.all = true,
             "--tier" => req.tier = Some(val()?),
+            "--memory" => req.memory = Some(val()?),
             "--feature" => req.build.features.push(val()?),
             "--build-env" => {
                 let v = val()?;
@@ -66,6 +67,9 @@ pub fn verb_args(req: &BakeReq, summary: &Path) -> Vec<String> {
     args.push(summary.display().to_string());
     if let Some(t) = &req.tier {
         args.extend(["--tier".to_owned(), t.clone()]);
+    }
+    if let Some(m) = &req.memory {
+        args.extend(["--memory".to_owned(), m.clone()]);
     }
     args
 }
@@ -146,6 +150,11 @@ mod tests {
         assert_eq!(
             verb_args(&req, Path::new("s.tsv")),
             args("lighting lightmaps --all --resume --summary s.tsv")
+        );
+        req.memory = Some("high".into());
+        assert_eq!(
+            verb_args(&req, Path::new("s.tsv")),
+            args("lighting lightmaps --all --resume --summary s.tsv --memory high")
         );
     }
 

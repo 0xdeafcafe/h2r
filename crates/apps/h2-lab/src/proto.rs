@@ -385,6 +385,10 @@ pub struct BakeReq {
     pub all: bool,
     /// One of [`BAKE_TIERS`]; none bakes at the recipe's tier.
     pub tier: Option<String>,
+    /// One of [`BAKE_MEMORY`] (`h2 lighting lightmaps --memory`); none
+    /// bakes under the host's `lighting.bake_memory` setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
     pub build: BuildSpec,
     /// Footprint cap on the bake process, in bytes. Absent selects the host
     /// default.
@@ -395,6 +399,8 @@ pub struct BakeReq {
 
 /// The tiers a lab bake takes.
 pub const BAKE_TIERS: &[&str] = &["standard", "final"];
+/// The memory profiles a lab bake takes.
+pub const BAKE_MEMORY: &[&str] = &["low", "balanced", "high"];
 /// Most maps one bake names.
 pub const BAKE_MAPS_MAX: usize = 128;
 
@@ -1183,6 +1189,13 @@ pub fn validate_bake(b: &BakeReq) -> Result<()> {
             BAKE_TIERS.contains(&t.as_str()),
             "--tier must be one of {}",
             BAKE_TIERS.join(", ")
+        );
+    }
+    if let Some(m) = &b.memory {
+        ensure!(
+            BAKE_MEMORY.contains(&m.as_str()),
+            "--memory must be one of {}",
+            BAKE_MEMORY.join(", ")
         );
     }
     if let Some(n) = &b.note {
