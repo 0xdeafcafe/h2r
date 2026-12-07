@@ -30,7 +30,7 @@ coverage: 0.35
 deck: 1.0
 altitude: 2600.0
 thickness: 2912.0
-opacity: 0.5
+opacity: 0.425
 
 # Drift across the weather map (world units a second, x and y), how much the
 # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,

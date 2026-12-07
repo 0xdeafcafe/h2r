@@ -15,7 +15,7 @@ coverage: 0.23
 deck: 1.0
 altitude: 2600.0
 thickness: 2912.0
-opacity: 0.35
+opacity: 0.297
 wind: [3.0, 1.0]
 detail: 0.75
 cloud_type: 0.1

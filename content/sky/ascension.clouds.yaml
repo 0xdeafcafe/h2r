@@ -7,7 +7,7 @@ coverage: 0.42
 deck: 0.3
 altitude: -760.0
 thickness: 1040.0
-density: 0.06
+density: 0.0392
 wind: [3.0, 1.0]
 detail: 1.0
 cloud_type: 0.7
