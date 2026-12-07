@@ -99,6 +99,30 @@ fn free_takes_the_editors_lens_and_editor_is_the_default() {
     assert_eq!(cam.mode(), Mode::Editor);
 }
 
+/// Outside Play there is one camera, the editor's: a Free view left from
+/// an earlier choice gives way to it, so moving the editor camera moves the
+/// game's picture. A Free view placed at a pose (a cinematic,
+/// `game.camera` with an `eye`) stays. Play offers Spartan and Free cam.
+#[test]
+fn outside_play_the_editor_camera_is_the_only_camera() {
+    use crate::play::warm::PlayState;
+    let t = Temp::new("camera-one-at-rest");
+    let mut game = StageGame::new(&t.0);
+    let mut cam = Sync::default();
+    cam.choose(Mode::Free, None);
+    cam.editor_at_rest(PlayState::Idle);
+    assert_eq!(cam.mode(), Mode::Editor);
+    assert_eq!(cam.step(&mut game, at(1.0)), Ok(true));
+    assert_eq!(cam.step(&mut game, at(2.0)), Ok(true), "the moved camera reaches the game");
+    assert_eq!(game.params("render.view").last().unwrap()["eye"], json!([2.0, 2.0, 3.0]));
+
+    cam.choose(Mode::Free, at(9.0));
+    cam.editor_at_rest(PlayState::Idle);
+    assert_eq!(cam.mode(), Mode::Free, "a placed view stays");
+
+    assert_eq!(Mode::PLAY.map(Mode::label), ["Spartan", "Free cam"]);
+}
+
 #[test]
 fn a_refused_call_is_tried_again_and_names_the_game() {
     let t = Temp::new("camera-refused");

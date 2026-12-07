@@ -576,7 +576,7 @@ fn edit(
             return;
         }
         if hovered {
-            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture");
+            ui.set_item_tooltip("Choose Free cam in the Camera menu to edit in the picture");
         }
         return;
     };

@@ -1,15 +1,18 @@
 //! The Game panel's cameras on the own game's `render.view`
 //! (docs/apps/studio/game-view.md, "Own mode", "Cameras").
 //!
-//! * **Editor** (the default): the free view driven by the viewport's eye.
-//!   The eye is sent once a frame at most, and only when it changed since
-//!   the last send. Outside Play (the simulation unmounted) the Render view
-//!   is always on it ([`Sync::editor_at_rest`]).
-//! * **Player**: the game's own first-person view, with the game's own
-//!   lens; `render.view` is reset. Play's camera.
-//! * **Free**: a private world view, placed once (at the viewport's eye, or
-//!   where `game.camera` says) and then left where it is; it takes the
-//!   editor's lens when that changes.
+//! * **Editor** (the default; "Free cam" in Play): the view driven by the
+//!   editor camera, flown with the editor's controls. The eye is sent once
+//!   a frame at most, and only when it changed since the last send. Outside
+//!   Play (the simulation unmounted) it is the only camera
+//!   ([`Sync::editor_at_rest`]).
+//! * **Player** ("Spartan" in Play): the game's own first-person view, with
+//!   the game's own lens; `render.view` is reset.
+//! * **Free**: a private world view placed at a given pose (a cinematic's
+//!   look-through, `game.camera` with an `eye`) and then left where it is;
+//!   it takes the editor's lens when that changes. Never offered in the UI.
+//!
+//! Play offers [`Mode::PLAY`] in the Camera menu: Spartan and Free cam.
 //!
 //! Every pose carries its lens (`fov`, horizontal degrees across the
 //! guest's 4:3 view, the game's measure: the game keeps that vertical
@@ -42,6 +45,9 @@ pub enum Mode {
 
 impl Mode {
     pub const ALL: [Self; 3] = [Self::Player, Self::Free, Self::Editor];
+    /// The cameras Play offers (the Camera menu): the Spartan's and the
+    /// editor camera flown while the simulation runs.
+    pub const PLAY: [Self; 2] = [Self::Player, Self::Editor];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -53,9 +59,9 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Player => "Player",
-            Self::Free => "Free",
-            Self::Editor => "Editor",
+            Self::Player => "Spartan",
+            Self::Free => "Placed",
+            Self::Editor => "Free cam",
         }
     }
 
@@ -176,6 +182,9 @@ pub struct Sync {
     /// The pose the game last drew from `render.view`; `None` after a reset
     /// or before any.
     sent: Option<Pose>,
+    /// A Free view placed at a given pose (a cinematic, `game.camera` with
+    /// an `eye`): it stays outside Play.
+    pinned: bool,
 }
 
 impl Sync {
@@ -194,15 +203,19 @@ impl Sync {
     /// Free view starts (default: the viewport's eye).
     pub fn choose(&mut self, mode: Mode, place: Option<Pose>) {
         self.mode = mode;
+        self.pinned = mode == Mode::Free && place.is_some();
         self.due = Some(place);
         self.sent = None;
     }
 
-    /// Outside Play (`state` not playing) the Render view moves the game's
-    /// picture with the viewport's camera: Player is left for Editor. Free
-    /// (a cinematic's camera, `game.camera`) is a choice and stays.
+    /// Outside Play (`state` not playing) there is one camera, the
+    /// editor's, and the Render view moves the game's picture with it:
+    /// Player and an unplaced Free view are left for Editor. A Free view
+    /// placed at a pose (a cinematic's camera, `game.camera` with an `eye`)
+    /// is a choice and stays.
     pub fn editor_at_rest(&mut self, state: super::warm::PlayState) {
-        if state != super::warm::PlayState::Playing && self.mode == Mode::Player {
+        let pinned = self.mode == Mode::Free && self.pinned;
+        if state != super::warm::PlayState::Playing && self.mode != Mode::Editor && !pinned {
             self.choose(Mode::Editor, None);
         }
     }
@@ -300,6 +313,12 @@ impl Play {
         // through: the picture follows the viewport's camera.
         if app.pairing.held && !app.pairing.input.captured() {
             app.pairing.view.editor_at_rest(app.pairing.play_state);
+            // Nor a player to follow: the editor camera flies free.
+            if app.pairing.camera.mode != super::presence::CameraMode::Free
+                && let Err(why) = Play::set_camera_mode(app, super::presence::CameraMode::Free)
+            {
+                app.error(why);
+            }
         }
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
         if let Err(why) = app.pairing.view.step(&mut Queued(self), eye) {
