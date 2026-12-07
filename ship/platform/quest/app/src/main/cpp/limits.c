@@ -12,7 +12,8 @@
 #include <string.h>
 
 // The largest frame and rate the game's stream asks of the decoder
-// (EYE_CAP in crates/extensions/game-vr/src/head_pose_server.rs, two eyes).
+// (`eye_cap` in crates/extensions/game-vr/src/head_pose_server.rs, two eyes;
+// the default stream is 5160x2880).
 #define PROBE_W 4096
 #define PROBE_H 2304
 #define PROBE_FPS 72
@@ -50,6 +51,12 @@ static jobject call_range(JNIEnv *env, jobject obj, jclass cls, const char *name
     clear_exc(env);
     return r;
 }
+
+/// 1 once a video/hevc decoder lists HEVC Main10 (profile 2, or 0x1000 for
+/// Main10 HDR10), 0 when the probe ran and none did, -1 before it ran.
+static int g_hevc_main10 = -1;
+
+int codec_hevc_main10(void) { return g_hevc_main10; }
 
 static void probe_decoder(JNIEnv *env, jobject info, jstring mime_j, const char *mime) {
     jclass ic = (*env)->GetObjectClass(env, info);
@@ -100,14 +107,25 @@ static void probe_decoder(JNIEnv *env, jobject info, jstring mime_j, const char 
         jfieldID lf = plc ? (*env)->GetFieldID(env, plc, "level", "I") : NULL;
         jfieldID pf = plc ? (*env)->GetFieldID(env, plc, "profile", "I") : NULL;
         int best_level = 0, best_profile = 0;
+        bool main10 = false;
         for (jsize i = 0; lf && pf && i < n; i++) {
             jobject pl = (*env)->GetObjectArrayElement(env, pls, i);
             int l = (*env)->GetIntField(env, pl, lf);
+            int pr = (*env)->GetIntField(env, pl, pf);
+            if (pr == 2 || pr == 0x1000)
+                main10 = true;
             if (l > best_level) {
                 best_level = l;
                 best_profile = (*env)->GetIntField(env, pl, pf);
             }
             (*env)->DeleteLocalRef(env, pl);
+        }
+        if (!strcmp(mime, "video/hevc")) {
+            if (main10)
+                g_hevc_main10 = 1;
+            else if (g_hevc_main10 < 0)
+                g_hevc_main10 = 0;
+            LOGI("decoder %s: HEVC Main10 %s", name, main10 ? "listed" : "NOT listed");
         }
         // avc: 0x4000 is level 5.1, 0x8000 is 5.2; hevc main tier:
         // 0x40000 is 5.1, 0x100000 is 5.2, 0x400000 is 6.0.

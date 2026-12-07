@@ -1,5 +1,5 @@
-//! `vr.headset`, `vr.headset.answer` and `vr.headset.attach`: a headset
-//! plugged in while the game runs, the `vr.on_headset` setting and the
+//! `vr.headset`, `vr.headset.answer` and `vr.headset.knock`: the Quest app
+//! knocking while a headset is plugged in, the `vr.on_headset` setting and the
 //! "Switch to VR?" dialog (docs/extensions/game/vr-head-look.md,
 //! "Switching from `h2 play`"; docs/extensions/agent/agent-api-input.md).
 
@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 pub const STATUS: &str = "vr.headset";
 /// Answer the open dialog as a press of its row would ([`AnswerParams`]).
 pub const ANSWER: &str = "vr.headset.answer";
-/// Feed an attach through the same decision a headset on USB takes
-/// ([`AttachParams`]).
-pub const ATTACH: &str = "vr.headset.attach";
+/// Feed a knock (the Quest app's controller press) through the same
+/// decision the app's own takes ([`KnockParams`]).
+pub const KNOCK: &str = "vr.headset.knock";
 
 /// One of the dialog's four rows, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +21,7 @@ pub enum Choice {
     Switch,
     /// "Always switch": sets `vr.on_headset` to Always, then switches.
     Always,
-    /// "Not now": the next attach asks again.
+    /// "Not now": the next knock asks again.
     NotNow,
     /// "Don't ask again": sets `vr.on_headset` to Never.
     Never,
@@ -87,10 +87,14 @@ pub struct Reply {
     /// `vr.on_headset`: `ask`, `always` or `never`.
     pub setting: String,
     pub dialog: Dialog,
-    /// Headsets switched to this run: their attaches no longer act.
+    /// Headsets switched to this run: their knocks no longer act.
     pub switched: Vec<String>,
     /// The last switch's outcome: what started, or why it failed.
     pub last_switch: Option<String>,
+    /// The knock listener is up: a headset adb sees is attached and VR is
+    /// off, so the Quest app's controller press reaches the game.
+    #[serde(default)]
+    pub listening: bool,
 }
 
 /// `vr.headset.answer {choice}`.
@@ -100,14 +104,14 @@ pub struct AnswerParams {
     pub choice: Choice,
 }
 
-/// `vr.headset.attach {serial}`.
+/// `vr.headset.knock {serial}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AttachParams {
+pub struct KnockParams {
     pub serial: String,
 }
 
-/// What an attach did (`vr.headset.attach`'s reply).
+/// What a knock did (`vr.headset.knock`'s reply).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {

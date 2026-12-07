@@ -383,3 +383,33 @@ fn a_variants_name_has_the_mode_once_and_first() {
     assert_eq!(split_variant_name("Lockout"), None);
     assert_eq!(split_variant_name("Firefight \u{b7} "), None);
 }
+
+#[test]
+fn the_list_grows_by_offers_in_steps_up_to_the_ceiling() {
+    assert_eq!(grown_len(RETAIL_SLOTS, 0), 50, "no offers, retail's list");
+    assert_eq!(grown_len(RETAIL_SLOTS, 1), 64);
+    assert_eq!(grown_len(RETAIL_SLOTS, 14), 64);
+    assert_eq!(grown_len(RETAIL_SLOTS, 15), 96, "50 and 15 is 65");
+    assert_eq!(grown_len(RETAIL_SLOTS, 1_000_000), MAX_SLOTS);
+    assert_eq!(MAX_SLOTS % SLOT_STEP, 0);
+    assert_eq!(grown_len(6, 40), 6, "only retail's list grows");
+}
+
+#[test]
+fn padding_copies_the_first_free_slot_and_keeps_the_rest() {
+    let mut used = vec![7u8; SLOT_LEN];
+    used[..4].copy_from_slice(&3u32.to_le_bytes());
+    let mut free = vec![9u8; SLOT_LEN];
+    free[..4].fill(0xff);
+    let mut slots = vec![used.clone(), free.clone()];
+    pad_free(&mut slots, 5);
+    assert_eq!(slots.len(), 5);
+    assert_eq!(slots[0], used);
+    assert!(slots[1..].iter().all(|s| *s == free));
+    pad_free(&mut slots, 2);
+    assert_eq!(slots.len(), 5, "never shortens");
+    let mut none = vec![used];
+    pad_free(&mut none, 2);
+    assert_eq!(none[1][..4], [0xff; 4]);
+    assert_eq!(none[1].len(), SLOT_LEN);
+}

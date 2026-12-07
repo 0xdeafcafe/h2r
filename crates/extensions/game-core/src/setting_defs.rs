@@ -434,17 +434,17 @@ pub const VR_ON_HEADSET_ASK: i64 = 0;
 pub const VR_ON_HEADSET_ALWAYS: i64 = 1;
 pub const VR_ON_HEADSET_NEVER: i64 = 2;
 
-/// What a headset plugged in by USB while the game runs does
-/// (`crate::vr_headset`, docs/extensions/game/vr-head-look.md, "Switching
+/// What a controller press in the h2 Quest app (a headset on USB, the app
+/// open) does while the game runs (`crate::vr_headset`, docs/extensions/game/vr-head-look.md, "Switching
 /// from `h2 play`"): ask with the "Switch to VR?" dialog, switch with no
 /// question, or nothing. The dialog's "Always switch" and
 /// "Don't ask again" set it; its Display row sets it back.
 pub static VR_ON_HEADSET: Def = Def {
     key: "vr.on_headset",
     label: "VR Headset",
-    help: "What a VR headset plugged in by USB while the game runs does: Ask \
-           (the default) offers to switch to VR, Always switches with no \
-           question, Never does nothing. Needs adb on the PATH.",
+    help: "What a controller press in the h2 Quest app does while the game \
+           runs: Ask (the default) offers to switch to VR, Always switches \
+           with no question, Never does nothing. Needs adb.",
     kind: Kind::Choice(&[
         Choice {
             value: VR_ON_HEADSET_ASK,

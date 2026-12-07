@@ -2865,6 +2865,9 @@ pub struct ProgramSet {
     families: Vec<Box<dyn crate::family::ShaderFamily>>,
     /// The level's water, bound by its game ([`ProgramSet::install_level_water`]).
     level_water: Option<crate::water::gpu::Water>,
+    /// The materials given to the set that did not upload, with why
+    /// ([`ProgramSet::dropped`]): their parts cannot draw.
+    dropped: HashMap<u16, String>,
 }
 
 /// The arms of [`BundleBatches::batches`]: the baked `V` and the linear
@@ -3077,6 +3080,31 @@ enum Planned {
         Option<Rigid>,
         Vec<(usize, Option<BatchTextures>)>,
     ),
+}
+
+/// A program's stages, shapes, signed channels and frame images, as
+/// [`upload_refusal`] reads them.
+type UploadStages = ([Stage; 4], [Option<TextureDim>; 4], [[bool; 4]; 4], [Vec<Stage>; 4]);
+
+/// Why [`material_gpu`] gave a program with `stages` no upload, read from
+/// the images it asked `images` for: the first sampled stage (or animated
+/// frame) whose image did not load, else its shader module or layout.
+fn upload_refusal(
+    (stages, dims, signed, frames): &UploadStages,
+    images: &HashMap<(map::TagId, u32, [bool; 4]), Option<wgpu::TextureView>>,
+) -> String {
+    let unloaded = |n: usize, stage: Stage| match stage {
+        Stage::Bitmap { bitmap, image } => images
+            .get(&(bitmap, image, signed[n]))
+            .is_some_and(Option::is_none)
+            .then(|| format!("stage {n}'s image (bitmap {:#010x} image {image}) did not load", bitmap.0)),
+        _ => None,
+    };
+    let sampled = (0..4).filter(|&n| stages[n].takes_image() && dims[n].is_some()).find_map(|n| unloaded(n, stages[n]));
+    let framed = || (0..4).find_map(|n| frames[n].iter().find_map(|&s| unloaded(n, s)));
+    sampled
+        .or_else(framed)
+        .unwrap_or_else(|| "its shader module or layout was refused".to_owned())
 }
 
 /// Uploads `program`, each stage's image decoded once per signed variant
@@ -4049,13 +4077,17 @@ impl ProgramSet {
         if programs.values().any(|p| p.pixel_options.lightmap_arm.is_some()) {
             crate::bundle_world::retail(device, queue);
         }
+        let mut dropped = HashMap::new();
         for (material, program) in programs {
+            let stages = (program.stages, program.dims, program.signed, program.frame_images.clone());
             let g = material_gpu(device, queue, program, stage_image, layered, &mut images);
             if let Some(g) = g {
                 if let Some(r) = Rigid::new(device, &g, world, material) {
                     rigid.insert(material, r);
                 }
                 materials.insert(material, g);
+            } else {
+                dropped.insert(material, upload_refusal(&stages, &images));
             }
         }
         // The pages the program batches sample, each uploaded once.
@@ -4085,6 +4117,7 @@ impl ProgramSet {
             filtering,
             families: Vec::new(),
             level_water: None,
+            dropped,
         }
     }
 
@@ -5053,6 +5086,9 @@ impl ProgramSet {
         ready
     }
 
+    /// Makes the pipelines of the selected `materials` for these formats
+    /// and stencil; the materials that cannot draw, each with why, in
+    /// material order (empty: every one can).
     pub(crate) fn selected_pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -5061,32 +5097,48 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
         materials: &HashMap<u16, MaterialUse>,
         usage: PipelineUse,
-    ) -> bool {
-        let mut ready = true;
+    ) -> Vec<(u16, String)> {
+        let mut refused = Vec::new();
         for (&material, selected) in materials {
-            if let Some(g) = self.materials.get_mut(&material) {
-                let rigid = if selected.rigid {
-                    self.rigid.get_mut(&material)
-                } else {
-                    None
-                };
-                ready &= Self::material_pipelines(
-                    g,
-                    rigid,
-                    device,
-                    color,
-                    depth,
-                    stencil,
-                    self.cull,
-                    selected.cluster,
-                    selected.stippled,
-                    usage,
-                );
+            let Some(g) = self.materials.get_mut(&material) else {
+                let why = self.dropped.get(&material).map_or("it has no program here", String::as_str);
+                refused.push((material, why.to_owned()));
+                continue;
+            };
+            let rigid = if selected.rigid {
+                self.rigid.get_mut(&material)
             } else {
-                ready = false;
+                None
+            };
+            let ready = Self::material_pipelines(
+                g,
+                rigid,
+                device,
+                color,
+                depth,
+                stencil,
+                self.cull,
+                selected.cluster,
+                selected.stippled,
+                usage,
+            );
+            if !ready {
+                refused.push((material, match usage {
+                    PipelineUse::Direct => format!(
+                        "the device refused its pipeline for {color:?} and {depth:?} (the error is in the log, `gfx: GPU resource refused`)"
+                    ),
+                    PipelineUse::Preflight => "its pipeline is still compiling".to_owned(),
+                }));
             }
         }
-        ready
+        refused.sort_by_key(|(m, _)| *m);
+        refused
+    }
+
+    /// Why material `material`, given to this set, has no program in it
+    /// (its stage image or its shader module did not upload).
+    pub fn dropped(&self, material: u16) -> Option<&str> {
+        self.dropped.get(&material).map(String::as_str)
     }
 
     /// All selected programs see the same view bytes. Only the material constants
@@ -6233,14 +6285,10 @@ mod tests {
             },
         )]
         .into();
-        assert!(!set.selected_pipelines(
-            &ctx.device,
-            format,
-            depth,
-            &stencil,
-            &selected,
-            PipelineUse::Preflight
-        ));
+        assert_eq!(
+            set.selected_pipelines(&ctx.device, format, depth, &stencil, &selected, PipelineUse::Preflight),
+            vec![(1, "its pipeline is still compiling".to_owned())],
+        );
         assert!(pending.built_on().is_none());
         assert!(set.batch(3, 1, format, depth, &stencil).is_none());
         set.materials
@@ -7201,6 +7249,69 @@ mod tests {
         assert_eq!((split.pixel_options.sun_stage, split.pixel_options.lightmap_arm), (Some(3), None));
         assert!(!split.wgsl.contains("xps_lm.k.w"));
         assert!(split.wgsl.contains("xps_sun_lit(xps_frag"));
+    }
+
+    /// One material whose program did not upload (its stage image did not
+    /// load) is named with why, and leaves out only its own parts: the
+    /// rest of the world draws (`level_world::GameWorldDraw::encoded`).
+    #[test]
+    fn a_material_that_did_not_upload_leaves_out_only_its_own_parts() {
+        use crate::gpu::GpuWorld;
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        use psh::bits::{CHAN_ALPHA, REG_T0, TEX_PROJECT2D, texture_modes};
+        use wgpu::TextureFormat as F;
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let wall = |x: f32, material| SectionInput {
+            positions: vec![[x, 2.0, -2.0], [x, -2.0, -2.0], [x, 2.0, 2.0], [x, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall(10.0, 0), &Placement::IDENTITY, None);
+        b.add_section(Owner::Cluster(1), &wall(12.0, 1), &Placement::IDENTITY, None);
+        let world = b.finish();
+        let shader = PixelShaderDef {
+            final_inputs_abcd: u32::from(REG_T0),
+            final_inputs_efg: u32::from(REG_T0 | CHAN_ALPHA) << 8,
+            texture_modes: texture_modes([TEX_PROJECT2D, 0, 0, 0]),
+            ..Default::default()
+        };
+        let look = |bitmap| PassLook {
+            textures: [Stage::Bitmap { bitmap: map::TagId(bitmap), image: 0 }, Stage::Empty, Stage::Empty, Stage::Empty],
+            pixel_shader: shader.to_bytes(),
+            ..plain_look()
+        };
+        let loads = compile(&look(0xe000_0010), &plain_program()).unwrap();
+        let unloaded = compile(&look(0xe000_0011), &plain_program()).unwrap();
+        let set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, loads), (1, unloaded)].into(),
+            &mut |s| matches!(s, Stage::Bitmap { bitmap: map::TagId(0xe000_0010), .. }).then(|| Image::solid([200, 100, 50, 255])),
+            &mut |_| None,
+        );
+        let why = "stage 0's image (bitmap 0xe0000011 image 0) did not load";
+        assert_eq!(set.dropped(0), None);
+        assert_eq!(set.dropped(1), Some(why));
+        let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
+        let (color, depth) = (F::Rgba8Unorm, F::Depth24PlusStencil8);
+        let parts = [(Owner::Cluster(0), 0), (Owner::Cluster(1), 0)];
+        let all = gpu.select_unculled(&parts).expect("both parts are resident");
+        // The whole selection is refused, the material and why named.
+        assert_eq!(
+            gpu.prepare_refusal(&ctx.device, color, depth, &all).as_deref(),
+            Some(format!("material 1's pipeline: {why}").as_str()),
+        );
+        let unready = gpu.unready_materials(&ctx.device, color, depth, &all);
+        assert_eq!(unready, vec![(1, why.to_owned())]);
+        // Without material 1's part, material 0's draws.
+        let kept = gpu.without_materials(&parts, &unready);
+        assert_eq!(kept, vec![(Owner::Cluster(0), 0)]);
+        let rest = gpu.select_unculled(&kept).expect("its part is resident");
+        assert_eq!(gpu.prepare_refusal(&ctx.device, color, depth, &rest), None);
     }
 
     fn draw_world_samples(accumulation: bool) {

@@ -21,6 +21,9 @@
 //! again. The rewrite's cache (`<data>/packages/cache`) keeps the rewritten
 //! map and its table together across boots, keyed by [`SOURCE_HASH`], the
 //! disc's mainmenu and the cards. The free slots' bitmaps are left alone.
+//! The same build grows the multiplayer map list ([`rewrite_mainmenu`],
+//! [`map_list`]): with no cards, the rewrite still runs for it
+//! (`workspace::KitInputs::map_slots`).
 //! Each card's datum goes into a table the level lists read
 //! (`campaigns::extend`). Each card is also kept at 4x (880x828, the frame
 //! upscaled to match) in [`crate::hires`] under that datum, for the native
@@ -38,6 +41,7 @@ use map::build::TagSet;
 use map::{FourCC, Map, TagId};
 use tags::rgba_bitmap::{self, Template};
 
+pub mod map_list;
 pub mod picker;
 
 use crate::hires;
@@ -196,11 +200,21 @@ pub struct Added {
     /// Whether the cards took [`TEMPLATE`]'s frame ([`framed`]); when its
     /// pixels can't be read or hold none, the cards go in plain.
     pub framed: bool,
+    /// The multiplayer list's length after the rewrite ([`map_list::grow`]);
+    /// 0 when it was not asked to grow.
+    pub slots: usize,
 }
 
 /// `mainmenu` with one new `bitm` per card, shaped like [`TEMPLATE`] and
 /// in its frame.
 pub fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Result<Added> {
+    rewrite_mainmenu(mainmenu, cards, 0)
+}
+
+/// [`add_cards`], and the multiplayer map list grown to `slots` slots
+/// ([`map_list::grow`]; 0, or a list that long already, leaves it). The
+/// cards and the slots' pictures go in the same build.
+pub fn rewrite_mainmenu(mainmenu: &[u8], cards: &[Card], slots: usize) -> Result<Added> {
     let mut map = Map::from_reader(Cursor::new(mainmenu))?;
     let template_id = map
         .tags()
@@ -226,7 +240,8 @@ pub fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Result<Added> {
     // builder's tag-memory bound knows (map-format.md: `+0x1c`'s bound is
     // empirical; no loader constant limits it, the arena does, and it
     // holds a campaign map's 0xc24000). The cards add a few kilobytes
-    // (the disc test bounds it).
+    // (the disc test bounds it); each slot of the list adds 0xc64 bytes
+    // and a picture's tag, at most `content::map_list::MAX_SLOTS` of them.
     set.check_tag_memory = false;
     let mut table = BTreeMap::new();
     for c in cards {
@@ -238,11 +253,17 @@ pub fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Result<Added> {
             .with_context(|| c.name.clone())?;
         table.insert(c.map.clone(), id.0);
     }
+    let slots = if slots == 0 {
+        0
+    } else {
+        map_list::grow(&mut set, &template, w, h, slots).context("growing the map list")?
+    };
     let (map, _) = set.build()?;
     Ok(Added {
         map,
         table,
         framed: frame.is_some(),
+        slots,
     })
 }
 

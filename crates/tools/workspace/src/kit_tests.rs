@@ -416,6 +416,37 @@ fn the_cards_need_the_kit_in_the_set_and_cards_to_add() {
     assert_eq!(none.rewrite(MAINMENU, &mainmenu()), None);
 }
 
+/// The multiplayer list's growth runs on mainmenu with no kit and no card,
+/// and only for a list longer than retail's.
+#[test]
+fn the_map_list_grows_with_no_kit_and_no_cards() {
+    let grow = |map_slots| {
+        PackageRewrite::new(vec![]).with_kits(KitInputs {
+            map_slots,
+            ..Default::default()
+        })
+    };
+    let retail = content::map_list::RETAIL_SLOTS;
+    for none in [0, retail] {
+        let r = grow(none);
+        assert!(r.is_empty(), "{none}");
+        assert!(!r.wants(MAINMENU), "{none}");
+    }
+    let r = grow(96);
+    assert!(!r.is_empty());
+    assert!(r.wants(MAINMENU));
+    assert!(!r.wants("maps\\lockout.map"));
+    // A mainmenu with no list to grow is served as it is, named on stderr.
+    let mut r = grow(96);
+    assert_eq!(r.rewrite(MAINMENU, &mainmenu()), None);
+    // The key is the cards' without growth, another with it.
+    let base = content_hash::Sha256::of(b"Menu");
+    let cards = vec![card("a10", 3, 2)];
+    assert_eq!(kits::mainmenu_key(&base, &cards, 0), kits::cards_key(&base, &cards));
+    assert_ne!(kits::mainmenu_key(&base, &cards, 96), kits::cards_key(&base, &cards));
+    assert_ne!(kits::mainmenu_key(&base, &cards, 96), kits::mainmenu_key(&base, &cards, 128));
+}
+
 /// A mainmenu that holds the cards already is served as it is, and the
 /// level lists still get their datums.
 #[test]

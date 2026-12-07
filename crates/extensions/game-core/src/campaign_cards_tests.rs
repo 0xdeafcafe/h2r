@@ -87,6 +87,51 @@ fn add_bitmap(set: &mut TagSet, name: &str, raw: RawRef, size: u32) -> TagId {
         .unwrap()
 }
 
+/// [`mainmenu`] with a multiplayer list of `n` slots in globals `+0x178`
+/// as retail's: the first two used (map ids 1 and 2), the rest free (`-1`),
+/// each with a picture of its own and a mark in its name field.
+fn mainmenu_listed(n: usize) -> Vec<u8> {
+    let mut set = TagSet::new(CacheType::MainMenu, "mainmenu", "ui\\mainmenu");
+    for g in [b"matg", b"scnr", b"bitm"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    set.scenario = set
+        .add_tag(
+            FourCC(*b"scnr"),
+            "ui\\mainmenu",
+            TagPayload::Built(Block::zeroed(0x3e0)),
+        )
+        .unwrap();
+    let pixels = rgba_bitmap::argb8888_linear(8, 6, &framed_template()).unwrap();
+    let size = pixels.len() as u32;
+    let raw = set.add_raw(pixels, 0x200);
+    add_bitmap(&mut set, TEMPLATE, RawRef::Local(raw), size);
+    let mut slots = Block::zeroed(n * content::map_list::SLOT_LEN);
+    for i in 0..n {
+        let raw = set.add_raw(vec![0x30 + i as u8; 384], 0x200);
+        let id = add_bitmap(
+            &mut set,
+            &format!("ui\\code_global_bitmaps\\mp{i}"),
+            RawRef::Local(raw),
+            384,
+        );
+        let at = i * content::map_list::SLOT_LEN;
+        slots
+            .put_u32(at, if i < 2 { i as u32 + 1 } else { u32::MAX })
+            .tag_ref(at as u32 + 4, id)
+            .put_u32(at + 0xc, 0x1234_0000 + i as u32)
+            .put_u32(at + 0xc4c, 10 * i as u32);
+    }
+    let mut element = Block::zeroed(0x18);
+    element.block(0x10, n as u32, slots);
+    let mut matg = Block::zeroed(0x284);
+    matg.block(0x178, 1, element);
+    set.globals = set
+        .add_tag(FourCC(*b"matg"), "globals", TagPayload::Built(matg))
+        .unwrap();
+    set.build().unwrap().0
+}
+
 fn card(map: &str, w: u32, h: u32) -> Card {
     Card {
         map: map.into(),
@@ -186,6 +231,67 @@ fn cards_go_into_mainmenu_as_new_bitmaps_and_retail_s_stay() {
         let rgba = framed(&cover(want.width, want.height, &want.rgba, 8, 6), &framed_template());
         assert_eq!(px, rgba_bitmap::argb8888_linear(8, 6, &rgba).unwrap());
     }
+}
+
+/// The map list grows with the cards in one build: retail's slots keep
+/// every byte, each new slot is a free one with a picture of its own.
+#[test]
+fn the_map_list_grows_with_a_picture_a_slot_and_retail_s_slots_stay() {
+    use std::collections::BTreeSet;
+    const RETAIL: usize = 6;
+    let original = mainmenu_listed(RETAIL);
+    assert_eq!(map_list::slot_count(&original), Some(RETAIL));
+    let before = map_list::read_slots(&original).unwrap();
+    assert_eq!(before.len(), RETAIL);
+    let tags = Map::from_reader(Cursor::new(original.clone())).unwrap().tags().len();
+
+    let added = rewrite_mainmenu(&original, &[card("a10", 3, 2)], 40).unwrap();
+    assert_eq!(added.slots, 40);
+    assert_eq!(added.table.len(), 1, "the card goes in the same build");
+    assert_eq!(map_list::slot_count(&added.map), Some(40));
+    let mut m = Map::from_reader(Cursor::new(added.map.clone())).unwrap();
+    m.validate_checksum().unwrap();
+    assert_eq!(m.tags().len(), tags + 1 + (40 - RETAIL), "a card and a picture a new slot");
+    let now = map_list::read_slots(&added.map).unwrap();
+    assert_eq!(now.len(), 40);
+    assert_eq!(now[..RETAIL], before[..], "retail's slots keep their bytes");
+
+    // The first free slot is the one the new slots copy.
+    let free = &before[2];
+    assert_eq!(free[..4], [0xff; 4]);
+    let mut pictures = BTreeSet::new();
+    for (i, slot) in now.iter().enumerate().skip(RETAIL) {
+        assert_eq!(slot[..4], [0xff; 4], "slot {i} is free");
+        let datum = u32::from_le_bytes(slot[8..12].try_into().unwrap());
+        assert!(pictures.insert(datum), "slot {i} shares its picture");
+        let t = m.tag(TagId(datum)).unwrap();
+        assert_eq!(t.group, FourCC(*b"bitm"));
+        assert_eq!(
+            t.name.as_deref(),
+            Some(format!("{}{i:03}", map_list::PICTURE).as_str())
+        );
+        // Everything but the picture is a free slot of retail's.
+        let mut want = free.clone();
+        want[8..12].copy_from_slice(&slot[8..12]);
+        assert_eq!(*slot, want, "slot {i}");
+    }
+    assert!(
+        before
+            .iter()
+            .all(|b| !pictures.contains(&u32::from_le_bytes(b[8..12].try_into().unwrap()))),
+        "no new slot takes a retail picture"
+    );
+
+    // With no card the list still grows; a list that long already, or no
+    // length asked, stays as it is; a map with no list is refused.
+    let alone = rewrite_mainmenu(&original, &[], 10).unwrap();
+    assert!(alone.table.is_empty());
+    assert_eq!(map_list::slot_count(&alone.map), Some(10));
+    for asked in [0, RETAIL, RETAIL - 1] {
+        let same = rewrite_mainmenu(&original, &[], asked).unwrap();
+        assert_eq!(map_list::read_slots(&same.map).unwrap(), before, "{asked}");
+    }
+    assert!(rewrite_mainmenu(&mainmenu(), &[], 10).is_err());
 }
 
 /// Retail's frame is in the picture's pixels: a card takes the template's
@@ -428,4 +534,36 @@ fn the_disc_s_mainmenu_takes_ten_cards() {
             c.map
         );
     }
+}
+
+/// The disc's mainmenu, its 50 slots grown to 128 with no card: the block
+/// has 128, retail's 50 keep every byte, and each new slot is free with a
+/// picture of its own.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn the_disc_s_mainmenu_grows_its_map_list_to_128_slots() {
+    let path = std::env::var("H2_DISC").expect("set H2_DISC");
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
+    let e = iso
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.path.rsplit(['/', '\\']).next() == Some("mainmenu.map"))
+        .unwrap();
+    let original = iso.read(&e).unwrap();
+    let before = map_list::read_slots(&original).unwrap();
+    assert_eq!(before.len(), content::map_list::RETAIL_SLOTS);
+    let added = rewrite_mainmenu(&original, &[], 128).unwrap();
+    assert_eq!(added.slots, 128);
+    let mut m = Map::from_reader(Cursor::new(added.map.clone())).unwrap();
+    m.validate_checksum().unwrap();
+    let now = map_list::read_slots(&added.map).unwrap();
+    assert_eq!(now.len(), 128);
+    assert_eq!(now[..50], before[..], "retail's 50 are unchanged");
+    let pictures: std::collections::BTreeSet<u32> = now
+        .iter()
+        .map(|s| u32::from_le_bytes(s[8..12].try_into().unwrap()))
+        .collect();
+    assert_eq!(pictures.len(), 128, "every slot has its own picture");
+    assert!(now[50..].iter().all(|s| s[..4] == [0xff; 4]));
 }

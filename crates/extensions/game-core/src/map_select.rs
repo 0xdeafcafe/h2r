@@ -72,9 +72,11 @@ pub const MAPS: &str = "map-list";
 pub const CATEGORIES_FEATURE: &str = "map-categories-screen";
 pub const MAPS_FEATURE: &str = "map-list-screen";
 
-/// The multiplayer list's slots in `mainmenu.map`: 12 retail and 38 free on
-/// the user's disc (map-pack.md 8.1). 1.0 lists no more.
-pub const MAX_MAPS: usize = 50;
+/// The multiplayer list's most slots in `mainmenu.map`: 12 retail and 38
+/// free on the user's disc (map-pack.md 8.1), grown for every offer up to
+/// the ceiling (`content::map_list::MAX_SLOTS`, docs/extensions/game/map-select.md,
+/// "The slot list").
+pub const MAX_MAPS: usize = content::map_list::MAX_SLOTS;
 
 /// Our strings: the title, the categories' labels (the maps' screen's
 /// title too), the two legends, then one a map.
@@ -911,7 +913,9 @@ pub fn unshown(cat: &Catalogue, items: &[(u32, u8)], slots: &[u32]) -> Vec<(Stri
 /// The level-array shape a list is built from: 8-byte elements, the
 /// lock byte at `+2`, the map id at `+4`.
 const ELEMENT: i32 = 8;
-const CAPACITY: i32 = 64;
+/// Every map and the rows a list adds to them (the Mods list's original
+/// row, a category's first map).
+const CAPACITY: i32 = MAX_MAPS as i32 + 16;
 
 /// Writes a data array at `at` (named by the string at `name`) holding
 /// `items`, as `0x19c7e0` fills the retail one.
@@ -1115,8 +1119,8 @@ fn utf16z(text: &str) -> Vec<u8> {
 
 /// Our memory: the list array, its name, the labels, then the panes.
 const ARRAY_AT: u32 = 0;
-const NAME_AT: u32 = 0x400;
-const LABELS_AT: u32 = 0x1000;
+const NAME_AT: u32 = 0x1400;
+const LABELS_AT: u32 = 0x2000;
 /// The first label of a map's page, after the categories' and the maps'.
 const PAGE_LABELS: u32 = Category::ALL.len() as u32 + MAX_MAPS as u32;
 const PANES_AT: u32 = LABELS_AT + (PAGE_LABELS + 1 + crate::map_modes::PAGE_VARIANTS as u32) * LABEL_LEN;

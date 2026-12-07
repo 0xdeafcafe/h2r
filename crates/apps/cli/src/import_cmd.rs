@@ -315,6 +315,10 @@ impl Installer for Picker {
         lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
         if failed.is_empty() { Ok(lines) } else { Err(failed.join("; ")) }
     }
+
+    fn log_dir(&self) -> Option<PathBuf> {
+        Some(self.real.data.join("logs"))
+    }
 }
 
 /// Whether the import at the start of `h2 play`, `run` and `serve` runs:
@@ -357,11 +361,14 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) {
         halo3_iso: halo3_disc(&scan),
         notes: Vec::new(),
     };
-    let r = catch_unwind(AssertUnwindSafe(|| run_stale(&parts, &mut real, &mut |s| eprintln!("import: {s}"))));
+    // The screen's log rows (a `; ` list grouped, the prefix split off),
+    // one per line.
+    let say = |s: &str| cmd_import::log::plain(s, None).iter().for_each(|l| eprintln!("import: {l}"));
+    let r = catch_unwind(AssertUnwindSafe(|| run_stale(&parts, &mut real, &mut |s| say(&s))));
     match r {
         Ok(rep) => {
-            rep.lines.iter().for_each(|l| eprintln!("import: {l}"));
-            real.notes.iter().for_each(|l| eprintln!("import: {l}"));
+            rep.lines.iter().for_each(|l| say(l.as_str()));
+            real.notes.iter().for_each(|l| say(l.as_str()));
             if real.disc.is_file() {
                 finish_and_say(&real.disc, data);
             }

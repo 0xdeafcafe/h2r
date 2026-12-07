@@ -136,7 +136,9 @@ fn readback_for(
     // pass makes on the GPU; `vr.capture` asks the same frame in RGBA, so
     // a frame it asked of stays RGBA (and the encoder converts it).
     let want = if ask.is_none() && !face && crate::head_eyes::wants_nv12() {
-        native_render::EyeFormat::Nv12
+        // Ten bits (P010, for the Main10 session) when the tuning and the
+        // encoder allow ([`crate::head_eyes::wants_ten_bit`]).
+        if crate::head_eyes::wants_ten_bit() { native_render::EyeFormat::P010 } else { native_render::EyeFormat::Nv12 }
     } else {
         native_render::EyeFormat::Rgba
     };
@@ -144,7 +146,7 @@ fn readback_for(
     // a pool buffer of the in-process encoder when one is live
     // ([`crate::head_eyes::landing`]); the answer then finds the picture
     // in the slot.
-    let landing = if want == native_render::EyeFormat::Nv12 { crate::head_eyes::landing() } else { None };
+    let landing = if want != native_render::EyeFormat::Rgba { crate::head_eyes::landing(want == native_render::EyeFormat::P010) } else { None };
     let (sink, slot) = landing.unzip();
     let eye_answer = move |result: native_render::ReadbackResult, format: native_render::EyeFormat| {
         if let Some(ask) = ask {
@@ -154,7 +156,7 @@ fn readback_for(
         if crate::vr_wide::face_read(&result, format == native_render::EyeFormat::Rgba) {
             return;
         }
-        crate::head_eyes::frame_in(result, format == native_render::EyeFormat::Nv12, slot);
+        crate::head_eyes::frame_in_depth(result, format.planar_depth(), slot);
     };
     // The eye stream is its own asker: with a headset pose it is answered
     // with the two eye targets side by side at their own size, and its
