@@ -69,6 +69,9 @@ pub enum Op {
         pair: u32,
         bytes: Vec<u8>,
     },
+    /// Make the campaign encounters these ([`crate::encounters`]). In a
+    /// merge run (one drag) the newest replaces the last.
+    Encounters(Box<crate::encounters::Encounters>),
 }
 
 /// A user action: one or more operations, undone as one step.
@@ -146,7 +149,7 @@ impl Command {
     fn only_sets(&self) -> bool {
         self.ops
             .iter()
-            .all(|o| matches!(o, Op::Set(_) | Op::VolumeSet { .. } | Op::Area { .. }))
+            .all(|o| matches!(o, Op::Set(_) | Op::VolumeSet { .. } | Op::Area { .. } | Op::Encounters(_)))
     }
 }
 
@@ -186,6 +189,8 @@ enum Undo {
         pair: u32,
         bytes: Option<Vec<u8>>,
     },
+    /// The encounters before.
+    Encounters(Box<crate::encounters::Encounters>),
 }
 
 #[derive(Clone, Debug)]
@@ -304,6 +309,7 @@ fn same_op(a: &Op, b: &Op) -> bool {
             },
         ) => kind == k && index == i,
         (Op::Area { index, .. }, Op::Area { index: i, .. }) => index == i,
+        (Op::Encounters(_), Op::Encounters(_)) => true,
         _ => false,
     }
 }
@@ -318,6 +324,7 @@ fn same_undo(a: &Undo, b: &Undo) -> bool {
             },
         ) => kind == k && index == i,
         (Undo::Area { index, .. }, Undo::Area { index: i, .. }) => index == i,
+        (Undo::Encounters(_), Undo::Encounters(_)) => true,
         _ => false,
     }
 }
@@ -375,6 +382,9 @@ fn apply_all(
                     pair: *pair,
                     bytes: old,
                 }),
+            Op::Encounters(next) => scenario
+                .set_encounters((**next).clone())
+                .map(|old| Undo::Encounters(Box::new(old))),
             Op::BspLink(link) => scenario.add_bsp_link(*link).map(|entry| Undo::VolumeAdded {
                 kind: VolumeKind::BspSwitch,
                 entry,
@@ -422,6 +432,9 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
                 scenario.write_label(*index, *label)?;
             }
             Undo::Data { pair, bytes } => scenario.write_data(*pair, bytes.clone()),
+            Undo::Encounters(old) => {
+                scenario.set_encounters((**old).clone())?;
+            }
         }
     }
     Ok(())

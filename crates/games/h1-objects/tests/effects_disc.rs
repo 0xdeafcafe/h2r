@@ -211,8 +211,12 @@ fn every_effect_rebuilds_from_its_definition() {
                 );
                 let locs = block(&r, "locations");
                 assert_eq!(locs.len(), e.locations.len(), "{name}");
+                let place = h1_objects::rebuild::effect_place(&e.locations);
                 for (x, l) in locs.iter().zip(&e.locations) {
-                    assert_eq!(&text(x, "marker"), l, "{name}");
+                    let want = h1_objects::rebuild::effect_location(l, place);
+                    assert_eq!(text(x, "marker"), want, "{name}");
+                    // Halo 2 plays no part at an empty location.
+                    assert!(!want.is_empty(), "{name}");
                 }
                 let events = block(&r, "events");
                 assert_eq!(events.len(), e.events.len(), "{name}");

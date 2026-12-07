@@ -533,7 +533,7 @@ enum PlaceBy {
 
 /// The tag of `doc` an asset id (`tag:<group>:<path>`) or a `group:name`
 /// names.
-fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry, String> {
+pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry, String> {
     let not_a_tag = || format!("{asset:?} is not a tag (tag:<group>:<path>)");
     let rest = asset.strip_prefix("tag:").unwrap_or(asset);
     let (group, path) = rest.split_once(':').ok_or_else(not_a_tag)?;
@@ -1167,18 +1167,27 @@ impl App {
 
     // --- Drops ---
 
+    /// The first placeable block whose palette lists tag `id`, and the
+    /// entry: what a drop on the viewport, `place.scatter {item: {tag}}`
+    /// and `tag.search`'s `palette` place by.
+    pub(crate) fn palette_slot(&self, id: TagId) -> Option<(BlockKind, usize)> {
+        let s = self.session.scenario()?;
+        s.blocks.iter().find_map(|b| {
+            if b.def.role(Role::PaletteIndex).is_none() || b.def.role(Role::Position).is_none() {
+                return None;
+            }
+            b.palette.iter().position(|r| r.id == id).map(|i| (b.def.kind, i))
+        })
+    }
+
     /// The block and slot a tag is placed by: a palette that lists it,
     /// else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
         let s = self.session.scenario().ok_or("no map is open")?;
-        for b in &s.blocks {
-            if b.def.role(Role::PaletteIndex).is_some()
-                && b.def.role(Role::Position).is_some()
-                && let Some(i) = b.palette.iter().position(|r| r.id == t.id)
-                && let Ok(i) = i16::try_from(i)
-            {
-                return Ok((b.def.kind, PlaceBy::Palette(i)));
-            }
+        if let Some((kind, i)) = self.palette_slot(t.id)
+            && let Ok(i) = i16::try_from(i)
+        {
+            return Ok((kind, PlaceBy::Palette(i)));
         }
         if scenario_edit::layout::ITEM_GROUPS.contains(&t.group.0) {
             for b in &s.blocks {

@@ -85,6 +85,66 @@ impl Kind {
             _ => Status::Supported,
         }
     }
+
+    /// Every kind.
+    pub const ALL: [Kind; 8] = [
+        Kind::Halo2Xbox,
+        Kind::MapPack,
+        Kind::Halo2XboxDlc,
+        Kind::Halo2Pc,
+        Kind::Halo1Xbox,
+        Kind::Halo1Pc,
+        Kind::Halo1Ce,
+        Kind::Halo3Xbox,
+    ];
+
+    /// A stable short name: the agent API's (Studio's `content.sources`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Kind::Halo2Xbox => "halo2",
+            Kind::MapPack => "mappack",
+            Kind::Halo2XboxDlc => "dlc",
+            Kind::Halo2Pc => "halo2-vista",
+            Kind::Halo1Xbox => "halo1-xbox",
+            Kind::Halo1Pc => "halo1-pc",
+            Kind::Halo1Ce => "ce",
+            Kind::Halo3Xbox => "halo3",
+        }
+    }
+
+    /// The kind [`Kind::slug`] names.
+    pub fn from_slug(slug: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.slug().eq_ignore_ascii_case(slug))
+    }
+
+    /// The game it belongs to.
+    pub fn game(self) -> Game {
+        match self {
+            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Pc => Game::Halo2,
+            Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Game::Halo1,
+            Kind::Halo3Xbox => Game::Halo3,
+        }
+    }
+}
+
+/// The game a source belongs to, in the order a list shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Game {
+    Halo2,
+    Halo1,
+    Halo3,
+}
+
+impl Game {
+    pub const ALL: [Game; 3] = [Game::Halo2, Game::Halo1, Game::Halo3];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Game::Halo2 => "Halo 2",
+            Game::Halo1 => "Halo 1",
+            Game::Halo3 => "Halo 3",
+        }
+    }
 }
 
 /// One thing the folder holds.

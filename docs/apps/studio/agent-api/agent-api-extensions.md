@@ -108,6 +108,11 @@ the window and the API stay one path.
   answers `{removed, recordings}` and is `REFUSED` while a script plays
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
+- **Encounters.** `api/encounters.rs` registers `Encounters` for
+  `encounters.list`, `select` and `edit`, over `app/encounters.rs`
+  ([encounters.md](../encounters.md), "Interfaces"). Every edit is
+  `Action::Encounter` through the same commands as the panel, the
+  viewport's clicks and its gizmo, and one undo step of the map.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`

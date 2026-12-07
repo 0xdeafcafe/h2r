@@ -316,6 +316,28 @@ pub fn write_patched<R: Read + Seek>(
         pair.extend_from_slice(&at.to_le_bytes());
         editor.patch_metadata(g.root, &pair)?;
     }
+    // A top block written whole with its nested blocks (the encounter
+    // editor's squads or zones): laid out where it will land, its nested
+    // pairs rebased to there, then the root pair pointed at it.
+    for g in &changes.tree_grown {
+        let address = editor.next_metadata_address(16)?;
+        let mut bytes = g.bytes.clone();
+        for &o in &g.rebase {
+            let at = o as usize;
+            let w = bytes
+                .get_mut(at..at + 4)
+                .ok_or(Error::Save("a grown block's nested pointer is past its bytes"))?;
+            let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+            w.copy_from_slice(&v.wrapping_add(address).to_le_bytes());
+        }
+        let at = editor.append_metadata(&bytes, 16)?;
+        if at != address {
+            return Err(Error::Save("a grown block did not land where it was laid out"));
+        }
+        let mut pair = g.count.to_le_bytes().to_vec();
+        pair.extend_from_slice(&at.to_le_bytes());
+        editor.patch_metadata(g.root, &pair)?;
+    }
     // The Modeling tool's grown blocks (a level's collision with a solid
     // added): the copy in the ordinary metadata, the pair wherever its tag
     // is, a structure BSP's region included.

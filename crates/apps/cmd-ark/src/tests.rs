@@ -210,6 +210,16 @@ fn fingerprint_is_stable_and_changes_with_the_folder() {
 }
 
 #[test]
+fn every_kind_has_a_slug_that_names_it_and_a_game() {
+    for k in Kind::ALL {
+        assert_eq!(Kind::from_slug(k.slug()), Some(k), "{k:?}");
+    }
+    assert_eq!(Kind::MapPack.game(), Game::Halo2);
+    assert_eq!(Kind::Halo1Ce.game(), Game::Halo1);
+    assert_eq!(Kind::from_slug("nope"), None);
+}
+
+#[test]
 fn missing_folder_is_an_empty_scan() {
     let s = scan(Path::new("/nonexistent/h2-ark-test"));
     assert!(s.sources.is_empty() && s.unknown.is_empty());

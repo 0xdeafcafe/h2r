@@ -396,7 +396,10 @@ fn every_host_builtin_compiles_to_its_appended_index() {
     let out = ok(
         &s,
         &catalog,
-        "(script startup sun (begin (sun_set 90.0 30.0) (sun_sweep 0.0 180.0 12.5) (sun_strength 0.25) (sun_reset)))",
+        "(script startup sun (begin (sun_set 90.0 30.0) (sun_sweep 0.0 180.0 12.5) (sun_strength 0.25) (sun_reset) \
+         (time_of_day_set 6.0) (time_of_day_speed 0.5) (time_of_day_fade 18.0 20.0) \
+         (cloud_cover_set 0.5) (cloud_cover_fade 0.9 10.0)))\n\
+         (script static real hour (time_of_day_get))",
     );
     catalog.observe(&out.scenario).unwrap();
     let base = crate::RETAIL_BUILTINS as u16;
@@ -408,5 +411,5 @@ fn every_host_builtin_compiles_to_its_appended_index() {
         .map(|n| n.opcode())
         .collect();
     opcodes.sort_unstable();
-    assert_eq!(opcodes, [base, base + 1, base + 2, base + 3]);
+    assert_eq!(opcodes, (base..base + 10).collect::<Vec<_>>());
 }

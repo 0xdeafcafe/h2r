@@ -470,13 +470,13 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | API | Methods |
 |---|---|
-| Have | `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
-| Add to Studio | `effect.read`, `effect.fire {loop?, at?, surface?}`, `effect.stats`, `decal.test` |
+| Have | `fx.read` (the Effect, Particle and Decal tabs: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
+| Add to Studio | `effect.fire {loop?, at?, surface?}`, `effect.stats`, `decal.test` |
 | Add to the game | `effect.play`, `effect.stop`, `decal.place`, `decal.clear` |
 
 | Slice | What | Proof |
 |---|---|---|
-| F1 | The tree and grouped fields are the bench for every group of the table (live-editors LE7) | an invented `effe`: `effect.read` lists its events, parts and systems; a grouped field equals the same `tag.set` |
+| F1 | The tree and grouped fields are the bench for every group of the table (live-editors LE7) | an invented `effe`: `fx.read` lists its events, parts and systems; a grouped field equals the same `tag.set` |
 | F2 | `effect.play` in the game, the loop, the stage's picture and camera | fake game: a `NextUse` write fires once. On a game: `render.particles` counts births after Fire |
 | F3 | The curve and gradient strip (rich-editors F1, C1 to C3) | a dragged stop equals `function.set`; `function.sample` matches the strip |
 | F4 | Decals: surfaces by material, the chain, the `foot` links | `decal.place` on two materials, a capture each |

@@ -508,6 +508,11 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 
 #### Sun
 
+The map's time of day is set first on the level viewport's time-of-day bar
+and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
+"Time of day"); a paired game follows each frame. The Sun strip below is
+the game's live sun for a look that is not saved with the map.
+
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
 (`ui::play::sun_strip`); the level's **Light** lens draws the same strip
 beside the lightmap, bounce and cloud dials ([light-lens.md](light-lens.md)).

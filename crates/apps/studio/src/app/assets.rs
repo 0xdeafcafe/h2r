@@ -326,11 +326,11 @@ pub fn read_set(data_root: &Path) -> GameSet {
 }
 
 /// One tag of the tree: the maps holding each version of it.
-pub(super) type Versions = BTreeMap<Option<String>, BTreeSet<String>>;
+pub(crate) type Versions = BTreeMap<Option<String>, BTreeSet<String>>;
 
 /// Every tag of the tree by key, with the maps of each version. A tag all
 /// the maps that hold it hold alike has one version, `None`.
-pub(super) fn tree(root: &Path) -> Result<BTreeMap<TagKey, Versions>, String> {
+pub(crate) fn tree(root: &Path) -> Result<BTreeMap<TagKey, Versions>, String> {
     let repo = TagRepo::open(root).map_err(|e| {
         format!(
             "no tags tree at {}: {e} (workspace.extract builds it)",

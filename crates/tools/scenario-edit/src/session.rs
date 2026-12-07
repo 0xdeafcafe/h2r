@@ -944,6 +944,49 @@ impl Session {
         Ok(())
     }
 
+    /// The open scenario's campaign encounters ([`crate::encounters`]).
+    pub fn encounters(&self) -> Option<&crate::encounters::EncounterState> {
+        self.doc.as_ref().map(|d| d.scenario.encounters())
+    }
+
+    /// Edit the encounters as one undo step (or merged into the last with
+    /// the same `merge` key: one drag). `edit` changes a copy; an edit
+    /// that changes nothing is no step. Refused while the blocks do not
+    /// read, when it would take off what the map's scripts and orders
+    /// name ([`crate::encounters::EncounterState::check`]), and when it
+    /// needs room the source blocks lack while growth is off.
+    pub fn edit_encounters<T>(
+        &mut self,
+        label: &str,
+        merge: Option<u64>,
+        edit: impl FnOnce(&mut crate::encounters::Encounters, crate::encounters::Limits) -> Result<T>,
+    ) -> Result<T> {
+        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
+        let state = doc.scenario.encounters();
+        if let Some(why) = &state.error {
+            return Err(Error::Declined(format!("the encounters do not read: {why}")));
+        }
+        let limits = crate::encounters::Limits {
+            characters: state.characters.len(),
+            weapons: doc.scenario.block(BlockKind::Weapons).palette.len(),
+        };
+        let mut next = state.now.clone();
+        let out = edit(&mut next, limits)?;
+        if next == state.now {
+            return Ok(out);
+        }
+        state.check(&next)?;
+        if !self.allow_growth && state.grows(&next) && !state.grows(&state.now) {
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
+        self.apply(Command {
+            label: label.to_owned(),
+            ops: vec![crate::edit::Op::Encounters(Box::new(next))],
+            merge,
+        })?;
+        Ok(out)
+    }
+
     /// Replace the tag editor's grown blocks (see
     /// [`Scenario::set_tag_grown`]); refused while growth is off.
     pub fn set_tag_grown(&mut self, grown: Vec<crate::TagGrown>) -> Result<()> {

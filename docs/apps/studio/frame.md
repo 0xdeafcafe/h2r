@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps opens a sourced map or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
+Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for

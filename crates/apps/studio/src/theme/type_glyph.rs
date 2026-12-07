@@ -51,6 +51,7 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
     use crate::app::level_tab::LevelTab::*;
     let group = match tab {
         Scenario => *b"scnr",
+        Encounters => *b"char",
         Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
         Animations => *b"jmad",
         Hud => *b"nhdt",

@@ -183,13 +183,13 @@ group scnr 0x3e0 align 4
     0x2 i16 source_bsp -- cmd-live/src/live_geometry.rs; h1-campaign/src/scenario.rs
     0x4 i16 destination_bsp -- cmd-live/src/live_geometry.rs; h1-campaign/src/scenario.rs
     0x6 unknown 0x8
-  0x138 block block_138 0x10 align 4
+  0x138 block decals 0x10 align 4 -- D the placed decals, named from the element (decal_type, yaw, pitch, position); decal_type indexes decal_palette (studio app/fx.rs)
     0x0 i16 decal_type
     0x2 i8 yaw_127_127
     0x3 i8 pitch_127_127
     0x4 f32[3] position
-  0x140 block block_140 0x8 align 4
-    0x0 tagref tagref_0
+  0x140 block decal_palette 0x8 align 4 -- D the decal tags decals[].decal_type indexes; the group of its reference is not checked on the disc
+    0x0 tagref decal -- D
   0x148 unknown 0x8
   0x150 block block_150 0x8 align 4
     0x0 tagref tagref_0

@@ -340,6 +340,8 @@ Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose sha
 
 Every field of the layer is a `render.param` parameter on a running game, `clouds.<field>` (`sky_clouds::FIELDS`: `clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`, `clouds.edge`, `clouds.cirrus`, `clouds.full_res` as 0 or 1). Its default is NaN, the map's item's value. A set value goes over the loaded layer (`sky_clouds::set_override`) at the next frame and holds across map loads until it is reset (`value: null`); a value the layer would not pass `SkyClouds::check` with is logged and left out. `render.clouds` lists the overrides in force and dumps the layer in force as YAML, to paste into the item once tuned.
 
+A map's script sets or fades the cover with the host builtins `cloud_cover_set` and `cloud_cover_fade` (`native_render::cloud_cover`: the same `clouds.coverage` override, glided on game ticks; [haloscript.md](../../../formats/hs/haloscript.md#host-builtins)).
+
 ```sh
 h2 agent render.param '{"name":"clouds.coverage","value":0.7}'
 h2 agent render.clouds          # in_force, overrides, yaml, sky (cube numbers, sun)

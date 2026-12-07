@@ -14,6 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod environment;
 pub mod world;
 
 /// The first and only `sky-light` format.
