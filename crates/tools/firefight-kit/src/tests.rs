@@ -218,13 +218,13 @@ fn without_refs(mut row: tags::defs::Record) -> tags::defs::Record {
 }
 
 /// The Elite's rows of `bytes`, a map, read through the tag source it
-/// serves (`tags::repo::MapSource`), as the tree gives them
+/// serves (`tag_repo_build::MapSource`), as the tree gives them
 /// ([`ai::character::EliteRows::at`]).
 fn rows_in(bytes: &[u8], path: &str) -> Result<ai::character::EliteRows, String> {
     let map = Map::from_reader(Cursor::new(bytes)).unwrap();
-    let mut shared = tags::repo::SharedFiles::default();
+    let mut shared = tag_repo_build::SharedFiles::default();
     shared.unread_ok = true;
-    let mut source = tags::repo::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
+    let mut source = tag_repo_build::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
     ai::character::EliteRows::at(&mut source, path, "the fixture")
 }
 

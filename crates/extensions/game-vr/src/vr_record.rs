@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 use agent_proto::code;
 use agent_proto_vr::{VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus, method};
 use agent_proto::RpcError;
-use input::backend::headset::PadSample;
-use input::hands::{Hand, Pose};
+use input_hands::headset::PadSample;
+use input_hands::hands::{Hand, Pose};
 
 use crate::head_pose_server::{EyePose, ImmersivePose, Origin, XrPose};
 

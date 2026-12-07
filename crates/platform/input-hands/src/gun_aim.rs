@@ -20,8 +20,8 @@ use crate::hand_aim::rotate;
 
 type V = [f32; 3];
 
-fn tune() -> frame_types::vr_tuning::HandAim {
-    frame_types::vr_tuning::get().hand_aim
+fn tune() -> vr_tuning::HandAim {
+    vr_tuning::get().hand_aim
 }
 
 /// The held gun's barrel, from its grip data.
@@ -100,7 +100,7 @@ impl Gun {
         let (head_q, head_p) = head?;
         let yaw = crate::hand_aim::head_heading(head_q)?;
         let metres = frame_types::world_scale::unit_m();
-        let [forward, out, up] = frame_types::vr_tuning::get().arm_ik.shoulder_in_head.map(|v| v * metres);
+        let [forward, out, up] = vr_tuning::get().arm_ik.shoulder_in_head.map(|v| v * metres);
         let (s, c) = yaw.sin_cos();
         let shoulder = add(head_p, [out * c - forward * s, up, -out * s - forward * c]);
         Some((shoulder, stock))

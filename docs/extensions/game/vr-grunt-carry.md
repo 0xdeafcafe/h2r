@@ -1,7 +1,7 @@
 # VR Grunt carry
 
 Status: Partly built. The machine, the authority wiring and the guest writes are in; the Grunt's harness anchor, the carry pose and every guest write still need the live checks below.
-Code: `crates/engine/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game-vr/src/grunt_carry_glue.rs` (`GruntCarryGlue`), the release fit in `crates/platform/input/src/hand_command.rs`. Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`, `input` `hand_command::tests`, `frame-types` `vr_tuning::tests`, `input` `backend::headset::tests`.
+Code: `crates/engine/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game-vr/src/grunt_carry_glue.rs` (`GruntCarryGlue`), the release fit in `crates/platform/input-hands/src/hand_command.rs`. Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`, `input` `hand_command::tests`, `frame-types` `vr_tuning::tests`, `input` `backend::headset::tests`.
 Switch: feature `grunt-carry` (on), listed in [switches.md](../../runtime/switches.md).
 
 In campaign and co-op the free right hand catches a living hostile Grunt by
@@ -45,7 +45,7 @@ and the corpse path owns the body.
 
 ```text
 hand poses (rig frame, 1 cm, packed quaternion)   last HISTORY (5) accepted ticks
-  └─ input::hand_command  velocity()  weighted least-squares slope   m/s, capped 12
+  └─ input_hands::hand_command  velocity()  weighted least-squares slope   m/s, capped 12
                           spin()      weighted mean of per-tick q1*conj(q0)   rad/s, capped 40
   └─ grunt_carry_glue::tick_once   to_world(rig), then Carries::release_with(hand, spin, carrier, Throw, hostiles)
        └─ carry::throw_with   gain, cap, assist, / METRES_PER_UNIT, + carrier
@@ -63,7 +63,7 @@ hand poses (rig frame, 1 cm, packed quaternion)   last HISTORY (5) accepted tick
 | Pulse | the right hand's motor is raised by `pulse_grab` (0.4) at an accepted grab and `pulse_release` (0.9) at a release, for `pulse_ticks` (3), through `Headset::pulse_right`, merged into the `x-h2-rumble` answer (`vr.hands` `rumble`). The clock times it, not the sim: it reaches no sim state |
 | Drop | under `DROP_UNDER` (0.6 m/s), or gentle (tracking lost past `FREEZE_TICKS`, the carrier dead or off foot): from the last clear pose at rest |
 
-The numbers are `grunt_throw` in the VR tuning item (`frame_types::vr_tuning::GruntThrow`,
+The numbers are `grunt_throw` in the VR tuning item (`vr_tuning::GruntThrow`,
 `content/vr/tuning.vr.yaml`; `grunt_carry_glue::throw_of` makes the machine's `Throw`).
 `vr.tuning.set` changes them in a solo game. Unlike the rest of that item they decide
 where a body goes in the sim, so a match shares one package. The glue reads hostiles

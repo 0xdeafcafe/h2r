@@ -8,7 +8,7 @@
 //!   wide it is, its zoom and the distances it engages and releases at are
 //!   one item per weapon, `content/vr/sights/*.sight.yaml`, next to the
 //!   grips ([`SightSpec`], [`spec_for`]). What every weapon shares is
-//!   `sight` of `frame_types::vr_tuning`.
+//!   `sight` of `vr_tuning`.
 //! - **Engagement.** [`engagement`] is 0 to 1 for one eye: 1 within the
 //!   engage distance and the full-alignment angle, 0 past the release
 //!   distance or the shut angle or with the eye in front of the eyepiece,
@@ -29,7 +29,7 @@
 use std::sync::OnceLock;
 
 use frame_scene::{NodeMatrix, RenderCamera};
-use frame_types::vr_tuning::Sight as Tuning;
+use vr_tuning::Sight as Tuning;
 use serde::{Deserialize, Serialize};
 
 use crate::immersive::Scope;
@@ -227,7 +227,7 @@ pub fn sights(eyes: &[RenderCamera; 2], root: &NodeMatrix, spec: &SightSpec, t: 
 /// in the right hand has a sight that engages that eye. Nothing changes with
 /// no hand, no sight item for the weapon, a cinematic, or the sight off.
 pub fn over(mut scopes: [Option<Scope>; 2], eyes: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
-    let t = frame_types::vr_tuning::get().sight;
+    let t = vr_tuning::get().sight;
     if !t.enabled || crate::immersive::drawn_cinematic() {
         return scopes;
     }

@@ -3,6 +3,8 @@
 //!
 //! - [`lightmap_bundle`]: the `.h2lm` file of our own lighting bake
 //!   (docs/engine/native-render/lighting/gpu-lightmaps.md, "The layout").
+//! - [`lightmap_recipe`]: a `lightmap` item's recipe, resolved over the
+//!   package stack, and the state hash a bundle is named by ("Install").
 //! - [`texture_pack`]: the `.h2tp` texture pack of a BSP's Halo 3 materials
 //!   (docs/games/h3/materials.md).
 //! - [`water_pack`]: a BSP's water maps.
@@ -10,6 +12,7 @@
 //!
 //! Nothing here holds game data: the tests use synthetic levels.
 pub mod lightmap_bundle;
+pub mod lightmap_recipe;
 pub mod live_bounce;
 pub mod relight;
 pub mod texture_pack;

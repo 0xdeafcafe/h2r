@@ -18,10 +18,10 @@
 /// The longest step integrated at once, seconds.
 const MAX_DT: f32 = 0.25;
 
-/// The soft snap in force (`frame_types::vr_tuning`; the defaults are the
+/// The soft snap in force (`vr_tuning`; the defaults are the
 /// values this file held as constants).
-fn tune() -> frame_types::vr_tuning::Snap {
-    frame_types::vr_tuning::get().snap
+fn tune() -> vr_tuning::Snap {
+    vr_tuning::get().snap
 }
 
 /// The smoothstep weight at `angle` radians off the target in a cone

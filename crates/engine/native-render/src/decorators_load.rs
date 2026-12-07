@@ -284,7 +284,7 @@ fn compile_with_inputs(
     )?;
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
     let mut pixel = t.pixel;
-    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel);
+    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel.depth);
     Ok(DecoratorProgram {
         wgsl: t.wgsl,
         stages: pass.textures,

@@ -386,7 +386,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         map_checksum: 7,
         structure_checksum: 9,
         bsp: 0,
-        recipe: &content::lightmap_recipe::Recipe::default(),
+        recipe: &level_packs::lightmap_recipe::Recipe::default(),
         state_hash: content_hash::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
@@ -478,7 +478,7 @@ fn a_closed_room_lit_only_by_a_placed_light_bakes_its_direct_light() {
         },
         colour: strength,
     };
-    let recipe = content::lightmap_recipe::Recipe::default();
+    let recipe = level_packs::lightmap_recipe::Recipe::default();
     let bake = |lights: &[crate::bsp::LightBake]| {
         let input = BspInput {
             map: "invented",

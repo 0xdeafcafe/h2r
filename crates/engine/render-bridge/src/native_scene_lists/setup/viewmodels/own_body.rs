@@ -165,7 +165,7 @@ pub(super) fn prepare(
 ) -> Result<Option<Drawn>> {
     DRAWN.store(NONE, Ordering::Relaxed);
     let mut report = Report::default();
-    let t = frame_types::vr_tuning::get().own_body;
+    let t = vr_tuning::get().own_body;
     let drawn = pose_body(m, scratch, tags, owner, unit_body, roots, set, placement, &t, &mut report);
     if let Err(why) = &drawn {
         report.outcome = "error";
@@ -190,7 +190,7 @@ fn pose_body(
     roots: &[ModelRoot],
     set: Option<&NativeSet>,
     placement: Option<&hand_pose::Placement>,
-    t: &frame_types::vr_tuning::OwnBody,
+    t: &vr_tuning::OwnBody,
     report: &mut Report,
 ) -> Result<Option<Drawn>> {
     report.outcome = "off";
@@ -280,7 +280,7 @@ fn pose_body(
     report.torso_down = Some(t.torso_down);
     report.chest_cut = Some(t.chest_cut);
     report.draw_arms_tp = Some(t.draw_arms_tp);
-    report.upper_arm = Some(frame_types::vr_tuning::get().arm_ik.upper_arm);
+    report.upper_arm = Some(vr_tuning::get().arm_ik.upper_arm);
     report.moved = Some(posed.moved);
     // The near clip: the triangles that reach within `near_eye` of the
     // eye are not drawn; the body stays where the pivot hangs it.
@@ -418,8 +418,8 @@ mod tests {
     #[test]
     fn the_body_is_reported_and_asked_for_with_the_gun_away_from_the_hand() {
         let m = guest();
-        let on = frame_types::vr_tuning::OwnBody { enabled: true, ..Default::default() };
-        let run = |set: Option<&NativeSet>, t: &frame_types::vr_tuning::OwnBody| {
+        let on = vr_tuning::OwnBody { enabled: true, ..Default::default() };
+        let run = |set: Option<&NativeSet>, t: &vr_tuning::OwnBody| {
             let mut scratch = Staged::new(&m);
             let mut report = Report::default();
             let drawn = pose_body(&m, &mut scratch, TAGS, OWNER, UNIT, &[], set, None, t, &mut report).unwrap();
@@ -427,7 +427,7 @@ mod tests {
             assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "no row written");
             report
         };
-        let off = run(None, &frame_types::vr_tuning::OwnBody { enabled: false, ..Default::default() });
+        let off = run(None, &vr_tuning::OwnBody { enabled: false, ..Default::default() });
         assert_eq!((off.outcome, off.model), ("off", None));
         // No set yet: the model is known.
         let r = run(None, &on);
@@ -510,7 +510,7 @@ mod tests {
         let up = [ps * hc, ps * hs, pc];
         let head = NodeMatrix { scale: 1.0, forward, left: cross(up, forward), up, position: [5.02, 5.04, 0.66] };
         let anchor = native_render::hand_pose::BodyAnchor { head, heading };
-        let t = frame_types::vr_tuning::OwnBody { enabled: true, ..Default::default() };
+        let t = vr_tuning::OwnBody { enabled: true, ..Default::default() };
         let mut nodes = unit.clone();
         body::pose(&mut nodes, &rig, facing, &anchor, [false, false], &t).unwrap();
         let mut report = Report::default();

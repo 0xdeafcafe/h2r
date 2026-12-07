@@ -515,7 +515,7 @@ pub fn compile_section_lit(
     let mut p = compile_with_sun(&pass.look, microcode, pass.state.alpha_test, dims, sun_stage)?;
     p.texaccum_dimensions.clone_from(&pass.texaccum_dimensions);
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
-    crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut p.pixel);
+    crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut p.pixel.depth);
     p.state = Some(pass.state);
     p.inherits_cull = pass.inherits_cull;
     Ok(p)
@@ -5577,7 +5577,7 @@ mod tests {
         let mut offset = PixelUniforms::default();
         crate::pass_state::DepthOffset::apply(
             Some(crate::pass_state::DepthOffset { units: -2.0, slope: 1.5 }),
-            &mut offset,
+            &mut offset.depth,
         );
         let p = frame_pixel(&offset, &ViewInputs { z_scale: 65_535.0, ..view });
         assert_eq!(p.depth, [65_535.0, -2.0, 1.5, 1.0], "the pass's polygon offset over the frame's scale");
@@ -8194,7 +8194,7 @@ mod tests {
     }
 
     /// The native module is the D3D path's for the same draw, text for
-    /// text: `gfx::guest_program` decodes the words as `Normal`, with
+    /// text: `guest_shader` decodes the words as `Normal`, with
     /// the layout's fetch (the world's frame and lighting vector bound as
     /// `NORMPACKED3` words, as 03a's draws bind them), and links the
     /// pixel shader from the same definition and options. So the position

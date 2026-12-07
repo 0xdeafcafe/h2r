@@ -22,12 +22,12 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
-use crate::HostBackend;
-use crate::gamepad::Rumble;
+use input::HostBackend;
+use input::gamepad::Rumble;
 use crate::gestures::Fired;
 use crate::hands::HELD_FOR;
-use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
-use crate::layouts::{Action, Button, Layout};
+use input::host::{HostButton, HostPad, HostPadId, HostPadState};
+use input::layouts::{Action, Button, Layout};
 
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
 /// the headset app packs them, `ship/platform/quest/app/src/main/cpp/h2quest.h`).
@@ -479,7 +479,7 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
 
 /// The headset pad's name: the keyboard fallback makes it player one
 /// over any other pad while a headset posts (`fallback::KeyboardFallback`).
-pub const PAD_NAME: &str = "Headset controllers";
+pub const PAD_NAME: &str = input::backend::HEADSET_PAD_NAME;
 
 /// The backend: one pad, once the headset has spoken.
 pub struct HeadsetPads {
@@ -536,11 +536,11 @@ impl HostBackend for HeadsetPads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamepad::{AnalogButton, Buttons};
-    use crate::host::ConvertConfig;
+    use input::gamepad::{AnalogButton, Buttons};
+    use input::host::ConvertConfig;
     use std::time::Duration;
 
-    fn pad(h: &mut HeadsetPads, now: Instant) -> crate::gamepad::Gamepad {
+    fn pad(h: &mut HeadsetPads, now: Instant) -> input::gamepad::Gamepad {
         let pads = h.poll_at(now);
         assert_eq!(pads.len(), 1);
         pads[0].state.to_gamepad(&ConvertConfig::default(), pads[0].physical)
@@ -662,7 +662,7 @@ mod tests {
         );
         assert_eq!(pad(&mut h, t + Duration::from_millis(900)).analog(AnalogButton::RightTrigger), 255);
         let g = pad(&mut h, t + HELD_FOR + Duration::from_millis(1));
-        assert_eq!(g, crate::gamepad::Gamepad::default(), "no stuck trigger, stick or button");
+        assert_eq!(g, input::gamepad::Gamepad::default(), "no stuck trigger, stick or button");
         // The held B did not come back with a later poll while still silent.
         assert_eq!(pad(&mut h, t + Duration::from_secs(5)).analog(AnalogButton::B), 0);
     }
@@ -708,7 +708,7 @@ mod tests {
         assert_eq!(on.buttons, plain.buttons, "buttons are untouched");
     }
 
-    fn bits_of(b: u16, pulses: Pulses) -> crate::gamepad::Gamepad {
+    fn bits_of(b: u16, pulses: Pulses) -> input::gamepad::Gamepad {
         let sample = PadSample { b, ..PadSample::default() };
         state_with(&sample, 0, pulses).to_gamepad(&ConvertConfig::default(), false)
     }
@@ -824,7 +824,7 @@ mod tests {
     fn the_mapping_table() {
         use AnalogButton::*;
         let none = Pulses::default();
-        let lit = |g: &crate::gamepad::Gamepad| {
+        let lit = |g: &input::gamepad::Gamepad| {
             [A, B, X, Y, Black, White].into_iter().filter(|b| g.analog(*b) == 255).collect::<Vec<_>>()
         };
         assert_eq!(lit(&bits_of(bit::A, none)), [A], "right A: jump");
@@ -896,7 +896,7 @@ mod tests {
         shared.push(PadSample::default(), t, true);
         shared.note_gestures(10, Fired { melee: true, reload: true });
         assert_eq!(shared.gesture_counts(), [1, 1]);
-        assert_eq!(pad(&mut h, t), crate::gamepad::Gamepad::default());
+        assert_eq!(pad(&mut h, t), input::gamepad::Gamepad::default());
         shared.clear();
         assert_eq!(shared.gesture_counts(), [0, 0]);
     }

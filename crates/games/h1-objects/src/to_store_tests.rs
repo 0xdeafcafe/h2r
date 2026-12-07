@@ -6,7 +6,7 @@ use std::io::Cursor;
 use h1_map::testing::{Opts, build};
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, Map};
-use tags::repo::lay;
+use tag_repo_build::lay;
 
 use super::*;
 use crate::Converted;

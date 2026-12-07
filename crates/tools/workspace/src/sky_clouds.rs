@@ -2,9 +2,9 @@
 //! (docs/engine/native-render/post/clouds.md, "The content item").
 //!
 //! A `sky-clouds` item adds no tag and changes no map. The source must read
-//! as a [`frame_types::sky_clouds::SkyClouds`] (every field known by name)
+//! as a [`sky_clouds::SkyClouds`] (every field known by name)
 //! and pass its checks; the game installs the item of the map it loads.
-use frame_types::sky_clouds::SkyClouds;
+use ::sky_clouds::SkyClouds;
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;

@@ -10,7 +10,7 @@ notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/c
 
 # A map takes the last item whose `maps` name it; a map no item takes draws
 # no clouds. Each file is a `sky-clouds` document
-# (frame_types::sky_clouds::SkyClouds); its `painted_clouds` names the sky
+# (sky_clouds::SkyClouds); its `painted_clouds` names the sky
 # model's painted cloud layers it replaces (clouds.md, "The painted clouds").
 # Delta Tap is in none: its clouds are painted into the dome picture itself
 # (`sanc_sky`, `overhead`), so they cannot be hidden and the painted sky

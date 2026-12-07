@@ -3,7 +3,7 @@
 //! game view's last op, before Edge anti-aliasing and Glamour, so both
 //! smooth and bloom it. The Graphics row Clouds turns it on; a map draws
 //! clouds only when its content names a `sky-clouds` item
-//! ([`frame_types::sky_clouds`]).
+//! ([`sky_clouds`]).
 //!
 //! The technique is the one Horizon Zero Dawn and Frostbite describe: a
 //! weather map (coverage and cloud type), a shape volume (Perlin-Worley and
@@ -38,7 +38,7 @@
 //! world direction ([`light::dither`]), so a cloud reads the same in both.
 
 use bytemuck::{Pod, Zeroable};
-use frame_types::sky_clouds::SkyClouds;
+use sky_clouds::SkyClouds;
 use frame_types::{Mat4, RenderCamera};
 use wgpu::util::DeviceExt;
 
@@ -251,7 +251,7 @@ pub mod noise {
 pub mod light {
     use std::f32::consts::PI;
 
-    use frame_types::sky_clouds::SkyClouds;
+    use sky_clouds::SkyClouds;
 
     use super::noise::{hash3, remap, unit};
 

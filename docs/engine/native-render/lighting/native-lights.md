@@ -27,6 +27,48 @@ flowchart LR
 
 The light path in the order the game draws it ([vibey-lighting.md](vibey-lighting.md), "The light render path", has the light records and the definition flags).
 
+### Which lights exist (Code, `h2 disasm`)
+
+Three constructors make the records the light pass ranks. The sim's
+tick walk and record update (`sim_objects::lights`) run over all of them.
+
+| Constructor | Made by | Flags at birth (`+2`) | World position (`+0x84`) |
+|---|---|---|---|
+| `0x000c0520`, placed | `0x000c09c0` (from the game activation `0x0018f01b` and from `0x0015a07f`), one call per scenario light placement (`scnr +0xe8`, `0x6c` bytes; palette `+0xf0`) | 5 (live, placed), and `0x20` when the placement byte `+0x3e` has bit 2 | the placement's, at once; `+8` holds the placement index |
+| `0x000c0230`, an object's attachment | object creation (`0x000bedb9`) | 1 (live), or 0 when its argument byte has bit 0 | none until the link (`0x000c2d00`) poses it at the owner's (`+0x4c`) marker (`+0x54`) |
+| `0x000c0350`, an effect's light part | effects (`0x0017acab`, `0x0017acdd`) | 1, or `0x11` (timed) | the effect's point, or local to a marker parent `+0x58` |
+
+The record update `0x000c0c80` sets the active bit (2) only while the
+light is lit: intensity above 0 and a colour above 0. The link
+`0x000c2d00` returns at once for a light that is not active. An attached
+light whose function is off (a muzzle flash, a headlight with no driver)
+stays at flags 1 with its world position 0 and lists in no cluster. That
+is retail's state, not a missing write.
+
+`0x000c0520` skips a placement whose definition has no `+0x94` reference
+when the definition's bit 0 is set, or when the placement's word `+0x40`
+is 3 (lightmaps only) and the options mode (`[[0x004e6948] + 8]`) is
+neither 4 nor 5. A campaign is mode 1 and a multiplayer game mode 2,
+so there a lightmaps-only fixture is never a dynamic light: its light is
+in the lightmap ([gpu-lightmaps.md](gpu-lightmaps.md), step 5b).
+
+Coagulation has 21 placements. Twenty (`mp_sphere_blue`, `_red`, `_white_darker`) are
+`+0x40` 3, so the game makes one placed light: placement 12,
+`coag_underwater_light` (`+0x40` 1), a frustum at (105.41, -107.44,
+2.26), colour 0.24 0.27 0.41. The map's other dynamic lights are its
+weapons' and vehicles' attachments and effect parts (`h2 lights
+coagulation`).
+
+`0x000c00a0`, the last call of the objects' BSP activation `0x000b6bb0`,
+links every light with no owner and no marker parent (the placed ones)
+into the new BSP's clusters. `0x000c0110`, the first call of the
+deactivation, takes the linked lights out of the lists. The lights table
+reads the guest's array again right after each one
+(`sim_objects::table::lifecycle`, `Host::lights_changed`).
+
+`sim.lights` names each light's constructor (`source`) and a placed
+light's `placement` ([agent-api-checks.md](../../../extensions/agent/agent-api-checks.md), "sim.lights").
+
 ### The path (Code, `h2 disasm`)
 
 - **Visible lights.** `0x00031c80` builds the visible-light list
@@ -191,6 +233,7 @@ The light pass counts each step in the frame record (`timeline::native::Stage::L
 
 | Column | Counted by | Holds |
 |---|---|---|
+| `native_lights_walk_views` | `native_lights::draw_view` | the views the light pass ran for; with `walk_examined` at 0 the views gathered no light, with both at 0 the pass never ran |
 | `native_lights_walk_examined` | `native_lights::draw_view` | the lights the view's flood gathered |
 | `native_lights_walk_suppressed` | `native_lights::draw_view` | gathered lights the ranking left out: not a candidate, ranked or faded out |
 | `native_lights_examined` | `Glue::frame_light_items` | lights handed to the host: ranked, host and Vibey's own |
@@ -469,7 +512,7 @@ view does not hold`) and left out, and the light draws over the rest.
   light; the shadow layers' passes are not sampled. Test: `an_animated_pass_is_refused_unless_sampled_and_then_compiles_from_its_baseline`
   (`light_look.rs`).
 - **Device state a pass reads.** Two reads of the device are supplied at the light's call (`prepare_planned`, `LightDevice`), not refused:
-  - **Fog.** A pass whose pixel shader reads the fog register (`program::reads_fog`) takes the fog unit and colour of its own fog words over the device's (`LightLook::fog`, `LightProgram::fog_unit`: `FogWords::resolve`, then `gfx::guest_program::d3d_fog`, as the water and fog layers do) in `pixel.fog` and `pixel.fog_color`. A pass without a final combiner stays refused.
+  - **Fog.** A pass whose pixel shader reads the fog register (`program::reads_fog`) takes the fog unit and colour of its own fog words over the device's (`LightLook::fog`, `LightProgram::fog_unit`: `FogWords::resolve`, then `native_render::guest_shader::d3d_fog`, as the water and fog layers do) in `pixel.fog` and `pixel.fog_color`. A pass without a final combiner stays refused.
   - **`c[18]`.** A caster program that reads `c[18]` without its material setting it (`shadow_buffer_generation`: `oT0 = (uv * c[172] * c[18]) * c[20]`) takes the hardware register, which is the material bank's row (`SETUP_CONTEXT + 0x1630`, `native_objects_glue::bank_row18`) as `0x00018e80` uploads it before the draw (`LightProgram::reads_c18`, `shadow_look::INHERITED_REGISTER`). Any other unset register is still refused.
   - **`c[31..39]`.** A caster or receiver program may read the light's frame: `0x0003a550` uploaded it before layers 10, 11 and 14 draw and `0x00048ee0` writes only `c[40..48]`, so a draw with a projection carries both blocks (`LightDraw::uniforms`: `light_vertex`, then `shadow_vertex`). Test: `a_shadow_program_reading_the_light_frame_compiles`, `caster_packets_draw_a_tiny_scene_with_the_groups_projection`.
   A draw whose words do not resolve is named once and left out (`part_refused`). Tests: `a_caster_reading_c18_takes_the_banks_row`, `a_pass_reading_the_fog_register_takes_the_devices_fog` (`shadow_look.rs`).

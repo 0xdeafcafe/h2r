@@ -683,7 +683,7 @@ pub struct PostRaster {
     /// The effective scissor in guest target pixels.
     pub clip: Option<[u32; 4]>,
     /// The fog register the live draw's combiners read: the fog unit's
-    /// uniform and colour (`gfx::guest_program::draw_fog`). `None` leaves the
+    /// uniform and colour (`native_render::guest_shader::draw_fog`). `None` leaves the
     /// program's (fog off).
     pub fog: Option<([f32; 4], [f32; 4])>,
     /// The stages whose sampler repeats (D3D address 1, wrap) in a

@@ -1,0 +1,16 @@
+[package]
+name = "sky-clouds"
+description = "A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.h2]
+doc = ["engine/native-render/post/clouds.md"]
+
+[dependencies]
+serde.workspace = true
+serde_yaml_ng.workspace = true

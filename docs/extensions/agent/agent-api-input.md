@@ -706,10 +706,10 @@ reads of the resulting button pulse; multiple detections in one tick count once.
 
 `vr.hands.set` injects `{hands, pad}` as if the headset had posted them, in the
 recentred frame, arriving now: either or both. `{clear: true}` forgets both and
-takes nothing else. A hand with `ok` 0 is untracked whatever numbers it carries (`input::hands::untracked_if_absent`), so one tracked and one absent hand inject together. A hand claiming a valid part with a non-finite number or a zero quaternion, a
+takes nothing else. A hand with `ok` 0 is untracked whatever numbers it carries (`input_hands::hands::untracked_if_absent`), so one tracked and one absent hand inject together. A hand claiming a valid part with a non-finite number or a zero quaternion, a
 non-finite pad number, an empty request or `clear` with other params gives
 `INVALID_PARAMS` and changes nothing. A hand's `ok` defaults to 3. Injected
-hands go silent after a second like a headset's, so a check re-sends them. The sim admits an injected sample on its next tick, keyed after everything posted so far (`input::hand_admit::submit_next`); `hands::at` and the gun's drawn placement read the latch as before, and `clear` also empties the admission inbox. Hands silent for 30 ticks read gone to the aim.
+hands go silent after a second like a headset's, so a check re-sends them. The sim admits an injected sample on its next tick, keyed after everything posted so far (`input_hands::hand_admit::submit_next`); `hands::at` and the gun's drawn placement read the latch as before, and `clear` also empties the admission inbox. Hands silent for 30 ticks read gone to the aim.
 Types `VrHandsReply`, `VrHandsSetParams` in
 `crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`.
@@ -1044,7 +1044,7 @@ h2 agent vr.grip.reset '{"map":"a30","weapon":"objects\\weapons\\rifle\\shotgun\
 | `vr.tuning` | Read | none |
 | `vr.tuning.set` | Act | `{tuning: {...}}` or `{reset: true}` |
 
-`vr.tuning` answers `{tuning, defaults}`: the `frame_types::vr_tuning::VrTuning`
+`vr.tuning` answers `{tuning, defaults}`: the `vr_tuning::VrTuning`
 in force as JSON, and whether it equals the shipped defaults. `vr.tuning.set`
 takes a whole tuning (a section or field left out takes its default, as in the
 item's file) or `{reset: true}`, puts it in force at once and answers the same

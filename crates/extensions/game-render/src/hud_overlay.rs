@@ -389,7 +389,7 @@ fn scope_label(scope: &native_render::immersive::Scope, size: [f32; 2]) -> Optio
     use native_render::immersive as im;
     let fonts = fonts()?;
     let text = im::zoom_label(scope.zoom);
-    let (laid, line) = fonts.layout(frame_types::vr_tuning::get().scope.label_font, &text)?;
+    let (laid, line) = fonts.layout(vr_tuning::get().scope.label_font, &text)?;
     let ([right, bottom], height) = scope.label_box(size);
     let k = height / line.max(1) as f32;
     let (left, top) = (right - laid.width as f32 * k, bottom - height);
@@ -410,7 +410,7 @@ fn scope_label(scope: &native_render::immersive::Scope, size: [f32; 2]) -> Optio
     let [r, g, b] = im::hud_colour().unwrap_or([1.0; 3]);
     let mut overlay = Overlay::new([size[0] as u32, size[1] as u32]);
     let all = frame_scene::ClipRect::full(overlay.size);
-    overlay.push_text_run(frame_scene::OverlayMaterial::text(frame_types::vr_tuning::get().scope.label_font as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
+    overlay.push_text_run(frame_scene::OverlayMaterial::text(vr_tuning::get().scope.label_font as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
     overlay.set_slot(ViewSlot::Hud);
     Some(overlay)
 }
@@ -446,8 +446,8 @@ pub const PICKUP_LABEL_GAP: f32 = 6.0;
 fn pickup_bracket(at: [f32; 2], size: [f32; 2], label: Option<&str>) -> Option<Overlay> {
     use native_render::immersive as im;
     let fonts = fonts()?;
-    let (open, line) = fonts.layout(frame_types::vr_tuning::get().scope.label_font, "[")?;
-    let (close, _) = fonts.layout(frame_types::vr_tuning::get().scope.label_font, "]")?;
+    let (open, line) = fonts.layout(vr_tuning::get().scope.label_font, "[")?;
+    let (close, _) = fonts.layout(vr_tuning::get().scope.label_font, "]")?;
     let k = PICKUP_BRACKET_HEIGHT / line.max(1) as f32;
     let half = PICKUP_BRACKET_GAP * 0.5;
     let top = at[1] - PICKUP_BRACKET_HEIGHT * 0.5;
@@ -464,7 +464,7 @@ fn pickup_bracket(at: [f32; 2], size: [f32; 2], label: Option<&str>) -> Option<O
         }));
     }
     // The label stands centred under the bracket, in the same font.
-    if let Some((laid, line)) = label.and_then(|text| fonts.layout(frame_types::vr_tuning::get().scope.label_font, text)) {
+    if let Some((laid, line)) = label.and_then(|text| fonts.layout(vr_tuning::get().scope.label_font, text)) {
         let k = PICKUP_LABEL_HEIGHT / line.max(1) as f32;
         let left = at[0] - laid.width as f32 * k * 0.5;
         let top = at[1] + PICKUP_BRACKET_HEIGHT * 0.5 + PICKUP_LABEL_GAP;
@@ -481,7 +481,7 @@ fn pickup_bracket(at: [f32; 2], size: [f32; 2], label: Option<&str>) -> Option<O
     let [r, g, b] = im::hud_colour().unwrap_or([1.0; 3]);
     let mut overlay = Overlay::new([size[0] as u32, size[1] as u32]);
     let all = frame_scene::ClipRect::full(overlay.size);
-    overlay.push_text_run(frame_scene::OverlayMaterial::text(frame_types::vr_tuning::get().scope.label_font as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
+    overlay.push_text_run(frame_scene::OverlayMaterial::text(vr_tuning::get().scope.label_font as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
     overlay.set_slot(ViewSlot::Hud);
     Some(overlay)
 }

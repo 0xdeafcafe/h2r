@@ -16,6 +16,7 @@ toml.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tag-repo-build.workspace = true
 tag-defs-data.workspace = true
 tempfile = "3"
 xiso.workspace = true

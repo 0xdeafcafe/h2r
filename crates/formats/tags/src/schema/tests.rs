@@ -542,34 +542,11 @@ fn a_grown_tag_unpins_with_its_new_array_and_without_its_old_one() {
     assert_eq!(block.1.bytes.len(), grown.len());
     assert_eq!(word(&block.1.bytes, 0), 0x5678_0000);
     assert_eq!(word(&block.1.bytes, 0x14), 0x5678_0001);
-
-    // Read by path (the fresh build's from-scratch read), with the new
-    // arrays added: the tag's two elements are read, and it is taken
-    // exactly only when the replaced arrays are named, since no field
-    // points at those bytes any more.
-    use crate::repo::{Body, MapSource, SharedFiles};
-    let read = |replaced: &[(u32, u32)]| {
-        let mut shared = SharedFiles::default();
-        let map = Map::from_reader(Cursor::new(image.clone())).unwrap();
-        let mut source = MapSource::new(&schema, map, &mut shared).unwrap();
-        source.add_regions([(new, grown.clone())]);
-        source.add_replaced(replaced.iter().copied());
-        let Body::Tree(tree) = source.extract(id).unwrap().unwrap().body else {
-            panic!("a tree");
-        };
-        assert_eq!(tree.nodes.iter().filter(|n| n.count == 2).count(), 1);
-        tree.losses
-    };
-    let missed = read(&[]);
-    assert_eq!(missed.len(), 1, "{missed:?}");
-    assert!(missed[0].contains("no array covers"), "{missed:?}");
-    assert_eq!(read(&replaced), Vec::<String>::new());
 }
 
 #[test]
 fn matg_locales_use_descriptor_lengths_across_a_large_raw_gap() {
     use crate::localization::{Language, Localization};
-    use crate::repo::{Body, MapSource, SharedFiles};
 
     let matg = FourCC(*b"matg");
     let scnr = FourCC(*b"scnr");
@@ -624,17 +601,6 @@ fn matg_locales_use_descriptor_lengths_across_a_large_raw_gap() {
     assert_eq!(locales.table(Language::English).bytes(0), Some(&b"x"[..]));
     assert_eq!(locales.descriptors[8].count, 0);
     assert_eq!(locales.descriptors[8].data_size, 0);
-
-    // The dense-index build reads the same exact extents via MapSource.
-    let mut shared = SharedFiles::default();
-    let mut source = MapSource::new(schema, map, &mut shared).unwrap();
-    let Body::Tree(globals) = source.extract(globals_id).unwrap().unwrap().body else {
-        panic!("globals should extract as a tree");
-    };
-    assert_eq!(
-        globals.raws.iter().map(|r| r.len).collect::<Vec<_>>(),
-        [8, 2, 0]
-    );
 }
 
 #[test]

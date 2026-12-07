@@ -23,7 +23,7 @@
 //! | lengths, `density` | Halo 2's multiplayer item | scaled by `altitude / 600`, so the layer looks the same from under it |
 //!
 //! Everything not in the table keeps `SkyClouds::default`.
-use frame_types::sky_clouds::SkyClouds;
+use ::sky_clouds::SkyClouds;
 use h1_assets::bitmaps::BitmapExt;
 use h1_map::H1Map;
 

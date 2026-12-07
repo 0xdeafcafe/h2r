@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use tags::repo::extract::{MapWork, Plan, Why};
+use tag_repo_build::extract::{MapWork, Plan, Why};
 use tags::repo::store::{MapSet, PutReport};
 use tags::repo::store::Manifest;
 use tags::repo::TagRepo;
@@ -378,7 +378,7 @@ fn resolve_disc(given: Option<&Path>, workspace: &Workspace) -> Option<PathBuf> 
 }
 
 /// Run the plan and extract, on the thread of the job that owns
-/// `shared`, through `tags::repo::compile::prepare` (the call `h2 build`
+/// `shared`, through `tag_repo_build::compile::prepare` (the call `h2 build`
 /// makes): the map files' hashes from their stamps, the plan against the
 /// tree's record, what moved extracted, then settled. Progress and the
 /// outcome go into `shared`.
@@ -410,12 +410,12 @@ fn extract_thread(
             return Err(format!("no maps to extract from {}", disc.display()));
         }
         // The same call `h2 build` and the pre-boot step make
-        // (tags::repo::compile): the stamps, the plan, the extraction.
+        // (tag_repo_build::compile): the stamps, the plan, the extraction.
         // Every map goes in, whatever is wanted: the shared caches are
         // read for the Map Pack's maps too, and `wanted` limits the plan.
-        let discs: Vec<tags::repo::compile::DiscMap> = all
+        let discs: Vec<tag_repo_build::compile::DiscMap> = all
             .iter()
-            .map(|s| tags::repo::compile::DiscMap {
+            .map(|s| tag_repo_build::compile::DiscMap {
                 stem: s.stem.clone(),
                 path: s.path.clone(),
                 base: s.base,
@@ -425,7 +425,7 @@ fn extract_thread(
             .collect();
         let mut totals = (0usize, 0usize, 0usize, 0usize, 0usize, 0u64);
         let started = std::time::Instant::now();
-        let mut on_plan = |plan: &Plan, _: tags::repo::compile::Input| {
+        let mut on_plan = |plan: &Plan, _: tag_repo_build::compile::Input| {
             let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
             s.plan = Some(plan.clone());
             s.total = plan.maps.len();
@@ -447,11 +447,11 @@ fn extract_thread(
             totals.4 += r.refused.len();
             totals.5 += r.raw_new.1;
         };
-        let prepared = tags::repo::compile::prepare(
+        let prepared = tag_repo_build::compile::prepare(
             &root,
             Schema::builtin(),
             Some(&discs),
-            &tags::repo::compile::Options {
+            &tag_repo_build::compile::Options {
                 verify,
                 force: false,
                 wanted: wanted.clone(),

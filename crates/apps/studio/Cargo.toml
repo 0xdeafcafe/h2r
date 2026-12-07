@@ -121,6 +121,7 @@ sound-clips = { path = "../../platform/sound-clips", optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true
+tag-repo-build.workspace = true
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }

@@ -7,9 +7,9 @@
 //! aim: it rises above the waist line, turns fast, or moves fast.
 //!
 //! Poses are OpenXR LOCAL (y up, metres); the waist line is `rest.waist_below_head_m`
-//! under the head. The numbers are `frame_types::vr_tuning::Rest`.
+//! under the head. The numbers are `vr_tuning::Rest`.
 
-use frame_types::vr_tuning::{self, Rest};
+use vr_tuning::{self, Rest};
 
 /// What one tick reads of the hand.
 #[derive(Clone, Copy, Debug, PartialEq)]

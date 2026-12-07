@@ -36,6 +36,24 @@ const VIEW_RADIUS: usize = 0x34;
 /// Flag bits (`sim_objects::lights::flag`).
 const ACTIVE: u16 = 2;
 const LINKED: u16 = 8;
+/// The scenario placement index the placement constructor writes
+/// (`0x000c05b2`); the other two constructors write -1.
+const PLACEMENT: usize = 0x08;
+
+/// Which constructor made a light, from what each leaves in the record:
+/// `placed` (`0x000c0520`, a scenario light placement, flag 4), `object`
+/// (`0x000c0230`, an object's attachment: the owner `+0x4c`) or `effect`
+/// (`0x000c0350`, an effect's light part, no owner; a marker parent when
+/// the effect is on an object).
+fn source(r: &LightRecord) -> &'static str {
+    if r.flags & light::flags::PLACED != 0 {
+        "placed"
+    } else if !r.driver_object.is_none() {
+        "object"
+    } else {
+        "effect"
+    }
+}
 
 fn f(b: &[u8], off: usize) -> f32 {
     f32::from_le_bytes(b[off..off + 4].try_into().expect("four bytes"))
@@ -88,6 +106,9 @@ fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
         "active": r.flags & ACTIVE != 0,
         "linked": r.flags & LINKED != 0,
         "timed": r.flags & light::flags::TIMED != 0,
+        "source": source(r),
+        "placement": (r.flags & light::flags::PLACED != 0)
+            .then(|| i32::from_le_bytes(b[PLACEMENT..PLACEMENT + 4].try_into().expect("four bytes"))),
         "definition": handle(r.definition.0),
         "created_tick": r.created_tick,
         "owner": handle(r.driver_object.0),
@@ -255,5 +276,29 @@ mod tests {
         assert_eq!(v["lights"][1]["ranked"], Value::Null);
         assert!(answer(&json!({"x": 1}), None, None, None).is_err());
         assert!(answer(&Value::Null, None, None, None).is_err());
+    }
+
+    #[test]
+    fn a_light_names_the_constructor_that_made_it() {
+        // Coagulation's one placed dynamic light: placement 12, the
+        // underwater frustum (live, active, placed, linked).
+        let mut placed = *record(1 | ACTIVE | light::flags::PLACED | LINKED, 105.4).raw;
+        placed[PLACEMENT..PLACEMENT + 4].copy_from_slice(&12i32.to_le_bytes());
+        // A weapon's muzzle-flash attachment, dark: live only, an owner.
+        let mut attached = *record(1, 0.0).raw;
+        attached[at::DRIVER_OBJECT..at::DRIVER_OBJECT + 4].copy_from_slice(&0xe170_0004u32.to_le_bytes());
+        let guest = vec![
+            GuestLight { handle: 0xe96c_0000, record: LightRecord::parse(&placed), listed: Some(true), candidate: Some("candidate"), ranked: None },
+            GuestLight { handle: 0xe96d_0001, record: LightRecord::parse(&attached), listed: None, candidate: Some("candidate"), ranked: None },
+            GuestLight { handle: 0xe96e_0002, record: record(1, 0.0), listed: None, candidate: Some("candidate"), ranked: None },
+        ];
+        let v = answer(&Value::Null, Some(guest), None, None).unwrap();
+        assert_eq!(v["lights"][0]["source"], "placed");
+        assert_eq!(v["lights"][0]["placement"], 12);
+        assert_eq!(v["lights"][1]["source"], "object");
+        assert_eq!(v["lights"][1]["placement"], Value::Null);
+        assert_eq!(v["lights"][1]["owner"], "0xe1700004");
+        assert_eq!(v["lights"][1]["active"], false);
+        assert_eq!(v["lights"][2]["source"], "effect");
     }
 }

@@ -14,7 +14,7 @@
 //! * The grip edge is made once per tick per hand ([`Commands::make_side`]):
 //!   a second feature's command the same tick sees the same edge.
 //! * Each feature resolves with [`Authority::resolve_for`] and the
-//!   [`Owner`](input::hand_command::Owner)s it takes: a hand held by another
+//!   [`Owner`](input_hands::hand_command::Owner)s it takes: a hand held by another
 //!   owner is skipped, and a grab refused for lack of a target leaves the
 //!   hand open to the next feature the same tick. The order of the tick's
 //!   fixed points (the pickup in the hand-aim row, the carry before the
@@ -26,7 +26,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use hooks::{BuildError, Builder, Feature, Manifest, Registry};
-use input::hand_command::{Authority, Commands, Owner, Side};
+use input_hands::hand_command::{Authority, Commands, Owner, Side};
 use serde::{Deserialize, Serialize};
 
 /// The feature's name.
@@ -124,9 +124,9 @@ pub fn install(registry: &mut Registry) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use input::hand_admit::{Admission, Admitted, Sample};
-    use input::hand_command::{Outcome, Reach, Record, Target, World};
-    use input::hands::{Hand, Pose};
+    use input_hands::hand_admit::{Admission, Admitted, Sample};
+    use input_hands::hand_command::{Outcome, Reach, Record, Target, World};
+    use input_hands::hands::{Hand, Pose};
 
     /// The tests share the one pair: one at a time.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());

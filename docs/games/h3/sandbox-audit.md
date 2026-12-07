@@ -70,6 +70,17 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 - The rows above are code read and disc data inventoried; the disc tests of [weapons.md](weapons.md), [vehicles.md](vehicles.md) and [animation.md](animation.md) are written, not run.
 - No item has been used in a game: firing, sounds, driving and the Elite's first-person view need a round under the `halo3` sandbox.
 
+## Seeing it in game
+
+`scripts/h3-showcase.sh` (driver `scripts/h3-showcase.py`) runs the sandbox's items through `h2 agent` on a headless `h2 serve` under `game.sandbox=halo3`: on Guardian the nine weapons (assault rifle, battle rifle, Spartan laser charge and fire, shotgun, mauler, spiker, brute shot, gravity hammer melee, needler), the rocket launcher's lock-on at a warthog, the four grenades and walk, jump and crouch; on Riverworld each of warthog, mongoose, ghost, banshee, scorpion, hornet and chopper, boarded with X and driven or flown 150 ticks. It uses existing methods only (`sim.give`, `sim.spawn`, `sim.state.set`, `probe.weapon`, `probe.move`, `input.pad`, `sim.interaction`, `world.object`, `render.capture`).
+
+```sh
+H2_DISC=disc/halo2.iso H2_IMAGE=<image dir> scripts/h3-showcase.sh [guardian|riverworld|all]
+SHOWCASE_SOCKET=<socket> scripts/h3-showcase.sh guardian   # a serve you already run
+```
+
+Each step takes a frame (`~/Library/Caches/h2recomp/frames/capture-*.png`) and keeps its probe report as JSON. `summary-<phase>.md` is the one page: pass or fail per step, judged by ammo or heat dropped, a projectile in the probe's `shots`, the laser's charge state, a rocket lock, the grenade count falling and a `release` command, the biped's walk, airborne and crouch state, and the boarded vehicle's `world.object` position moving. A failed boarding keeps `sim.interaction`'s answer. Pad buttons follow the default layout (`rt` fire, `b` melee, `rs` zoom, `white` grenade switch, `lt` throw, `ls` crouch, `x` board); spike and firebomb grenades are picked up from a spawned `eqip`. Written without a run: the first run may need button or tag fixes.
+
 ## Related
 
 - [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md), [scenario.md](scenario.md), [import.md](import.md)

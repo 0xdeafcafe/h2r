@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use tags::defs::{fourcc_text, parse_fourcc};
 use tags::repo::format;
 use tags::repo::store::{EXTRACT_FILE, Manifest, extraction_order};
-use tags::repo::catalogue::{self, CATALOGUE_FILE};
+use tag_repo_build::catalogue::{self, CATALOGUE_FILE};
 use tags::repo::{TagKey, TagRepo, hex, sha256};
 
 use super::App;

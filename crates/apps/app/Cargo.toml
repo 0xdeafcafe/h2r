@@ -16,6 +16,7 @@ game-controller = ["input/game-controller"]
 gfx = { path = "../../platform/gfx" }
 settings = { path = "../../formats/settings" }
 input = { path = "../../platform/input", default-features = false }
+input-hands = { path = "../../platform/input-hands" }
 audio = { path = "../../platform/audio" }
 xapi = { path = "../../platform/xapi" }
 timeline = { path = "../../runtime/timeline" }

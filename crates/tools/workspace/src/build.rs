@@ -27,7 +27,7 @@ use std::fmt;
 
 use content::package::{Item, Kind, MapScope, Maps, Package, Refusal};
 use content::patch::Overlay;
-use content::{canonicalize};
+use content::canonicalize;
 use content_hash::Sha256;
 use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, TagId};

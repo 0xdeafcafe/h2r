@@ -680,7 +680,7 @@ impl Default for Hud {
     }
 }
 
-/// Hands at rest (`input::hand_rest`): a controller that is still, below the
+/// Hands at rest (`input_hands::hand_rest`): a controller that is still, below the
 /// waist and not raised to aim, for `dwell_s`, lets go of hand aim, so the
 /// weapon is held in retail's own lowered pose and head aim drives the
 /// reticle; it leaves rest the moment the hand moves to aim.
@@ -778,7 +778,7 @@ impl Default for Sight {
     }
 }
 
-/// The hand-aim feel (`input::hand_aim`).
+/// The hand-aim feel (`input_hands::hand_aim`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HandAim {
@@ -802,7 +802,7 @@ pub struct HandAim {
     pub turn_eps: f32,
     /// The aim filter's slow cutoff (Hz), the cutoff's rise for each radian a
     /// second the hand turns, and the cutoff (Hz) of the speed's own smoothing
-    /// (`input::hand_aim`, a One Euro filter on the direction).
+    /// (`input_hands::hand_aim`, a One Euro filter on the direction).
     pub min_cutoff: f32,
     pub beta: f32,
     pub d_cutoff: f32,
@@ -855,7 +855,7 @@ impl Default for HandAim {
     }
 }
 
-/// The soft snap toward a target (`input::hand_snap`).
+/// The soft snap toward a target (`input_hands::hand_snap`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Snap {
@@ -876,7 +876,7 @@ impl Default for Snap {
     }
 }
 
-/// How far the hand may go from the head (`input::hand_limits`).
+/// How far the hand may go from the head (`input_hands::hand_limits`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {

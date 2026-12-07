@@ -234,7 +234,7 @@ pub fn apply_action_table<M: Gm>(m: &mut M, player: u32) -> bool {
     };
     if player == 0 {
         // The headset's pad presses the button this layout gives each action.
-        input::backend::headset::Headset::global().set_layout(Layout::from_preset(byte).unwrap_or(Layout::Default));
+        input_hands::headset::Headset::global().set_layout(Layout::from_preset(byte).unwrap_or(Layout::Default));
     }
     match Layout::from_preset(byte) {
         Some(l) if !l.is_retail() => m.wr(

@@ -4,7 +4,7 @@
 //! The map loader reads the package ([`DIR`]) from the checkout `h2 play` was
 //! built from (`game_core::native_map::checkout_path`) and
 //! puts in force the last `sky-clouds` item whose `maps` take the map loaded
-//! ([`frame_types::sky_clouds::set`]); a map no item takes has the layer its
+//! ([`sky_clouds::set`]); a map no item takes has the layer its
 //! store level was converted with, or no clouds. A package that does not
 //! read leaves the map without clouds and the load logs why once. Nothing in
 //! it is read by the simulation, so the item has client scope and peers need
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, MapScope, Maps};
-use frame_types::sky_clouds::{self, SkyClouds};
+use sky_clouds::{self, SkyClouds};
 use serde_json::{Value, json};
 
 /// The package's folder, under the working directory (the checkout's top).

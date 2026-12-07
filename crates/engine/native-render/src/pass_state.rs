@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(s.depth_offset, Some(DepthOffset { units: -4.0, slope: 2.0 }));
         assert_eq!(s.no_depth_offset(), Err(StateRefusal::DepthBias), "a builder that does not draw it says so");
         let mut pixel = shaders::psh::PixelUniforms::default();
-        DepthOffset::apply(s.depth_offset, &mut pixel);
+        DepthOffset::apply(s.depth_offset, &mut pixel.depth);
         assert_eq!((pixel.depth[1], pixel.depth[2]), (-4.0, 2.0));
 
         assert_eq!(with(&[units, slope]).unwrap().depth_offset, None, "the enable off: no offset");

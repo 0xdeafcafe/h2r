@@ -1,6 +1,8 @@
-use super::format::{decode, encode};
-use super::*;
-use crate::schema::Schema;
+use tags::repo::format::{decode, encode};
+use crate::*;
+use std::collections::{BTreeMap, HashMap};
+use tags::repo::*;
+use tags::schema::Schema;
 use map::{CacheType, FourCC, Map};
 use std::collections::BTreeSet;
 use std::io::Cursor;
@@ -2061,7 +2063,7 @@ fn the_catalogue_lists_each_asset_by_hash_and_is_rebuilt_to_the_same() {
     assert_eq!(back.to_text(), c.to_text());
     assert!(back.is_current(&dir.0).unwrap());
     assert_eq!(
-        TagRepo::open(&dir.0).unwrap().catalogue().unwrap(),
+        catalogue::read(&dir.0).unwrap(),
         Some(back.clone())
     );
     assert_eq!(catalogue::update(&dir.0, &schema, false).unwrap(), None);
@@ -2430,7 +2432,7 @@ fn compile_prepares_the_map_packs_maps_and_refuses_one_name_for_two_maps() {
 
 #[test]
 fn h2x_set_names_orders_and_round_trips() {
-    use super::store::{Manifest, extraction_key};
+    use tags::repo::store::{Manifest, extraction_key};
     assert_eq!(MapSet::H2x.name(), "h2x");
     assert_eq!(MapSet::parse("h2x"), Some(MapSet::H2x));
     assert_eq!(MapSet::parse("h2x2"), None);

@@ -279,33 +279,33 @@ fn current() -> HeadCurrent {
     }
 }
 
-fn to_wire(h: input::hands::Hand) -> VrHand {
-    let pose = |p: input::hands::Pose| VrPose { q: p.q, p: p.p };
+fn to_wire(h: input_hands::hands::Hand) -> VrHand {
+    let pose = |p: input_hands::hands::Pose| VrPose { q: p.q, p: p.p };
     VrHand { grip: pose(h.grip), aim: pose(h.aim), v: h.v, w: h.w, ok: h.ok }
 }
 
-fn from_wire(h: VrHand) -> input::hands::Hand {
-    let pose = |p: VrPose| input::hands::Pose { q: p.q, p: p.p };
-    input::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: h.v, w: h.w, ok: h.ok }
+fn from_wire(h: VrHand) -> input_hands::hands::Hand {
+    let pose = |p: VrPose| input_hands::hands::Pose { q: p.q, p: p.p };
+    input_hands::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: h.v, w: h.w, ok: h.ok }
 }
 
-fn pad_to_wire(p: input::backend::headset::PadSample) -> VrPad {
+fn pad_to_wire(p: input_hands::headset::PadSample) -> VrPad {
     VrPad { b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg }
 }
 
 /// `vr.hands`: what the game holds of the headset's controllers now.
 fn vr_hands(now: std::time::Instant) -> VrHandsReply {
-    let headset = input::backend::headset::Headset::global();
+    let headset = input_hands::headset::Headset::global();
     let pad = headset.newest(now);
     let rumble = headset.rumble();
     VrHandsReply {
-        live: input::hands::latched(now).is_some(),
-        hands_age_ms: input::hands::age(now).map(|a| a.as_secs_f64() * 1000.0),
-        hands: input::hands::latched(now).map(|l| l.hands.map(to_wire)),
-        extrapolated: input::hands::at(now).map(|h| h.map(to_wire)),
+        live: input_hands::hands::latched(now).is_some(),
+        hands_age_ms: input_hands::hands::age(now).map(|a| a.as_secs_f64() * 1000.0),
+        hands: input_hands::hands::latched(now).map(|l| l.hands.map(to_wire)),
+        extrapolated: input_hands::hands::at(now).map(|h| h.map(to_wire)),
         pad_age_ms: pad.map(|(_, age)| age.as_secs_f64() * 1000.0),
         pad: pad.map(|(p, _)| pad_to_wire(p)),
-        pad_live: pad.is_some_and(|(_, age)| age <= input::hands::HELD_FOR),
+        pad_live: pad.is_some_and(|(_, age)| age <= input_hands::hands::HELD_FOR),
         pad_read_age_ms: headset.read_age(now).map(|a| a.as_secs_f64() * 1000.0),
         gesture_counts: headset.gesture_counts(),
         rumble: [rumble.left_motor, rumble.right_motor],
@@ -319,9 +319,9 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
         if params.hands.is_some() || params.pad.is_some() {
             return Err("`clear` takes no hands or pad".into());
         }
-        input::hands::clear();
-        input::hand_admit::clear();
-        input::backend::headset::Headset::global().clear();
+        input_hands::hands::clear();
+        input_hands::hand_admit::clear();
+        input_hands::headset::Headset::global().clear();
         return Ok(());
     }
     if params.hands.is_none() && params.pad.is_none() {
@@ -335,29 +335,29 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     // A hand that says `ok` 0 is untracked, as the headset's post takes it
     // (`head_pose_server::parse_immersive`): it needs no usable quaternion,
     // so one tracked hand and one absent one inject together.
-    let hands = params.hands.map(|h| h.map(|w| input::hands::untracked_if_absent(from_wire(w))));
-    if hands.is_some_and(|h| !h.iter().all(input::hands::Hand::valid)) {
+    let hands = params.hands.map(|h| h.map(|w| input_hands::hands::untracked_if_absent(from_wire(w))));
+    if hands.is_some_and(|h| !h.iter().all(input_hands::hands::Hand::valid)) {
         return Err("a hand has a non-finite number or a zero quaternion".into());
     }
     if let Some(hands) = hands {
-        input::hands::set_at(hands, now);
+        input_hands::hands::set_at(hands, now);
     }
     if let Some(pad) = pad {
-        input::backend::headset::Headset::global().push(pad, now, true);
+        input_hands::headset::Headset::global().push(pad, now, true);
     }
     // The sim takes the injected sample in like a posted one, after
-    // everything posted so far (`input::hand_admit`).
-    let left_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::LEFT_GRIP != 0);
-    let right_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::RIGHT_GRIP != 0);
-    input::hand_admit::submit_next(
+    // everything posted so far (`input_hands::hand_admit`).
+    let left_grip = pad.is_some_and(|p| (p.b | p.edge) & input_hands::headset::bit::LEFT_GRIP != 0);
+    let right_grip = pad.is_some_and(|p| (p.b | p.edge) & input_hands::headset::bit::RIGHT_GRIP != 0);
+    input_hands::hand_admit::submit_next(
         0,
-        input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, right_grip, rx: pad.map(|p| p.rx) },
+        input_hands::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, right_grip, rx: pad.map(|p| p.rx) },
     );
     Ok(())
 }
 
-fn pad_from_wire(p: VrPad) -> input::backend::headset::PadSample {
-    input::backend::headset::PadSample {
+fn pad_from_wire(p: VrPad) -> input_hands::headset::PadSample {
+    input_hands::headset::PadSample {
         b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg,
     }
 }

@@ -1,6 +1,6 @@
 //! Invented packages and light states only.
 use super::*;
-use crate::package::{ManifestError, MapScope, Maps};
+use content::package::{ManifestError, MapScope, Maps};
 
 /// A fresh scratch folder under the system temp dir.
 fn scratch(name: &str) -> PathBuf {

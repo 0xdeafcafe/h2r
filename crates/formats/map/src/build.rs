@@ -385,7 +385,7 @@ pub struct PinnedImage {
     /// reader that lays such a tag out anew reads the edit's arrays and
     /// leaves the replaced ones out (`tags::schema::Unpinner::add_grown`);
     /// a reader that checks which of the tag's bytes its arrays cover
-    /// counts the replaced arrays as described (`tags::repo::MapSource::
+    /// counts the replaced arrays as described (`tag_repo_build::MapSource::
     /// add_replaced`).
     pub grown: Vec<GrownTag>,
 }

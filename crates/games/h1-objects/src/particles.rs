@@ -526,14 +526,76 @@ pub(crate) fn particle_with_mask(
 //   per second in both.
 // - `+0x78` shape 0, its cone (`+0x8c`, degrees) Halo 1's velocity cone
 //   (`+0x8c`, radians).
-// - `+0x48` size: twice Halo 1's radius (`+0xa0` bounds), the sprite quad
-//   of the static particles spanning one unit (unproven: the quad's corner
-//   order is open).
+// - `+0x48` size: Halo 1's radius (`+0xa0` bounds), see "Particle size"
+//   below.
 // - `+0x58` tint and `+0x68` alpha: Halo 1's tint bounds (`+0xb0`, `+0xc0`,
 //   alpha then RGB) as a packed colour and a scalar.
 //
 // Bounds become their midpoint. The constant property encoding is built
 // directly. Optional system flags and distance controls keep the defaults.
+//
+// **Particle size.** Both games size a sprite by its longest side, in
+// different units (E, Halo 1 XBE; docs/games/h1/objects/rebuild-effects.md
+// "Particle size"):
+//
+// - Halo 1's sprite draw (`0x00059550`) takes a size in world units per
+//   pixel and multiplies it by the image's width (`0x00059090`), so a
+//   sprite spans its own pixels times that size. A `part` passes
+//   `2 x radius x part +0xa8` (`0x0005a013..0x0005a283`: the radius times
+//   the radius animation `+0x74..+0x78` over the life), `+0xa8` being one
+//   over the longest side in pixels of the particle's largest sprite
+//   (V: `1/98` on `flash c generic`, whose sprites are 98 by 84 pixels).
+//   So the largest sprite's longest side is twice the radius. A `pctl`
+//   particle passes its state's `+0x48` scale itself (`0x00110747`,
+//   `0x001107f5`): world units per pixel, so a state of scale 0.02 on
+//   `cloud c fire`'s 36-pixel sprites spans 0.72 world units.
+// - Halo 2's sprite path (`0x00224bdf`, `particle_compute.wgsl`) spans
+//   twice the size on a frame's longest side.
+//
+// So Halo 2's size is Halo 1's radius for a `part`, and half the scale
+// times the longest sprite side in pixels ([`sprite_pixels`]) for a
+// `pctl` state. Halo 2 draws every frame at that size; Halo 1 draws a
+// sprite smaller than the particle's largest in proportion, and grows the
+// radius over the life by `+0x74..+0x78`: neither is carried.
+//
+// **A particle with no sprite draws nothing.** `0x00059550` returns before
+// drawing when the particle's sequence is past the bitmap's sequences, the
+// sequence names no image (`+0x20` is -1) or the sprite is past its
+// sprites (`0x0005959e..0x000595d9`). A plain 2D bitmap's one sequence
+// has no sprites, so Halo 1 never draws a particle on one (V: `flare h
+// stealth cannon`, 60 of them in the plasma grenade's `detonation start`,
+// on `flares weapon lens`, a 2D bitmap of one empty sequence, sequence 3).
+// Halo 2 draws a bitmap without sprites as one whole-image quad, so the
+// converter leaves such particles out.
+
+/// The longest side in pixels of the largest sprite Halo 1 draws for a
+/// particle on a bitmap of `sequences`, `widths` its images' widths,
+/// picking among `count` sequences from `first`: `None` when none of them
+/// has a sprite to draw (`0x0005959e..0x000595d9`). A side is its bounds
+/// times its image's width, as `0x00059090` scales both axes by the width.
+pub fn sprite_pixels(
+    sequences: &[h1_map::bitmap::Sequence],
+    widths: &[u16],
+    first: u16,
+    count: u16,
+) -> Option<f32> {
+    let first = usize::from(first);
+    let mut longest: Option<f32> = None;
+    for s in sequences.iter().skip(first).take(usize::from(count.max(1))) {
+        if s.first_image == -1 {
+            continue;
+        }
+        for sprite in &s.sprites {
+            let Some(&w) = usize::try_from(sprite.image).ok().and_then(|i| widths.get(i)) else {
+                continue;
+            };
+            let [l, r, t, b] = sprite.bounds;
+            let side = (r - l).abs().max((b - t).abs()) * f32::from(w);
+            longest = Some(longest.map_or(side, |m| m.max(side)));
+        }
+    }
+    longest
+}
 
 /// Halo 1 effect particle size.
 pub const H1_EFFECT_PARTICLE: usize = 0xe8;
@@ -551,7 +613,8 @@ pub struct H1EffectParticle {
     /// angle (radians).
     pub velocity: [f32; 2],
     pub velocity_cone: f32,
-    /// `+0xa0` radius bounds.
+    /// `+0xa0` radius bounds, world units: half the longest side of the
+    /// particle's largest sprite (see "Particle size").
     pub radius: [f32; 2],
     /// `+0xb0`, `+0xc0` tint bounds, (alpha, red, green, blue).
     pub tint: [[f32; 4]; 2],
@@ -695,7 +758,7 @@ fn particle_system_at_rate(
         ("lifespan", mid(part.lifespan), None),
         ("property_28", mid(p.velocity), None),
         ("property_38", 0.0, None),
-        ("property_48", 2.0 * mid(p.radius), None),
+        ("property_48", mid(p.radius), None),
         ("property_58", 0.0, Some(packed_tint(&p.tint))),
         ("property_68", alpha, None),
         ("shape_input", 0.0, None),
@@ -770,7 +833,8 @@ fn particle_system_at_rate(
 // system states (`0xc0`) and `+0x74` particle states (`0x178`). A
 // particle state: `+0x0` name, `+0x20` duration bounds, `+0x28`
 // transition time bounds, `+0x30` bitmap, `+0x40` sequence index (i16),
-// `+0x48` radius bounds, `+0x58` rotation rate bounds, `+0x60` and
+// `+0x48` scale bounds (world units per pixel, not a radius; see
+// "Particle size"), `+0x58` rotation rate bounds, `+0x60` and
 // `+0x70` colour bounds (alpha, red, green, blue), `+0x84` point
 // physics, and from `+0xdc` the shader words `part` has from `+0xd4`
 // (`+0xe2` the framebuffer blend function, `part`'s `+0xda`: fire states
@@ -778,10 +842,11 @@ fn particle_system_at_rate(
 //
 // A particle moves through its type's particle states in order; Halo 2's
 // particle has one look. So each particle state that lasts (its duration
-// and transition not both zero) becomes its own particle system, its
-// `prt3` built from the state as a `part` ([`H1Particle`]), all created
+// and transition not both zero) and draws a sprite becomes its own
+// particle system, its `prt3` built from the state as a `part` ([`H1Particle`]), all created
 // with the effect part: the type's initial count each, the state's
-// duration plus transition as lifespan, its radius and colour. The
+// duration plus transition as lifespan, its size (half its scale times
+// its longest sprite side) and colour. The
 // state sequence (fire turning to smoke), the creation physics and its
 // constants (no proven meaning: explosion `0.03 0.08 200`, jet
 // `45 0.0355 1`) and rotation rate are not carried. For object
@@ -807,7 +872,14 @@ pub struct H1ParticleState {
     pub transition: [f32; 2],
     pub bitmap: Option<H1TagId>,
     pub sequence: i16,
-    pub radius: [f32; 2],
+    /// `+0x48` scale bounds, world units per pixel (`0x00110747`): not a
+    /// radius (see "Particle size").
+    pub scale: [f32; 2],
+    /// The longest side in pixels of the largest sprite of the state's
+    /// sequence ([`sprite_pixels`]); `None` when it has none, so Halo 1
+    /// draws the state not at all. Read only for a state that
+    /// [`lasts`](Self::lasts).
+    pub sprite_pixels: Option<f32>,
     pub colour: [[f32; 4]; 2],
     pub blend: u16,
     pub physics: Option<H1TagId>,
@@ -864,6 +936,15 @@ fn name32(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..end]).into_owned()
 }
 
+/// [`sprite_pixels`] of a `pctl` particle state's one sequence on its
+/// bitmap; `None` with no bitmap.
+fn state_sprite_pixels(map: &H1Map, bitmap: Option<H1TagId>, sequence: u16) -> Result<Option<f32>> {
+    let Some(id) = bitmap else { return Ok(None) };
+    let bm = h1_map::bitmap::Bitmap::read(map, map.tag(id)?)?;
+    let widths: Vec<u16> = bm.images.iter().map(|i| i.width).collect();
+    Ok(sprite_pixels(&bm.sequences, &widths, sequence, 1))
+}
+
 /// The particle types of a Halo 1 `pctl`.
 pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleType>> {
     let b = tag_bytes(map, tag, b"pctl", H1_PCTL_SIZE)?;
@@ -917,7 +998,13 @@ pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleTyp
                     transition: [f(s, 0x28), f(s, 0x2c)],
                     bitmap: reference(map, s, 0x30),
                     sequence: h(s, 0x40) as i16,
-                    radius: [f(s, 0x48), f(s, 0x4c)],
+                    scale: [f(s, 0x48), f(s, 0x4c)],
+                    // Read for the states that last, the ones converted.
+                    sprite_pixels: if f(s, 0x24) > 0.0 || f(s, 0x2c) > 0.0 {
+                        state_sprite_pixels(map, reference(map, s, 0x30), h(s, 0x40))?
+                    } else {
+                        None
+                    },
                     colour: [argb(0x60), argb(0x70)],
                     blend: h(s, 0xe2),
                     physics: reference(map, s, 0x84),
@@ -945,6 +1032,20 @@ impl H1ParticleState {
         self.duration[1] > 0.0 || self.transition[1] > 0.0
     }
 
+    /// Draws a sprite: its sequence has one (see "A particle with no
+    /// sprite draws nothing").
+    pub fn draws(&self) -> bool {
+        self.sprite_pixels.is_some()
+    }
+
+    /// The state's size as a Halo 1 radius, world units: half its scale
+    /// times its longest sprite side (see "Particle size"); zero when it
+    /// draws nothing.
+    pub fn radius(&self) -> [f32; 2] {
+        let px = self.sprite_pixels.unwrap_or(0.0);
+        self.scale.map(|s| s * px * 0.5)
+    }
+
     /// The state as a `part`: its bitmap, sequence and blend function, its
     /// duration plus transition as lifespan.
     pub fn as_particle(&self) -> H1Particle {
@@ -968,7 +1069,7 @@ impl H1ParticleState {
             count: [n, n],
             velocity: [0.0, 0.0],
             velocity_cone: 0.0,
-            radius: self.radius,
+            radius: self.radius(),
             tint: self.colour,
         }
     }
@@ -1137,7 +1238,8 @@ mod attachment_tests {
             transition: [0.25, 0.5],
             bitmap: None,
             sequence: 0,
-            radius: [1.0, 2.0],
+            scale: [1.0, 2.0],
+            sprite_pixels: Some(2.0),
             colour: [[1.0; 4]; 2],
             blend: 0,
             physics: None,
@@ -1233,5 +1335,124 @@ mod attachment_tests {
                 .unwrap()
                 .is_none()
         );
+    }
+}
+
+/// Particle sizes against Halo 1's draw, with the numbers of the tags the
+/// plasma grenade and the Ghost's gun use (Gephyrophobia; the effect and
+/// `pctl` words the same on the disc's Blood Gulch; see "Particle size").
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    use h1_map::bitmap::{Sequence, Sprite};
+
+    fn sequence(first_image: i16, sprites: &[[f32; 4]]) -> Sequence {
+        Sequence {
+            name: String::new(),
+            first_image,
+            image_count: 1,
+            sprites: sprites
+                .iter()
+                .map(|&bounds| Sprite { image: 0, bounds, registration: [0.0; 2] })
+                .collect(),
+        }
+    }
+
+    fn emitter_size(r: &Record) -> f32 {
+        let Some(Val::Data(b)) = r.at("emitters[0].property_48.function") else {
+            panic!("no size")
+        };
+        f32::from_le_bytes(b[4..8].try_into().unwrap())
+    }
+
+    /// `flash c generic muzzle`: 256 by 256, its first sprite 98 by 84
+    /// pixels (`part +0xa8` of `flash c generic` is 1/98).
+    #[test]
+    fn the_longest_side_of_the_largest_sprite_in_pixels() {
+        let flash = [sequence(0, &[[0.0, 98.0 / 256.0, 84.0 / 256.0, 168.0 / 256.0]])];
+        assert_eq!(sprite_pixels(&flash, &[256], 0, 1), Some(98.0));
+        // `cloud c fire`: 36-pixel sprites on 256-pixel sheets.
+        let cloud = [sequence(0, &[[0.703125, 0.84375, 0.84375, 0.984375], [0.0, 0.140625, 0.0, 0.140625]])];
+        assert_eq!(sprite_pixels(&cloud, &[256], 0, 1), Some(36.0));
+        // The largest among the sequences picked, none past them.
+        let two = [sequence(0, &[[0.0, 0.25, 0.0, 0.25]]), sequence(0, &[[0.0, 0.5, 0.0, 0.5]])];
+        assert_eq!(sprite_pixels(&two, &[64], 0, 1), Some(16.0));
+        assert_eq!(sprite_pixels(&two, &[64], 0, 2), Some(32.0));
+    }
+
+    /// `flares weapon lens` is a 2D bitmap: one sequence, no sprites. The
+    /// plasma grenade's `detonation start` makes 60 `flare h stealth
+    /// cannon` (radius 0.8 to 1.25) on it at sequence 3, which Halo 1
+    /// never draws.
+    #[test]
+    fn a_bitmap_without_sprites_draws_nothing() {
+        let lens = [sequence(0, &[])];
+        assert_eq!(sprite_pixels(&lens, &[64], 3, 1), None);
+        assert_eq!(sprite_pixels(&lens, &[64], 0, 1), None);
+        // A sequence that names no image.
+        let none = [sequence(-1, &[[0.0, 1.0, 0.0, 1.0]])];
+        assert_eq!(sprite_pixels(&none, &[64], 0, 1), None);
+        // A sequence index past the sequences (a state's -1 read as u16).
+        let one = [sequence(0, &[[0.0, 1.0, 0.0, 1.0]])];
+        assert_eq!(sprite_pixels(&one, &[64], u16::MAX, 1), None);
+    }
+
+    /// The Ghost's `ghost gun fire beam`: `flash c generic`, radius 0.12
+    /// to 0.15. Halo 1 draws its 98-pixel sprite at `2 x 0.135 / 98` world
+    /// units a pixel, 0.27 across; Halo 2 spans twice the size, so the
+    /// size is the radius, 0.135 (it was twice that, 0.54 across).
+    #[test]
+    fn an_effect_particle_s_size_is_its_radius() {
+        let p = H1EffectParticle {
+            location: 0,
+            particle: None,
+            count: [1, 1],
+            velocity: [0.0; 2],
+            velocity_cone: 0.0,
+            radius: [0.12, 0.15],
+            tint: [[1.0; 4]; 2],
+        };
+        let part = H1Particle {
+            flags: 0x208,
+            bitmap: None,
+            collision_effect: None,
+            death_effect: None,
+            sequences: [0, 1, 0, 0],
+            blend: 3,
+            lifespan: [0.3, 0.3],
+        };
+        let s = particle_system(&p, &part, TagId(0xe100_0001), 0.0).unwrap();
+        assert!((emitter_size(&s) - 0.135).abs() < 1e-6, "{}", emitter_size(&s));
+    }
+
+    /// The plasma grenade's `explosion` pctl, type `c fire`, state
+    /// `fuelrod burst`: scale 0.015 to 0.025 world units a pixel on `cloud
+    /// c fire`'s 36-pixel sprites, 0.54 to 0.9 across in Halo 1. As a
+    /// radius 0.27 to 0.45, so the size is 0.36 (it was 0.04: the scale
+    /// read as a radius and doubled).
+    #[test]
+    fn a_pctl_state_s_size_is_its_scale_times_its_sprite() {
+        let st = H1ParticleState {
+            name: "fuelrod burst".into(),
+            duration: [0.0; 2],
+            transition: [0.4, 0.5],
+            bitmap: None,
+            sequence: 0,
+            scale: [0.015, 0.025],
+            sprite_pixels: Some(36.0),
+            colour: [[1.0; 4]; 2],
+            blend: 3,
+            physics: None,
+            collision_radius_scale: 1.0,
+        };
+        assert!(st.lasts() && st.draws());
+        let r = st.radius();
+        assert!((r[0] - 0.27).abs() < 1e-6 && (r[1] - 0.45).abs() < 1e-6, "{r:?}");
+        let s = particle_system(&st.as_effect_particle(10, 0), &st.as_particle(), TagId(0xe100_0002), 0.0)
+            .unwrap();
+        assert!((emitter_size(&s) - 0.36).abs() < 1e-6, "{}", emitter_size(&s));
+        let none = H1ParticleState { sprite_pixels: None, ..st };
+        assert!(!none.draws());
+        assert_eq!(none.radius(), [0.0; 2]);
     }
 }

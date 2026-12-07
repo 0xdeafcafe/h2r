@@ -73,7 +73,7 @@ fn level_content_reads_an_optional_cloud_layer() {
     assert_eq!(parse_content(BASE).unwrap().clouds, None);
     let c = parse_content(&format!("{BASE}[clouds]\ncoverage = 0.5\nwind = [1, 2]\n")).unwrap().clouds.unwrap();
     assert_eq!((c.coverage, c.wind), (0.5, [1.0, 2.0]));
-    assert_eq!(c.density, frame_types::sky_clouds::SkyClouds::default().density);
+    assert_eq!(c.density, sky_clouds::SkyClouds::default().density);
     for (bad, says) in [("[clouds]\nfluffiness = 1\n", "[clouds]"), ("[clouds]\ndensity = -1\n", "density")] {
         let e = parse_content(&format!("{BASE}{bad}")).unwrap_err();
         assert!(e.contains(says), "{bad:?}: {e}");
@@ -87,12 +87,12 @@ fn level_content_reads_an_optional_cloud_layer() {
 /// and no layer gives no document.
 #[test]
 fn the_stored_cloud_layer_takes_the_sky_s_sun() {
-    let c = frame_types::sky_clouds::SkyClouds::default();
+    let c = sky_clouds::SkyClouds::default();
     let doc = clouds_document(Some(c), Some([0.641, 0.299, 0.707])).unwrap();
-    let back = frame_types::sky_clouds::SkyClouds::parse(&doc).unwrap();
+    let back = sky_clouds::SkyClouds::parse(&doc).unwrap();
     assert!((back.sun_azimuth_deg - 25.0).abs() < 0.05, "{}", back.sun_azimuth_deg);
     assert!((back.sun_elevation_deg - 45.0).abs() < 0.05, "{}", back.sun_elevation_deg);
-    let own = frame_types::sky_clouds::SkyClouds::parse(&clouds_document(Some(c), None).unwrap()).unwrap();
+    let own = sky_clouds::SkyClouds::parse(&clouds_document(Some(c), None).unwrap()).unwrap();
     assert_eq!((own.sun_azimuth_deg, own.sun_elevation_deg), (c.sun_azimuth_deg, c.sun_elevation_deg));
     assert_eq!(clouds_document(None, Some([0.0, 0.0, 1.0])), None);
 }
