@@ -508,7 +508,7 @@ mod tests {
     }
 
     fn world(slot: i8, rounds: i16) -> FlatMemory {
-        let mut m = FlatMemory::new(BASE, OBJECTS - BASE + 0x10);
+        let mut m = FlatMemory::new(BASE, (OBJECTS - BASE + 0x10) as usize);
         put(&mut m, OBJECTS, ARRAY);
         put(&mut m, ARRAY + 0x44, RECORDS);
         put(&mut m, RECORDS + 12 + 8, UNIT);
