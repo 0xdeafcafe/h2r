@@ -2,7 +2,6 @@
 //! build can swap them out without touching the device model.
 
 pub mod fallback;
-pub mod headset;
 pub mod keyboard;
 pub mod multi;
 pub mod page;
@@ -19,6 +18,11 @@ use crate::gamepad::Rumble;
 use crate::host::{HostPad, HostPadId};
 use crate::lightbar::Rgb;
 use crate::report::DeviceInfo;
+
+/// The name of the headset controllers' pad (`input-hands`' `headset` backend):
+/// the keyboard fallback makes it player one over any other pad while a
+/// headset posts ([`fallback::KeyboardFallback`]).
+pub const HEADSET_PAD_NAME: &str = "Headset controllers";
 
 /// A source of host pads.
 pub trait HostBackend: Send {

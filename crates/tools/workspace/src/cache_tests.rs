@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use map::FourCC;
-use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, lay};
+use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree};
+use tag_repo_build::lay;
 
 use crate::cache::{BuildCache, CACHE_VERSION, INDEX_FILE, Kept, OUTPUT_FILE, TREES_DIR};
 use crate::edits::key_text;
@@ -194,7 +195,7 @@ fn the_output_comes_back_for_its_key_and_whole_bytes_only() {
 /// Lay out what the cache holds no tree of, as a build does, and keep it.
 fn lay_misses(c: &mut BuildCache, tags: &[LooseTag]) -> (usize, Vec<TagKey>) {
     let held = c.laid(tags);
-    let fresh: Vec<(TagKey, tags::repo::Laid)> = tags
+    let fresh: Vec<(TagKey, tag_repo_build::Laid)> = tags
         .iter()
         .filter(|t| !held.contains_key(&t.key))
         .map(|t| (t.key.clone(), lay(&t.key, t.tree().unwrap()).unwrap()))

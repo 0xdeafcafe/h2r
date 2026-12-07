@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "level-packs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
+    "asf", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "level-packs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
 ]
 
 [recompiler]
@@ -39,7 +39,7 @@ guest_free = ["background", "mem-watch", "timeline"]
 about = "Platform HLE: the Xbox's devices and libraries on the host (Direct3D 8, DirectSound, XAPI, pads, Bink, voice) and the host graphics and audio under them"
 uses = ["formats", "runtime"]
 crates = [
-    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render", "input", "sound-clips", "voice", "wma", "xapi", "xr-projection",
+    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render", "input", "input-hands", "sky-clouds", "sound-clips", "voice", "vr-tuning", "wma", "xapi", "xr-projection",
 ]
 
 [hooking]

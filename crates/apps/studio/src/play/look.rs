@@ -7,7 +7,7 @@
 //! game's last `render.param` list and no others. The game gives a name, a
 //! value, a default and a line; the control and the range a dial drags over
 //! are Studio's ([`control_of`]), the clouds' from the checks the layer
-//! must pass (`frame_types::sky_clouds::SkyClouds::check`). A range widens
+//! must pass (`sky_clouds::SkyClouds::check`). A range widens
 //! to take a value outside it, so a map's item never pins a dial.
 //!
 //! A save is a [`SavePlan`]: the files it writes, each with its text before
@@ -148,7 +148,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "clouds.full_res" => return Control::Switch,
+        "gi.bounce" | "gi.bounce.view" | "clouds.full_res" | "glow.lights" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),

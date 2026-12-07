@@ -68,6 +68,8 @@ pub mod native_cinematic_glue;
 #[cfg(feature = "gpu")]
 pub mod native_lights_glue;
 #[cfg(feature = "gpu")]
+pub mod native_glow_lights;
+#[cfg(feature = "gpu")]
 pub mod native_shadows_glue;
 #[cfg(feature = "gpu")]
 pub mod native_objects_glue;

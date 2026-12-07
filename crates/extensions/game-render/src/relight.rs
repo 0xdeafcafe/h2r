@@ -195,7 +195,7 @@ fn read_bundle(
         .iter()
         .enumerate()
         .filter(|(_, (_, _, m))| Some(&m.state_hash) == expected)
-        .max_by_key(|(i, (_, _, m))| (content::lightmap_recipe::Tier::rank(&m.tier), std::cmp::Reverse(*i)))
+        .max_by_key(|(i, (_, _, m))| (level_packs::lightmap_recipe::Tier::rank(&m.tier), std::cmp::Reverse(*i)))
         .map(|(i, _)| i);
     let (chosen, stale) = match matching {
         Some(i) => (i, false),

@@ -79,16 +79,19 @@ One row sets four things the renderer reads (`RenderOptions::set_lighting`; `opt
 | Lighting | Lightmaps | Lights (`RenderOptions::lighting`) | Shadows | Ambient Occlusion |
 |---|---|---|---|---|
 | Retail (default) | Retail: the map's own | Retail: the game's ranked lights | Retail | Off |
-| Evolved | Rebaked: our bundle where a BSP has one | `Lighting::Vibey`: the renderer's chosen lights per pixel | High | Contact |
-| Dynamic | Rebaked, its sun lit live under the cascades, with the live bounce | Dynamic | Ultra | Contact |
+| Evolved | Rebaked: our bundle where a BSP has one | `Lighting::Vibey`: the renderer's chosen lights per pixel, and the glow lights | High | Contact |
+| Dynamic | Rebaked, its sun lit live under the cascades, with the live bounce | Dynamic, and the glow lights | Ultra | Contact |
 
 Retail is the default until our lightmaps match retail up close. A BSP with no bundle draws the map's lightmap under every value. The relight review values of `H2_LIGHTING` set the lights alone. Ultra shadows the cones Vibey chose, so under Dynamic, which does not add Vibey's lights, it draws as High.
+
+Retail draws no light the game did not make: no glow lights, and the lightmaps-only placed lights stay in the lightmap under every value (under Rebaked they are in our bake). Only Evolved and Dynamic add the glow lights ([glow-lights.md](../lighting/glow-lights.md)).
 
 | Lights | Technique | Code |
 |---|---|---|
 | Retail | the guest's ranking (`light_gather::visible::from_handles`), layers 12 and 13 per light ([native-lights.md](../lighting/native-lights.md), "The light pass in the one frame") | built |
 | Vibey (Evolved) | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([vibey-lighting-lights.md](../lighting/vibey-lighting-lights.md)) | `light_choice` chooses; `walk` counts it; the lights beyond the guest's and the first-person set are stages of Vibey frames alone |
 | Dynamic | the sun subtracted offline from each lightmap and added back under three 2048 cascades ([dynamic-lighting.md](../lighting/dynamic-lighting.md)); later the indirect term solved live ([live-gi.md](../lighting/live-gi.md)) | the offline split partly built; runtime Design |
+| Glow (Evolved and Dynamic) | each visible glowing object (a self-illuminated material: power-ups, teleporters, grav lifts, glowing scenery) casts one unshadowed sphere light of its glow's colour, at most 8 a view plus 4 fading, through the material's own layer-12 passes ([glow-lights.md](../lighting/glow-lights.md)) | built; a stage of Evolved and Dynamic frames alone (`Stage::glow_light`); `glow.lights` switches it for an A/B |
 
 Lightmaps Rebaked draws our own lightmap bundle under every Lighting value that picks it, its sun shaded by the baked visibility under Evolved and by the cascades under Dynamic ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). Both sets of texture groups are resident, so the switch is a binding (`options::lightmaps_rebaked`, `program::ProgramSet::lit_batch_binding`).
 

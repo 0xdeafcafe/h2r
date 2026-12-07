@@ -572,7 +572,7 @@ pub(crate) fn stray(s: &Struct, elem: &[u8], own: (u32, u32), mem: &Memory) -> O
 
 /// [`stray`]; with `raw_ok`, raw fields are trusted (a pointer into
 /// `shared.map` has the selector bits of a metadata address).
-pub(crate) fn stray_with(
+pub fn stray_with(
     s: &Struct,
     elem: &[u8],
     own: (u32, u32),
@@ -618,7 +618,7 @@ fn check_subtree(
 }
 
 /// [`check_subtree`], with raw fields trusted when `raw_ok`.
-pub(crate) fn check_subtree_with(
+pub fn check_subtree_with(
     s: &Struct,
     at: u32,
     count: u32,

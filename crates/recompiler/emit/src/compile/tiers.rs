@@ -8,7 +8,7 @@
 //! thing at any level; only how fast cold code runs changes.
 //!
 //! On by default for an optimised build: with `H2_OPT` at `2` or `3` and
-//! `H2_OPT_COLD` unset, the cold level is `1` and the hot list is
+//! `H2_OPT_COLD` unset, the cold level is `z` and the hot list is
 //! [`HOT_LIST`], the repository's list of profiled guest functions. With
 //! `H2_OPT` at `1` or below there is no cheaper level worth its cost by
 //! default, and tiers are off. `H2_OPT_COLD` names another cold level, or
@@ -30,14 +30,15 @@ use crate::fnv64;
 pub const HOT_LIST: &str = include_str!("hot.txt");
 
 /// The cold level when `H2_OPT` is `2` or `3` and `H2_OPT_COLD` is unset:
-/// `-O1` costs 84% of `-O2`'s clang time, and leaves cold code about a
-/// sixth more instructions (notes/build-perf.md, docs/apps/uwp-host/xbox.md).
-pub const DEFAULT_COLD: &str = "1";
+/// `-Oz` makes cold code about a third smaller than `-O1` (the image's
+/// `__text` most of all) for about `-O2`'s clang time
+/// (docs/recompiler/emit/notes/2026-12-07-cold-oz.md).
+pub const DEFAULT_COLD: &str = "z";
 
 /// Which sources compile at which level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tiers {
-    /// The cold sources' `H2_OPT` level: `0`, `1`, `g`, `s` or `2`.
+    /// The cold sources' `-O` level: `0`, `1`, `g`, `s`, `z` or `2`.
     pub cold: String,
     /// Hot guest addresses, sorted and unique.
     pub hot: Vec<u32>,
@@ -91,8 +92,8 @@ impl Tiers {
     /// Cold sources at `cold`, hot ones holding an address in `list` (see
     /// [`hot_addresses`]).
     pub fn new(cold: &str, list: &str) -> Result<Tiers, Error> {
-        if !["0", "1", "g", "s", "2"].contains(&cold) {
-            return Err(err(format!("H2_OPT_COLD={cold}: expected 0, 1, g, s, 2 or off")));
+        if !["0", "1", "g", "s", "z", "2"].contains(&cold) {
+            return Err(err(format!("H2_OPT_COLD={cold}: expected 0, 1, g, s, z, 2 or off")));
         }
         let hot = hot_addresses(list);
         if hot.is_empty() {
@@ -236,7 +237,7 @@ mod tests {
 
     #[test]
     fn tiers_are_on_by_default_for_an_optimised_build_only() {
-        // H2_OPT 2 or 3: the shipped list, cold at -O1.
+        // H2_OPT 2 or 3: the shipped list, cold at -Oz.
         for opt in ["2", "3"] {
             let t = Tiers::from_settings(None, None, Some(opt)).unwrap().unwrap();
             assert_eq!(t.cold, DEFAULT_COLD);

@@ -253,10 +253,10 @@ pub fn fog_words_with(states: &dyn Fn(u32) -> Option<u32>) -> [Option<u32>; 7] {
     FOG_WORD_SLOTS.map(|slot| table.canonical_to_guest(slot).and_then(states))
 }
 
-/// The fog unit and colour of resolved words (`gfx::guest_program::d3d_fog`).
+/// The fog unit and colour of resolved words (`native_render::guest_shader::d3d_fog`).
 pub fn fog_of(words: &[u32; 7]) -> (shaders::psh::fog::Fog, [f32; 4]) {
     (
-        gfx::guest_program::d3d_fog(words[0] != 0, words[1], words[2], words[3], words[4], words[5] != 0).fog,
+        native_render::guest_shader::d3d_fog(words[0] != 0, words[1], words[2], words[3], words[4], words[5] != 0).fog,
         shaders::psh::argb(words[6]),
     )
 }
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn the_fog_unit_is_d3d_s() {
-        // `gfx::guest_program::d3d_fog` is the authority; a smoke check that the words reach
+        // `native_render::guest_shader::d3d_fog` is the authority; a smoke check that the words reach
         // it as it expects: fog off, and linear with start/end.
         let off = fog_of(&[0, 3, 0, 0, 0, 0, 0]);
         assert_eq!(off.0, shaders::psh::fog::Fog::OFF);

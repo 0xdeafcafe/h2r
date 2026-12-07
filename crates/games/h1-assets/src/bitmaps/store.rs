@@ -23,7 +23,8 @@ mod tests {
     use h1_map::bitmap::{Bitmap, Sequence};
     use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store, key};
     use map::{FourCC, Map};
-    use tags::repo::{BuildOptions, TagSource, to_tag_set};
+    use tags::repo::TagSource;
+    use tag_repo_build::{BuildOptions, to_tag_set};
 
     use crate::bitmaps::convert::convert_with;
     use crate::bitmaps::tests::{DXT, SWZ, image};
@@ -134,7 +135,7 @@ mod tests {
     /// every single-image Halo 1 bitmap has), stored and built into one
     /// map, each decode through `tags::DecodedTag`: as in a retail map,
     /// every block of a bitmap lies inside its own tag, so equal blocks are
-    /// not shared between the two (`tags::repo::build::OWN_BLOCKS`).
+    /// not shared between the two (`tag_repo_build::build::OWN_BLOCKS`).
     #[test]
     fn bitmaps_with_equal_sequences_each_decode_from_the_built_map() {
         use h1_map::bitmap::Sprite;

@@ -34,6 +34,7 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 tags.workspace = true
+tag-repo-build.workspace = true
 thiserror.workspace = true
 # The stage's project file and build report.
 toml.workspace = true

@@ -52,6 +52,12 @@ neither 4 nor 5. A campaign is mode 1 and a multiplayer game mode 2,
 so there a lightmaps-only fixture is never a dynamic light: its light is
 in the lightmap ([gpu-lightmaps.md](gpu-lightmaps.md), step 5b).
 
+Lighting Evolved and Dynamic keep the rule: a lightmaps-only placement
+is never a live light under any Lighting value. Its light is in retail's
+lightmap, and under Lightmaps Rebaked in our bake, which takes every
+placement as the tools did ([gpu-lightmaps.md](gpu-lightmaps.md)); drawing
+it live as well would count it twice.
+
 Coagulation has 21 placements. Twenty (`mp_sphere_blue`, `_red`, `_white_darker`) are
 `+0x40` 3, so the game makes one placed light: placement 12,
 `coag_underwater_light` (`+0x40` 1), a frustum at (105.41, -107.44,
@@ -68,6 +74,13 @@ reads the guest's array again right after each one
 
 `sim.lights` names each light's constructor (`source`) and a placed
 light's `placement` ([agent-api-checks.md](../../../extensions/agent/agent-api-checks.md), "sim.lights").
+
+### Glow lights
+
+Under Lighting Evolved and Dynamic each visible glowing object (a
+self-illuminated material, no `ligh` of its own) casts a live sphere
+light of its glow's colour, drawn as a host light in those frames alone.
+Retail draws none. [glow-lights.md](glow-lights.md) has the design.
 
 ### The path (Code, `h2 disasm`)
 
@@ -512,7 +525,7 @@ view does not hold`) and left out, and the light draws over the rest.
   light; the shadow layers' passes are not sampled. Test: `an_animated_pass_is_refused_unless_sampled_and_then_compiles_from_its_baseline`
   (`light_look.rs`).
 - **Device state a pass reads.** Two reads of the device are supplied at the light's call (`prepare_planned`, `LightDevice`), not refused:
-  - **Fog.** A pass whose pixel shader reads the fog register (`program::reads_fog`) takes the fog unit and colour of its own fog words over the device's (`LightLook::fog`, `LightProgram::fog_unit`: `FogWords::resolve`, then `gfx::guest_program::d3d_fog`, as the water and fog layers do) in `pixel.fog` and `pixel.fog_color`. A pass without a final combiner stays refused.
+  - **Fog.** A pass whose pixel shader reads the fog register (`program::reads_fog`) takes the fog unit and colour of its own fog words over the device's (`LightLook::fog`, `LightProgram::fog_unit`: `FogWords::resolve`, then `native_render::guest_shader::d3d_fog`, as the water and fog layers do) in `pixel.fog` and `pixel.fog_color`. A pass without a final combiner stays refused.
   - **`c[18]`.** A caster program that reads `c[18]` without its material setting it (`shadow_buffer_generation`: `oT0 = (uv * c[172] * c[18]) * c[20]`) takes the hardware register, which is the material bank's row (`SETUP_CONTEXT + 0x1630`, `native_objects_glue::bank_row18`) as `0x00018e80` uploads it before the draw (`LightProgram::reads_c18`, `shadow_look::INHERITED_REGISTER`). Any other unset register is still refused.
   - **`c[31..39]`.** A caster or receiver program may read the light's frame: `0x0003a550` uploaded it before layers 10, 11 and 14 draw and `0x00048ee0` writes only `c[40..48]`, so a draw with a projection carries both blocks (`LightDraw::uniforms`: `light_vertex`, then `shadow_vertex`). Test: `a_shadow_program_reading_the_light_frame_compiles`, `caster_packets_draw_a_tiny_scene_with_the_groups_projection`.
   A draw whose words do not resolve is named once and left out (`part_refused`). Tests: `a_caster_reading_c18_takes_the_banks_row`, `a_pass_reading_the_fog_register_takes_the_devices_fog` (`shadow_look.rs`).

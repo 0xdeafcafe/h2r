@@ -340,13 +340,14 @@ impl Host for Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        glow: &[frame_scene::Light],
         guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
         self.refresh_edits(&*mem);
-        self.frame_light_items(mem, lights, host_lights, beyond_guest, guest_casts, clusters, placements, fpu);
+        self.frame_light_items(mem, lights, host_lights, beyond_guest, glow, guest_casts, clusters, placements, fpu);
     }
 
     fn draw_first_person_lights(
@@ -561,6 +562,8 @@ pub fn install(state: State) {
         refreshing: Arc::default(),
     });
     render_bridge::native_lights::set_host(Arc::clone(&glue) as Arc<dyn Host>);
+    // The glowing objects' lights (docs/engine/native-render/lighting/glow-lights.md), drawn by this host.
+    crate::native_glow_lights::install();
     render_bridge::map_load::register(glue);
 }
 
@@ -1505,21 +1508,29 @@ struct RunPass {
     /// Whether the pass is a shadowed cone's or the unshadowed draw of a
     /// cone the renderer shadows (`Stage::cones`).
     cones: Option<Cones>,
+    /// A glow light's pass: drawn in frames whose Lighting emits glow
+    /// alone (`Stage::glow_light`, `native_render::glow_lights`).
+    glow: bool,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, only: None, cones: None }
+        Self { light, only: None, cones: None, glow: false }
     }
 
     fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
-        Self { light, only: Some(lighting), cones: None }
+        Self { light, only: Some(lighting), cones: None, glow: false }
     }
 
     /// A pass of a cone's shadow sequence: drawn in Vibey frames that shadow
     /// cones alone.
     fn shadowed_cone(light: PreparedLight) -> Self {
-        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed) }
+        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed), glow: false }
+    }
+
+    /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md).
+    fn glow(light: PreparedLight) -> Self {
+        Self { light, only: None, cones: None, glow: true }
     }
 }
 
@@ -1544,6 +1555,10 @@ impl Stage for RunPass {
 
     fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
         self.only
+    }
+
+    fn glow_light(&self) -> bool {
+        self.glow
     }
 
     /// Render target 1, sampled in place, for a pass with a stage on
@@ -1716,6 +1731,10 @@ impl RunPass {
         // native_render::light_toggles): one light, or a layer of them.
         let origin = [self.light.constants.frame[0], self.light.constants.frame[1], self.light.constants.frame[2]];
         let (number, new) = native_render::light_toggles::ordinal(origin);
+        // A glow light's number: `render.pick` names it with source `glow`.
+        if self.glow {
+            native_render::glow_lights::mark(number);
+        }
         if new {
             logging::info!(
                 target: "native_lights",

@@ -109,7 +109,10 @@ pub(crate) fn draw_view(
     // lighting is; the frame graph draws their stages in Vibey alone.
     let beyond = crate::scene_step::beyond_guest();
     let casts = crate::scene_step::guest_casts();
-    if items.is_empty() && host_items.is_empty() && beyond.is_empty() {
+    // The view's glowing objects' lights (`glow`), drawn in frames whose
+    // Lighting emits glow alone.
+    let glow = crate::scene_step::glow_lights(&*mem);
+    if items.is_empty() && host_items.is_empty() && beyond.is_empty() && glow.is_empty() {
         return;
     }
     let host = super::HOST
@@ -117,7 +120,7 @@ pub(crate) fn draw_view(
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .expect("one_frame: light host");
-    host.draw_view_lights(mem, &items, &host_items, &beyond, &casts, clusters, placements, fpu);
+    host.draw_view_lights(mem, &items, &host_items, &beyond, &glow, &casts, clusters, placements, fpu);
 }
 
 /// The dynamic-shadow switch the light loop reads (`0x00031e0a`).

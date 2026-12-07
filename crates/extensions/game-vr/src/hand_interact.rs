@@ -1,14 +1,14 @@
 //! Hand pickup (docs/extensions/game/vr-head-look.md, "Hand pickup"): the
 //! left grip takes the weapon the retail interaction marked, and a right
 //! grip held ahead of the swap keeps the old gun for a throw. The pure
-//! authority and the commands are `input::hand_command`; this is the
+//! authority and the commands are `input_hands::hand_command`; this is the
 //! game's side of them.
 //!
 //! One step a tick, at the fixed point `hand_aim_glue`'s row gives it (the
 //! tick's admitted inputs in hand, before the next tick's collision
 //! queries), reads only the admitted inputs and the sim's own state:
 //!
-//! 1. the left hand's [`Command`](input::hand_command::Command) proposes
+//! 1. the left hand's [`Command`](input_hands::hand_command::Command) proposes
 //!    the marked weapon ([`Marked`], `pickup_cue::candidate`), the one the
 //!    prompt names; [`Scene`] answers the authority: the datum's
 //!    generation, whether the retail action is that very candidate
@@ -27,7 +27,7 @@
 //!    (`Authority::claim_swap`) for up to [`TOSS_TICKS`]: each tick it is
 //!    placed at the hand with no velocity ([`Carry`]); a release leaves it
 //!    with the hand's velocity from the last accepted poses, capped
-//!    (`input::hand_command::MAX_RELEASE_SPEED`); a timeout, a tracking
+//!    (`input_hands::hand_command::MAX_RELEASE_SPEED`); a timeout, a tracking
 //!    loss or a stale weapon sets it down at the hand with none. A grab
 //!    that fills a free slot arms nothing.
 //!
@@ -40,8 +40,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use input::hand_admit::{Admitted, TICKS_PER_SECOND};
-use input::hand_command::{
+use input_hands::hand_admit::{Admitted, TICKS_PER_SECOND};
+use input_hands::hand_command::{
     Authority, Cause, Commands, Edge, Outcome, Owner, Reach, Record, Side, Target, World,
 };
 use serde::{Deserialize, Serialize};
@@ -121,7 +121,7 @@ pub struct Scene {
 impl Scene {
     /// A recentred hand position, metres, in the world, world units.
     pub fn hand_world(&self, hand: [f32; 3]) -> [f32; 3] {
-        let (offset, _, _) = input::hand_aim::gun_frame_at_scale(
+        let (offset, _, _) = input_hands::hand_aim::gun_frame_at_scale(
             self.rig,
             hand,
             [0.0, 0.0, 0.0, 1.0],
@@ -139,7 +139,7 @@ impl Scene {
 
     /// A rig-space velocity, m/s, as the object's world units a tick.
     fn velocity_per_tick(&self, v: [f32; 3]) -> [f32; 3] {
-        input::hand_aim::to_world(self.rig, v)
+        input_hands::hand_aim::to_world(self.rig, v)
             .map(|c| c / self.unit_m.max(1e-6) / TICKS_PER_SECOND as f32)
     }
 }
@@ -189,7 +189,7 @@ struct Toss {
     weapon: Target,
     since: u64,
     /// The hand's last valid pose: where a frozen or lost hand holds it.
-    at: input::hand_command::QPose,
+    at: input_hands::hand_command::QPose,
 }
 
 /// The feature's state.
@@ -385,7 +385,7 @@ impl State {
     /// `Take X` or `Swap Y for X` while the left hand is within [`NEAR_M`]
     /// of the marked item's reach point. Nothing for an unnamed weapon or a
     /// hand that is not tracked: the prompt stays retail's.
-    fn label(&self, scene: &Scene, left: &input::hand_command::Command) -> Option<String> {
+    fn label(&self, scene: &Scene, left: &input_hands::hand_command::Command) -> Option<String> {
         let item = scene.marked?;
         let take = scene.take_name.as_deref()?;
         (left.valid && scene.distance_m(left.pose.metres(), &item) <= NEAR_M)
@@ -397,7 +397,7 @@ impl State {
         tick: u64,
         adm: &Admitted,
         scene: &Scene,
-        right: &input::hand_command::Command,
+        right: &input_hands::hand_command::Command,
         out: &mut Out,
     ) {
         let Some(pick) = self.pick.clone() else {
@@ -457,7 +457,7 @@ impl State {
         &mut self,
         tick: u64,
         scene: &Scene,
-        right: &input::hand_command::Command,
+        right: &input_hands::hand_command::Command,
         out: &mut Out,
     ) {
         let Some(toss) = self.toss.as_mut() else {
@@ -603,7 +603,7 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     use guest_layout::view::objects;
     use guest_layout::{DatumHandle, Unit};
 
-    let headset = input::backend::headset::Headset::global();
+    let headset = input_hands::headset::Headset::global();
     let off = |why: Option<Cause>| {
         headset.hold_pickup(f.tick, false);
         headset.hold_fire_off(f.tick, false);
@@ -757,8 +757,8 @@ fn carry_weapon(m: &mut runtime::ffi::MemoryGuard<'_>, c: &Carry) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use input::hand_command::{MAX_RELEASE_SPEED, Reason};
-    use input::hands::{Hand, Pose};
+    use input_hands::hand_command::{MAX_RELEASE_SPEED, Reason};
+    use input_hands::hands::{Hand, Pose};
 
     const UNIT_M: f32 = 3.048;
     /// Where a left hand at local (0, 0, -0.3) stands in the world, with

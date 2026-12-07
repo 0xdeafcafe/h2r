@@ -23,6 +23,7 @@ pathfind = { path = "../../formats/pathfind" }
 scenario-edit = { path = "../scenario-edit", default-features = false }
 serde.workspace = true
 tags.workspace = true
+tag-repo-build.workspace = true
 
 [features]
 # `testkit`: an invented map the kit builds on, for other crates' tests

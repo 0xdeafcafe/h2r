@@ -53,7 +53,7 @@ pub fn at(scene: &Scene, mesh: &Mesh, page: &Page, x: u32, y: u32, near: &[usize
             continue;
         }
         for k in 0..FOOTPRINT {
-            let p = add(receivers::footprint_at(mesh, page, x, y, k), scale(flat, LIFT));
+            let p = crate::offset(receivers::footprint_at(mesh, page, x, y, k), flat, LIFT);
             let Some(share) = light_share(scene.world, light, p, n) else {
                 continue;
             };

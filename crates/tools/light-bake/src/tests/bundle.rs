@@ -212,6 +212,75 @@ fn gutter_texels_are_filled_and_a_buried_texel_takes_its_neighbours() {
     assert_eq!(m0.suns[0][W + 4][..3], [0, 0, 127]);
 }
 
+/// Texel validity: a texel half inside a wall, with over half its rays
+/// on back faces, is invalid and takes its valid neighbours' value; one
+/// with under half keeps its own (the mean of its valid rays,
+/// `accumulate`).
+#[test]
+fn a_texel_mostly_inside_a_wall_is_filled_and_one_mostly_outside_is_kept() {
+    let (page, mut baked, sun) = fill_page();
+    baked.buried[W + 4] = 0.6;
+    baked.ambient[W + 5] = [5.0; 3];
+    baked.buried[W + 5] = 0.4;
+    let out = finish::finish(&page, &baked, &sun, no_denoise());
+    let amb = |x: usize, y: usize| rgb9e5_unpack(out.mips[0].ambient[y * W + x])[0];
+    assert!(amb(4, 1) < 5.0, "the invalid texel kept its own 99: {}", amb(4, 1));
+    assert!(amb(4, 1) >= 1.0 - 0.01, "{}", amb(4, 1));
+    assert!((amb(5, 1) - 5.0).abs() < 0.05, "the valid texel: {}", amb(5, 1));
+}
+
+/// Seams: two charts on one floor, cut at x = 4, baked 1 on the left and
+/// 3 on the right. After the stitch a bilinear read at each stitch point
+/// gives the same light on both sides of the cut; a texel away from the
+/// cut keeps its own.
+#[test]
+fn texels_either_side_of_a_uv_seam_match_after_the_stitch() {
+    let mesh = crate::receivers::fixtures::two_charts();
+    let size = [32u32, 16u32];
+    let mut page = crate::receivers::reference(&mesh, 0, size);
+    crate::receivers::edge_receivers(&mesh, &mut page);
+    let (w, h) = (size[0] as usize, size[1] as usize);
+    let baked = BakedPage {
+        ambient: page
+            .texels
+            .iter()
+            .map(|t| match (t.covered(), t.chart) {
+                (false, _) => [0.0; 3],
+                (true, 0) => [1.0; 3],
+                (true, _) => [3.0; 3],
+            })
+            .collect(),
+        sh: std::array::from_fn(|_| vec![[0.0; 4]; w * h]),
+        sun: vec![[0.0; 4]; w * h],
+        buried: vec![0.0; w * h],
+        samples: 0,
+    };
+    let stitches = crate::receivers::seams(&mesh, 0, size);
+    assert!(!stitches.is_empty());
+    let out = finish::finish_stitched(&page, &baked, &[], no_denoise(), &stitches);
+    let amb = |x: usize, y: usize| rgb9e5_unpack(out.mips[0].ambient[y * w + x])[0];
+    let read = |p: [f32; 2]| {
+        let (fx, fy) = (p[0] - 0.5, p[1] - 0.5);
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - x0, fy - y0);
+        let (x0, y0) = (x0 as usize, y0 as usize);
+        (1.0 - tx) * (1.0 - ty) * amb(x0, y0)
+            + tx * (1.0 - ty) * amb(x0 + 1, y0)
+            + (1.0 - tx) * ty * amb(x0, y0 + 1)
+            + tx * ty * amb(x0 + 1, y0 + 1)
+    };
+    for s in &stitches {
+        let (a, b) = (read(s.a), read(s.b));
+        assert!((a - b).abs() < 0.05 * a.max(b), "{s:?}: {a} against {b}");
+    }
+    // Before it, the two sides read 1 and 3.
+    let plain = finish::finish(&page, &baked, &[], no_denoise());
+    let before = |x: usize, y: usize| rgb9e5_unpack(plain.mips[0].ambient[y * w + x])[0];
+    assert!((before(12, 8) - 1.0).abs() < 0.01 && (before(19, 8) - 3.0).abs() < 0.02);
+    // Away from the cut, each chart keeps its own light.
+    assert!((amb(6, 8) - 1.0).abs() < 0.01 && (amb(25, 8) - 3.0).abs() < 0.02);
+}
+
 #[test]
 fn the_denoiser_stays_within_a_chart_and_keeps_a_flat_value() {
     let (mut page, mut baked, sun) = fill_page();
@@ -386,7 +455,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         map_checksum: 7,
         structure_checksum: 9,
         bsp: 0,
-        recipe: &content::lightmap_recipe::Recipe::default(),
+        recipe: &level_packs::lightmap_recipe::Recipe::default(),
         state_hash: content_hash::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
@@ -478,7 +547,7 @@ fn a_closed_room_lit_only_by_a_placed_light_bakes_its_direct_light() {
         },
         colour: strength,
     };
-    let recipe = content::lightmap_recipe::Recipe::default();
+    let recipe = level_packs::lightmap_recipe::Recipe::default();
     let bake = |lights: &[crate::bsp::LightBake]| {
         let input = BspInput {
             map: "invented",

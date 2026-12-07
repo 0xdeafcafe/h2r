@@ -1,5 +1,5 @@
 //! Sounds from the tag repository: the answer a copied closure's `snd!`
-//! tags need (`tags::repo::build::SoundAnswer`).
+//! tags need (`tag_repo_build::build::SoundAnswer`).
 //!
 //! A `snd!` in the repository is the 20 bytes its map had, indexing that
 //! map's `ugh!`, which the repository holds as a tag of its own (the map's
@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use map::build::{RawId, TagSet};
 use map::{RawPointer, ResourceFile};
 use tags::bytes::u32_at;
-use tags::repo::build::{RAW_ALIGN, SoundAnswer};
+use tag_repo_build::build::{RAW_ALIGN, SoundAnswer};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, TagSource, Tree, Value};
 
 use crate::sounds::gestalt::{

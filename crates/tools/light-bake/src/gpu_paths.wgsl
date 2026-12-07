@@ -348,6 +348,13 @@ fn cone_fade(l: u32, offset: vec3<f32>) -> f32 {
     return (cutoff - z) / (cutoff - falloff);
 }
 
+// light_bake::offset: the lift along n, and each coordinate moved
+// |p| * RELATIVE_BIAS more to n's side.
+const RELATIVE_BIAS: f32 = 2e-7;
+fn lift_off(p: vec3<f32>, n: vec3<f32>, lift: f32) -> vec3<f32> {
+    return p + n * lift + sign(n) * abs(p) * RELATIVE_BIAS;
+}
+
 @compute @workgroup_size(64)
 fn generate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
     let i = slot(wg, li);
@@ -366,7 +373,7 @@ fn generate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_inde
     let dir = cosine(u, v);
     let at = c * 48u + k * 3u;
     let start = vec3<f32>(points[at], points[at + 1u], points[at + 2u]);
-    let o = start + tx.flat * LIFT;
+    let o = lift_off(start, tx.flat, LIFT);
     // paths::above: a direction behind the triangle's own plane is
     // mirrored in front of it.
     var d = tx.t * dir.x + tx.b * dir.y + tx.n * dir.z;

@@ -145,7 +145,7 @@ physics models (V: `high_small_door`, `ghost`, `pelican`):
 A `phmo` holds polyhedron shapes (up to 12 corners inline) and lists (up to
 four children inline), shape headers, rigid bodies, one material and zero
 Havok headers; the engine fills those at load. No block is shared with
-another tag (`tags::repo::build::IN_PLACE`): the loader turns each reference
+another tag (`tag_repo_build::build::IN_PLACE`): the loader turns each reference
 into a pointer inside the block, so a shared block resolves twice and faults.
 Values and addresses: [reference](notes/2026-12-05-rebuild-reference.md#physics-model-layout).
 

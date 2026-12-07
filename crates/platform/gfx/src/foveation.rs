@@ -379,8 +379,8 @@ mod tests {
 
     #[test]
     fn the_shipped_tuning_default_is_what_the_budget_picks_at_the_default_resolution() {
-        let shipped = frame_types::vr_tuning::Stream::default().render_scale;
-        let picked = scale_for_budget(AT_125, FRAME_72_MS, frame_types::vr_tuning::Stream::MAX_RENDER_SCALE);
+        let shipped = vr_tuning::Stream::default().render_scale;
+        let picked = scale_for_budget(AT_125, FRAME_72_MS, vr_tuning::Stream::MAX_RENDER_SCALE);
         assert_eq!(shipped, picked);
     }
 

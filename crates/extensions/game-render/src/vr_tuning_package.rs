@@ -3,14 +3,14 @@
 //!
 //! Read with the grips ([`crate::vr_grip_package`]): the map loader reads the
 //! package's `vr-tuning` item from the same folder and makes it the tuning in
-//! force ([`frame_types::vr_tuning::set`]). A package with no such item, or one
+//! force ([`vr_tuning::set`]). A package with no such item, or one
 //! that does not read, leaves the shipped defaults in force and the load logs
 //! why once. Nothing in it is read by the simulation (it shapes one player's
 //! input and view), so the item has client scope and peers need not agree.
 use std::path::Path;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest};
-use frame_types::vr_tuning::{self, VrTuning};
+use vr_tuning::{self, VrTuning};
 
 /// What one read of the package gave.
 #[derive(Debug, Default, PartialEq)]

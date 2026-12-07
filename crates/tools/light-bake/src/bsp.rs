@@ -14,7 +14,7 @@
 //! live.
 //!
 //! The bundle is named by the state hash the caller gives
-//! ([`BspInput::state_hash`], `content::lightmap_recipe::state_hash`), and
+//! ([`BspInput::state_hash`], `level_packs::lightmap_recipe::state_hash`), and
 //! the recipe sets Final's density, the sun disc's radius and the cap on
 //! the shade layers' density.
 //!
@@ -52,12 +52,12 @@ use crate::{PointLight, Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
 use content_hash::Sha256;
 use level_packs::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
-use content::lightmap_recipe::{self as recipe, Recipe};
+use level_packs::lightmap_recipe::{self as recipe, Recipe};
 use std::time::{Duration, Instant};
 
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash.
-pub use content::lightmap_recipe::BAKE_VERSION;
+pub use level_packs::lightmap_recipe::BAKE_VERSION;
 
 /// How good a bake is and how long it takes ("Tiers and times").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,7 +185,7 @@ pub struct BspInput<'a> {
     /// The BSP's recipe, resolved over the package stack.
     pub recipe: &'a Recipe,
     /// The state hash the bundle is named by: the recipe, the light state,
-    /// the checksums and [`BAKE_VERSION`] (`content::lightmap_recipe::state_hash`).
+    /// the checksums and [`BAKE_VERSION`] (`level_packs::lightmap_recipe::state_hash`).
     pub state_hash: Sha256,
     pub world: &'a World<'a>,
     /// The coverage the tracer's alpha tests read.
@@ -458,7 +458,8 @@ impl Finishing<'_, '_, '_> {
                     )
                 })
                 .collect();
-            let mut page = finish::finish(&w.page, &baked, &layers, Options::default());
+            let stitches = crate::receivers::seams(self.mesh, w.page.index, w.page.size);
+            let mut page = finish::finish_stitched(&w.page, &baked, &layers, Options::default(), &stitches);
             out.finish += started.elapsed();
             let want = shaded.as_ref().map(|s| shade::Want {
                 crop: s.shade.crop,

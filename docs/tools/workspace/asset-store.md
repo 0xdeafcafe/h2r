@@ -1,7 +1,7 @@
 # The asset store: levels assembled from shared assets
 
-Status: Design. The tag repository, the package build and the per-map rewrite it stands on are built ("What exists"), and so are slices AS1 to AS4, AS6 and AS7, and the store side of AS10 (a converter's map kept as a level of the store): the skeleton and extent table, `h2 tags reassemble`, the store-backed map file behind `store-maps`, extraction on compile, level images kept by `LevelId`, mod patches with the conflict table, and their Studio side (fork, revert, diff, **Changed by**, the conflict rows in Problems), proven on invented maps; the disc runs of AS1 to AS4 are not done ("Not verified"). The normal forms AS5 hashes with are `tags::repo::normal`, here for `was` and `replaces`, and the catalogue `tags::repo::catalogue` (`assets.idx`) is written by every extraction and read by Studio's asset browser. "Decisions" lists the owner's choices.
-Code: `crates/formats/tags/src/repo` (the store's files and extraction; `repo/skeleton.rs` the skeleton, the extent table and `StoreFile`; `repo/compile.rs` extraction on compile), `crates/apps/cmd-dev/src/store_prepare.rs` (the CLI's side of it, with a line for the catalogue it wrote), `crates/apps/studio/src/app/assets.rs` (the browser's rows, from the catalogue), `crates/runtime/vfs/src/store_map.rs` (the map file served from the store), `crates/apps/boot/src/store_status.rs` (`store.status`), `crates/tools/workspace/src/level.rs` (level images), `crates/tools/workspace/src/converted.rs` (converted levels), `crates/formats/content/src/id.rs` (`LevelId`), `crates/formats/content/src/package/` (packages and mods), `crates/tools/workspace/src/{build,edit,delta,onto,load,assets}.rs` (the conflict table, `from`, `replaces`, `tag-delta`, the store's bytes, the asset hashes a build checks against), `crates/apps/boot/src/packages.rs` (the game's side). Tests: each slice names its own.
+Status: Design. The tag repository, the package build and the per-map rewrite it stands on are built ("What exists"), and so are slices AS1 to AS4, AS6 and AS7, and the store side of AS10 (a converter's map kept as a level of the store): the skeleton and extent table, `h2 tags reassemble`, the store-backed map file behind `store-maps`, extraction on compile, level images kept by `LevelId`, mod patches with the conflict table, and their Studio side (fork, revert, diff, **Changed by**, the conflict rows in Problems), proven on invented maps; the disc runs of AS1 to AS4 are not done ("Not verified"). The normal forms AS5 hashes with are `tag_repo_build::normal`, here for `was` and `replaces`, and the catalogue `tag_repo_build::catalogue` (`assets.idx`) is written by every extraction and read by Studio's asset browser. "Decisions" lists the owner's choices.
+Code: `crates/formats/tags/src/repo` (the store's files; `repo/skeleton.rs` the skeleton, the extent table and `StoreFile`), `crates/formats/tag-repo-build/src` (extraction, the catalogue; `compile.rs` extraction on compile), `crates/apps/cmd-dev/src/store_prepare.rs` (the CLI's side of it, with a line for the catalogue it wrote), `crates/apps/studio/src/app/assets.rs` (the browser's rows, from the catalogue), `crates/runtime/vfs/src/store_map.rs` (the map file served from the store), `crates/apps/boot/src/store_status.rs` (`store.status`), `crates/tools/workspace/src/level.rs` (level images), `crates/tools/workspace/src/converted.rs` (converted levels), `crates/formats/content/src/id.rs` (`LevelId`), `crates/formats/content/src/package/` (packages and mods), `crates/tools/workspace/src/{build,edit,delta,onto,load,assets}.rs` (the conflict table, `from`, `replaces`, `tag-delta`, the store's bytes, the asset hashes a build checks against), `crates/apps/boot/src/packages.rs` (the game's side). Tests: each slice names its own.
 Switch: `store-maps` (`H2_FEATURES`, off until slice AS2 is accepted; [switches.md](../../runtime/switches.md)).
 
 Every tag of every map on the user's discs is extracted once into one
@@ -24,7 +24,7 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 | Need | What there is | State |
 |---|---|---|
 | Every tag as a position-independent file, raw resources by hash, a manifest per map | `tags::repo::{TagRepo, LooseTag, store_map}`, `h2 tags extract` ([tag-repo.md](../../formats/tags/tag-repo.md)) | built; the whole disc extracts with no tag refused |
-| Re-extraction of only what moved | `extract.toml`, `tags::repo::extract::{plan, update}`, `TagRepo::settle` | built |
+| Re-extraction of only what moved | `extract.toml`, `tag_repo_build::extract::{plan, update}`, `TagRepo::settle` | built |
 | The store in Studio: first start, `tags_root`, the browser over it | `crates/apps/studio/src/api/workspace.rs`, `app/assets.rs` ([tag-workspace.md](tag-workspace.md), W3) | built |
 | Content as packages: manifest, `PackageId`, the set and its order, builders, edit lines with `was` | `content::package`, `crates/tools/workspace` ([studio-redesign.md](../../apps/studio/studio-redesign.md), "Packages") | built (PK1 to PK12) |
 | Packages applied to a map the game reads | `workspace::PackageRewrite` over `workspace::build_map_streamed`: the map read by offset, rebuilt onto its pinned tags with its raw data and BSP regions left on the disc, and kept as an overlay under `<data>/packages/cache/` | built |
@@ -34,7 +34,7 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 | A level's identity on Live and in a film | `content::MapId`, the content set of `PackageId`s, a film's `DESC` map digest ([maps.md](../../formats/content/maps.md), [film-format.md](../../live/film/film-format.md)) | built, the content set's session check is PK14 |
 | A map given back from the store byte for byte | `maps/<map>.skel` and `.extents`, `tags::repo::StoreFile`, `TagRepo::check_reassembly` at extraction, `h2 tags reassemble` ([tag-repo.md](../../formats/tags/tag-repo.md)) | built (AS1); not run on the disc |
 | The disc's maps served from the store | `vfs::store_map::StoreMapBackend` under `store-maps`, `store.status` | built (AS2); no boot from the store yet |
-| The store kept current by `h2 build`, the pre-boot step and Studio | `tags::repo::compile::prepare`, `cli::store_prepare` | built (AS3); not run on the disc |
+| The store kept current by `h2 build`, the pre-boot step and Studio | `tag_repo_build::compile::prepare`, `cli::store_prepare` | built (AS3); not run on the disc |
 | A layered level as an image kept by its `LevelId` | `workspace::level::{assemble, StoreLevels}`, `content::LevelId`, `StoreMapBackend::with_levels`, `<data>/store/images/` | built (AS4); not run on the disc |
 | An asset's content whatever map it was read from, and the store's assets by that hash; Studio's **In maps** and **Where used** | `tags::repo::{normal, catalogue}`, `assets.idx`, `h2 tags catalogue`, `asset.list`'s `hash`, `variants` and `used` | built (AS5); the disc's variant counts are not measured |
 | Mod patches: a `set` line's `from`, `replaces`, the `tag-delta` item, the conflict table and a refused package off for one level with its reason | `workspace::{build_map_settled, delta, store_findings}`, `workspace::level::assemble_strict`, `content::package::Refusal`, `Report::refused`, `<data>/store/images/<cache key>.set` | built (AS6); on invented maps |
@@ -97,7 +97,7 @@ those are not different content: a sound holds indices into its map's
 sound table (`ugh!`), a bitmap an index into its map's low-detail
 region, and a raw resource with no stored length carries the padding
 that follows it ([tag-repo.md](../../formats/tags/tag-repo.md), "Open").
-`tags::repo::normal` (new) gives each group with such a coupling a
+`tag_repo_build::normal` (new) gives each group with such a coupling a
 normal form: a sound with the table rows it names written out in place
 of their indices, a bitmap with its low-detail pixels by hash, a raw
 resource cut to its real length where the group's layout gives one. The
@@ -146,7 +146,7 @@ uses when a reference is pointed at it.
 ### Extraction on compile
 
 `h2 build` extracts. After the game image is built it calls
-`tags::repo::compile::prepare` on the disc it was given, into the store
+`tag_repo_build::compile::prepare` on the disc it was given, into the store
 at `<data>/tags`, with progress on stderr (`cli::store_prepare::on_build`;
 a failure fails the build; the slim host build does not extract).
 `h2 package prepare` calls it too. `h2 play`, `h2 run` and `h2 serve`
@@ -410,7 +410,7 @@ In [asset-store-packages.md](asset-store-packages.md).
 
 | Caller | Call | Does |
 |---|---|---|
-| `h2 build`, `h2 play`, `h2 run`, `h2 serve`, Studio | `tags::repo::compile::prepare` (the plan and `extract::update`; `store::catalogue::write` with AS5) | the stamps, the plan, the extraction |
+| `h2 build`, `h2 play`, `h2 run`, `h2 serve`, Studio | `tag_repo_build::compile::prepare` (the plan and `extract::update`; `store::catalogue::write` with AS5) | the stamps, the plan, the extraction |
 | The VFS | `vfs::store_map::StoreMapBackend` over `StoreFile::{len, read_at}` | a level's bytes from an image or a skeleton and the raw files |
 | `StoreLevels` (the VFS's, at a level's first open); Studio's `package.build` (later) | `workspace::level::assemble(store, images, packages, level) -> Level {id, map_id, image, packages, held, refused, report}`; `assemble_strict(.., strict)` | the image for a level under a set |
 | The game's agent API | `packages.list`, `store.status` (built): the store's path, whether its maps are served, each map's length, SHA-256, skeleton size and extents, what is stale, and the level images | read |

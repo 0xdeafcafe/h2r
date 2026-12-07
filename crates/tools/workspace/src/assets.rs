@@ -1,12 +1,12 @@
 //! The asset hashes of a base level: what a mod's `was` and `replaces`
 //! name (docs/tools/workspace/asset-store.md, "Mods and packages").
 //!
-//! An asset hash is `tags::repo::normal::hash` over a tag's normal form,
+//! An asset hash is `tag_repo_build::normal::hash` over a tag's normal form,
 //! read for its map. The form depends on the map (its sound gestalt, its
 //! low-detail region, the raw files a padded resource is cut by), so a
 //! hash is always taken with the base level's tables. [`OfMap`] gives them
 //! to a build ([`crate::build_map_settled`]). The store's catalogue
-//! (`<store>/assets.idx`, `tags::repo::catalogue`) answers for the base's
+//! (`<store>/assets.idx`, `tag_repo_build::catalogue`) answers for the base's
 //! own tags; a base with no catalogue, and a tag a package wrote
 //! ([`Assets::hash_of`]), are read from the map's bytes and given their
 //! forms.
@@ -17,8 +17,9 @@ use std::path::Path;
 use content_hash::Sha256;
 use map::{FourCC, Map};
 use tags::repo::TagSource;
-use tags::repo::extract::{MapSource, SharedFiles};
-use tags::repo::{Error, LooseTag, TagKey, catalogue, normal};
+use tag_repo_build::extract::{MapSource, SharedFiles};
+use tags::repo::{Error, LooseTag, TagKey};
+use tag_repo_build::{catalogue, normal};
 use tags::schema::Schema;
 
 use crate::base::{Base, BaseReader};
@@ -171,7 +172,7 @@ mod tests {
         let map = Map::from_reader(Cursor::new(bytes.as_slice())).unwrap();
         let mut source = MapSource::new(schema, map, &mut shared).unwrap();
         let mut repo = tags::repo::TagRepo::create(&root).unwrap();
-        tags::repo::extract::store_map(&mut repo, &mut source, "tiny", false).unwrap();
+        tag_repo_build::extract::store_map(&mut repo, &mut source, "tiny", false).unwrap();
         let (c, _) = catalogue::build(&root, schema).unwrap();
         let listed = c.of_map("tiny");
         assert!(listed.iter().any(|(k, _)| **k == key()), "{c:?}");

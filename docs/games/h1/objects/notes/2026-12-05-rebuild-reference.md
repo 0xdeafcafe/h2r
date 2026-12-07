@@ -129,7 +129,7 @@ the tree and cells agree on all but 117 (points on a face).
 | Rigid body | `+0x1a` 2, `+0x1e` 5 (retail holds 1 to 6, 5 on most doors and vehicles; meaning not established), `+0x20` 1.0, `+0x28` 0.05; mass, centre of mass and inertia are the pieces' at the body's density |
 | Material | `hard_metal_thick_cov`, header `+6` 76, the pair `high_small_door` holds (D: `+6` reads as an index into a global material table not named here). Halo 1's collision materials are not carried |
 | Havok headers, pointers | zero; the engine writes them at load (`0x001ea9c0`) |
-| Sharing | no block of a `phmo` is shared with another tag (`tags::repo::build::IN_PLACE`) |
+| Sharing | no block of a `phmo` is shared with another tag (`tag_repo_build::build::IN_PLACE`) |
 
 Why no sharing: the loader turns each rigid body's and list child's
 `{type, index}` reference into a pointer in the block itself. A block two

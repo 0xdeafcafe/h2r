@@ -15,12 +15,14 @@ status = "in progress"
 font = { path = "../../formats/font" }
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 # The tag set the build changes.
 map.workspace = true
 # Tag definitions (`defs`), the loose tag sources (`repo`), the relocator
 # and the bitmap writer.
 tags.workspace = true
+tag-repo-build.workspace = true
 # The animation builder reads authored keys and bakes the jmad stream.
 anim-edit.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
@@ -82,8 +84,9 @@ firefight = { path = "../../formats/firefight" }
 # keeps naming it `game` (the façade `game` re-exports all of it).
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["rules"] }
 
-# The `vr-tuning` builder's document (`frame_types::vr_tuning`).
-frame-types = { path = "../../platform/frame-types" }
+# The `vr-tuning` builder's document (`vr_tuning`).
+vr-tuning = { path = "../../platform/vr-tuning" }
+sky-clouds = { path = "../../platform/sky-clouds" }
 
 # The `vr-grip` builder's document (`vr_grip::VrGripDoc`).
 vr-grip.workspace = true

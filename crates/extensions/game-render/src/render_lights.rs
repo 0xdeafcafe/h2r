@@ -50,6 +50,7 @@ fn answer(a: Answer) -> LightsAnswer {
                     layer: l.layer,
                     contribution: l.luma(),
                     rgb: l.rgb,
+                    source: native_render::glow_lights::is_glow(l.light).then(|| "glow".to_owned()),
                 })
                 .collect();
             lights.sort_by(|a, b| b.contribution.total_cmp(&a.contribution));
@@ -85,6 +86,17 @@ mod tests {
         assert_eq!(skipped, 2);
         assert_eq!(lights.iter().map(|l| l.layer).collect::<Vec<_>>(), vec![13, 12]);
         assert_eq!(lights[0].position, [f32::from_bits(7), f32::from_bits(8), f32::from_bits(9)]);
+        assert_eq!(lights[0].source, None, "the game's own light");
+        native_render::glow_lights::mark(a);
+        let LightsAnswer::Point { lights, .. } = answer(Answer::Point {
+            texel: (1, 1),
+            size: (2, 2),
+            lit: vec![Lit { light: a, layer: 12, rgb: [0.1, 0.2, 0.9] }],
+            skipped: 0,
+        }) else {
+            panic!("a point")
+        };
+        assert_eq!(lights[0].source.as_deref(), Some("glow"), "a glow light is named");
     }
 
     #[test]

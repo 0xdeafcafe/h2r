@@ -59,7 +59,7 @@ pub mod method {
     pub const VR_SCALE: &str = "vr.scale";
     /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).
     pub const VR_SCALE_SET: &str = "vr.scale.set";
-    /// The VR tuning in force (`frame_types::vr_tuning::VrTuning` as JSON).
+    /// The VR tuning in force (`vr_tuning::VrTuning` as JSON).
     pub const VR_TUNING: &str = "vr.tuning";
     /// Change the VR tuning while the game runs: `{tuning}` (fields left out
     /// keep their defaults) or `{reset: true}`.

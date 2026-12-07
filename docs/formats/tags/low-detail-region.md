@@ -1,7 +1,7 @@
 # The build's low-detail region
 
 Status: Built.
-Code: `crates/formats/tags/src/repo/build.rs` (`Ctx::place_low_detail`), `crates/formats/tags/src/repo/store.rs` (`TagRepo::low_detail_of`). Tests: `crates/formats/tags/src/repo/low_detail_tests.rs`.
+Code: `crates/formats/tag-repo-build/src/build.rs` (`Ctx::place_low_detail`), `crates/formats/tags/src/repo/store.rs` (`TagRepo::low_detail_of`). Tests: `crates/formats/tag-repo-build/src/low_detail_tests.rs`.
 Switch: none.
 
 A retail bitmap image holds, at `+0x60` and `+0x64`, the offset and size

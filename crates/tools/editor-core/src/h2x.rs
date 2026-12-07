@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use tags::repo::compile::DiscMap;
+use tag_repo_build::compile::DiscMap;
 use tags::repo::store::{MapSet, is_shared_cache};
 
 /// The environment variable naming the folder (`H2_H2X_DIR`), as

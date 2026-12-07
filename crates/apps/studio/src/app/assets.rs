@@ -5,7 +5,7 @@
 //! window's browser and the API read the same rows.
 //!
 //! A tag's **In maps** and **Where used** come from the store's asset
-//! catalogue (`tags::repo::catalogue`, docs/tools/workspace/asset-store.md, "The
+//! catalogue (`tag_repo_build::catalogue`, docs/tools/workspace/asset-store.md, "The
 //! catalogue") when the store has a current one: a tag's contents are its
 //! assets by hash, so two files that differ only in what ties them to
 //! their map are one content, and `used` names the keys that reference it.
@@ -33,7 +33,7 @@ use content::package::{
 };
 use serde_json::{Value, json};
 use tags::defs::{fourcc_text, parse_fourcc};
-use tags::repo::catalogue::{self, Catalogue};
+use tag_repo_build::catalogue::{self, Catalogue};
 use tags::repo::{TagKey, TagRepo};
 
 use super::kinds::{self, Editor};

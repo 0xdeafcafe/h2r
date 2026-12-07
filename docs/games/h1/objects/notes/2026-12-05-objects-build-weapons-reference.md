@@ -216,6 +216,6 @@ replaced rows out (`tags::schema::transplant::Unpinner::add_grown`,
 Halo 1 sandbox build and Halo 1 assets level fails with "root tag missing or
 of the wrong class". The edit also records the stock rows and value arrays as
 replaced (`map::build::GrownTag::replaced`, counted by
-`tags::repo::MapSource::add_replaced`); without that every fresh build fails
+`tag_repo_build::MapSource::add_replaced`); without that every fresh build fails
 with "globals\globals.matg (3072 nonzero bytes in 1 ranges no array covers)".
 Test: `a_grown_tag_unpins_with_its_new_array_and_without_its_old_one`.

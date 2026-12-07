@@ -140,7 +140,7 @@ sequenceDiagram
 
 | Piece | Rule | Built on |
 | --- | --- | --- |
-| Pose in | the C sample becomes the `ImmersivePose` the HTTP path parses, and `head_pose_server::apply_immersive` takes it: the latch, the recentre, `input::hands::set_at`, `Headset::push`, `set_eye_extent`, `set_pose` | `crates/extensions/game-vr/src/head_pose_server.rs:190-222` |
+| Pose in | the C sample becomes the `ImmersivePose` the HTTP path parses, and `head_pose_server::apply_immersive` takes it: the latch, the recentre, `input_hands::hands::set_at`, `Headset::push`, `set_eye_extent`, `set_pose` | `crates/extensions/game-vr/src/head_pose_server.rs:190-222` |
 | Eye extent | the swapchain's own size: no H.264 cap, so `EYE_CAP` (`head_pose_server.rs:230`) and overscan no longer bind; overscan drops to what reprojection needs (a guess: 0 to 4 degrees) | `immersive::set_eye_extent` (`native-render/src/immersive.rs:267`) |
 | Draw | unchanged: `Renderer::draw` walks both eyes at the latched pose | `renderer.rs:180`, `immersive::latch` (`immersive.rs:197`) |
 | Present | a new presenter kind, `gfx::Presenter::xr`, publishes the eye targets and the HUD layer into `app::xr::XrRing` (three slots) with the drawn record, as `Presenter::sink` publishes a view today | `crates/platform/gfx/src/presenter.rs:115-119`, `172`; `Renderer::present` (`renderer.rs:257`) |
@@ -159,7 +159,7 @@ the SEI records, the decoder, the QOI tiles) is not used in-process.
 | `pose.c` (pad bits, grip hysteresis, Menu tap and recentre), `xrmath.c`, `hud_layer.h`, the actions and spaces in `xr.c` | JSON post (`stream.c`'s pose loop) by `h2quest_sample` | `stream.c` `/eyes`, `codec.c`, `limits.c` |
 | `head_pose_server::apply_immersive`, `recentred`, `latch` | GL binding (`gl.c`, `XR_KHR_opengl_es_enable`, `xr.c:184`) by Vulkan (`xr_vk.c`) | `record.c` (the record is a struct) |
 | `native_render::immersive`, `stereo`, `hud_layer`, the HUD plane, scope, reticle | `audio.c` and `audio_buf.c` by cpal's output in-process | `head_eyes`, `head_audio`, `render_record` |
-| `input::hands`, `input::backend::headset::HeadsetPads` (port 0, `crates/apps/app/src/lib.rs:550`), hand aim | `x-h2-rumble` by a direct read of the game's motors | `adb reverse` |
+| `input_hands::hands`, `input_hands::headset::HeadsetPads` (port 0, `crates/apps/app/src/lib.rs:550`), hand aim | `x-h2-rumble` by a direct read of the game's motors | `adb reverse` |
 
 `xr.c` splits once, in stage Q3: `xr.c` keeps the session, actions, spaces,
 the loop and the layers; `xr_gl.c` holds the GL binding and blits for the
@@ -172,7 +172,7 @@ second package id (`com.h2recomp.quest.game`), so both install side by side.
 | Need | Plan | Evidence |
 | --- | --- | --- |
 | Pad, sticks, triggers | the C sample's pad fields go to `Headset::push` through `apply_immersive`; the backend is already port 0's first pad | `headset.rs:115`, `app/src/lib.rs:540-556` |
-| Hands | `input::hands::set_at` through the same call | `crates/platform/input/src/hands.rs:138` |
+| Hands | `input_hands::hands::set_at` through the same call | `crates/platform/input-hands/src/hands.rs:138` |
 | Rumble | `h2quest_frame` returns the game's motor levels; `xr.c`'s `apply_rumble` drives them | `head_pose_server::rumble_header` (`head_pose_server.rs:574`) reads the same source |
 | Audio | `app::audio_out` over cpal 0.18; cpal's Android host is AAudio (a guess on 0.18's default; check its feature list). A failed open runs silent, as the Apple hosts do | `crates/platform/audio/Cargo.toml:32`, `crates/apps/h2host/src/host.rs:178-195` |
 | Disc | a directory (`vfs::DirDiscBackend`) at `/sdcard/Android/data/com.h2recomp.quest.game/files/disc`, pushed with `adb push` | `crates/runtime/vfs/src/dir_disc.rs:29`; the tvOS layout (`h2host::layout`) |
