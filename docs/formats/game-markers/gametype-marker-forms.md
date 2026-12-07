@@ -225,7 +225,11 @@ What the code does, read with `h2 disasm` from the XBE:
 |---|---|
 | `0x002be650` | the hill's material callback: queues `0x002be5d0` as the geometry callback of the sorted transparent handler `0x00040f60` with material callback `0x000d4bc0`, so the strip draws in layer 15 with the shader's own pass |
 | `0x002be5d0` | the geometry callback: draws when the King of the Hill globals (`[0x51ecc8]`) hold at least four authored points, an even count (`+0x60`); gets the colour (`0x002be3b0`) and calls the strip writer `0x0019f680` with the 32 ring points (`+0x64`, two floats each), the centre (`+0x164`), the radius (`+0x170`), the perimeter (`+0x17c`), the colour and the height 0.8 (`0x3f4ccccd`, `0x002be613`) |
-| `0x002be050` | the ring: resamples the authored points to 32 through `0x002bdd70` / `0x002bde90` (count / 2 curve segments, their split of the 32 from `0x002bdd20`; not read further), then the closed perimeter of the 32 (`+0x17c`), the mean of the authored points (`+0x164`), the farthest of them from it across the floor (`+0x170`) and their lowest and highest heights (`+0x174`, `+0x178`) |
+| `0x002bdc70` | a hill's flags: the flag search `0x0019ec40` asked for at most 16 netgame flags of type `11 + hill`, any team, identifier 0, in scenario order, their indices at `+0x00`; at least four, and an odd last one dropped (`+0x60`); segment `k` of the `n / 2` takes `32(k + 1) / s - 32k / s` of the 32 points (`+0x40`); then `0x002be050` |
+| `0x002bdd70` | segment `k`'s four control points: the middle of flags `2k - 1` and `2k` (the float 0.5 at `0x0045dbbc`), flag `2k`, flag `2k + 1`, and the middle of flags `2k + 1` and `2k + 2`, wrapping round the ring |
+| `0x002bde90` | a point at `t` of that cubic Bézier: weights from the basis matrix `[-1 3 -3 1; 3 -6 3 0; -3 3 0 0; 1 0 0 0]` (the floats at `0x0045dbc0` to `0x0045dbd4`) times `t³, t², t, 1`, which is `(1-t)³, 3t(1-t)², 3t²(1-t), t³` |
+| `0x002be050` | the ring: each segment's points at `t = j / count` (`0x002be0c4`), two floats each at `+0x64`; then the closed perimeter of the 32 (`+0x17c`), the mean of the flags, height included (`+0x164`), the farthest of them from it across the floor (`+0x170`), and their lowest and highest heights widened by the identifier-1 flags of the same type (at most 8, `0x002be2f2`), less 0.1 (`0x0045dc68`) and plus 0.8 (`0x0044ae88`) (`+0x174`, `+0x178`) |
+| `0x002be880` | the hill test: a point is in the hill between those heights, within the radius of the centre, and inside the 32-point ring by counting the ring's edges a line from it crosses |
 | `0x0019f680` | the strip writer: fades the whole strip by the eye's distance past the ring, 1 inside it and 0 at 1.5 radii (`0x0047ff94`) past it, drawing nothing at 0 (`0x0019f718`); tiles = `max(2, round(perimeter / (0.8 x 1.2)))` (`0x0045dce8`, `fistp`); `u` starts at the phase of game time's ticks modulo two seconds' (`0x0019f912` to `0x0019f941`) and falls by each edge times tiles over perimeter; writes one immediate-mode triangle strip (`SET_BEGIN_END` 6): per column of the 32 points and the first again, the colour with the column's alpha, then `(u, 1)` and the floor point at the centre's height, then `(u, 0)` and the point 0.8 higher |
 | `0x0019fbd3` to `0x0019fc08` | `u` steps after each column by the edge from the point before to that column's point; the first column's step is the closing edge, so each column's `u` is one edge behind (`hill_strip::strip`) |
 | `0x0019f970` to `0x0019f9c3` | a column's alpha: `clamp((2 R f + R - 0.0001 - d) / (R - 0.0001), 0, 1)`, `R` the radius, `f` the strip's fade, `d` the eye's distance to the point across the floor |
@@ -243,6 +247,39 @@ which the shader's two animated properties drive, sharpen the band by
 squaring, tint it with `c0` and `c1`, and multiply by the vertex colour
 times its alpha (`v0.rgb * v0.a`): the colour and the column's alpha
 scale the plasma, which adds onto the frame.
+
+Lockout's six hills are flags of types 11 to 16, eight each, identifier
+0: each pair of flags is one straight side, and the Bézier between the
+middles of neighbouring pairs rounds the corner between them.
+
+```
+  flag 7 ·  · flag 0 ─────────── flag 1 ·  · flag 2
+          ╲ (middle)    segment 0   (middle) ╱
+           ·                                ·
+  flag 6   │ segment 3              segment 1 │ flag 3
+           ·                                ·
+          ╱              segment 2           ╲
+  flag 5 ·  · flag 4 ─────────── ...
+```
+
+How ours builds the hill (`game_markers`):
+
+- `hill_strip::ring_points` is the ring: the first 16 flags, an odd last
+  one dropped, four or more, each segment's points on its Bézier, the
+  same arithmetic as `0x002bde90`.
+- `Area::of_hill` is the hill's area: that ring round the flags' mean,
+  its height included, from 0.1 under the lowest flag to 0.8 over the
+  highest. Three flags make no ring in Halo 2; ours gives them their
+  hull (`Area::of_corners`), so a three-flag hill still has a zone.
+- Studio (`marker_view::placed_with`), the game's zones
+  (`game::rules::world::zones`, which the walls a script shows are drawn
+  from) and Forge's markers (`markers_world::entries`) all take a hill's
+  flags of one type and identifier as one `Hill` on `Area::of_hill`, so
+  the strip stands on the ring and a body scores inside it. Studio draws
+  a small point at each flag (`Placed::corners`); hovering or selecting
+  one lights the whole hill.
+- `hill_strip::Ring::of` keeps a path's own order, so the strip runs the
+  way the flags do.
 
 How ours draws it (`native_render::markers_hill`):
 
@@ -271,8 +308,10 @@ How ours draws it (`native_render::markers_hill`):
 - Studio (`marker_view::Placed::hill_strip`, `gameplay_view::Batches::hill`,
   `Viewport::set_hill_look`): each hill's strip in its state's intensity,
   every column whole (no eye fade), scrolling by the viewport's clock;
-  the look is read from the shown map when it changes. Without one, no
-  strip draws.
+  the look is read from the shown map when it changes or opens. Without
+  one, no strip draws, and `view.stats` `hill_look` says why:
+  `{map, loaded, shader, error, strip_vertices}`, `strip_vertices` the
+  strip's vertices in the last upload.
 
 The shared CTF and Assault code has a strip of its own (`0x00244470`,
 `0x00244610`, through the same writer) whose material is not read. No
@@ -424,8 +463,7 @@ follows MK14.
 
 ## Not verified
 
-- The hill strip: how `0x002bdd70` / `0x002bde90` curve the authored
-  points into the 32 (ours uses the area's own outline); which tag field
+- The hill strip: which tag field
   of the multiplayer globals holds the shader (ours finds it by name);
   what `transparent_simple_world` does to the colour and the coordinate
   (ours passes them through); the alpha test's reference, which the pass
@@ -435,6 +473,12 @@ follows MK14.
   render clock ours uses for both the scroll and the animated constants
   agree. A capture of a retail King of the Hill round beside ours on
   Lockout and Ascension settles the look.
+- The hill's ring: ours groups flags by type and identifier, where Halo 2
+  rings only identifier 0 and reads identifier-1 flags of the type for
+  the heights alone; ours leaves the identifier-1 flags out of the
+  heights. The strip's eye fade takes the ring's mean and farthest point,
+  where Halo 2 takes the flags'. The bots' own hill test
+  (`bots::objective::zones::first_hill`) still uses the flags' hull.
 - What material the CTF/Assault strip binds, and whether Territories
   draws one.
 

@@ -561,7 +561,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
   groups: each one's `tags` in the shown map and its family look (`family`,
   `placeholder`, `slot`, `sort`, `blend`, `fade`, `depth_write`), with the `tags` total and
-  those `on_placeholder`. `{"scene": false}` while
+  those `on_placeholder`. `hill_look` is the hills' retail strip
+  ([gametype-marker-forms.md](../../../formats/game-markers/gametype-marker-forms.md),
+  "The retail hill strip"): the `map` it was read for, `loaded`, the
+  `shader` tag, the `error` that left the hills in plain colour, and the
+  `strip_vertices` of the last upload; null before the viewport first
+  reads it. `{"scene": false}` while
   the viewport shows the grey world (no art built). `native` is the
   level on the native renderer (`scenario_edit::native_view`): the
   `lighting` mode, each BSP's `bsp`, `draws`, `batches`, `materials`,

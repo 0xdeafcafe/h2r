@@ -294,7 +294,7 @@ pub fn entries(f: &Facts<'_>) -> Vec<Entry> {
     for (number, corners) in hills {
         let points: Vec<[f32; 3]> = corners.iter().map(|t| t.frame.position).collect();
         let whole = (corners.len() >= 3)
-            .then(|| Area::of_corners(&points))
+            .then(|| Area::of_hill(&points))
             .flatten();
         let other_game = corners.iter().all(|t| !in_game(t, f.game));
         let hill = |t: &Thing, at: [f32; 3], area: Area| {

@@ -1624,6 +1624,43 @@ fn the_camera_api_reads_and_sets_fly_speed() {
     assert_eq!(app.fly_speed(), 32.0);
 }
 
+/// `view.camera` leaves an authored pose (the level's opening camera,
+/// `Camera::exact`), so the eye it answers is the pose asked for, and the
+/// next frames drawn (`shell.capture`, the first frames of a served
+/// Studio) keep it: neither the opening camera nor the level's fit takes
+/// it back. The capture half is skipped (NO_GPU) with no renderer.
+#[test]
+fn view_camera_then_shell_capture_draws_the_new_pose() {
+    let temp = Temp::new("camera-capture");
+    let mut app = app(&temp);
+    let mut api = Api::new();
+    let authored = [-15.1, 11.9, -5.8];
+    app.session.camera_mut().exact = Some(scenario_edit::geometry::Exact {
+        eye: authored,
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        near: 0.05,
+        far: 500.0,
+    });
+    let pose = json!({"target": [1.0, 2.0, 3.0], "distance": 10.0, "pitch": 30.0, "yaw": 90.0});
+    let got = call(&mut api, &mut app, m::VIEW_CAMERA, pose);
+    assert!(app.session.camera().exact.is_none());
+    let eye = app.session.camera().eye();
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-3);
+    assert!(!close(eye, authored));
+    assert_eq!(got["eye"], json!(eye));
+    let camera = *app.session.camera();
+    let out = temp.path("camera.png");
+    match api.call(&mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "out": out.display().to_string()})) {
+        Ok(_) => {}
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("{e}"),
+    }
+    assert_eq!(*app.session.camera(), camera, "the capture's frames kept the pose");
+    let shown = app.tool_options.shown.as_ref().and_then(|s| s.eye).expect("the viewport drew");
+    assert!(close(shown, eye), "drawn from {shown:?}, asked {eye:?}");
+}
+
 #[test]
 fn every_method_in_methods_has_a_test() {
     // Each method runs its own example from the table on a fresh app:
