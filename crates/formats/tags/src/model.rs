@@ -332,6 +332,58 @@ impl RenderModelGeometry {
 
 }
 
+/// A `mode` tag's material shaders, in material order (index `i` is
+/// material `i`; a material with no shader is [`TagId::NULL`]), read from the header and its materials block alone: no
+/// section is decoded, so a whole map's models can be scanned for the
+/// shaders they draw (Studio's bitmap preview, docs/apps/studio/pixels.md,
+/// "On an object"). A model whose blocks lie outside its own payload is
+/// read against `meta`, the map's whole metadata, when given.
+pub fn material_shaders<R: Read + Seek>(
+    map: &mut Map<R>,
+    id: TagId,
+    meta: Option<&crate::object::Metadata>,
+) -> Result<Vec<TagId>> {
+    let tag = map.tag(id)?.clone();
+    if tag.group.0 != *b"mode" {
+        return Err(Error::UnsupportedGroup(tag.group));
+    }
+    let location = tag.location.ok_or(map::Error::NoTagData)?;
+    let bytes = map.read_tag_bytes(id)?;
+    let read = |bytes: &[u8], location: map::TagLocation, root: usize| -> Result<Vec<TagId>> {
+        let p = Payload {
+            bytes,
+            location,
+            mode: DecodeMode::Strict,
+            warnings: Default::default(),
+        };
+        let view = TagView::new(bytes, location.address);
+        let mut v = Validation::default();
+        let header: ModeGeometryHeader = p.record(root, &mut v)?;
+        Ok(elements::<ModeMaterial>(&p, &view, header.materials, &mut v)?
+            .into_iter()
+            .map(|(m, _)| m.shader.id)
+            .collect())
+    };
+    match read(&bytes, location, 0) {
+        Err(e) if outside_payload(&e) => {
+            let meta = meta.ok_or(e)?;
+            let root = location
+                .address
+                .checked_sub(meta.base)
+                .map(|o| o as usize)
+                .filter(|&o| o < meta.bytes.len())
+                .ok_or(Error::Invalid("render model outside the metadata"))?;
+            let whole = map::TagLocation {
+                address: meta.base,
+                size: u32::try_from(meta.bytes.len()).map_err(|_| Error::Invalid("metadata too large"))?,
+                space: location.space,
+            };
+            read(&meta.bytes, whole, root)
+        }
+        other => other,
+    }
+}
+
 /// A block the tag points at lies outside the bytes it was decoded from, or
 /// its shared blocks, charged once per use, add up to more than its own
 /// payload (the decode budget): both mean blocks placed once for several

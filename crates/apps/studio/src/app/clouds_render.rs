@@ -39,6 +39,105 @@ pub fn sky_colour(sun_z: f32) -> [f64; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The direction a [`Sun`] lights from (to the sun, z up).
+pub fn dir_of(sun: Sun) -> [f32; 3] {
+    match sun {
+        Sun::Fixed(d) | Sun::Fallback(d) => d,
+    }
+}
+
+/// The sun the game's cloud pass takes (`frame_graph`, `Sun`): the map's
+/// sky sun is fixed, the layer's own `sun_azimuth`/`sun_elevation` item is
+/// the fallback the game uses where no sun is known.
+pub fn sun_for(lights_sun: Option<[f32; 3]>, layer: &SkyClouds) -> Sun {
+    lights_sun.map_or_else(|| Sun::Fallback(layer.fallback_sun()), Sun::Fixed)
+}
+
+/// The game's render camera for the World viewport's orbit camera at `size`
+/// pixels; `None` for an orthographic view (the march is perspective).
+pub fn render_camera(cam: &scenario_edit::geometry::Camera, size: [u32; 2]) -> Option<RenderCamera> {
+    if cam.ortho.is_some() {
+        return None;
+    }
+    let [forward, _, up] = cam.basis();
+    let (near, far) = cam.near_far();
+    let clamp = |v: u32| i16::try_from(v.max(1)).unwrap_or(i16::MAX);
+    Some(RenderCamera {
+        position: cam.eye(),
+        forward,
+        up,
+        fov: cam.fov_y,
+        projection_xy: None,
+        viewport: [0, 0, clamp(size[1]), clamp(size[0])],
+        near,
+        far,
+    })
+}
+
+/// The march drawn over a scene's colour and depth, kept between frames
+/// (the noise is made once, the history carries): the game's own cloud
+/// pass, for the editor's picture ([`CloudPreview`]) and the World
+/// viewport's ([`Overlay::over`]).
+pub struct Overlay {
+    clouds: Clouds,
+    pool: gfx::ring::UploadPool,
+    frame: u32,
+}
+
+impl Overlay {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self { clouds: Clouds::new(device), pool: gfx::ring::UploadPool::default(), frame: 0 }
+    }
+
+    /// Records one frame of the march over `colour` (the scene, `size`)
+    /// with `depth` into `enc`.
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        colour: &wgpu::TextureView,
+        depth: &wgpu::Texture,
+        size: [u32; 2],
+        camera: &RenderCamera,
+        layer: &SkyClouds,
+        sun: Sun,
+        seconds: f32,
+    ) {
+        self.frame = self.frame.wrapping_add(1);
+        let rect = [0.0, 0.0, size[0] as f32, size[1] as f32];
+        let arena = self.pool.begin();
+        let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: enc, arena: &arena };
+        let clock = Clock { seconds, frame: self.frame };
+        self.clouds.apply(&mut uploads, colour, (size[0], size[1]), depth, 0, rect, camera, layer, sun, clock);
+        arena.flush(queue);
+    }
+
+    /// Draws the layer in force (`sky_clouds::get`) over `colour` and
+    /// `depth`, the scene a viewport drew, and submits it. `false` with no
+    /// layer in force.
+    #[allow(clippy::too_many_arguments)]
+    pub fn over(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        colour: &wgpu::TextureView,
+        depth: &wgpu::Texture,
+        size: [u32; 2],
+        camera: &RenderCamera,
+        sun: Option<[f32; 3]>,
+        seconds: f32,
+    ) -> bool {
+        let Some(layer) = sky_clouds::get() else { return false };
+        let sun = sun_for(sun, &layer);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds over the viewport") });
+        self.record(device, queue, &mut enc, colour, depth, size, camera, &layer, sun, seconds);
+        queue.submit([enc.finish()]);
+        true
+    }
+}
+
 /// The picture's targets at one size.
 struct Targets {
     size: [u32; 2],
@@ -75,10 +174,8 @@ impl Targets {
 /// The game's cloud march and the targets it draws into, kept between
 /// frames (the noise is made once, the history carries).
 pub struct CloudPreview {
-    clouds: Clouds,
-    pool: gfx::ring::UploadPool,
+    overlay: Overlay,
     targets: Option<Targets>,
-    frame: u32,
     /// Bumped each time the targets are made again (a new size): the
     /// editor registers the new picture with the UI renderer.
     pub generation: u64,
@@ -86,7 +183,7 @@ pub struct CloudPreview {
 
 impl CloudPreview {
     pub fn new(device: &wgpu::Device) -> Self {
-        Self { clouds: Clouds::new(device), pool: gfx::ring::UploadPool::default(), targets: None, frame: 0, generation: 0 }
+        Self { overlay: Overlay::new(device), targets: None, generation: 0 }
     }
 
     /// The picture as last drawn.
@@ -94,15 +191,14 @@ impl CloudPreview {
         self.targets.as_ref().map(|t| &t.colour)
     }
 
-    /// Draws `frames` frames of `layer` for `camera` at `size`, lit by the
-    /// sun along `to_sun` (z up) and drifted to `seconds` of wind.
+    /// Draws `frames` frames of `layer` for `camera` at `size`, lit by `sun` and drifted to `seconds` of wind.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layer: &SkyClouds,
-        to_sun: [f32; 3],
+        sun: Sun,
         camera: &RenderCamera,
         size: [u32; 2],
         seconds: f32,
@@ -114,10 +210,8 @@ impl CloudPreview {
             self.generation += 1;
         }
         let t = self.targets.as_ref().expect("made above");
-        let [r, g, b, a] = sky_colour(to_sun[2]);
-        let rect = [0.0, 0.0, size[0] as f32, size[1] as f32];
+        let [r, g, b, a] = sky_colour(dir_of(sun)[2]);
         for _ in 0..frames.max(1) {
-            self.frame = self.frame.wrapping_add(1);
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds editor") });
             enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("clouds editor sky"),
@@ -136,11 +230,7 @@ impl CloudPreview {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let arena = self.pool.begin();
-            let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut enc, arena: &arena };
-            let clock = Clock { seconds, frame: self.frame };
-            self.clouds.apply(&mut uploads, &t.colour_view, (size[0], size[1]), &t.depth, 0, rect, camera, layer, Sun::Fixed(to_sun), clock);
-            arena.flush(queue);
+            self.overlay.record(device, queue, &mut enc, &t.colour_view, &t.depth, size, camera, layer, sun, seconds);
             queue.submit([enc.finish()]);
         }
         &t.colour
@@ -162,13 +252,13 @@ pub fn render_png(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layer: &SkyClouds,
-    to_sun: [f32; 3],
+    sun: Sun,
     camera: &RenderCamera,
     size: [u32; 2],
     out: &Path,
 ) -> Result<Vec<u8>, String> {
     let mut preview = CloudPreview::new(device);
-    let texture = preview.draw(device, queue, layer, to_sun, camera, size, 0.0, SETTLE);
+    let texture = preview.draw(device, queue, layer, sun, camera, size, 0.0, SETTLE);
     let (w, h) = (texture.width(), texture.height());
     let mut rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("read the picture back: {e:#}"))?;
     for px in rgba.chunks_mut(4) {

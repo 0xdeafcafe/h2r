@@ -199,16 +199,23 @@ pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
     if tabs.len() < 2 {
         return None;
     }
-    // One segmented control; the pair reads `Parameters` / `Program` so no
-    // word repeats a lens tab (`Material`, `Fields`).
-    let shown_word = |t: &Tab| match t.id {
-        FIELDS_TAB => "Parameters",
-        _ if t.label == "Shader" => "Program",
-        _ => t.label,
-    };
-    let labels: Vec<&str> = tabs.iter().map(shown_word).collect();
+    // One segmented control after its caption: the group's own editor
+    // (`Sky editor`, `Model editor`; a shader's is its `Program`) and the
+    // whole form, `All fields`, so no word repeats a lens tab (`Fields`).
+    let labels: Vec<String> = tabs
+        .iter()
+        .map(|t| match t.id {
+            FIELDS_TAB => "All fields".to_owned(),
+            _ if t.label == "Shader" => "Program".to_owned(),
+            _ => format!("{} editor", t.label),
+        })
+        .collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let on = tabs.iter().position(|t| t.id == shown).unwrap_or(0);
     let mut picked = on;
+    ui.align_text_to_frame_padding();
+    ui.text_disabled("Show");
+    ui.same_line();
     crate::theme::segmented(ui, "tag-view", &labels, &mut picked).then(|| tabs[picked].id)
 }
 

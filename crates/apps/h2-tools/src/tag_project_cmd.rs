@@ -5,35 +5,50 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use workspace::edits;
 use workspace::project::{self, Roots};
 use workspace::project_build::{self, Tools};
 
-const USAGE: &str = "usage:
-  h2 tags project list [--json]
-      every project: each map item of the packages content/*/ in the
-      checkout, then <data>/packages/*/
-  h2 tags project show PROJECT [--closure] [--json]
-      what PROJECT (a map's name, or a package directory with one map
-      item) resolves to: its layers top first (edits, authored, imports,
-      tree), edit files, kits, and every problem that would stop its build;
-      --closure walks a fresh project's closure for lossy tags
-  h2 tags project build PROJECT [--out FILE.map] [--json]
-      build PROJECT from the tree, its layers, edit files, kits and the
-      items it takes, and write the map package <data>/maps/<name>/ with
-      receipt.json; --out also writes the map alone
-  h2 tags edits list [--json]
-      every edit file: assets/tag-edits/*.yaml, then <data>/workspace/edits/
-  h2 tags edits check PROJECT [--json]
-      apply every edit of PROJECT once over its layers; each problem with
-      its file, line and tag; fails when there is one
-  h2 tags edits set FILE TAG PATH VALUE [--project PROJECT]
-      write one set line into local edit file FILE
-      (<data>/workspace/edits/FILE.yaml); TAG is <group>:<path>, VALUE is
-      JSON (quote text: '\"text\"'); --project records the tag's hash under
-      PROJECT's layers as the entry's was
-  common: --repo DIR (the tree; default <data>/tags), --data DIR (default:
-  the user's data directory), --checkout DIR (default: this checkout)";
+const COMMON: &[(&str, &str)] = &[
+    ("--repo <DIR>", "the tag tree (default: <data>/tags)"),
+    ("--data <DIR>", "the data folder (default: the user's data directory)"),
+    ("--checkout <DIR>", "the checkout holding content/ (default: this one)"),
+    ("--json", "print the result as JSON"),
+];
+
+pub(crate) static HELP_PROJECT: Help = Help {
+    name: "h2 tags project",
+    usage: &["h2 tags project list [OPTIONS]", "h2 tags project show PROJECT [--closure] [OPTIONS]", "h2 tags project build PROJECT [--out <FILE>] [OPTIONS]"],
+    summary: "List, inspect and build the tag workspace's map projects.",
+    commands: &[
+        ("list", "every project: the map items of content/*/ in the checkout, then <data>/packages/*/"),
+        ("show PROJECT", "what PROJECT resolves to: layers, edit files, kits, and what would stop its build"),
+        ("build PROJECT", "build it from the tree and write the map package <data>/maps/<name>/"),
+    ],
+    options: &[
+        ("--closure", "show: walk a fresh project's closure for lossy tags"),
+        ("--out <FILE>", "build: also write the map alone"),
+    ],
+    sections: &[("COMMON OPTIONS", COMMON)],
+    examples: &["h2 tags project list", "h2 tags project show lockout --closure", "h2 tags project build lockout --out /tmp/lockout.map"],
+    see: &["docs/tools/workspace/tag-workspace.md"],
+};
+
+pub(crate) static HELP_EDITS: Help = Help {
+    name: "h2 tags edits",
+    usage: &["h2 tags edits list [OPTIONS]", "h2 tags edits check PROJECT [OPTIONS]", "h2 tags edits set FILE TAG PATH VALUE [--project <PROJECT>]"],
+    summary: "List, check and write the tag edit files over the tree.",
+    commands: &[
+        ("list", "every edit file: assets/tag-edits/*.yaml, then <data>/workspace/edits/"),
+        ("check PROJECT", "apply every edit once over its layers; exit 1 with each problem's file, line and tag"),
+        ("set FILE TAG PATH VALUE", "write one set line into <data>/workspace/edits/FILE.yaml (TAG is group:path, VALUE is JSON)"),
+    ],
+    options: &[("--project <PROJECT>", "set: record the tag's hash under PROJECT's layers")],
+    sections: &[("COMMON OPTIONS", COMMON)],
+    examples: &["h2 tags edits list", "h2 tags edits check lockout", "h2 tags edits set mine bipd:objects\\foo health 100"],
+    see: &["docs/tools/workspace/tag-workspace.md"],
+};
 
 /// Whether `args` (after `h2 tags`) is one of these subcommands.
 pub(crate) fn handles(args: &[String]) -> bool {
@@ -41,7 +56,12 @@ pub(crate) fn handles(args: &[String]) -> bool {
 }
 
 pub(crate) fn run(args: Vec<String>) -> Result<()> {
-    let o = Opts::parse(&args[1.min(args.len())..])?;
+    let help = if args.first().map(String::as_str) == Some("edits") { &HELP_EDITS } else { &HELP_PROJECT };
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{}", help.render());
+        return Ok(());
+    }
+    let o = Opts::parse(help, &args[1.min(args.len())..])?;
     match (
         args.first().map(String::as_str),
         o.words.first().map(String::as_str),
@@ -52,7 +72,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
         (Some("edits"), Some("list")) => edits_list(&o),
         (Some("edits"), Some("check")) => edits_check(&o),
         (Some("edits"), Some("set")) => edits_set(&o),
-        _ => bail!("{USAGE}"),
+        _ => Err(help.error("expected `project list|show|build` or `edits list|check|set`")),
     }
 }
 
@@ -64,10 +84,11 @@ struct Opts {
     closure: bool,
     out: Option<PathBuf>,
     project: Option<String>,
+    help: &'static Help,
 }
 
 impl Opts {
-    fn parse(args: &[String]) -> Result<Self> {
+    fn parse(help: &'static Help, args: &[String]) -> Result<Self> {
         let mut repo = None;
         let mut data = None;
         let mut checkout = None;
@@ -82,13 +103,14 @@ impl Opts {
             closure: false,
             out: None,
             project: None,
+            help,
         };
         let mut it = args.iter();
         while let Some(a) = it.next() {
             let mut next = |what: &str| -> Result<String> {
                 it.next()
                     .cloned()
-                    .with_context(|| format!("{a} needs {what}\n{USAGE}"))
+                    .ok_or_else(|| help.error(format!("{a} needs {what}")))
             };
             match a.as_str() {
                 "--repo" => repo = Some(PathBuf::from(next("a tag tree")?)),
@@ -98,9 +120,8 @@ impl Opts {
                 "--project" => o.project = Some(next("a project")?),
                 "--json" => o.json = true,
                 "--closure" => o.closure = true,
-                "-h" | "--help" => bail!("{USAGE}"),
                 // A VALUE may be a negative number.
-                a if a.starts_with("--") => bail!("unknown option {a}\n{USAGE}"),
+                a if a.starts_with("--") => return Err(help.unknown(a)),
                 a => o.words.push(a.to_owned()),
             }
         }
@@ -121,7 +142,7 @@ impl Opts {
         self.words
             .get(n)
             .map(String::as_str)
-            .with_context(|| format!("name {what}\n{USAGE}"))
+            .ok_or_else(|| self.help.error(format!("name {what}")))
     }
 }
 
@@ -334,4 +355,12 @@ fn edits_set(o: &Opts) -> Result<()> {
         if w.replaced { " (replaced)" } else { "" }
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP_PROJECT, super::HELP_EDITS], &[]);
+    }
 }

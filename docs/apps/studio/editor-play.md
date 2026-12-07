@@ -1,9 +1,9 @@
-# The editor for developers: play, variants and playlists
+# The editor for developers: play and playlists
 
 Status: Built.
 Switch: none.
 
-Play and pair, embedded play, game variants and playlists. The index is [editor.md](editor.md).
+Play and pair, embedded play, start mode and playlists. The index is [editor.md](editor.md).
 
 ## Play and pair
 
@@ -26,6 +26,9 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
+Nothing here starts on its own: opening a map or changing tabs starts no game, and
+the World draws the map with Studio's own render ([game-view.md](game-view.md), "Play and the warm game").
+
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
@@ -41,7 +44,9 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
-  editor's executable (a checkout's `target/<profile>/h2`), else
+  editor's executable (a checkout's `target/<profile>/h2`), first beside the
+  file a symlinked editor points to (`~/.cargo/bin/h2-editor` into
+  `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
   (`launch::find_h2`). The editor never builds it.
 - The disc is the open image or the extracted disc containing the open
@@ -169,27 +174,7 @@ The game's picture inside Studio is designed in
 of the game's frames, one game session, launched in editor mode or connected,
 with the game always a separate process.
 
-## Game variants
-
-The variant editor of [variants.md](../../formats/variants/variants.md), in the same windows:
-
-- **Variants** (the outliner's place): New (pick a game type; a new
-  variant has the type's defaults), the saved variants, the built-ins.
-- **Settings** (centre): the open variant's name and its settings in the
-  game's pages, each a combo of the values the game offers, a checkbox or
-  a bounded number; a setting changed from the type's default is bold,
-  and its help and default are on hover. Built-ins are read-only, as in
-  the game: Copy makes a named, editable copy.
-- **Inspector**: Revert, Delete for an imported game save, Export... (a portable `.h2variant` file), Import... (a
-  file, or pasted text), whether the game would accept it, and the
-  changes from the type's defaults.
-
-The schema comes from the disc's `mainmenu` map (the built-in model
-without a disc); save names come from the XBE (`H2_XBE`, else
-`default.xbe` beside the disc image) (`editor_core::variant_sources`).
-The document header's **Save** writes a `variant` item in the edit
-target. Use **Export...** to share a portable variant file. Typing a
-name is one undo step.
+## Start mode
 
 **Start mode.** The Game panel's **Start** has a mode button beside it
 (`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
@@ -214,45 +199,62 @@ The native form of the web admin's playlist builder (docs/live/live-server/admin
 §3, `web/src/admin/HopperBuilder.tsx`), working on a file instead of the
 server's copy:
 
-- **Playlists** (the outliner's place): New (an all-zero image, every
-  playlist empty), Default lineup (the playlists a Live server serves
-  before any file is published), Open..., then the 16
-  playlists (a mark on those that would not save). Open reads either form
-  of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
+- **Playlists** (the outliner's place): a strip of icons, **New** (an
+  all-zero image, every playlist empty), **Default lineup** (the playlists a
+  Live server serves before any file is published) and **Open** (either
+  form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
-  publishes. The document header's **Save** writes that form as a
-  `playlist` item in the edit target. **File > Export playlist file...**
-  writes a copy. An envelope larger than the
-  game's 128 KiB download buffer is refused (the game would keep its
-  built-in playlists).
-- **Entries** (centre): the playlist's title (15 bytes) and description
-  (127 bytes) and its entries: the map (a picker of the disc's
-  multiplayer maps, by name; numbers without a disc), the game variant,
-  Edit, the weight (1..1000) and the resulting chance, and move,
-  duplicate, remove; Add an entry (copies the last). A playlist keeps
-  1..100 entries. Validation errors are listed below.
-- **Inspector**: start from a historical preset, the variant picker's
-  sources (load a `.h2variant` file, re-read the saves), and **Advanced:
-  raw fields** (the raw name, type, status, the three range fields, each
-  entry's raw string, flags and second dword).
+  publishes), then the 16 playlists as painted rows: number, title, a bar
+  of how full it is, and a mark on those that would not save. The document
+  header's **Save** writes that form as a `playlist` item in the edit
+  target. **File > Export playlist file...** writes a copy. An envelope
+  larger than the game's 128 KiB download buffer is refused (the game would
+  keep its built-in playlists).
+- **Entries** (centre): a type badge and a bar of the entries used, the
+  playlist's title (15 bytes) and description (127 bytes) and its entries,
+  one row each: the map (a picker of the disc's multiplayer maps, by name;
+  numbers without a disc), the game variant, the weight (1..1000) as a bar,
+  the resulting chance as a share bar, and the row's icons (move up,
+  move down, duplicate, remove). **Add an entry** is an
+  icon under the table (it copies the last). A playlist keeps 1..100
+  entries. An unused slot offers its kinds as tiles. Validation errors are
+  listed below.
+- **Inspector**: start from a historical preset (its **Fill** icon applies
+  it), the variant picker's sources (badges of the built-in, saved and file
+  counts; icons to browse for a `.h2variant` file, load the typed path and
+  re-read the saves), and **Advanced: raw fields** (the raw name, type,
+  status, the three range fields, each entry's raw string, flags and second
+  dword). The raw fields keep their number boxes: they are the file's
+  bytes, as the tag Fields page is.
+
+```text
+ Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector
+ (+)(✦)(📂)            Title        [ Team Slayer                ]    Start from a preset
+ 1  Social Slayer ▓▓░  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
+ 2  Team Slayer   ▓▓▓  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
+ 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
+                       (+)                                        (📂) │ (📦)(↻)
+```
 
 **Game variants.** Each entry shows its game variant (name, game type,
 teams), decoded from the 0x130 bytes its slot will carry, with
 "(picked)" once changed. Its combo offers the default lineup's
 matchmaking variants (the records of scripts,
 `live_proto::hopper::defaults`), your saved variants (the runtime's save
-storage, re-read with **Refresh saved**) and `.h2variant` files loaded
-this session (typed path and **Load**, or **Browse...**), each only when
+storage, re-read with the **Refresh** icon) and `.h2variant` files loaded
+this session (a typed path and the **Load** icon, or the **Browse** icon), each only when
 it runs a rules script (mode 2): a hopper plays scripted variants only,
 so the disc's built-in variants are not offered and
 `model::set_variant` refuses a record with no script. Picking one copies its `GameVariant::to_bytes()` over
 the slot's `+0x24c..+0x37c`; the map id, weight and every byte before
 the variant stay as they were. A variant the game's clean-up would
 change (`variants::record::check`) is disabled with the reasons on hover,
-and is refused if picked another way. **Edit** opens a copy of the
-entry's variant in the variant tool, as a new unsaved variant there (the
-guard asks first when that tool has unsaved edits); to use the edited
-variant, save it there and pick it from **Saved**.
+and is refused if picked another way. An entry runs a rules script:
+`playlist.entry_variant {playlist, entry, script}` gives it the variant
+record of the script open in the script editor (`script: "open"`) or of
+a starter by name (`rules_edit::find_starter`, `variants::portable::record_for_named`);
+a script made elsewhere is ported with `h2 variants port` and loaded
+into the picker as a file.
 
 **Start from a preset**: the web builder's historical lineups, resolved
 against the disc's maps and the entries already in the file (each new

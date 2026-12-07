@@ -71,10 +71,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn and pause on editor focus",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean"}"#,
-        r#"{"pause_while_editing":true}"#,
+        "Read or set the playtest spawn, pause on editor focus and whether Stop keeps the game loaded, paused, for the next Play (default true)",
+        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean"}"#,
+        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean"}"#,
+        r#"{"keep_game_loaded":false}"#,
+    ),
+    def(
+        m::PLAY_STATE,
+        "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
+        "{}",
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean"}"#,
+        "null",
     ),
     def(
         m::GAME_EDIT,
@@ -92,8 +99,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_VR,
-        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state",
-        r#"{"op":"enable|disable|status|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
+        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture); `capture {view: wide}` shows one wide picture from the head's centre eye instead, a fisheye by default, with `fov_deg` (90 to 200, default 150), `projection` (fisheye|stereographic|panini|rectilinear), `size` ([width, height], default [2560, 1440]), `level` (default true) and `hud` (default false), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; filled only while the view is open or a record runs)",
+        r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
     ),
@@ -131,6 +138,10 @@ pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
+        m::PLAY_STATE => Ok(json!({
+            "state": app.pairing.play_state.name(),
+            "keep_game_loaded": app.pairing.keep_game_loaded,
+        })),
         m::GAME_CONNECT => {
             need_window(app)?;
             let socket = p.opt_str("socket")?;
@@ -245,6 +256,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("pause_while_editing").is_some() {
                 app.pairing.pause_while_editing = p.bool("pause_while_editing")?;
             }
+            if p.get("keep_game_loaded").is_some() {
+                app.pairing.keep_game_loaded = p.bool("keep_game_loaded")?;
+            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -253,7 +267,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some(Spawn::Camera) => "camera",
                 Some(Spawn::Selection) => "selection",
             };
-            Ok(json!({"spawn": name, "pause_while_editing": app.pairing.pause_while_editing}))
+            Ok(json!({
+                "spawn": name,
+                "pause_while_editing": app.pairing.pause_while_editing,
+                "keep_game_loaded": app.pairing.keep_game_loaded,
+            }))
         }
         m::GAME_EDIT => {
             let enabled = p.bool("enabled")?;
@@ -294,6 +312,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             use crate::play::vr::VrOp;
             let op = match p.str("op")? {
                 "status" => return Ok(need_window(app)?.0["vr"].clone()),
+                // Studio's rolling 60 s of `vr.stream.status` samples (the
+                // Performance view's), read from the published state.
+                // The read also arms the window for 30 s, so the next one has data.
+                "perf" => {
+                    let view = need_window(app)?.0["vr"]["perf"].clone();
+                    enqueue(app, Request::Vr(VrOp::PerfWatch))?;
+                    return Ok(view);
+                }
                 "enable" => VrOp::Enable { lan: p.get("lan").is_some_and(|v| v == &Value::Bool(true)) },
                 "disable" => VrOp::Disable,
                 "pose" => {
@@ -318,12 +344,17 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 }
                 "capture" => match p.opt_str("view")?.unwrap_or("eyes") {
                     v @ ("eyes" | "left" | "right") => VrOp::Capture(v.to_owned()),
-                    _ => return Err(err(code::INVALID_PARAMS, "view is eyes, left or right")),
+                    // A setting left out is the wide shot's default, whatever the
+                    // Screenshot menu holds, so a call means the same everywhere.
+                    "wide" => VrOp::CaptureWide(
+                        crate::play::vr::WideSettings::default().with_args(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?,
+                    ),
+                    _ => return Err(err(code::INVALID_PARAMS, "view is eyes, left, right or wide")),
                 },
                 "recordings" => VrOp::Recordings,
                 "replay" => VrOp::Replay(p.str("file")?.to_owned()),
                 "replay_stop" => VrOp::ReplayStop,
-                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, pose, capture, recordings, replay or replay_stop")),
+                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, perf, pose, capture, recordings, replay or replay_stop")),
             };
             enqueue(app, Request::Vr(op))
         }

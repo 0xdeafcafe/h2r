@@ -43,6 +43,7 @@ fn the_converter_without_a_halo3_disc_says_why_and_writes_nothing() {
         game_disc: game,
         data: data.clone(),
         force: false,
+        iso: None,
     };
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc"), "{why}");
@@ -54,22 +55,52 @@ fn the_converter_without_a_halo3_disc_says_why_and_writes_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A Halo 3 disc the caller found in a subfolder is the input: the lookup
+/// does not stop at the Halo 2 disc's own folder.
 #[test]
-fn the_converter_has_a_unit_per_default_map_and_takes_no_settings() {
+fn a_disc_found_by_the_caller_is_used_where_it_lies() {
+    let d = scratch("found");
+    let game = d.join("halo2.iso");
+    std::fs::write(&game, b"game").unwrap();
+    let sub = d.join("h3");
+    std::fs::create_dir_all(&sub).unwrap();
+    let iso = sub.join("whatever.iso");
+    std::fs::write(&iso, b"h3").unwrap();
+    let mut conv = Halo3 {
+        game_disc: game,
+        data: d.join("data"),
+        force: false,
+        iso: None,
+    };
+    // Not beside the game disc: not found by name...
+    assert!(conv.input(&spec()).unwrap_err().contains("no Halo 3 disc"));
+    // ...but found by the scan, it is the input (the game "disc" is no
+    // image here, so the next check is the one that stops it).
+    conv.iso = Some(iso);
+    assert!(conv.input(&spec()).unwrap_err().contains("not a disc image"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_converter_has_a_unit_per_multiplayer_map_of_the_disc_and_takes_no_settings() {
     let d = scratch("units");
     let conv = Halo3 {
         game_disc: d.join("halo2.iso"),
         data: d.join("data"),
         force: false,
+        iso: None,
     };
     let input = Input {
         path: d.join("halo3.iso"),
         label: "halo3.iso".into(),
         identity: String::new(),
     };
+    // No disc: no units, named.
+    assert!(conv.units(&input, &spec()).is_err());
+    std::fs::write(&input.path, crate::h3_store_import::tests::fixture_disc(&crate::h3_store_import::tests::retail_listing())).unwrap();
     let units = conv.units(&input, &spec()).unwrap();
     let names: Vec<&str> = units.iter().map(|u| u.name.as_str()).collect();
-    assert_eq!(names, DEFAULT_MAPS);
+    assert_eq!(names, crate::h3_store_import::tests::RETAIL_MULTIPLAYER);
     assert_eq!(
         units[0].output.as_deref(),
         Some(

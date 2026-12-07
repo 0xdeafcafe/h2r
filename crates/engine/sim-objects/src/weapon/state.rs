@@ -227,12 +227,12 @@ async fn heat<H: WeaponHost>(
         return;
     }
     let overheated = |b: &ObjectRecord| b.b8(FLAGS_16C) >> 1 & 1 != 0;
-    // A registered step's latch (docs/games/h3/weapon-sim.md, "The heat
+    // A registered step's latch (docs/games/h3/weapons.md, "The heat
     // latch"): at the limit, a game's rule may defer the overheat and the
     // cooling.
     let mut latched = false;
     if !below(body.bf(HEAT), def.heat_limit) {
-        let rule = super::registered::heat(host, body, object, def).await;
+        let rule = super::registered::heat(host, body, object, def);
         latched = rule.latched;
         if !latched && !overheated(body) {
             body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 2);

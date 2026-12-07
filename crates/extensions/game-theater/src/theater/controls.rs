@@ -520,10 +520,10 @@ impl Session {
             }
             api::SPEED => {
                 let p = params::<api::Speed>(p)?;
-                if !(0.25..=4.).contains(&p.speed) {
+                if !api::SPEED_RANGE.contains(&p.speed) {
                     return Err(RpcError::new(
                         code::INVALID_PARAMS,
-                        "speed must be 0.25 to 4",
+                        "speed must be 0.25 to 8",
                     ));
                 }
                 s.set_speed(p.speed);

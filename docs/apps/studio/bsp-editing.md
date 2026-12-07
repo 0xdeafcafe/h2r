@@ -1,10 +1,10 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
-The Map home's Geometry tool edits the structure BSP's own render geometry in
+The Scenario home's Geometry tool edits the structure BSP's own render geometry in
 the World, like Blender's edit mode: click a cluster to open it and pick
 its face, edge or vertex, then move, extrude, delete or merge. Each edit
 is one Modeling op (`MeshOp`, [modeling.md](../../tools/mesh-edit/modeling.md)),
@@ -27,22 +27,100 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
                                          ─► put_map_patch (map-patch item)
 ```
 
+## The Geometry tool
+
+The panel follows the visual tools standard
+([design-standards.md](design-standards.md#visual-tools)): the areas are
+a grid, every command is an icon whose name and key are its tooltip, no
+value has a number box, and what is not in use is not drawn. Code:
+`ui/level_assets.rs` (the pane), `ui/areas.rs` (`picker`),
+`ui/bsp_edit.rs` (`rows`, `closed`), `ui/modeling.rs` (`edit_body`,
+`collision_box`), `ui/modeling/tools.rs` (`panel`), `ui/uv.rs`.
+
+```
+ BSP areas
+ [Visual + collision]  Cluster 12 · BSP foundation_a
+ ┌────┬────┬────┬────┬────┬────┬────┐   one cell an area: its number over a
+ │ 0  │ 1  │ 2  │ 3  │ 4  │ 5  │ 6  │   bar of its faces against the biggest.
+ │▓▓░░│▓▓▓▓│▓░░░│▓▓▓░│▓░░░│▓▓░░│▓▓▓░│   click: fly there   double-click: edit
+ ├────┼────┼────┼────┼────┼────┼────┤   hover: outlined in the World
+ │ 7  │ 8  │ 9  │ 10 │ 11 │[12]│ 13 │
+ │▓░░░│▓▓░░│▓▓▓░│▓░░░│▓▓░░│▓▓▓▓│▓░░░│
+ └────┴────┴────┴────┴────┴────┴────┘
+ Cluster 12 · 340 faces
+ (✓) │ (↶)(↷)(💾) │ (⇊)(▱) │ [👁|⧉|⌖]         done; undo, redo, save; in step,
+ [! Collision behind] [☀ Needs rebake](⚡)       coplanar; the collision view
+ [• | / | ▣] [Visual + collision]              select mode, kind
+ (◉)(○)(◐) │ (⛓)(+)(−)                         select: all, none, invert; reach
+ (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫) │ …   build, join, remove, faces, clean
+ (▦ wire)(↑ normals)                           overlays
+ ┌ ↥ Extrude ─────────────────┐               the last operation's card, only
+ │ [Distance ▓▓▓▓░░░░░]        │               while there is one to adjust
+ └────────────────────────────┘
+ (◫ collision box)(🗑)                          the box round the selection
+ ▸ UV layout        ( ) Sculpt brush           closed until used
+```
+
+| Part | What it is |
+|---|---|
+| Area grid | `ui::areas::picker`. It has the pane until an area is picked, half of it while one is picked, and a few rows of cells while one is edited |
+| Strip | `ui::bsp_edit::rows`: one `icon_toolbar` and the collision view. Save's tooltip names the target; a greyed tool's tooltip is the reason |
+| Badges | Shown only when true. **Collision behind** (its tooltip is the collision line) and **Needs rebake** (the count), with the Bake icon that opens Environment |
+| Tools | `ui::modeling::tools::panel`, the same panel the Inspector's Modeling section and the model editor draw. The select mode, the kind badge, Undo and Redo are each drawn once |
+| Last operation | The card's bars and dials adjust Extrude, Inset, Bevel and the rest after they are applied ([modeling.md](../../tools/mesh-edit/modeling.md)) |
+| Collision box | An icon tool. The box wraps the selection; pointing at the tool draws it in the World in collision's colour (`BspAreas::box_preview`). The bin beside it shows while there are added boxes |
+| UV layout | A fold, closed at first: a well of what a drag does (move, turn, scale), then island, pin, unpin and the three projections as icons, over the layout |
+
 | Control (Geometry tool) | Action | API |
 |---|---|---|
 | Click in the World | `BspAction::Pick` | `bsp.mesh.pick` |
-| Vertex / Edge / Face | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
+| A cell of the area grid | `AreaAction::Select`, `AreaAction::Edit` | `area.select`, `geometry.open` |
+| Vertex / Edge / Face (the mode well) | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
 | Box drag (viewport) | `mesh_tool::box_ops` | `bsp.mesh.select {box}` |
 | Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
-| Modeling keys, gizmo | Modeling ops | `bsp.mesh.op` |
+| Modeling keys, gizmo, tool icons | Modeling ops | `bsp.mesh.op` |
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
+| Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
+| Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
 | Bake in Environment | opens the Environment tool | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
+| Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
+| Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
 
-An area picked in the tab but not open shows **Edit geometry**
-(`ui::bsp_edit::closed`). Once open, the rows above the Modeling tools
-show the mode, the counts, the collision line, the rebake note and Save
-with why a save is refused.
+An area picked in the grid but not open shows its kind badge, the
+collision view and **Edit geometry** (`ui::bsp_edit::closed`).
+
+### Visual or collision
+
+Every piece of geometry that is hovered, selected or edited says which
+kind it is (`app::geometry_kind::GeometryKind`, the colours in
+`theme::geo`), the same way everywhere:
+
+| Kind | API `geometry` | What it is | Glyph | Outline |
+|---|---|---|---|---|
+| Visual | `render` | a model's section; a BSP section edited with collision left alone; instanced geometry | eye | orange |
+| Collision | `collision` | a `coll` tag's BSP; a level collision surface | brackets | purple |
+| Visual + collision | `both` | a cluster in step: its edit rebuilds the level collision; every sculpt stroke | layers | orange, purple round it |
+
+| Where | What shows the kind |
+|---|---|
+| World, an area hovered | thin outline in the kind's colour; chip at the cursor: kind dots, `Visual + collision · Cluster 12 · BSP foundation_a` |
+| World, an area selected | solid outline (a wider purple one under it for both); the line along the bottom leads with the kind |
+| World, edit mode (`mesh_overlay`) | selected faces, edges and vertices in the kind's colour (purple under orange for both); a label at the top left |
+| World, sculpt brush | orange rim with a purple ring round it; `Visual + collision · Sculpt` at the cursor |
+| World, a collision surface selected | its edges purple |
+| Geometry tool, area picker, surface inspector | the kind badge (glyph and word); its tooltip says what an edit changes |
+
+The collision view is three icons beside the badge. It switches the
+Layers list's own rows, so the two never disagree
+(`App::set_collision_view`, `App::collision_view`):
+
+| View | Structure | Level collision, Instance collision |
+|---|---|---|
+| Off (eye) | shown | hidden |
+| Over (two squares) | shown | shown, over the render mesh |
+| Alone (brackets) | hidden | shown |
 
 ### Select coplanar
 
@@ -79,7 +157,7 @@ compiler refuses undoes the drag and the reason is the error line.
 `lightmap_stale` counts faces with the `LIGHTMAP_STALE` flag, faces with
 no source face (new) and faces with a corner whose position changed. The
 tool says "Needs rebake: N faces" with **Bake in Environment**, which opens the
-Map home's Environment tool ([light-lens.md](light-lens.md)).
+Scenario home's Environment tool ([light-lens.md](light-lens.md)).
 
 ### Saving
 
@@ -111,9 +189,20 @@ geometry this way.
 | `bsp.mesh.undo` | `redo?` | the map's undo |
 | `bsp.mesh.save` | `package?` | as Save |
 
-Each answers the state: `target, area, mode, selected, verts, faces, ops,
-collision, keep_collision, lightmap_stale, needs_rebake, class,
-save_refusal`.
+Each answers the state: `target, geometry, area, mode, selected, verts,
+faces, ops, collision, keep_collision, lightmap_stale, needs_rebake,
+class, save_refusal`. `geometry` is `both` while Keep collision in step
+is on for a cluster, else `render`, and null with no area open.
+
+| Answer | `geometry` |
+|---|---|
+| `area.list`, `area.select`, `area.mode` | the selected area's; `hover_geometry` the hovered one's; each row of `area.list` its own; `collision_view` |
+| `area.hover` | the hit area's, with `label`, the World's hover label |
+| `geometry.list` rows, `geometry.open`, `mesh.open`, `mesh.stats`, `mesh.select`, and every answer with `class` and `moved` | the target's |
+| `collision.surfaces`, `collision.at`, `collision.select` | `collision` on each surface row; top level `collision` while a surface is selected, else null |
+
+`area.mode {collision_view: off | over | alone}` sets the collision
+view; without it the call reads it.
 
 ## Rules and limits
 
@@ -136,4 +225,5 @@ save_refusal`.
 ## Related
 
 [modeling.md](../../tools/mesh-edit/modeling.md),
-[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md).
+[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md),
+[bsp-surgery.md](bsp-surgery.md).

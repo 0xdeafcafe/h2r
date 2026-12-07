@@ -324,6 +324,38 @@ bodies and the first-person grip, on the model the graph poses.
 | Physics | `phmo` shapes and bodies per node (`model.physics.set`) | `set` | next spawn |
 | Grip | `content/vr/grips`: the grip point, the barrel axis, the left hand ([the rig's facts](../../extensions/game/notes/2026-12-03-first-person-rig-facts.md)) | the YAML (`game.grip`) | Host, `vr.grip.set` |
 
+### The VR pose page
+
+`ui/vr_grip.rs` lays the pose out round the Draft picture. The picture
+(side view left, top view right, drawn by `model.grip_draft`) takes the
+middle; the strip, the weapon and one section at a time sit round it.
+
+```text
+ [↶][↷] │ [💾] │ [▶]                          undo redo │ save │ preview in game
+ [ weapon tag path ........................ ]
+ Draft Game Diff
+ +--------------------------------------------------------+
+ |  side view with marks      |   top view with marks     |
+ +--------------------------------------------------------+
+ (+ Hand)  (support)  (barrel)  (arms)                      icon tabs
+ Right hand contact
+ [X ░▓▓░░ ] [Y ▓░░░░ ] [Z ░░▓▓░ ]                           cm, number on hover
+```
+
+| Section | Controls |
+|---|---|
+| Hand | the contact as three bars (cm) |
+| Support | a **Support hand** switch; with it on, the idle palm and the foregrip adjustment as bars, an **Aim settling** bar (s), a **Shoulder contact** switch and the stock's bars |
+| Barrel | the axis on a direction ball (the rim level, the middle straight up), the roll on a compass dial, a **Muzzle position** switch and its bars |
+| Arms | **Rigid**, **Hidden** or **Untracked** (hidden while the controller is lost) for each arm |
+
+The bars of one point share a span centred on zero that widens fourfold
+when a value outgrows it; a double-click types an exact value. The icons
+are Undo, Redo, Save (**Save pose** on a local pose, **Save to package**
+otherwise) and **Preview the contact in the game**; each is greyed with its
+reason as the tooltip. The picture is not an editor: the Draft PNG's
+projections stay in the renderer, so a mark cannot be dragged on it.
+
 The loop: `game.preview {what: "animation", target, animation}` spawns the object and
 plays the clip; **Scrub in game** holds the object on the bench's frame
 (`world.object.animate` with `frame` and `hold`). Diff is the node poses, not pixels.
@@ -531,7 +563,7 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 `render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
 
 Built: the level's **Environment** tool, the game's sun, lightmap, live bounce and
-cloud values as live dials with **Save to map…** for the clouds
+cloud values as live dials with **Save to scenario…** for the clouds
 ([light-lens.md](light-lens.md)).
 
 | AI tool | Does | Through |
@@ -553,7 +585,7 @@ cloud values as live dials with **Save to map…** for the clouds
 | G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
 | G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
 | G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |
-| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to map | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
+| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to scenario | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
 | G6 | Mood and placement | fake provider: pending until Accept |
 
 ## Build order

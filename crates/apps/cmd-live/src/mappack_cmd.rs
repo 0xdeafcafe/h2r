@@ -14,6 +14,7 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
 use xiso::{Entry, Xiso};
 
 use content::patch_lvl;
@@ -40,16 +41,25 @@ const PATCH_V3_MAX: u32 = 64 << 20;
 /// map pack. Anything far bigger is not one.
 const CONTENT_META_MAX: u32 = 1 << 20;
 
-const USAGE: &str = "usage: h2 import-mappack <mappack.iso> [--data DIR] [--disc <halo2.iso|default.xbe>]
-                       [--no-update] [--force] [--dry-run]
-
-Installs the Multiplayer Map Pack's nine maps under the emulated hard disk, one
-content package per map (<data>/disk/Partition1/TDATA/4D530064/$c/<offer id>/)
-so Halo 2 1.0 lists them, and copies the title update that matches your Halo 2
-disc to <data>/updates/4D530064/<version>/.
-The update is never placed where the game would launch it. --data defaults to
-the data root, as for `h2 play`. --disc defaults to $H2_DISC, then the
-first .iso in disc/. See docs/formats/content/map-pack.md.";
+static HELP: Help = Help {
+    name: "h2 import-mappack",
+    usage: &["h2 import-mappack MAPPACK_ISO [--data DIR] [--disc ISO|XBE] [--no-update] [--force] [--dry-run]"],
+    summary: "Install the Multiplayer Map Pack's nine maps, and the title update that fits your Halo 2 disc.",
+    commands: &[],
+    options: &[
+        ("--data <DIR>", "the data root (default: the game's, as for `h2 play`)"),
+        ("--disc <ISO|XBE>", "your Halo 2 disc or its default.xbe (default: $H2_DISC, then the first .iso in disc/)"),
+        ("--no-update", "install the maps only; skip the title update"),
+        ("--force", "replace what is already installed"),
+        ("--dry-run", "say what would be installed and change nothing"),
+    ],
+    sections: &[("INSTALLED", &[
+        ("maps", "one content package per map, in <data>/disk/Partition1/TDATA/4D530064/$c/<offer id>/"),
+        ("update", "copied to <data>/updates/4D530064/<version>/, never where the game launches it"),
+    ])],
+    examples: &["h2 import-mappack ~/iso/mappack.iso", "h2 import-mappack ~/iso/mappack.iso --dry-run", "h2 import-mappack ~/iso/mappack.iso --no-update"],
+    see: &["docs/formats/content/map-pack.md"],
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Args {
@@ -61,24 +71,24 @@ pub struct Args {
     pub dry_run: bool,
 }
 
-pub fn parse_args(args: &[String]) -> Result<Args, String> {
+pub fn parse_args(args: &[String]) -> Result<Args> {
     let (mut iso, mut data, mut disc) = (None, None, None);
     let (mut update, mut force, mut dry_run) = (true, false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--data" => data = Some(PathBuf::from(it.next().ok_or("--data needs a directory")?)),
-            "--disc" => disc = Some(PathBuf::from(it.next().ok_or("--disc needs a path")?)),
+            "--data" => data = Some(PathBuf::from(it.next().ok_or_else(|| HELP.error("--data needs a directory"))?)),
+            "--disc" => disc = Some(PathBuf::from(it.next().ok_or_else(|| HELP.error("--disc needs a path"))?)),
             "--no-update" => update = false,
             "--force" => force = true,
             "--dry-run" => dry_run = true,
-            "-h" | "--help" => return Err(String::new()),
-            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ if iso.is_none() => iso = Some(PathBuf::from(a)),
-            _ => return Err(format!("unexpected argument {a}")),
+            _ => return Err(HELP.unknown(a)),
         }
     }
-    let iso = iso.ok_or("missing the map pack .iso")?;
+    let iso = iso.ok_or_else(|| HELP.error("missing the map pack .iso"))?;
     Ok(Args { iso, data, disc, update, force, dry_run })
 }
 
@@ -468,14 +478,7 @@ fn install_packages<R: Read + Seek>(
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
-    let a = match parse_args(&args) {
-        Ok(a) => a,
-        Err(e) if e.is_empty() => {
-            println!("{USAGE}");
-            return Ok(());
-        }
-        Err(e) => bail!("{e}\n\n{USAGE}"),
-    };
+    let a = parse_args(&args)?;
     let data = a.data.clone().unwrap_or_else(content::store::default_data_root);
     let disc = a.disc.clone().map(Ok).unwrap_or_else(crate::default_disc);
     let base = if a.update {
@@ -656,6 +659,11 @@ mod tests {
     use content::patch_lvl::testing::{v3_file, v3_record};
     use std::fs;
     use std::io::Cursor;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     const SECTOR: usize = 2048;
 

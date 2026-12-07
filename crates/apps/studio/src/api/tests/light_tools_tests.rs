@@ -5,18 +5,10 @@
 
 use super::bench_tests::ready;
 use super::*;
-use crate::play::engine::{self, Ask, Lighting};
+use crate::play::engine::{Ask, Lighting};
 
 fn game_on(app: &mut App, map: &str) {
     app.pairing.published = Some(json!({"map": map}));
-}
-
-fn row(name: &str, value: f64, set: bool) -> Value {
-    json!({"name": name, "value": value, "default": 0.0, "about": "", "set": set})
-}
-
-fn listed(app: &mut App, rows: Vec<Value>) {
-    app.pairing.engine.params = Some(engine::params_of(&json!({"params": rows})));
 }
 
 /// Saved on one look, applied on another: the set's dials go back, the
@@ -30,31 +22,28 @@ fn a_dial_set_saves_applies_and_flips() {
     let v = call(&mut api, &mut app, m::LIGHT_SETS, json!({}));
     assert_eq!(v["sets"], json!([]));
     assert_eq!(v["ab"], json!({"a": {"lighting": "retail"}, "b": {"lighting": "dynamic"}, "on": "a"}));
-    assert_eq!(code_of(api.call(&mut app, m::LIGHT_SETS, json!({"action": "save", "name": "warm"}))), code::REFUSED);
 
     game_on(&mut app, "maps/Example.map");
-    listed(&mut app, vec![row("gi.sky", 1.6, true), row("vol.g", 0.7, true), row("gi.floor", 0.03, false)]);
+    app.pairing.engine.set_param("gi.sky", Some(1.5));
+    app.pairing.engine.set_param("gi.fill", Some(0.75));
     app.pairing.engine.lighting = Some(Lighting::Dynamic);
     let v = call(&mut api, &mut app, m::LIGHT_SETS, json!({"action": "save", "name": "warm"}));
     assert_eq!(v["map"], "example");
-    assert_eq!(v["saved"]["values"], json!({"gi.sky": 1.6, "vol.g": 0.7}));
+    assert_eq!(v["saved"]["values"], json!({"gi.sky": 1.5, "gi.fill": 0.75}));
     assert_eq!(v["sets"].as_array().unwrap().len(), 1);
     assert!(v["place"].as_str().unwrap().ends_with("example.json"), "{v}");
 
-    // The game now: the dials moved and vol.g renamed.
-    listed(&mut app, vec![row("gi.sky", 1.0, false), row("gi.floor", 0.1, true), row("vol.phase", 0.4, false)]);
+    // The renderer now: the dials moved.
+    app.pairing.engine.set_param("gi.sky", None);
+    app.pairing.engine.set_param("gi.fill", None);
+    app.pairing.engine.set_param("gi.floor", Some(0.1));
     app.pairing.engine.lighting = Some(Lighting::Retail);
     app.pairing.engine.asks.clear();
     let v = call(&mut api, &mut app, m::LIGHT_SETS, json!({"action": "apply", "name": "warm"}));
-    assert_eq!(v["applied"]["missing"], json!(["vol.g"]));
-    assert_eq!(
-        app.pairing.engine.asks,
-        [
-            Ask::Param { name: "gi.sky".into(), value: json!(1.6) },
-            Ask::Param { name: "gi.floor".into(), value: Value::Null },
-            Ask::Lighting(Lighting::Dynamic),
-        ]
-    );
+    assert_eq!(v["applied"]["missing"], json!([]));
+    assert_eq!(hot_render::global().param("gi.sky"), Some(1.5));
+    assert_eq!(hot_render::global().param("gi.fill"), Some(0.75));
+    assert_eq!(app.pairing.engine.asks, [Ask::Lighting(Lighting::Dynamic)]);
 
     // A is Retail, B the set: the flip puts B on, then A.
     call(&mut api, &mut app, m::LIGHT_SETS, json!({"action": "slot", "slot": "b", "name": "warm"}));
@@ -82,28 +71,20 @@ fn a_dial_set_saves_applies_and_flips() {
 fn a_term_view_sets_its_view_dial_and_chooses_dynamic() {
     let t = Temp::new("light-view");
     let (mut app, mut api) = ready(&t);
-    assert_eq!(code_of(api.call(&mut app, m::LIGHT_VIEW, json!({"term": "sky"}))), code::REFUSED);
+    // Studio starts under Dynamic; a term view chooses it when the game is not on it.
+    app.pairing.engine.lighting = None;
 
     game_on(&mut app, "example");
-    listed(&mut app, vec![row("lightmap.view", 0.0, false), row("gi.view", 0.0, false)]);
     let v = call(&mut api, &mut app, m::LIGHT_VIEW, json!({}));
     assert_eq!(v["term"], "dynamic");
     let v = call(&mut api, &mut app, m::LIGHT_VIEW, json!({"term": "ambient"}));
     assert_eq!((v["term"].as_str(), v["lighting"].as_str()), (Some("ambient"), Some("dynamic")));
-    assert_eq!(
-        app.pairing.engine.asks,
-        [
-            Ask::Param { name: "lightmap.view".into(), value: json!(5.0) },
-            Ask::Param { name: "gi.view".into(), value: Value::Null },
-            Ask::Lighting(Lighting::Dynamic),
-        ]
-    );
+    assert_eq!(hot_render::global().param("lightmap.view"), Some(5.0));
+    assert_eq!(app.pairing.engine.asks, [Ask::Lighting(Lighting::Dynamic)]);
     assert_eq!(code_of(api.call(&mut app, m::LIGHT_VIEW, json!({"term": "fog"}))), code::INVALID_PARAMS);
-    listed(&mut app, vec![row("lightmap.view", 0.0, false)]);
-    assert_eq!(code_of(api.call(&mut app, m::LIGHT_VIEW, json!({"term": "bounce"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::LIGHT_VIEW, json!({}));
     let off = |name: &str| v["terms"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["off"].clone();
-    assert!(off("bounce").is_string() && off("ambient").is_null(), "{v}");
+    assert!(off("ambient").is_null(), "{v}");
 }
 
 #[test]

@@ -118,7 +118,7 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
     ui.set_item_tooltip(env::clock(hour));
 
     props::indent(ui);
-    let off = scripted.then_some("This map's sun is its script's");
+    let off = scripted.then_some("This scenario's sun is its script's");
     if controls::action_off(ui, if playing { "Pause" } else { "Play" }, "sky-play", off) {
         said = env::set_playing(app, !playing).err().or(said);
     }
@@ -140,10 +140,8 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
 
     props::label(ui, "sky-cycle", &Label { text: "Cycle", unit: "", help: kind.blurb(), mixed: false, shipped: None });
     let options: Vec<&str> = CycleKind::ALL.iter().map(|k| k.label()).collect();
-    let no_cycle = (app.pairing.published.is_some() && !env::cycle_declared(app))
-        .then_some("This game lists no sun.time.speed: it has no day/night cycle");
     let now = CycleKind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
-    if let Some(i) = controls::segmented_off(ui, &options, &[None, no_cycle, None], "sky-cycle", now) {
+    if let Some(i) = controls::segmented_off(ui, &options, &[None, None, None], "sky-cycle", now) {
         said = env::set_kind(app, CycleKind::ALL[i]).err().or(said);
     }
 
@@ -255,7 +253,7 @@ fn sun_panel(ui: &Ui, app: &mut App) -> Option<String> {
         ui.set_item_tooltip("Put the sun back on the day's path at the bar's hour");
     }
     if scripted {
-        controls::readout(ui, "This map's sun is its script's", None);
+        controls::readout(ui, "This scenario's sun is its script's", None);
     }
     said
 }

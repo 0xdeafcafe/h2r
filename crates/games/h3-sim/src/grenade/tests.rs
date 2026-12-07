@@ -520,7 +520,6 @@ fn a_section_with_grenade_states_out_of_order_or_a_bad_state_is_refused() {
     let body = |states: &[GrenadeState]| {
         let mut w = sim_world::Writer::new();
         w.u32(0);
-        w.u32(0);
         w.u32(states.len() as u32);
         for g in states {
             g.write(&mut w);

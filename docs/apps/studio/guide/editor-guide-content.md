@@ -190,42 +190,33 @@ takes no other verdict.
 
 ### Chatting with Studio
 
-The **Chat** panel is a model that works Studio for you. It uses
-Studio's own methods, so each thing it does is one of your commands: undo
-it with **Edit > Undo**, and see it in the **Log** as `Chat called
-<method>`. It is a tab of the bottom dock in every scope, beside
-**Review**, and Go to anything opens it as **Chat**.
+The **Chat** is one conversation with an agent that works Studio for you:
+your own Claude or Codex account, run by Rush. It uses Studio's own
+methods, so it can do anything you can from the menus, except your
+verdicts: Accept, Key, Settle, resolving a review, approving or
+exporting. Those it puts in **Review** and tells you what to open.
 
-1. Add an OpenAI key to the macOS Keychain under service `openai`. The
-   panel says so when it is missing.
-2. Open **Chat** and type what you want. **Enter** sends, **Shift+Enter**
-   adds a line. The model sees the scope, the front document, the level,
-   where the viewport looks (the camera and the point under the view's
-   centre), your selection and the game pairing.
-3. Read the answer as it streams. Each call it makes is a row with the
-   method and its state; open a row for the arguments and the result. A
-   call that failed says what failed in red under its row, and the model
-   tries again or tells you. Pictures a call makes (a
-   `view.snapshot`) show under its row.
-4. A call that writes files, exports, or starts or pairs a game asks
-   first. Press **Allow** or **Deny** in the row under the history.
-   **Auto** (top left) stops the asking for every call.
-5. **Stop** ends the turn: the calls not run are denied. **New chat**
-   forgets the conversation.
+1. Open **View > Chat** (or **Chat** in Go to anything). It opens in the
+   Console at the bottom.
+2. The first time, the Chat shows **Sign in to Claude or Codex in Rush**.
+   Press **Sign in to Claude** or **Sign in to Codex** and finish the
+   sign-in in the pane; the Chat opens when it is done. Studio keeps no
+   key. Without Rush, the card links its install.
+3. Type what you want in the conversation's box. The agent says what it
+   calls, what Studio refused and why, and which reviews wait for you.
+4. **New chat** starts a fresh conversation; **Close chat** closes the
+   view. Both leave the old conversation running in Rush.
 
 Things to ask for:
 
 | Type | What happens |
 |---|---|
-| place 10 halo 3 elites | Finds the tag by your words across every game's tags (`tag.search`) and scatters ten round the point you look at (`place.scatter`), one undo step. A thing this level cannot place yet is said, with the closest it can |
-| change the time to evening | Sets the time of day on the paired game (`env.set`): dawn 6:00, noon, evening 18:30, night 22:00, or a clock. With no game paired it offers to save it for the map, which asks first |
-| more cloudy | Raises the paired game's cloud cover (`clouds.set`) |
+| place 10 halo 3 elites | Finds the tag by your words across every game's tags (`tag.search`) and scatters ten round the point you look at (`view.aim`, `place.scatter`), one undo step |
+| change the time to evening | Sets the time of day (`env.set`) on the paired game, or saves it for the map |
 | review player spawns | Lists the spawns, runs the spawn and content checks (`playtest.static`, `check.run`), takes a picture of each spawn and answers with the counts and what to fix first |
-| make a new multiplayer map, small island, forerunner structure, 2v2 ctf | Works through the same steps the repo's Studio skills give an agent: says its plan, makes the map, briefs from the visual bible, drafts the plan, generates the block-out and shows it, then stops at your Accept. Accept, Key, picks, Settle and package export stay yours: it puts the work in **Review** and tells you what to open |
+| make a new multiplayer map, small island, forerunner structure, 2v2 ctf | Works through the repo's Studio skills: says its plan, makes the map, briefs from the visual bible, drafts the plan, generates the block-out and shows it, then stops at your Accept in **Review** |
 
-`H2_CHAT_MODEL` picks another model than `gpt-6.2-sol`
-([switches](../../../runtime/switches.md)). Agents use the same chat through
-`chat.*` ([Chat](../agent-api/agent-api-media.md#chat)).
+How it works: [Studio Chat](../studio-chat.md).
 
 ## 8. HUD
 
@@ -251,25 +242,43 @@ count spilling out of its box.
     The two lists share the panel's one scroll, so a short window scrolls
     the panel instead of squeezing a list.
 - **HUD** (centre): the HUD on a 640 by 480 screen.
-  - The menu at the top picks **fullscreen**, **half screen** or
-    **quarter screen** (split screen; each widget has its own placement
-    for each). **Zoom** makes it bigger. **Rects** outlines every widget
-    (blue: this HUD; amber: a HUD drawn with it; grey: hidden by its
-    state flags). **HUD frame** draws the frame the game hangs widgets
-    from (green): its corners and centre are the anchors.
+
+```text
+ [Full|Half|Quarter] | [Zoom ####....] | (rects)(frame)
+ +----------------------------------------------+
+ |  the HUD at 640 x 480, widgets outlined;     |
+ |  click one, drag it to move it               |
+ +----------------------------------------------+
+ State  [Shield ####] [Health #####] [Heat #] [Battery ##]
+        [Frags 2] [Plasmas 1] [Loaded 8] [Magazine 36]
+        [Frag|Plasma] (zoomed) (o) Gate by state flags
+        A [.... .... #... .#..]   B [...]   C [...]   D [...]   (with the gate on)
+ > Inputs   [input 3 ####] set by hand (x)
+```
+
+  - The first row picks **Full**, **Half** or **Quarter** screen (split
+    screen; each widget has its own placement for each), **Zoom** (a bar)
+    and two icon toggles: **Outline every widget** (blue: this HUD;
+    amber: a HUD drawn with it; grey: hidden by its state flags) and
+    **Draw the HUD frame**, the frame the game hangs widgets from
+    (green): its corners and centre are the anchors.
   - Click a widget to select it (white outline). Drag it to move it: that
     edits its offset for the screen mode shown, and the whole drag is one
     undo step. Hover to see the HUD pixel under the mouse and the widget
-    there.
-  - **State**, under the picture: shield and health, grenade counts and
-    which type is selected, zoomed, rounds loaded and the magazine, heat
-    and battery. Meters fill from these. **Gate widgets by their state
-    flags** hides what the game would hide in that state (off: every
-    widget is drawn). The game's state words are mostly not known yet, so
-    with the gate on you can type them in (Word A to D); the grenade type
-    and zoom set the bits that are known. **Inputs** lists the values the
-    HUD's widgets read; the ones the editor does not know are 1 until you
-    type a value.
+    there. The picture is the editor for positions: no number box sets an
+    offset.
+  - **State**, under the picture, is bars: shield, health, heat and
+    battery (0 to 100 percent), frags and plasmas (0 to 9), rounds loaded
+    and the magazine (0 to 999); a switch for the grenade type, an icon
+    toggle for zoomed. A bar shows its number on hover or while dragged;
+    a double-click types one. **Gate by state flags** hides what the game
+    would hide in that state (off: every widget is drawn). The game's
+    state words are mostly not known yet, so with the gate on each of the
+    four words (A to D) is a strip of sixteen bits you click; the grenade
+    type and zoom set the bits that are known. **Inputs** lists the values
+    the HUD's widgets read as bars (0 to 10); the ones the editor does not
+    know are 1 until you set one, and a value set by hand has a clear
+    tool.
 - **Inspector** (right):
   - **Widget**: the selected widget's fields, in the same field panel as
     the **Tags** tool (section 9): its name, inputs, the words that show
@@ -279,8 +288,10 @@ count spilling out of its box.
     a text widget has its string, fonts and offsets instead of art.
     Hover a field for what it means and where that comes from. A text's
     **Justification** sits above the panel under **HUD fields** (the
-    panel shows those bytes as a size it cannot change). Each change is
-    an undo step of the HUD tool (typing in one field is one step).
+    panel shows those bytes as a size it cannot change); an anchor is
+    five dots on a small frame, flags a strip of bits. Each change is
+    an undo step of the HUD tool (typing in one field is one step). The
+    header names the widget with a **bitmap** or **text** badge.
   - **Checks**: art that half covers other art, art off the screen or
     outside the frame, and text that spills out of the art it sits on, or
     over other text. Hover one to outline its widgets in red. Art that
@@ -288,7 +299,7 @@ count spilling out of its box.
     not a problem, and is not listed. Under the checks, notes about what
     could not be drawn (a missing sequence, art that did not decode).
   - **Draw with (weapon held, vehicle seat)**: the game draws the
-    player's HUD and the weapon's together. Tick a weapon's or vehicle's
+    player's HUD and the weapon's together. Switch on a weapon's or vehicle's
     HUD to draw it with this one (read-only; open it from the list to
     edit it). The checks then also catch the two overlapping.
   - **Placement rules and their proof**: how the editor places
@@ -491,13 +502,13 @@ and **Save** in the header writes the voice's done lines to the edit
 target. Buttons that are off say why.
 
 A line for one sound is also made from the sound itself. A dialogue
-sound's editor ends with a **Lines** pane: **New line** adds a line that
-replaces that sound, said by the voice its path maps to. Type what is
-said and press **Say**; the said line's waveform draws under the sound's
-own on the same time axis, with its loudness beside it, so the two are
-easy to compare. **Save** makes the line a `sound` item of the edit
-target. A voice that is not set up says so on the row, and **Open its
-Setup** opens the voice on **Setup**.
+sound's editor ends with a **Lines** pane: **New line** starts a line this
+character never said. Pick the voice (each is listed as not trained,
+training or ready; a voice that is not set up has a one-time **Set up**
+that runs on this Mac and shows its progress), type the line or press
+**Write with Chat** with a scene and pick one of the Chat's variants, then
+**Generate**: three takes, each with its waveform, to **Play**. **Keep**
+makes the take a `sound` item of the edit target, with its subtitle.
 
 The first time, open the voice's **Setup**: the model picker, then **Build dataset** reads that
 character's lines from your disc, cuts them into clean clips and pairs each

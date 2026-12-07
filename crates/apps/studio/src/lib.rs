@@ -59,6 +59,8 @@ pub mod headless;
 #[cfg(feature = "native")]
 pub mod layout_check;
 #[cfg(feature = "native")]
+pub mod asset_maker;
+#[cfg(feature = "native")]
 pub mod imagegen;
 #[cfg(feature = "native")]
 pub mod perf;
@@ -68,6 +70,8 @@ pub mod play;
 pub mod probe;
 #[cfg(feature = "native")]
 pub mod script;
+#[cfg(feature = "native")]
+pub mod sim_spike;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;

@@ -4,6 +4,7 @@
 //! - [`bridge`]: a converted block tree as a stored tag.
 //! - [`key`]: the `halo1\` path scheme.
 //! - [`picture`]: a level's picture as a bitmap tag.
+//! - [`finder`]: the Open level picker's finder for Halo 1's discs and map folders.
 //! - [`sources`]: which maps are imported, and in what order.
 //! - [`inputs`]: the inputs hash of a converted key.
 //! - [`memo`]: the conversion memo, by source fingerprint.
@@ -20,6 +21,7 @@ tag_defs_data::install_for_tests!();
 
 pub mod bridge;
 mod error;
+pub mod finder;
 pub mod inputs;
 pub mod key;
 mod level;

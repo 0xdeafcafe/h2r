@@ -81,6 +81,13 @@ pub struct BspAreas {
     pub mode: AreaMode,
     /// The area under the cursor (geometry mode, nothing open).
     pub hover: Option<Target>,
+    /// The area under the pointer in the picker's grid, with the frame
+    /// it was hovered on: the viewport outlines it for that frame and
+    /// the next, so the outline goes when the pointer leaves the grid.
+    pub list_hover: Option<(Target, usize)>,
+    /// A box a hovered tool would add (the collision box round the
+    /// selection), with the frame it was hovered on, drawn the same way.
+    pub box_preview: Option<([f32; 3], [f32; 3], usize)>,
     pub selected: Option<Target>,
     /// The `World rev` the state below is for.
     rev: Option<u64>,
@@ -89,6 +96,17 @@ pub struct BspAreas {
 }
 
 impl BspAreas {
+    /// The area hovered in the picker's grid, while `frame` is the
+    /// frame it was hovered on or the one after.
+    pub fn list_hover_at(&self, frame: usize) -> Option<Target> {
+        self.list_hover.filter(|(_, at)| frame.saturating_sub(*at) <= 1).map(|(t, _)| t)
+    }
+
+    /// The previewed box's corners, fresh in the same way.
+    pub fn box_preview_at(&self, frame: usize) -> Option<([f32; 3], [f32; 3])> {
+        self.box_preview.filter(|(_, _, at)| frame.saturating_sub(*at) <= 1).map(|(lo, hi, _)| (lo, hi))
+    }
+
     /// The triangles read so far, for the viewport's outline.
     pub fn cached_geoms(&self) -> Option<&Arc<Vec<AreaGeom>>> {
         self.geoms.as_ref()
@@ -222,7 +240,7 @@ impl App {
                 let row = groups.iter().flat_map(|group| group.clusters.iter().chain(&group.instances))
                     .find(|row| row.target == t);
                 let Some(row) = row else {
-                    self.error(format!("area: {} is not a cluster or instanced geometry of the open map", t.id()));
+                    self.error(format!("area: {} is not a cluster or instanced geometry of the open scenario", t.id()));
                     return;
                 };
                 if matches!(a, AreaAction::Edit(_)) {

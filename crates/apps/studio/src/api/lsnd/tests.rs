@@ -93,7 +93,7 @@ pub(crate) fn music_map() -> Vec<u8> {
 }
 
 fn open(t: &Temp) -> (crate::App, Api) {
-    let (mut app, ..) = tag_tests::app_with_registry(&t.0, music_map(), tag_tests::registry());
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, music_map(), tags::registry::Registry::builtin());
     app.audition.headless = true;
     (app, Api::new())
 }

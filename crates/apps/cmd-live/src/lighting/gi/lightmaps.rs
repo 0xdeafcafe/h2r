@@ -10,7 +10,8 @@
 //! (`crates/apps/cli/src/lightmap_bake.rs`).
 use super::{bake, disc, fit};
 use super::receivers_mesh::{self, PageInfo, ReceiversInput};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
 use light_bake::page_fill::PageFill;
@@ -22,46 +23,59 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
-const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|preview|standard|final]
-           [--memory low|balanced|high] [--gpu-share full|low] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
-       h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
-       h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
-Bakes BSP 0 of each map named (--bsp N that BSP, --all every BSP) into its
-lightmap bundle under the data root, lightmaps/<map>-bsp<N>/<state hash>.h2lm,
-one BSP at a time. --all with no map bakes every map on the disc. The map is
-read as the game serves it: h2 boots the game (the image under --out, as
-h2 play --out) to its files, so the package set's items over the disc are in
-the bytes baked, and exits before the game runs. Each BSP prints a line as
-it starts and one with its tier, status, seconds and bytes as it ends.
-The recipe is every `lightmap` item that takes the map, over content/lighting
-and the packages under the data root; the state hash is the recipe, the
-scenario's skies and light fixtures, the checksums and the bake's version.
-The tier sets the page density (1x, 1x, 1x, the recipe's), the sun's rays a
-texel and the path samples; the default is the recipe's tier. preview is
-progressive: its bundle (8 samples, filtered) is written in about a second,
-then the standard bake of the state is written over it. --memory is
-how much a bake holds at once: low keeps one 384 MiB page group and runs its
-steps in turn, balanced (the default, or the lighting.bake_memory setting)
-and high hold larger groups and run a group's shade and finish beside the
-next group's paths, for a faster bake; every profile writes the same bundle.
---gpu-share is how much of the GPU the bake takes: full (the default) all of
-it; low, which the game's rebake runs, submits small pieces of about 1.5 ms
-with a rest after each so the bake holds 12% of the device, waits while the
-game's frame time (the file $H2_BAKE_PRESSURE names) is over budget, traces
-small batches on the CPU and prints `lightmaps: progress P%, about S s left`.
-Each BSP's line is followed by one with the time of each step. A bundle of a
-higher tier of the same state is kept; with --resume one of the same tier is
-kept too, so a stopped run carries on where it was. --summary writes a TSV,
-a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
-none: no lightmap, failed). The paths end in the solve of the BSP's
-transport.h2gi beside the bundle, which the verb traces, fits and writes
-there when it has none; an escaping ray takes the fitted radiance of its
-sky's nearest bin, times the recipe's sky_gain; each texel's ambient takes
-the fit's fill, the light retail holds that the fitted sources leave out,
-times the recipe's fill. --data is the data root
-(default the game's), --disc the disc (default $H2_DISC, then disc/).
---census reads the BSP from the disc into the bake's inputs, prints a census
-and bakes nothing.";
+static HELP: Help = Help {
+    name: "h2 lighting lightmaps",
+    usage: &[
+        "h2 lighting lightmaps MAP... [--bsp N | --all] [OPTIONS]",
+        "h2 lighting lightmaps --all [OPTIONS]",
+        "h2 lighting lightmaps MAP [--bsp N | --all] --census [--disc ISO]",
+    ],
+    summary: "Bake the lightmaps of a map's BSPs into .h2lm bundles under the data root, one BSP at a time.",
+    commands: &[],
+    options: &[
+        ("--bsp <N>", "bake only this BSP of the one map (default 0)"),
+        ("--all", "bake every BSP of each map; with no MAP, every map on the disc"),
+        ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
+        ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
+        ("--gpu-share <full|low>", "how much of the GPU the bake takes (default full)"),
+        ("--pages <N,N,...>", "with --bsp, not preview: bake only these pages; the rest carry from the newest bundle of another state when it matches, else the whole BSP bakes"),
+        ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
+        ("--summary <FILE>", "write a TSV row per BSP: map, bsp, tier, seconds, bytes, status"),
+        ("--data <DIR>", "the data root (default: the game's)"),
+        ("--out <DIR>", "the game image the bake boots to read the maps (default: $H2_IMAGE, then the temp folder)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, then disc/)"),
+        ("--census", "count the bake's inputs from the disc and bake nothing"),
+    ],
+    sections: &[
+        ("TIERS", &[
+            ("draft, standard, final", "page density 1x, 1x, 1x; more sun rays and path samples each"),
+            ("preview", "writes a fast filtered bundle first, then the standard bake over it"),
+        ]),
+        ("MEMORY AND GPU", &[
+            ("low", "one 384 MiB page group at a time"),
+            ("balanced, high", "larger groups, shading beside the next group's paths"),
+            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU; prints progress"),
+        ]),
+        ("STATUS", &[
+            ("baked", "a bundle was written"),
+            ("kept", "a bundle of the same state and a tier at least as high was already there"),
+            ("none", "the BSP has no lightmap"),
+            ("failed", "the bake failed"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_DISC", "the disc to read (default: disc/)"),
+            ("H2_IMAGE", "the game image directory when --out is not given"),
+            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low waits while it is over budget"),
+        ]),
+    ],
+    examples: &[
+        "h2 lighting lightmaps lockout",
+        "h2 lighting lightmaps lockout --bsp 1 --tier final",
+        "h2 lighting lightmaps --all --resume --summary /tmp/bake.tsv",
+        "h2 lighting lightmaps lockout --census",
+    ],
+    see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],
+};
 
 /// The maps on the disc that hold only shared resources and no scenario.
 const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
@@ -92,6 +106,8 @@ pub struct LightmapArgs {
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
+    /// Bake only these pages of the BSP (`--pages`).
+    pub pages: Option<Vec<u32>>,
     /// The TSV written a row a BSP.
     pub summary: Option<PathBuf>,
     pub disc: Option<PathBuf>,
@@ -112,7 +128,7 @@ impl LightmapArgs {
             };
             match arg.as_str() {
                 "--help" | "-h" => {
-                    println!("{USAGE}");
+                    print!("{}", HELP.render());
                     return Ok(None);
                 }
                 "--all" if !o.all => o.all = true,
@@ -138,21 +154,43 @@ impl LightmapArgs {
                     let g = value("full or low")?;
                     o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full or low"))?);
                 }
+                "--pages" if o.pages.is_none() => {
+                    let list = value("N,N,...")?;
+                    let pages = list
+                        .split(',')
+                        .map(|n| n.trim().parse::<u32>())
+                        .collect::<Result<Vec<_>, _>>()
+                        .with_context(|| format!("--pages {list}: page indexes, comma separated"))?;
+                    ensure!(!pages.is_empty(), "--pages needs at least one page");
+                    o.pages = Some(pages);
+                }
                 "--summary" if o.summary.is_none() => o.summary = Some(value("FILE")?.into()),
                 "--disc" if o.disc.is_none() => o.disc = Some(value("ISO")?.into()),
                 "--data" if o.data.is_none() => o.data = Some(value("DIR")?.into()),
                 "--out" if o.out.is_none() => o.out = Some(value("DIR")?.into()),
                 s if !s.starts_with('-') => o.maps.push(map_stem(s)),
-                _ => bail!("unexpected or repeated argument {arg}\n{USAGE}"),
+                _ if HELP.flags().contains(arg.as_str()) => return Err(HELP.error(format!("{arg} given twice"))),
+                _ => return Err(HELP.unknown(&arg)),
             }
         }
-        ensure!(o.all || !o.maps.is_empty(), "{USAGE}");
-        ensure!(!(o.all && o.bsp.is_some()), "--all and --bsp together\n{USAGE}");
-        ensure!(o.bsp.is_none() || o.maps.len() == 1, "--bsp takes one map\n{USAGE}");
-        ensure!(
-            !(o.census && (o.resume || o.summary.is_some())),
-            "--census bakes nothing: no --resume or --summary\n{USAGE}"
-        );
+        if !o.all && o.maps.is_empty() {
+            return Err(HELP.error("name a MAP or pass --all"));
+        }
+        if o.all && o.bsp.is_some() {
+            return Err(HELP.error("--all and --bsp together"));
+        }
+        if o.bsp.is_some() && o.maps.len() != 1 {
+            return Err(HELP.error("--bsp takes one map"));
+        }
+        if o.census && (o.resume || o.summary.is_some()) {
+            return Err(HELP.error("--census bakes nothing: no --resume or --summary"));
+        }
+        if o.pages.is_some() && (o.bsp.is_none() || o.census) {
+            return Err(HELP.error("--pages takes --bsp N and bakes"));
+        }
+        if o.pages.is_some() && o.tier == Some(Tier::Preview) {
+            return Err(HELP.error("--pages is not progressive: no --tier preview"));
+        }
         Ok(Some(o))
     }
 
@@ -399,6 +437,7 @@ impl MapBake<'_> {
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
+                pages: a.pages.as_deref(),
                 palette: palette.as_ref(),
             };
             light_bake::pace::begin();
@@ -448,6 +487,8 @@ pub(super) struct Bake<'a> {
     pub(super) checkout: &'a Path,
     /// Keep a bundle of the same tier of this state too (`--resume`).
     pub(super) resume: bool,
+    /// Bake only these pages (`--pages`).
+    pub(super) pages: Option<&'a [u32]>,
     /// The disc executable's scene palette, for palettised cutouts.
     palette: Option<&'a [u32; 256]>,
 }
@@ -477,10 +518,10 @@ fn bake_one(
     queue: &light_bake::wgpu::Queue,
 ) -> Result<Done> {
     let (name, bsp_index) = (b.name, b.bsp_index);
-    let bsp = StructureRender::read(map, b.bsp_tag)?;
+    let bsp = StructureRender::read(map, b.bsp_tag).with_context(|| format!("{name} BSP {bsp_index}: reading the structure BSP (clusters, instance definitions)"))?;
     // A level converted from another game bakes through the source that
     // claims its materials (gpu-lightmaps.md, "Other games").
-    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag)?;
+    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's shader list"))?;
     let tags = super::level_bake::material_tags(map, &shaders);
     if let Some(source) = light_bake::level::claiming(&tags) {
         println!("{name} BSP {bsp_index}: baked as {}", source.name());
@@ -515,12 +556,17 @@ fn bake_one(
     // is read or baked.
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
-        .map(|m| m.tier)
-        .filter(|t| keeps(t, tier.into(), b.resume))
-        // A kept bundle with no live bounce file beside it is baked again:
-        // the file comes from this bake (`write_live_bounce`), and Dynamic
-        // needs it (dynamic-live-gi.md, "Made on its own").
-        .filter(|_| level_packs::live_bounce::LiveBounce::path_beside(&path).is_file());
+        .filter(|m| keeps(&m.tier, tier.into(), b.resume))
+        // A kept bundle with no live bounce file beside it, or one the game
+        // would not take (it does not read in this version, or it is
+        // another bundle's), is baked again: the file comes from this bake
+        // (`write_live_bounce`), and Dynamic needs it (dynamic-live-gi.md,
+        // "Made on its own").
+        .filter(|m| {
+            let beside = level_packs::live_bounce::LiveBounce::path_beside(&path);
+            beside.is_file() && level_packs::live_bounce::LiveBounce::read(&beside).is_ok_and(|lb| lb.state_hash == m.state_hash)
+        })
+        .map(|m| m.tier);
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         return Ok(Done {
@@ -539,8 +585,8 @@ fn bake_one(
             },
         });
     }
-    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp)?;
-    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette)?;
+    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp).with_context(|| format!("{name} BSP {bsp_index}: reading the lightmap receivers"))?;
+    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette).with_context(|| format!("{name} BSP {bsp_index}: reading the level's geometry, lights and materials"))?;
     let disc::Level {
         tris,
         water,
@@ -689,7 +735,17 @@ fn bake_one(
     };
     let cache = Some((&transport, &solved));
     let span = light_bake::pace::span(bake_from, 1.0);
-    let baked = if progressive {
+    // Some pages only: the bundle before this state's is read now (writing
+    // this one removes it) and its other pages carried over.
+    let partial = match b.pages.filter(|_| !progressive) {
+        Some(list) => partial_plan(&path, bsp_u16, suns.len(), tier.density(&rcp), list, &pages)
+            .inspect_err(|why| println!("{name} BSP {bsp_index}: {why}; baking the whole BSP"))
+            .ok(),
+        None => None,
+    };
+    let baked = if let Some((only, _)) = &partial {
+        light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
+    } else if progressive {
         light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
             preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
             println!(
@@ -704,6 +760,19 @@ fn bake_one(
     }
     .with_context(|| format!("{name} BSP {bsp_index}"))?;
     drop(span);
+    let mut baked = baked;
+    let mut carried_line = String::new();
+    if let (Some((_, previous)), Some(only)) = (&partial, &baked.only) {
+        let all: Vec<(u32, [u32; 2])> = pages.iter().map(|p| (p.index, p.size.map(|v| v * tier.density(&rcp)))).collect();
+        let n = baked
+            .bundle
+            .carry_pages_from(previous, &all)
+            .map_err(|e| anyhow::anyhow!("{name} BSP {bsp_index}: {e}"))?;
+        carried_line = format!("\n  baked {} of {} pages ({:?}); {n} carried from the bundle before it", only.len(), all.len(), only);
+    } else if partial.is_some() {
+        // The receivers' cache was being written: the bake was whole.
+        println!("{name} BSP {bsp_index}: the receivers' cache was not there yet; the whole BSP baked");
+    }
     // `Bundle::write` stages the file beside its target and renames it.
     baked
         .bundle
@@ -742,6 +811,7 @@ fn bake_one(
         if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
         path.display()
     );
+    line.push_str(&carried_line);
     line.push_str(&format!("\n  phases, memory {}: {}", baked.memory, baked.phases));
     if baked.held_footprints > 0 {
         line.push_str(&format!(
@@ -779,6 +849,40 @@ fn bake_one(
             kept_higher: false,
         },
     })
+}
+
+/// What a bake of some pages needs: the pages to bake and the newest
+/// bundle of the BSP of another state to carry the rest from; or why it
+/// cannot (the whole BSP is baked then).
+fn partial_plan(
+    path: &Path,
+    bsp: u16,
+    suns: usize,
+    density: u32,
+    list: &[u32],
+    specs: &[PageSpec],
+) -> Result<(std::collections::BTreeSet<u32>, level_packs::lightmap_bundle::Bundle), String> {
+    use level_packs::lightmap_bundle::Bundle;
+    let only: std::collections::BTreeSet<u32> = list.iter().copied().filter(|i| specs.iter().any(|s| s.index == *i)).collect();
+    if only.is_empty() {
+        return Err("no page asked for is a page of this BSP".into());
+    }
+    let dir = path.parent().ok_or("the bundle has no directory")?;
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p != path && p.extension().is_some_and(|e| e == "h2lm"))
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .collect();
+    found.sort();
+    let (_, newest) = found.pop().ok_or("there is no bundle of another state to carry pages from")?;
+    let manifest = Bundle::read_manifest(&newest).map_err(|e| format!("the bundle before it: {e}"))?;
+    if let Some(why) = Bundle::carry_refusal(&manifest, bsp, suns, density as u8) {
+        return Err(why);
+    }
+    let previous = Bundle::read(&newest).map_err(|e| format!("the bundle before it: {e}"))?;
+    Ok((only, previous))
 }
 
 fn page_spec(p: &PageInfo) -> PageSpec {
@@ -1029,6 +1133,12 @@ pub(super) fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::bail;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     #[test]
     fn a_sun_the_fit_has_none_of_is_left_out_with_a_gap() {
@@ -1096,6 +1206,17 @@ mod tests {
 
     fn parse(args: &str) -> Result<Option<LightmapArgs>> {
         LightmapArgs::parse(args.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn pages_name_pages_of_one_bsp_and_are_not_progressive() {
+        assert_eq!(parse("a --bsp 2 --pages 4,9,11").unwrap().unwrap().pages, Some(vec![4, 9, 11]));
+        assert_eq!(parse("a --bsp 2").unwrap().unwrap().pages, None);
+        assert!(parse("a --pages 4").is_err(), "pages are of one BSP");
+        assert!(parse("a --all --pages 4").is_err());
+        assert!(parse("a --bsp 0 --pages 4,x").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier preview").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier standard").is_ok());
     }
 
     #[test]

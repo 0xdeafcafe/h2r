@@ -43,6 +43,10 @@ pub struct BakeAsk {
     pub map: String,
     pub bsps: Bsps,
     pub tier: String,
+    /// Only these lightmap pages of the BSP (`--pages`); empty: all.
+    pub pages: Vec<u32>,
+    /// Run low: niced, a share of the GPU (`--gpu-share low`, `--memory low`).
+    pub background: bool,
 }
 
 /// One bake Studio started: its console job and what it was asked.
@@ -125,6 +129,8 @@ pub struct LightBake {
     pub rebake_needed: bool,
     /// Where recipes are read and written (`light_recipe::RecipeStore`).
     pub store: Box<dyn light_recipe::RecipeStore>,
+    /// The level's lighting kept current in the background (`light_bake_auto`).
+    pub auto: super::light_bake_auto::Auto,
 }
 
 impl Default for LightBake {
@@ -141,6 +147,7 @@ impl Default for LightBake {
             recipe_saves: 0,
             rebake_needed: false,
             store: Box::new(light_recipe::PackageStore::default()),
+            auto: Default::default(),
         }
     }
 }
@@ -154,6 +161,16 @@ impl LightBake {
     /// The bake of console job `job`.
     pub fn run(&self, job: u64) -> Option<&BakeRun> {
         self.runs.iter().find(|r| r.job == job)
+    }
+
+    /// Recipe writes so far.
+    pub fn recipe_saves(&self) -> u64 {
+        self.recipe_saves
+    }
+
+    /// The newest bake's job.
+    pub fn running_job(&self) -> Option<u64> {
+        self.runs.iter().rev().find(|r| !r.settled).map(|r| r.job)
     }
 
     /// A recipe was written: the bundles on disk are of another state.
@@ -394,6 +411,16 @@ impl App {
         match ask.bsps {
             Bsps::One(n) => params["bsp"] = json!(n.to_string()),
             Bsps::All => params["all"] = json!("true"),
+        }
+        if !ask.pages.is_empty() {
+            if !matches!(ask.bsps, Bsps::One(_)) {
+                return Err("pages are of one BSP".into());
+            }
+            params["pages"] = json!(ask.pages.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+        }
+        if ask.background {
+            params["gpu_share"] = json!("low");
+            params["memory"] = json!("low");
         }
         let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
         let recipe_saves = self.light_bake.recipe_saves;

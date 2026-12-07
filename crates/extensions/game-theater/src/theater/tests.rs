@@ -153,7 +153,8 @@ fn a_replay_registers_its_controls_reports_its_seek_and_refuses_one_beyond_the_f
         call(api::SPEED, json!({"speed":0.5}))["result"]["speed"],
         0.5
     );
-    assert!(call(api::SPEED, json!({"speed":5}))["error"].is_object());
+    assert_eq!(call(api::SPEED, json!({"speed":8}))["result"]["speed"], 8.0);
+    assert!(call(api::SPEED, json!({"speed":9}))["error"].is_object());
     assert!(call(api::SEEK, json!({"tick":61}))["error"].is_object());
     assert_eq!(
         call(api::CAMERA, json!({"mode":"free"}))["error"]["message"],

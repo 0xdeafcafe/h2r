@@ -132,7 +132,7 @@ The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its c
 
 | Part | Where |
 |---|---|
-| Charge | the weapon step publishes the charge amount after every trigger run (`h3_sim::weapon` `triggers`, `sim_objects::hud_aux::publish_charge`), forgotten with the weapon (`H3Store::remove`) |
+| Charge | `sim_objects::hud_aux::publish_charge` keeps a weapon's charge amount for the meter; no step publishes one (Halo 2's update fires the laser and keeps no amount, [weapons.md](weapons.md#what-halo-2s-update-does-not-do)), so the input reads 0 |
 | Seam | `render_bridge::native_hud::charge`: input byte `0x2a` answers the charge of the unit's held weapon (`hud_aux::charge_of`: the unit's `weapon_index` slot of its `weapons`), 0 to 1, as `hud_input1`. Registered by the walk on entry; Halo 2 definitions never use the byte |
 
 ## The scoreboard
@@ -164,7 +164,7 @@ The `halo3` sandbox's `scoreboard` row names `halo3\ui\chud\scoreboard_h3_hud`; 
 | Each Halo 3 `weap` | `hud` (`+0x2b0`): `<chdt path>_h3_hud` | `arsenal` (`hud_key`, [weapons.md](weapons.md)) |
 | The multiplayer globals (`mulg`) of a build under `halo3` | universal `+0x540`: `halo3\ui\chud\scoreboard_h3_hud` | the sandbox's `scoreboard` row ([The scoreboard](#the-scoreboard)) |
 
-Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. `hud: halo3` makes `hud::style_of` answer `HudStyle::Halo3` for a level built under it (`sandbox::Built::halo3_hud`); the style moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
+Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. A mix that takes the Spartan from the `halo3` sandbox and the HUD from another (`hud=halo2`) gives the Spartan that sandbox's player unit's HUD interfaces at build time, so the unit draws that game's HUD and not Halo 3's: the Spartan's `unit.hud` is not at home under the `halo2` model, so the role ladder fills it from the `hud` sandbox's unit of the same role (rung 2, `workspace::facets`, [cross-game-data.md](../../dev/cross-game-data.md), [asset-store.md](../h1/asset-store.md#mixed-sandboxes)). The weapons do the same through `weapon.hud`, and Halo 3's Elite under another HUD takes that sandbox's Elite, else its kind donor's (`donors: { unit: player.multiplayer }`). `h2 sandbox explain <mix>` prints each fill. `hud: halo3` makes `hud::style_of` answer `HudStyle::Halo3` for a level built under it (`sandbox::Built::halo3_hud`); the style moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
 
 ## The importer step
 

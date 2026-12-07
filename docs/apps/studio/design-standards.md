@@ -17,12 +17,13 @@
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
-| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This map**, **All maps**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
-| Map tools | Keep one row beside the preview: Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the map's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph and the tool's name. Put tools that do not fit in the trailing **»** menu, in reading order. Give the active tool Medium text and a 2 pt blue underline. If the active tool is in overflow, underline **»** |
-| Homes | **Map** and **Tags** lead the document strip. The Map tab has the scenario glyph, the map's name and a **Map** chip; the Tags tab the library glyph. The home shown has a 2 pt rule under its tab: green for the map, neutral for Tags |
-| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Map home has one tab row, its tools; no second row stands under it. A menu ends in a stroked ▾, a picker in … |
+| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This scenario**, **All scenarios**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep the **Documents** overflow at the end of the strip, using the same chevron as other menus; the level menu is on the bar |
+| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Homes | The **Scenario** \| **Tags** switch leads the document strip, a divider after it. **Scenario** has the scenario glyph and shows while a scenario is open; **Tags** the library glyph. The home shown is raised with the 2 pt accent rule of a selected tab |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
+| Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
-| Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
+| Viewport | Title on the left. Camera, View and More are rich menus ([Menus](#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |
 
 ## Type glyphs
 
@@ -60,15 +61,145 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Map tab names the level and the tool tab names the tool. In **Outliner**, put level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console only |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
-| Map tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. After the name, one caption mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited**, else **This map only**. Mark the tags of selected placements as selected rows |
+| Scenario tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. After the name, one caption mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited**, else **This scenario only**. Mark the tags of selected placements as selected rows |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
 | Block | Thin square outline around the disclosure header and expanded body. Keep element navigation and **Add**, **Insert**, **Duplicate**, **Delete** with the block they affect |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
 | Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
+
+## Visual tools
+
+Every tool and editor page is built from the controls below
+(`ui/controls/visual.rs`, re-exported from `ui::controls`; the painting in
+`theme.rs` and `theme/tool_glyph.rs`).
+
+### Rule 1: no number boxes
+
+| Rule | Meaning |
+|---|---|
+| 1. A value is set by direct manipulation | Drag the thing itself in the viewport (a face to extrude it, an edge to bevel it, the sun on its ball), or a visual control (a bar's fill, a dial, a swatch, the sky bar), or pick a preset tile |
+| No number input box | No `input_float`, `input_int` or labelled slider as a page's control |
+| No `label: 0.500` readout | A number is a hint: faint, under the pointer or while dragging |
+| Typing is secondary | A double-click on the control types an exact value in place. There is no separate field for it |
+| No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
+| A colour is one swatch | A red, green and blue triple is never three rows |
+
+**Exception: the Fields page.** A tag's raw **Fields** view keeps its
+dense rows of name and typed value with number boxes, as Guerilla and
+Bonobo lay tags out. Rule 1 covers every other page. Its rows are tight:
+a value's box is as wide as its type needs (a number 120 pt), the unit
+follows the box and the type is in the tooltip; two short rows share a
+line on a wide page; an empty list is one quiet line, and three or more
+fold behind **Show empty (n)**; an open list has a strip of element
+chips whose menu inserts, copies, pastes, moves and deletes
+([editor-tags.md](editor-tags.md), "The form").
+
+### The controls
+
+| Value or choice | Control | `ui::controls` |
+|---|---|---|
+| A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
+| A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
+| A page's sections | Icon tabs; the current one shows its name and the accent underline | `icon_tabs` |
+| A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
+| A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
+| A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
+| An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
+| A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
+| A range | One bar, two handles | `range_bar` |
+| A curve | A mini graph; dragging along it scrubs | `mini_curve` |
+| A colour | A swatch that opens its picker | `swatch` |
+| A time of day | The day's sky as a bar with the sun on its arc | `sky_bar` |
+| A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
+| The last operation's options | A card by the viewport, shown only while there is one | `last_op`, `last_op_head` |
+| One of many like things (a BSP's clusters) | A grid of cells: its short name over a bar of its size against the biggest. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
+| A kind or state | A filled badge: glyph and one word | `mark_badge` |
+
+```
+ icon_modes   icon_toolbar (groups, hairline between)      mark_badge
+ [• | / | ▣]  (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)     [👁 Visual]
+
+ value_bar               dial        direction_ball   sky_bar
+ [Width ▓▓▓▓▓░░░░ 0.25]   ( ◜◝ )       (  ·☀  )        [night ╱ dawn ☀ noon ╲ dusk night]
+        ^ number only      Sharp        drag the         drag the sun along the day
+          on hover/drag                 light round
+```
+
+| Property | Value |
+|---|---|
+| Icon | 16 pt in a `control_h` square. Lucide where the cut has the shape; a drawn `ToolGlyph` where it has not (mesh, sky, weather). One glyph, one meaning |
+| Bar | `control_h` high, 120 to 220 wide, never the pane's width. Label 6 pt in from the left; the number right, faint, only on hover or drag |
+| Fill | `#3E3E3E`, `#4A4A4A` under the pointer, the accent at 42 % while dragged, with a 2 pt handle at the value |
+| Dial | 40 pt face, caption under it, the number in its middle on hover or drag |
+| Density | Labels one or two words. Sections are icon tabs, not a scrolling form. Options show after or while a tool is used, never before |
+| Tooltip | One line, 90 characters at most: the name, then the key in brackets |
+
+### Custom editors
+
+A custom editor (mesh tools, Environment, sound, music, lipsync,
+cinematics, fonts, effects, encounters, model setup, main menu, HUD) is
+designed for its subject. A lane's report carries the page's ASCII mockup
+and the page matches it.
+
+| Bar | Meaning |
+|---|---|
+| The subject is the centre | Geometry, a sky, a waveform, a face, a timeline, a glyph, an effect graph takes the middle of the page and is edited directly |
+| Controls sit round it | Compact, grouped and iconic: a rail or strip of tools, the options in a card by the subject |
+| A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
+| Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
+| An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
+| Number boxes | None. Only the raw Fields page has them |
+
+### Geometry kinds
+
+Wherever geometry is hovered, selected or edited it shows which kind it
+is (`app/geometry_kind.rs`, colours in `theme::geo`): on the selection's
+outline, the viewport's hover label, the badge on the selection chip and
+in the mode toolbar, and the agent API's `geometry` field.
+
+| Kind | `geometry` | Badge | Glyph | Outline |
+|---|---|---|---|---|
+| Visual: what is drawn | `render` | **Visual** | Eye | `#FF991A` |
+| Collision: what is touched | `collision` | **Collision** | Focus brackets | `#CC79A7` |
+| Visual whose edit also rebuilds collision | `both` | **Visual + collision** | Layers | `#FF991A` with a `#CC79A7` line round it |
+
+The last-operation card says **Also rebuilds collision** when the edit
+touches both. The collision view (visual alone, collision over it,
+collision alone) is an icon switch beside the badge
+([bsp-editing.md](bsp-editing.md#visual-or-collision)).
+
+## Editor words
+
+Studio is a map editor. The engine it runs for the World is **the live
+view**, never a game, a test or a launch it was not asked for. Code:
+`play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
+`PlayUi::world_loading`, `App::panel_state` (`Panel::Game`).
+
+| Moment | What Studio shows |
+|---|---|
+| The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
+| Play booting | The same quiet line, a thin progress line over Studio's own render; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
+| It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
+| Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
+| The live view on another level | `Live view of <map>` |
+| Off | `No live view` |
+| An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
+| The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
+| Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
+| Engine detail | Socket paths, the command line, the engine's log path, its exit code and "linked to the engine at …" go to the Log (`App::log_debug`), not the status line, a pill or a chip |
+
+| The word | Say | Keep **map** for |
+|---|---|---|
+| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **New scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
+
+The agent API keeps its method and param names (`map.*`, `map`, `maps`).
+
+The verbs the owner chose keep their names: **Run mission**, **Start
+round**, **End test** and **Stop preview** are the owner's own starts.
 
 ## Geometry
 
@@ -78,9 +209,58 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
 | Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
-| Focus | 2 pt inset accent outline at the control's radius. The blue document uses dark focus ink against its fill |
+| Focus | 1 pt inset accent outline, never a fill, at the control's radius. The blue document uses dark focus ink against its fill |
 | Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
+
+## Menus
+
+Every bar dropdown and viewport popover is a rich menu
+(`ui/controls.rs` `rich_menu`, `rich_rows`, `rich_row`; drawn by
+`theme::menu_row`). A row is 44 pt tall (30 without an explainer) and
+reads left to right:
+
+```text
++--------------------------------------------------------------+
+| GROUP LABEL                                                  |
+| [icon]  Title                                   Cmd+D  [✓]   |
+|         One line saying what it does                         |
+| [icon]  Setting                                     (o  )    |
+|         What it changes                                      |
+| [icon]  Option                                  Value ▾      |
++--------------------------------------------------------------+
+```
+
+| Part | Rule |
+|---|---|
+| Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
+| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades and says why in place of its explainer. A cut title or explainer has the whole text as its tooltip |
+| Right side | the shortcut in faint caption text; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
+| Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
+| Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
+| Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
+| Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
+
+Controls that are not commands (the fly speed bar, Camera's mode
+segments, the snap and nudge steps) sit under a group label of the same
+menu, aligned with the rows' titles.
+
+### Menu bars
+
+The menus of the global bar (Workspace, Content, Engine, the Package menu
+named for the write target, and the status pill) and of the World toolbar
+(More, Camera, View and the others beside them) act as one menu bar, as on
+macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
+every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
+
+| Input | Result |
+|---|---|
+| Pointer over a member while a sibling is open | The member opens and the sibling closes; no click |
+| Pointer over a member while none is open | The member takes its hover look and shows a one-line tooltip of what it holds (at most 90 characters, no full stop) |
+| Left or Right with a member open | The neighbour opens, wrapping at the ends; not while a text field has the keyboard |
+
+Menus outside a bar (inspector values, a panel's own dropdowns) are not
+members and keep click to open.
 
 ## Control states
 
@@ -98,7 +278,7 @@ shows the hand.
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#373737`, hover `#414141` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 
-Keyboard focus adds the 2 pt accent ring on any of them. Text inputs and
+Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and
 number fields keep the well and take the ring while editing.
 
-Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)
+Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)

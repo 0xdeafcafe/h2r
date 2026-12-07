@@ -25,7 +25,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::{Action, App, Surface, ToolKind, tag_api, tag_browse, tag_tree};
+use super::{Action, App, ToolKind, tag_api, tag_browse, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -261,6 +261,9 @@ pub enum Source {
     Field { tag: TagId, path: String },
     /// A list element, `parts[1]`.
     Element { tag: TagId, path: String },
+    /// These elements (their indices, in any order) of the list at `path`
+    /// (`parts`): a chunk of the list, copied in the list's order.
+    Elements { tag: TagId, path: String, indices: Vec<u32> },
     /// These fields (their names) of the element at `element` (`parts[1]`,
     /// empty for the root).
     Fields { tag: TagId, element: String, names: Vec<String> },
@@ -278,8 +281,13 @@ pub enum PasteTo {
     /// A field of a tag of the open map; a list field takes elements at
     /// its end.
     Field { tag: TagId, path: String },
-    /// Before a list element, `parts[1]`.
+    /// Before a list element, `parts[1]`; the list's count as the index
+    /// is its end (after the last element).
     Element { tag: TagId, path: String },
+    /// Over a list element, `parts[1]`, and the ones after it when the
+    /// clip holds several: their values are replaced, their own nested
+    /// lists and data kept.
+    Over { tag: TagId, path: String },
     /// The fields of the element at `element` (empty for the root), as
     /// [`field_clip::plan`] matches them.
     Fields { tag: TagId, element: String },
@@ -293,6 +301,9 @@ pub enum ClipAction {
     /// text another program put there replaces the clip first.
     Paste { to: PasteTo, system: Option<String> },
     Duplicate(Source),
+    /// Remove list elements without copying them: one, or a chunk, as one
+    /// undo step. The clipboard is not changed.
+    Delete(Source),
     Clear,
 }
 
@@ -333,8 +344,6 @@ pub enum Target {
 pub enum FileDrop {
     /// A source file that becomes a package item.
     Item(DropKind),
-    /// A portable game variant.
-    Variant,
     /// A map, a disc image or a folder: it opens as the source.
     Source,
     /// Not imported: why.
@@ -351,7 +360,10 @@ impl FileDrop {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
         match ext.as_deref() {
-            Some("h2variant") => FileDrop::Variant,
+            Some("h2variant") => FileDrop::Refused(
+                "game types are .rules scripts: drop the .rules file, or port the variant with `h2 variants port`"
+                    .into(),
+            ),
             Some("map" | "iso") | None => FileDrop::Source,
             Some("obj") => FileDrop::Refused(
                 "Studio has no .obj importer: a model item is a YAML description beside its atlas \
@@ -365,7 +377,7 @@ impl FileDrop {
             ),
             Some(other) => FileDrop::Refused(format!(
                 "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
-                 .h2variant, a .map, a disc image or a folder of maps"
+                 .map, a disc image or a folder of maps"
             )),
         }
     }
@@ -375,7 +387,6 @@ impl FileDrop {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
         match self {
             FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
-            FileDrop::Variant => Ok(format!("open {name} as a new game variant")),
             FileDrop::Source => Ok(format!("open {name} as the source")),
             FileDrop::Refused(why) => Err(why.clone()),
         }
@@ -523,6 +534,34 @@ fn without_children(layout: &Layout, bytes: &mut [u8]) -> usize {
     cleared
 }
 
+/// `bytes` with every nested list and data reference as `now` has it: an
+/// element pasted over another keeps that one's children.
+fn keep_children(layout: &Layout, bytes: &mut [u8], now: &[u8]) {
+    for f in &layout.fields {
+        if !matches!(f.kind, Kind::Block(_) | Kind::Data) {
+            continue;
+        }
+        let at = f.offset as usize;
+        if let (Some(to), Some(from)) = (bytes.get_mut(at..at + 8), now.get(at..at + 8)) {
+            to.copy_from_slice(from);
+        }
+    }
+}
+
+/// `indices` of a list of `n` elements in the list's order, each once.
+fn element_order(list: &str, indices: &[u32], n: u32) -> Result<Vec<u32>, String> {
+    let mut order = indices.to_vec();
+    order.sort_unstable();
+    order.dedup();
+    if order.is_empty() {
+        return Err("no element was named".into());
+    }
+    if let Some(bad) = order.iter().find(|&&i| i >= n) {
+        return Err(format!("{list} has {n} elements: none is at {bad}"));
+    }
+    Ok(order)
+}
+
 /// How a tag is placed in the level.
 enum PlaceBy {
     /// A block's palette lists it at this index.
@@ -543,7 +582,7 @@ pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry
         .iter()
         .find(|t| t.group == group && t.name == path)
         .ok_or_else(|| {
-            format!("{path} is not in the open map: a tag is placed and referenced where it lives")
+            format!("{path} is not in the open scenario: a tag is placed and referenced where it lives")
         })
 }
 
@@ -711,7 +750,7 @@ impl App {
     // --- Copy ---
 
     fn copy_placements(&self) -> Result<Clip, String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let all = self.session.selection();
         if all.is_empty() {
             return Err("select a placement to copy".into());
@@ -763,6 +802,52 @@ impl App {
         Ok(Clip::Element(ElementClip { layout: layout.name.clone(), size: layout.size, bytes }))
     }
 
+    /// The elements at `indices` of the list at `list`, in the list's
+    /// order, as a copied list.
+    fn copy_elements(&self, tag: TagId, list: &str, indices: &[u32]) -> Result<Clip, String> {
+        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (n, first) = self
+            .tags
+            .block(tag, pair, &child)
+            .ok_or("the list is outside the tag's address space")?;
+        let order = element_order(list, indices, n)?;
+        let mut elements = Vec::new();
+        for i in order {
+            elements.push(
+                self.tags
+                    .read(tag, first + i * child.size, child.size)
+                    .ok_or("the list is outside the tag's address space")?,
+            );
+        }
+        Ok(Clip::Block(BlockClip { layout: child.name.clone(), size: child.size, elements }))
+    }
+
+    /// Remove the elements at `indices` of the list at `list`, the highest
+    /// first, as one undo step.
+    fn remove_elements(&mut self, tag: TagId, list: &str, indices: &[u32], verb: &str) -> Result<String, String> {
+        self.sync_tags();
+        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (n, _) = self
+            .tags
+            .block(tag, pair, &child)
+            .ok_or("the list is outside the tag's address space")?;
+        let order = element_order(list, indices, n)?;
+        if let Some(why) = self.tags.block_refusal(tag, pair, &child, &BlockOp::Remove(order[0])) {
+            return Err(why.to_owned());
+        }
+        let count = order.len();
+        self.tag_step(format!("{verb} {count} {}", child.name), |app| {
+            for &i in order.iter().rev() {
+                app.tags.block_op(tag, pair, &child, &BlockOp::Remove(i))?;
+            }
+            Ok(())
+        })?;
+        Ok(format!(
+            "{verb} {count} element{} of {list}",
+            if count == 1 { "" } else { "s" }
+        ))
+    }
+
     /// The clip a source makes, with nothing changed yet.
     fn clip_of(&mut self, source: &Source) -> Result<Clip, String> {
         match source {
@@ -778,6 +863,10 @@ impl App {
             Source::Element { tag, path } => {
                 self.sync_tags();
                 self.copy_element(*tag, path)
+            }
+            Source::Elements { tag, path, indices } => {
+                self.sync_tags();
+                self.copy_elements(*tag, path, indices)
             }
             Source::Fields { tag, element, names } => {
                 self.sync_tags();
@@ -795,7 +884,7 @@ impl App {
     }
 
     fn select_placements(&mut self, list: &[(BlockKind, usize)]) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if list.is_empty() {
             return Err("no placement was named".into());
         }
@@ -837,9 +926,30 @@ impl App {
                 self.interact.set(clip);
                 Ok(format!("cut {path}"))
             }
+            Source::Elements { tag, path, indices } => {
+                let clip = self.clip_of(source)?;
+                let said = self.remove_elements(*tag, path, indices, "cut")?;
+                self.interact.set(clip);
+                Ok(said)
+            }
             Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
                 Err("only placements and list elements are cut: copy this instead".into())
             }
+        }
+    }
+
+    /// Delete list elements: one, or a chunk, as one undo step. The
+    /// clipboard keeps what it held.
+    pub fn clip_delete(&mut self, source: &Source) -> Result<String, String> {
+        match source {
+            Source::Element { tag, path } => {
+                let (list, index) = split_element(path)?;
+                self.remove_elements(*tag, list, &[index], "removed")
+            }
+            Source::Elements { tag, path, indices } => {
+                self.remove_elements(*tag, path, indices, "removed")
+            }
+            _ => Err("only list elements are deleted here".into()),
         }
     }
 
@@ -852,13 +962,13 @@ impl App {
         if !at.iter().all(|x| x.is_finite()) {
             return Err("the paste point is not a finite position".into());
         }
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let here = self.session.map_name();
         let mut counts: Vec<(BlockKind, usize)> = Vec::new();
         for o in objects {
             let def = scenario_edit::layout::block(o.block);
             if o.entry.len() != def.stride as usize {
-                return Err(format!("the copied {} is not laid out as this map's are", def.label));
+                return Err(format!("the copied {} is not laid out as this scenario's are", def.label));
             }
             if def.role(Role::PaletteIndex).is_some() && o.map.as_deref() != here {
                 return Err(format!(
@@ -982,6 +1092,67 @@ impl App {
         Ok(said)
     }
 
+    /// Put `elements` over the elements of the list at `list` from index
+    /// `at` on, as one undo step: each takes the copied element's values
+    /// and keeps its own nested lists and data.
+    fn paste_over(
+        &mut self,
+        tag: TagId,
+        list: &str,
+        at: u32,
+        layout: &str,
+        size: u32,
+        elements: &[Vec<u8>],
+    ) -> Result<String, String> {
+        self.sync_tags();
+        let (pair, child) = list_at(&self.tags, tag, list)?;
+        if child.name != layout || child.size != size {
+            return Err(format!(
+                "a {layout} element does not fit a list of {}",
+                child.name
+            ));
+        }
+        if elements.is_empty() {
+            return Err("the copied list has no elements".into());
+        }
+        let (n, first) = self
+            .tags
+            .block(tag, pair, &child)
+            .ok_or("the list is outside the tag's address space")?;
+        let count = elements.len() as u32;
+        if at >= n || count > n - at {
+            return Err(format!(
+                "{list} has {n} elements: {count} do not fit over it from {at}"
+            ));
+        }
+        if let Some(why) = self.tags.refusal(tag) {
+            return Err(why.to_owned());
+        }
+        self.tag_step(format!("paste over {count} {layout}"), |app| {
+            for (k, bytes) in elements.iter().enumerate() {
+                let address = first + (at + k as u32) * child.size;
+                let now = app
+                    .tags
+                    .read(tag, address, child.size)
+                    .ok_or("the list is outside the tag's address space")?;
+                let mut bytes = bytes.clone();
+                keep_children(&child, &mut bytes, &now);
+                app.tags.write(TagWrite {
+                    tag,
+                    address,
+                    bytes,
+                    label: format!("{layout} {}", at + k as u32),
+                    merge: None,
+                })?;
+            }
+            Ok(())
+        })?;
+        Ok(format!(
+            "pasted over {count} {layout} element{} of {list} (their own nested lists are kept)",
+            if count == 1 { "" } else { "s" }
+        ))
+    }
+
     /// What pasting the copied fields onto `element` would do, with
     /// nothing changed (`clipboard.paste` with `review`).
     pub fn fields_review(
@@ -1092,6 +1263,25 @@ impl App {
                 let (list, index) = split_element(path)?;
                 self.paste_elements(*tag, list, Some(index), &b.layout, b.size, &b.elements)
             }
+            (PasteTo::Over { tag, path }, Clip::Element(e)) => {
+                let (list, index) = split_element(path)?;
+                self.paste_over(
+                    *tag,
+                    list,
+                    index,
+                    &e.layout,
+                    e.size,
+                    std::slice::from_ref(&e.bytes),
+                )
+            }
+            (PasteTo::Over { tag, path }, Clip::Block(b)) => {
+                let (list, index) = split_element(path)?;
+                self.paste_over(*tag, list, index, &b.layout, b.size, &b.elements)
+            }
+            (PasteTo::Over { .. }, other) => Err(format!(
+                "the clipboard holds {}: only copied elements paste over an element",
+                describe(other)
+            )),
             (PasteTo::Fields { tag, element }, Clip::Fields(f)) => {
                 self.paste_fields(*tag, element, f)
             }
@@ -1140,6 +1330,9 @@ impl App {
                 self.tag_step(format!("duplicate {path}"), |app| app.tag_edit(copy))?;
                 Ok(format!("duplicated {path}"))
             }
+            Source::Elements { .. } => {
+                Err("one element is duplicated at a time: copy the chunk and paste it".into())
+            }
             Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
                 Err("only placements and list elements are duplicated".into())
             }
@@ -1153,6 +1346,7 @@ impl App {
             ClipAction::Cut(source) => self.clip_cut(&source),
             ClipAction::Paste { to, system } => self.clip_paste(&to, system.as_deref()),
             ClipAction::Duplicate(source) => self.clip_duplicate(&source),
+            ClipAction::Delete(source) => self.clip_delete(&source),
             ClipAction::Clear => {
                 self.interact.clear();
                 Ok("cleared the clipboard".to_owned())
@@ -1183,7 +1377,7 @@ impl App {
     /// The block and slot a tag is placed by: a palette that lists it,
     /// else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if let Some((kind, i)) = self.palette_slot(t.id)
             && let Ok(i) = i16::try_from(i)
         {
@@ -1207,7 +1401,7 @@ impl App {
     }
 
     fn reorder_refusal(&self, kind: BlockKind, from: usize, to: usize) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let def = scenario_edit::layout::block(kind);
         let n = s.block(kind).len();
         if from >= n || to >= n {
@@ -1239,7 +1433,7 @@ impl App {
     /// one slot. One undo step.
     fn move_entry(&mut self, kind: BlockKind, from: usize, to: usize) -> Result<String, String> {
         self.reorder_refusal(kind, from, to)?;
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let block = s.block(kind);
         let n = block.len();
         let lo = from.min(to);
@@ -1344,7 +1538,7 @@ impl App {
         let preview = self.bring_preview_take(&pkg, key, &from, maps)?;
         self.bring_write(&preview)?;
         Ok(format!(
-            "copied {} into {map} from {from}, in {pkg}; it is This map's once {pkg} is applied",
+            "copied {} into {map} from {from}, in {pkg}; it is This scenario's once {pkg} is applied",
             tag_tree::leaf(&key.path)
         ))
     }
@@ -1368,7 +1562,7 @@ impl App {
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
                 if self.foreign_tag(asset).is_some() =>
             {
-                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open map")?;
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
                 let map = self.loaded_map().ok_or("no level is open")?;
                 Ok(format!(
                     "copies {} into {map} ({}); drop it again to use it once {map} holds it",
@@ -1461,10 +1655,6 @@ impl App {
                             file: file.clone(),
                             package: package.clone(),
                         }),
-                        FileDrop::Variant => {
-                            self.run(Action::ImportVariantFile(file.clone()));
-                            self.run(Action::Show(Surface::Variants));
-                        }
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }
@@ -1482,7 +1672,7 @@ impl App {
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
                 let (kind, by) = self.place_slot(t)?;
-                let s = self.session.scenario().ok_or("no map is open")?;
+                let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
                 match by {
                     PlaceBy::Palette(i) => {
@@ -1575,9 +1765,6 @@ impl App {
             FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
                 .into_iter()
                 .find(|t| self.tool_dirty(*t)),
-            FileDrop::Variant => {
-                self.tool_dirty(ToolKind::Variants).then_some(ToolKind::Variants)
-            }
             FileDrop::Item(_) | FileDrop::Refused(_) => None,
         })
     }
@@ -1790,7 +1977,7 @@ mod tests {
         assert_eq!(of("boing.wav"), FileDrop::Item(DropKind::Sound));
         assert_eq!(of("icon.PNG"), FileDrop::Item(DropKind::Bitmap));
         assert_eq!(of("pogo.yaml"), FileDrop::Item(DropKind::Model));
-        assert_eq!(of("slayer pro.h2variant"), FileDrop::Variant);
+        assert!(matches!(of("slayer pro.h2variant"), FileDrop::Refused(_)));
         assert_eq!(of("lockout.map"), FileDrop::Source);
         assert_eq!(of("halo2.iso"), FileDrop::Source);
         assert_eq!(of("/games/maps"), FileDrop::Source);

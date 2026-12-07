@@ -1,127 +1,77 @@
 //! The native editor for a weapon's authored first-person VR pose.
-use crate::theme;
-use vr_grip::VrGripArm;
+use std::cell::Cell;
+
+use crate::theme::{self, ValueBar, icon};
+use vr_grip::{VrGripArm, VrGripDoc};
 use dear_imgui_rs::Ui;
 use dear_imgui_wgpu::ExternalTextureId;
 use serde_json::json;
 
 use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
-use crate::ui::controls;
+use crate::ui::controls::{self, Dial, Mark, ToolItem};
 use crate::viewport::Gpu;
 use crate::play::{
     Play,
     grip::{CM_PER_UNIT, Outcome},
 };
 
+thread_local! {
+    /// The section of the pose that is open (an index of [`SECTIONS`]).
+    static SECTION: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The pose's sections, as icon tabs under the picture.
+const SECTIONS: [(Mark, &str); 4] = [
+    (Mark::Font(icon::CROSSHAIR), "Hand"),
+    (Mark::Font(icon::USERS), "Support"),
+    (Mark::Font(icon::ROTATE), "Barrel"),
+    (Mark::Font(icon::MOVE), "Arms"),
+];
+
+/// The width of the direction ball.
+const BALL: f32 = 96.0;
+
+/// The pose, round its picture: a strip of commands, the weapon, the stage
+/// picture, then the open section's controls.
 pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, play: &mut Play, view: &GripView) {
     let Some(grip) = app.vr_grip(doc) else { return };
     let mut draft = grip.draft.clone();
     let local = grip.local();
 
     crate::theme::panel_body(ui, "##vr-pose-document", || {
-        ui.text("VR pose");
-        ui.text_disabled("Weapon root · Locked animation");
+        let invalid = draft.check().err();
+        let preview_blocked = play.grip_preview_blocked(app);
+        commands(ui, app, doc, actions, play, &draft, local, invalid.is_some(), preview_blocked.as_deref());
 
         let mut active = false;
-        ui.set_next_item_width(420.0);
-        ui.input_text("Weapon tag", &mut draft.weapon).build();
+        ui.set_next_item_width(ui.content_region_avail()[0].min(420.0));
+        ui.input_text("##grip-weapon", &mut draft.weapon).hint("Weapon tag").build();
         active |= ui.is_item_active();
 
-        ui.separator();
-        ui.text("Right hand");
-        active |= centimetres(ui, "Contact (cm)", &mut draft.grip.p);
+        stage(ui, app, play, view);
 
-        let mut supported = draft.grip.support.is_some();
-        if theme::checkbox(ui, "Support hand", &mut supported) {
-            draft.grip.support = supported.then_some(vr_grip::VrGripSupport {
-                retail_palm: draft.grip.p, offset: [0.0; 3], settle_s: 0.0, shoulder: None,
-            });
+        let open = SECTION.with(Cell::get).min(SECTIONS.len() - 1);
+        if let Some(i) = controls::icon_tabs(ui, "grip-section", &SECTIONS, open) {
+            SECTION.with(|s| s.set(i));
         }
-        if let Some(support) = &mut draft.grip.support {
-            active |= centimetres(ui, "Idle support palm (cm)", &mut support.retail_palm);
-            active |= centimetres(ui, "Foregrip adjustment (cm)", &mut support.offset);
-            ui.input_float("Aim settling time (s)", &mut support.settle_s);
-            active |= ui.is_item_active();
-            let mut shouldered = support.shoulder.is_some();
-            if theme::checkbox(ui, "Shoulder contact", &mut shouldered) {
-                support.shoulder = shouldered.then_some([0.0; 3]);
-            }
-            if let Some(contact) = &mut support.shoulder {
-                active |= centimetres(ui, "Stock (cm)", contact);
-            }
+        let open = SECTION.with(Cell::get).min(SECTIONS.len() - 1);
+        match open {
+            0 => active |= cm_row(ui, "grip-contact", "Right hand contact", &mut draft.grip.p),
+            1 => active |= support(ui, &mut draft),
+            2 => active |= barrel(ui, &mut draft),
+            _ => arms(ui, &mut draft),
         }
 
-        ui.separator();
-        ui.text("Barrel");
-        ui.set_next_item_width(270.0);
-        ui.input_float3("Axis", &mut draft.barrel.axis).build();
-        active |= ui.is_item_active();
-        ui.set_next_item_width(110.0);
-        ui.input_float("Roll (°)", &mut draft.barrel.roll_deg);
-        active |= ui.is_item_active();
-        let mut muzzle = draft.barrel.tip.is_some();
-        if theme::checkbox(ui, "Muzzle position", &mut muzzle) {
-            draft.barrel.tip = muzzle.then_some([0.0; 3]);
-        }
-        if let Some(tip) = draft.barrel.tip.as_mut() {
-            active |= centimetres(ui, "Muzzle (cm)", tip);
-        }
-
-        ui.separator();
-        ui.text("First-person arms");
-        arm(ui, "Right arm", &mut draft.arms.right);
-        arm(ui, "Left arm", &mut draft.arms.left);
-
-        let invalid = draft.check().err();
         if let Some(grip) = app.vr_grip_mut(doc) {
             grip.edit(draft.clone(), active);
         }
-
-        ui.separator();
-        let (can_undo, can_redo) = app.doc_can(doc);
-        {
-            let _disabled = ui.begin_disabled_with_cond(!can_undo);
-            if ui.button("Undo") {
-                actions.push(Action::UndoDoc(doc));
-            }
-        }
-        ui.same_line();
-        {
-            let _disabled = ui.begin_disabled_with_cond(!can_redo);
-            if ui.button("Redo") {
-                actions.push(Action::RedoDoc(doc));
-            }
-        }
-        ui.same_line();
-        {
-            let _disabled = ui.begin_disabled_with_cond(invalid.is_some() || !app.doc_dirty(doc));
-            if ui.button(if local {
-                "Save pose"
-            } else {
-                "Save to package"
-            }) {
-                actions.push(Action::SaveVrGrip(doc));
-            }
-        }
         if let Some(why) = &invalid {
-            ui.text_wrapped(why);
+            ui.text_colored(theme::ERROR, why);
         }
-        ui.separator();
-        stage(ui, app, play, view);
-        let preview_blocked = play.grip_preview_blocked(app);
-        {
-            let _disabled =
-                ui.begin_disabled_with_cond(invalid.is_some() || preview_blocked.is_some());
-            if ui.button("Preview contact in game") {
-                play.grip_preview(app, &draft);
-            }
-        }
-        if let Some(why) = preview_blocked {
-            ui.text_disabled(why);
-        } else {
+        if preview_blocked.is_none() {
             match play.grip.outcome() {
-                Outcome::Sent => ui.text_disabled("Sending contact…"),
+                Outcome::Sent => ui.text_disabled("Sending contact\u{2026}"),
                 Outcome::Applied(_) => ui.text_disabled("Contact applied"),
                 Outcome::Refused(why) => ui.text_wrapped(why),
                 Outcome::Local(_) => {}
@@ -130,11 +80,158 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
     });
 }
 
+/// The strip: undo and redo, save, and the contact preview on a paired game.
+#[allow(clippy::too_many_arguments)]
+fn commands(
+    ui: &Ui,
+    app: &mut App,
+    doc: Doc,
+    actions: &mut Vec<Action>,
+    play: &mut Play,
+    draft: &VrGripDoc,
+    local: bool,
+    invalid: bool,
+    blocked: Option<&str>,
+) {
+    let (can_undo, can_redo) = app.doc_can(doc);
+    let dirty = app.doc_dirty(doc);
+    let bad = invalid.then_some("The pose is not valid: see the note under it");
+    let history = [
+        ToolItem::new(Mark::Font(icon::UNDO), "grip-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
+        ToolItem::new(Mark::Font(icon::REDO), "grip-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
+    ];
+    let save = [ToolItem::new(Mark::Font(icon::SAVE), "grip-save", if local { "Save pose" } else { "Save to package" })
+        .off(bad.or((!dirty).then_some("Nothing to save")))];
+    let preview = [ToolItem::new(Mark::Font(icon::PLAY), "grip-preview", "Preview the contact in the game").off(bad.or(blocked))];
+    match controls::icon_toolbar(ui, &[history.as_slice(), save.as_slice(), preview.as_slice()]) {
+        Some((0, 0)) => actions.push(Action::UndoDoc(doc)),
+        Some((0, _)) => actions.push(Action::RedoDoc(doc)),
+        Some((1, _)) => actions.push(Action::SaveVrGrip(doc)),
+        Some((2, _)) => play.grip_preview(app, draft),
+        _ => {}
+    }
+    if let Some(why) = blocked {
+        ui.same_line();
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(why);
+    }
+}
+
+/// The support hand: its idle palm and the foregrip's adjustment, how
+/// fast the aim settles, and the shoulder. Whether a bar is held.
+fn support(ui: &Ui, draft: &mut VrGripDoc) -> bool {
+    let mut active = false;
+    let on = draft.grip.support.is_some();
+    if controls::switch(ui, "Support hand", "grip-support", on) {
+        draft.grip.support = (!on).then_some(vr_grip::VrGripSupport {
+            retail_palm: draft.grip.p,
+            offset: [0.0; 3],
+            settle_s: 0.0,
+            shoulder: None,
+        });
+    }
+    ui.set_item_tooltip("The left hand steadies the weapon at the foregrip");
+    let Some(support) = &mut draft.grip.support else {
+        ui.text_disabled("One hand: the weapon is held by the contact alone");
+        return active;
+    };
+    active |= cm_row(ui, "grip-palm", "Idle palm", &mut support.retail_palm);
+    active |= cm_row(ui, "grip-foregrip", "Foregrip adjustment", &mut support.offset);
+    let settle = ValueBar { label: "Aim settling", lo: 0.0, hi: super::props::window(support.settle_s, 1.0), decimals: 2, unit: "s" };
+    controls::value_bar(ui, "grip-settle", &mut support.settle_s, 160.0, settle);
+    active |= ui.is_item_active();
+    let shouldered = support.shoulder.is_some();
+    if controls::switch(ui, "Shoulder contact", "grip-shoulder", shouldered) {
+        support.shoulder = (!shouldered).then_some([0.0; 3]);
+    }
+    if let Some(contact) = &mut support.shoulder {
+        active |= cm_row(ui, "grip-stock", "Stock", contact);
+    }
+    active
+}
+
+/// The barrel: its direction on a ball, the roll on a dial, and the muzzle.
+/// Whether a control is held.
+fn barrel(ui: &Ui, draft: &mut VrGripDoc) -> bool {
+    let mut active = false;
+    let (mut yaw, mut pitch) = axis_angles(draft.barrel.axis);
+    if controls::direction_ball(ui, "grip-axis", &mut yaw, &mut pitch, BALL, -90.0) {
+        draft.barrel.axis = angles_axis(yaw, pitch);
+    }
+    active |= ui.is_item_active();
+    ui.same_line();
+    let roll = Dial { label: "Roll", lo: -180.0, hi: 180.0, unit: "\u{b0}", decimals: 0, compass: true };
+    let turned = controls::dial(ui, "grip-roll", &mut draft.barrel.roll_deg, roll);
+    active |= turned || ui.is_item_active();
+    let muzzle = draft.barrel.tip.is_some();
+    if controls::switch(ui, "Muzzle position", "grip-muzzle", muzzle) {
+        draft.barrel.tip = (!muzzle).then_some([0.0; 3]);
+    }
+    if let Some(tip) = draft.barrel.tip.as_mut() {
+        active |= cm_row(ui, "grip-tip", "Muzzle", tip);
+    }
+    active
+}
+
+/// What each first-person arm does: drawn with the weapon, hidden, or
+/// hidden while its controller is untracked.
+fn arms(ui: &Ui, draft: &mut VrGripDoc) {
+    for (label, id, arm) in [("Right arm", "grip-arm-right", &mut draft.arms.right), ("Left arm", "grip-arm-left", &mut draft.arms.left)] {
+        ui.text_colored(theme::DIM, label);
+        let at = ARMS.iter().position(|a| *a == *arm).unwrap_or(0);
+        if let Some(i) = controls::segmented(ui, &["Rigid", "Hidden", "Untracked"], id, at) {
+            *arm = ARMS[i];
+        }
+        ui.set_item_tooltip("Rigid: drawn with the weapon. Hidden. Untracked: hidden while the controller is lost");
+    }
+}
+
+const ARMS: [VrGripArm; 3] = [VrGripArm::Rigid, VrGripArm::Hide, VrGripArm::HideUntracked];
+
+/// A point of the weapon's frame (world units) as three short bars in
+/// centimetres under a caption: their span, shared, widens when a value
+/// outgrows it. Whether a bar is held.
+fn cm_row(ui: &Ui, id: &str, caption: &str, position: &mut [f32; 3]) -> bool {
+    ui.text_colored(theme::DIM, caption);
+    let cm = position.map(|value| value * CM_PER_UNIT);
+    let half = cm.iter().map(|v| super::props::window(*v, 25.0)).fold(0.0, f32::max);
+    let width = ((ui.content_region_avail()[0] - 8.0) / 3.0).clamp(48.0, 96.0);
+    let mut active = false;
+    for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+        if i > 0 {
+            ui.same_line_with_spacing(0.0, 4.0);
+        }
+        let mut v = cm[i];
+        let bar = ValueBar { label: axis, lo: -half, hi: half, decimals: 1, unit: "cm" };
+        if controls::value_bar(ui, &format!("{id}-{axis}"), &mut v, width, bar) {
+            position[i] = v / CM_PER_UNIT;
+        }
+        active |= ui.is_item_active();
+    }
+    active
+}
+
+/// The direction of `axis` as yaw (counter-clockwise from +x seen from
+/// above, 0 to 360) and pitch (up from the horizon), in degrees.
+fn axis_angles(axis: [f32; 3]) -> (f32, f32) {
+    let len = axis.iter().map(|c| c * c).sum::<f32>().sqrt();
+    if len.is_nan() || len <= 1e-6 {
+        return (0.0, 0.0);
+    }
+    let a = axis.map(|c| c / len);
+    (a[1].atan2(a[0]).to_degrees().rem_euclid(360.0), a[2].clamp(-1.0, 1.0).asin().to_degrees())
+}
+
+/// The unit axis that looks along `yaw` and `pitch` (degrees).
+fn angles_axis(yaw: f32, pitch: f32) -> [f32; 3] {
+    let (y, p) = (yaw.to_radians(), pitch.to_radians());
+    [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()]
+}
+
 /// The stage: Draft, Game or Diff of the grip, and the picture of the one
 /// chosen. Draft is the default and needs no game; Game and Diff are for a
 /// paired game and say why they are off when there is none.
 fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
-    ui.text("Stage");
     let paired = play.is_paired();
     const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
@@ -285,36 +382,28 @@ impl GripView {
     }
 }
 
-fn centimetres(ui: &Ui, label: &str, position: &mut [f32; 3]) -> bool {
-    let mut cm = position.map(|value| value * CM_PER_UNIT);
-    ui.set_next_item_width(270.0);
-    if ui.input_float3(label, &mut cm).build() {
-        for (value, cm) in position.iter_mut().zip(cm) {
-            if *value * CM_PER_UNIT != cm {
-                *value = cm / CM_PER_UNIT;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direction_reads_back_as_the_axis_it_came_from() {
+        for axis in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.6, 0.0, 0.8], [0.0, -0.6, -0.8]] {
+            let (yaw, pitch) = axis_angles(axis);
+            let back = angles_axis(yaw, pitch);
+            for i in 0..3 {
+                assert!((back[i] - axis[i]).abs() < 1e-4, "{axis:?} came back {back:?}");
             }
         }
+        assert_eq!(axis_angles([0.0; 3]), (0.0, 0.0));
+        // A long axis keeps its direction, not its length.
+        assert!((axis_angles([0.0, 5.0, 0.0]).0 - 90.0).abs() < 1e-4);
     }
-    ui.is_item_active()
-}
 
-fn arm(ui: &Ui, label: &str, current: &mut VrGripArm) {
-    let name = |value| match value {
-        VrGripArm::Rigid => "Rigid",
-        VrGripArm::Hide => "Hidden",
-        VrGripArm::HideUntracked => "Hide when untracked",
-    };
-    ui.text(label);
-    ui.same_line();
-    if let Some(_combo) = theme::combo(ui, &format!("##{label}"), name(*current), 175.0) {
-        for option in [VrGripArm::Rigid, VrGripArm::Hide, VrGripArm::HideUntracked] {
-            if ui
-                .selectable_config(name(option))
-                .selected(option == *current)
-                .build()
-            {
-                *current = option;
-            }
+    #[test]
+    fn the_sections_have_distinct_marks() {
+        for (i, (mark, _)) in SECTIONS.iter().enumerate() {
+            assert!(SECTIONS[..i].iter().all(|(m, _)| m != mark));
         }
     }
 }

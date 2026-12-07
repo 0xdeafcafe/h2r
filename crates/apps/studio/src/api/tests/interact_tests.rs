@@ -301,6 +301,70 @@ fn a_list_element_cuts_and_pastes_as_one_undo_step() {
     );
 }
 
+/// A chunk of a list copies as a block of its elements in the list's
+/// order, pastes over elements (which keep their place) and after one,
+/// and cuts as one undo step.
+#[test]
+fn a_chunk_of_a_list_copies_pastes_over_and_cuts() {
+    let t = Temp::new("clip-chunk");
+    let (mut app, mut api, weap) = weapon(&t);
+    let chunk = |indices: Value| json!({"what": "elements", "tag": weap, "path": "parts", "indices": indices});
+    let both = call(&mut api, &mut app, m::CLIPBOARD_COPY, chunk(json!([1, 0])));
+    assert_eq!(both["clipboard"]["kind"], "block");
+    let held = both["clipboard"]["clip"]["elements"].as_array().unwrap().clone();
+    assert_eq!(held.len(), 2);
+    assert_ne!(held[0], held[1]);
+    assert!(!app.is_dirty(), "a copy edits nothing");
+
+    // Two elements do not fit over the last one; nothing is added.
+    let why = refusal(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_PASTE,
+        json!({"to": "over", "tag": weap, "path": "parts[1]"}),
+    );
+    assert!(why.contains("do not fit"), "{why}");
+
+    // The second element, as a range, over the first.
+    call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_COPY,
+        json!({"what": "elements", "tag": weap, "path": "parts", "from": 1, "to": 1}),
+    );
+    call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_PASTE,
+        json!({"to": "over", "tag": weap, "path": "parts[0]"}),
+    );
+    assert_eq!(parts(&app), [json!(9), json!(9)]);
+    assert_eq!(field(&app, "parts[0].item"), Value::Null, "the whole element's values");
+    app.dispatch(Action::Undo);
+    assert_eq!(parts(&app), [json!(7), json!(9)]);
+    assert_eq!(field(&app, "parts[0].item"), json!(KIT));
+
+    // The chunk cuts as one step.
+    let cut = call(&mut api, &mut app, m::CLIPBOARD_CUT, chunk(json!([0, 1])));
+    assert_eq!(cut["clipboard"]["kind"], "block");
+    assert!(parts(&app).is_empty());
+    app.dispatch(Action::Undo);
+    assert_eq!(parts(&app), [json!(7), json!(9)]);
+
+    // One cut from the front goes back in after the element left.
+    call(&mut api, &mut app, m::CLIPBOARD_CUT, chunk(json!([0])));
+    assert_eq!(parts(&app), [json!(9)]);
+    call(
+        &mut api,
+        &mut app,
+        m::CLIPBOARD_PASTE,
+        json!({"to": "after", "tag": weap, "path": "parts[0]"}),
+    );
+    assert_eq!(parts(&app), [json!(9), json!(7)]);
+    refusal(&mut api, &mut app, m::CLIPBOARD_COPY, chunk(json!([4])));
+    refusal(&mut api, &mut app, m::CLIPBOARD_DUPLICATE, chunk(json!([0])));
+}
+
 /// A tag dropped on a reference field sets it; one of the wrong group is
 /// refused with the groups the field takes, and nothing changes.
 #[test]
@@ -333,7 +397,7 @@ fn a_tag_drops_on_a_reference_field_that_takes_its_group() {
     assert!(why.contains("not a tag reference"), "{why}");
     let absent = json!({"payload": {"tag": "tag:itmc:objects\\none"}, "target": target});
     let why = call(&mut api, &mut app, m::DROP_CHECK, absent)["why"].as_str().unwrap().to_owned();
-    assert!(why.contains("not in the open map"), "{why}");
+    assert!(why.contains("not in the open scenario"), "{why}");
 }
 
 /// A list element dropped on another of its list takes its place.

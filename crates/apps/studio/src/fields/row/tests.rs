@@ -422,6 +422,9 @@ fn choice_switch_and_reference_rows_summarise_their_value() {
     assert_eq!(switches_text(&names, 0, 8), "0 of 2 on");
     assert_eq!(switches_text(&names, 0b110, 8), "1 of 2 on: Bit 1, On");
     assert_eq!(switches_text(&[], 0b1001, 4), "2 of 4 on: Bit 0, Bit 3");
+    assert_eq!(flag_chip_texts(&names, 0b110, 8), ["Bit 1", "On"]);
+    assert!(flag_chip_texts(&names, 0, 8).is_empty());
+    assert_eq!(flag_chip_texts(&[], 0b1100, 4), ["Bit 2", "Bit 3"]);
     assert_eq!(reference_text(&app.tags, u32::MAX), "No tag");
     assert_eq!(
         reference_text(&app.tags, 0x7777_0000),

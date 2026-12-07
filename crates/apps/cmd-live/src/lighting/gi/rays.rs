@@ -1,6 +1,7 @@
 //! `h2 lighting rays`: the GPU tracer's rate (gpu-lightmaps.md, slice 1),
 //! written as a dated entry of `docs/engine/native-render/notes/gpu-ray-rate.md`.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use light_bake::bvh::{Bvh, Hit};
 use light_bake::flat::{Ray, Scene};
 use light_bake::gpu::Tracer;
@@ -12,17 +13,28 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-const USAGE: &str = "usage: h2 lighting rays [--rays N] [--repeats N] [--rooms N] [--tiles N]
-       h2 lighting rays --map NAME [--bsp N] [--disc ISO] [--rays N] [--repeats N]
-       add --no-note to print only
-Times the light bake's GPU tracer: incoherent rays (cosine, from points
-on the front faces) through the BVH with the alpha tests, on invented
-rooms (N by N, default 20; --tiles cuts each wall, default 8) or on a
-BSP's render triangles (its materials' coverage sampled a texel of the
-cutout's image a cell, 32 to 256 a UV unit). Checks 100,000 of them against the CPU's Bvh::closest, times
-the CPU on the same, and adds a dated entry, newest first, to
-docs/engine/native-render/notes/gpu-ray-rate.md in this checkout.
-Rays default to 4 M, traced --repeats times (default 8) after a warm-up.";
+static HELP: Help = Help {
+    name: "h2 lighting rays",
+    usage: &[
+        "h2 lighting rays [--rays N] [--repeats N] [--rooms N] [--tiles N] [--no-note]",
+        "h2 lighting rays --map NAME [--bsp N] [--disc ISO] [--rays N] [--repeats N] [--no-note]",
+    ],
+    summary: "Time the light bake's GPU ray tracer, on invented rooms or on a BSP's triangles.",
+    commands: &[],
+    options: &[
+        ("--rays <N>", "rays to trace (default 4194304)"),
+        ("--repeats <N>", "timed runs after a warm-up (default 8)"),
+        ("--rooms <N>", "invented rooms, N by N (default 20)"),
+        ("--tiles <N>", "cuts each invented wall into N tiles (default 8)"),
+        ("--map <NAME>", "trace a disc map's BSP instead of invented rooms"),
+        ("--bsp <N>", "scenario BSP of --map (default 0)"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+        ("--no-note", "print only; skip the dated entry in notes/gpu-ray-rate.md"),
+    ],
+    sections: &[],
+    examples: &["h2 lighting rays", "h2 lighting rays --map lockout --bsp 1 --no-note"],
+    see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],
+};
 
 /// gpu-lightmaps.md, "Slices", 1: go at this rate or more.
 const GO: f64 = 50e6;
@@ -38,14 +50,13 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         let mut value = |name: &str| -> Result<String> {
             let v = args
                 .next()
-                .with_context(|| format!("{name} needs a value\n{USAGE}"))?;
+                .ok_or_else(|| HELP.error(format!("{name} needs a value")))?;
             line.push(format!("{name} {v}"));
             Ok(v)
         };
         match arg.as_str() {
             "--help" | "-h" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit();
             }
             "--rays" => count = value("--rays")?.parse()?,
             "--repeats" => repeats = value("--repeats")?.parse()?,
@@ -55,7 +66,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
             "--bsp" if bsp.is_none() => bsp = Some(value("--bsp")?.parse::<usize>()?),
             "--disc" if disc.is_none() => disc = Some(PathBuf::from(value("--disc")?)),
             "--no-note" => note = false,
-            _ => bail!("unexpected argument {arg}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
     ensure!(
@@ -316,6 +327,12 @@ fn civil(days: u64) -> [u64; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // git's own flags, run as a subprocess.
+        cli_help::assert_help_documented!(super::HELP, &["--short", "--show-toplevel", "--porcelain"]);
+    }
 
     #[test]
     fn dates_numbers_and_entries_read_as_the_note_wants() {

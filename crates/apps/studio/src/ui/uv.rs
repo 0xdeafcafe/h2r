@@ -7,9 +7,51 @@ use geometry_edit::{
 use scenario_edit::scene::{BitmapRole, bitmap_role, shader_bitmaps};
 use std::sync::Arc;
 
+use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
+use crate::theme::tool_glyph::ToolGlyph;
 use crate::app::{Action, map_pack::Picture, modeling::ModelAction};
 use crate::{App, theme, viewport::Gpu};
+
+/// What a drag on the layout does to the selected corners.
+const DRAGS: [(Mark, &str); 3] = [
+    (Mark::Font(theme::icon::MOVE), "Drag moves the selected UVs"),
+    (Mark::Font(theme::icon::ROTATE), "Drag turns the selected UVs"),
+    (Mark::Font(theme::icon::MAXIMIZE), "Drag scales the selected UVs"),
+];
+
+/// The commands on the selected corners: mark, widget id, tooltip.
+const CORNERS: [(Mark, &str, &str); 3] = [
+    (Mark::Drawn(ToolGlyph::Linked), "uv-island", "Select the whole island"),
+    (Mark::Drawn(ToolGlyph::Pin), "uv-pin", "Pin: an unwrap leaves these corners where they are"),
+    (Mark::Drawn(ToolGlyph::Unpin), "uv-unpin", "Unpin the selected corners"),
+];
+
+/// What command `i` of [`CORNERS`] applies.
+fn corner_op(i: usize) -> MeshOp {
+    match i {
+        0 => MeshOp::UvSelectIsland,
+        1 => MeshOp::UvPin { pinned: true },
+        _ => MeshOp::UvPin { pinned: false },
+    }
+}
+
+/// The projections that lay the selection's UVs out again.
+const PROJECTIONS: [(Mark, &str, &str); 3] = [
+    (Mark::Drawn(ToolGlyph::Planar), "uv-project-planar", "Project flat, along the faces' normal"),
+    (Mark::Drawn(ToolGlyph::BoxMap), "uv-project-box", "Project from a box's six sides"),
+    (Mark::Drawn(ToolGlyph::Cylinder), "uv-project-cylinder", "Project round a cylinder"),
+];
+
+/// What projection `i` of [`PROJECTIONS`] is.
+fn projection_op(i: usize) -> MeshOp {
+    let projection = match i {
+        0 => Projection::Planar,
+        1 => Projection::Box,
+        _ => Projection::Cylindrical,
+    };
+    MeshOp::UvProject { projection }
+}
 
 #[derive(Default)]
 pub struct Panel {
@@ -104,14 +146,16 @@ impl Panel {
             crate::ui::states::empty(ui, "Select mesh elements to edit their UVs");
             return;
         };
-        for (i, label) in ["Move", "Rotate", "Scale"].into_iter().enumerate() {
-            if i > 0 {
-                ui.same_line();
-            }
-            if ui.radio_button_bool(format!("{label}##uv"), self.tool == i) {
-                self.tool = i;
-            }
+        // What a drag on the layout does, and the commands on the
+        // selected corners, in one strip above it.
+        let drags: Vec<(Mark, &str)> = DRAGS.iter().map(|(mark, tip)| (*mark, *tip)).collect();
+        if let Some(i) = controls::icon_segmented(ui, "uv-drag", &drags, self.tool.min(DRAGS.len() - 1)) {
+            self.tool = i;
         }
+        controls::strip_rule(ui);
+        let corners: Vec<ToolItem> = CORNERS.iter().map(|(mark, id, tip)| ToolItem::new(*mark, *id, *tip)).collect();
+        let projections: Vec<ToolItem> = PROJECTIONS.iter().map(|(mark, id, tip)| ToolItem::new(*mark, *id, *tip)).collect();
+        let command = controls::icon_toolbar(ui, &[corners.as_slice(), projections.as_slice()]);
         let side = ui.content_region_avail()[0].clamp(32., 400.);
         let (lo, span) = self
             .drag_view
@@ -182,30 +226,35 @@ impl Panel {
         } else if self.drag_view.take().is_some() {
             actions.push(Action::Model(ModelAction::Seal));
         }
-        if ui.button("Select island") {
-            actions.push(apply(MeshOp::UvSelectIsland, None));
-        }
-        for (label, pinned) in [("Pin", true), ("Unpin", false)] {
-            ui.same_line();
-            if ui.button(label) {
-                actions.push(apply(MeshOp::UvPin { pinned }, None));
-            }
+        match command {
+            Some((0, i)) => actions.push(apply(corner_op(i), None)),
+            Some((_, i)) => actions.push(apply(projection_op(i), None)),
+            None => {}
         }
         if mixed {
             crate::ui::states::empty(ui, "The selection spans several materials: select faces of one");
         } else if matches!(&self.binding, Some((_, None))) {
             crate::ui::states::empty(ui, "This material has no texture Studio can read");
         }
-        for (i, projection) in [Projection::Planar, Projection::Box, Projection::Cylindrical]
-            .into_iter()
-            .enumerate()
-        {
-            if i > 0 {
-                ui.same_line();
-            }
-            if ui.button(format!("{projection:?}##uv-project")) {
-                actions.push(apply(MeshOp::UvProject { projection }, None));
-            }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One icon, one meaning, and a tooltip of one short line.
+    #[test]
+    fn the_strips_tools_are_distinct_and_named() {
+        let mut marks: Vec<Mark> = DRAGS.iter().map(|d| d.0).collect();
+        marks.extend(CORNERS.iter().map(|c| c.0));
+        marks.extend(PROJECTIONS.iter().map(|p| p.0));
+        for (i, a) in marks.iter().enumerate() {
+            assert!(!marks[i + 1..].contains(a), "{a:?} is used twice");
+        }
+        let tips = DRAGS.iter().map(|d| d.1).chain(CORNERS.iter().map(|c| c.2)).chain(PROJECTIONS.iter().map(|p| p.2));
+        for tip in tips {
+            assert!(!tip.is_empty() && tip.chars().count() <= controls::TOOLTIP_MAX, "{tip:?}");
         }
     }
 }

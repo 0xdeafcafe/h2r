@@ -12,24 +12,6 @@ use agent_proto::trace::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-pub const USAGE: &str = "  trace start <id[,id...]> [field[,field...]] [path]
-                         trace.start: one JSONL row per game tick of those
-                         objects (fields from world.object), written in the
-                         game to traces/ under the agent output directory
-  trace stop | status    trace.stop (flushes; counts) or trace.status
-  flight start <id[,id...]> [field[,field...]] [seconds]
-                         flight.start: keep the last seconds (30) of the same
-                         rows, with each tick's controller reads, in memory
-  flight dump [path]     flight.dump: write the ring to flights/ (or path)
-  flight stop | status   flight.stop or flight.status
-  flight show <file> [--remote] [--kind trace|flight]
-                    [--from TICK] [--to TICK] [--field PATH]...
-                         print a trace or flight file's rows. A missing local
-                         file, --remote or --kind selects the game's socket
-                         and needs a bare file name.
-                         --field prints dotted paths per object (e.g.
-                         physics.crouch) or `input` for controller reads";
-
 /// `trace ...` and `flight ...` (but `flight show`) as a call.
 pub fn parse(words: &[String]) -> Option<Result<(String, Value)>> {
     let first = words.first()?.as_str();

@@ -40,7 +40,7 @@ use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
 use crate::vehicle_functions::{self, FunctionSource};
-use crate::characters::{collision_globals, damage_information, graph_out_modes, hlmt_materials};
+use crate::characters::{DamageMaterials, collision_globals, damage_information, graph_out_modes, hlmt_materials};
 use crate::objects::{
     Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
@@ -338,6 +338,15 @@ pub const DRIVE_FIELDS: &[(&str, &[Pair])] = &[
             ("engine_moment", "engine_moment", Same),
             ("engine_maximum_angular_velocity", "engine_maximum_angular_velocity", Same),
             ("wheel_circumference", "wheel_circumferance", Same),
+            // The differential controller's steering limits: Halo 2's
+            // tank steers by the stick scaled and limited by the left and
+            // right slide (`unit +0x22c`, `+0x230`), and its tread update
+            // reads the slide acceleration and deceleration; Halo 3's
+            // forward differentials are the same four numbers.
+            ("maximum_left_differential", "maximum_left_slide", Same),
+            ("maximum_right_differential", "maximum_right_slide", Same),
+            ("differential_acceleration", "slide_acceleration", Same),
+            ("differential_deceleration", "slide_deceleration", Same),
         ],
     ),
     (
@@ -1592,6 +1601,13 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let phmo_id = hlmt_refs.id(&phmo_key);
         let graph_id = graph.as_ref().map(|g| hlmt_refs.id(g));
         let (info, section_names) = model_damage(&mut self.set.main, hlmt)?;
+        let damage_materials = match &info {
+            Some(i) => {
+                let m = &self.set.main;
+                DamageMaterials::of(i, &|sid| m.string_id(sid).unwrap_or("").to_owned(), self.halo2)?
+            }
+            None => DamageMaterials::default(),
+        };
         let mut damage_losses = Vec::new();
         let hlmt_root = hlmt_root_edited(
             &h1,
@@ -1602,7 +1618,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             &variants,
             &mut |r| {
                 if let Some(i) = &info {
-                    damage_losses = damage_information(r, i, &section_names)?;
+                    damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
                 }
                 Ok(())
             },

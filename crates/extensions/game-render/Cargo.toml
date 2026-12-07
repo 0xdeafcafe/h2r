@@ -31,6 +31,8 @@ gfx = { path = "../../platform/gfx", default-features = false }
 frame-types = { path = "../../platform/frame-types" }
 sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
+# Relighting, the sky and material look packages, the rebake job and Dynamic's decision (no guest).
+level-light = { path = "../../engine/level-light", default-features = false }
 material-look = { path = "../../platform/material-look" }
 vr-tuning = { path = "../../platform/vr-tuning" }
 png = { workspace = true }
@@ -103,7 +105,7 @@ logging.workspace = true
 # default-features = false and passes its own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hud-edit"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hud-edit"]
 movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 

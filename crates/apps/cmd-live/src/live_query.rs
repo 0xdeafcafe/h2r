@@ -12,36 +12,58 @@ use live_proto::sign::PublicKey;
 use live_proto::{AccountKeys, Author, StreamMessage, WireEvent, Xuid};
 use serde_json::{Value, json};
 
+use cli_help::Help;
+
 use crate::live_cmd::{Args, Client, call, status_of};
 
-const USAGE: &str = "usage: h2 live q <what> [--server URL] [--json|--jsonl]
-
-  accounts                every account: [{xuid, gamertag, created_at, online}]
-  account <gamertag>      one account, with keys' owner id and recent_games
-  presence                who is signed in: [{xuid, gamertag, state, game_id?, since}]
-  games [--live|--ended]  games, newest first: [{game_id, map, mode, variant,
-                          team_play, state, started_at, ended_at, players, teams}]
-  game <id> [--frames]    one game (scoreboard, last 50 kills, winner), or its
-                          recorded frames: [{game_id, tick, players, source}]
-  events [--from N] [--type T] [--stream S] [--follow]
-                          the log after position N: [{position, stream, version,
-                          type, at, data, author, kid, jws, jws_index?, hash}];
-                          --follow then streams new ones as JSON lines
-  keys <gamertag>         {keys: [{kid, jwk, valid_from, valid_to}], position}
-  sessions                open session advertisements
-  session <id>            one advertisement
-  teams [gamertag]       open teams, or one account's teams and pending recruits
-  team <id>              one team with members, properties and permissions
-  friends <gamertag>      one account's friends, with presence, and pending
-                          requests in and out: {friends: [{xuid, gamertag,
-                          friends_since, presence?}], requests_in, requests_out}
-  verify [--from N]       re-check every event's signature and hash chain here:
-                          {checked, anchored, bad: [{position, stream, type,
-                          problem}], position}; exits 1 if any is bad
-  health                  {ok, position}
-
-JSON when stdout is not a terminal; a table on one. --jsonl prints one value
-per line (each item of a list).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 live q",
+    usage: &["h2 live q WHAT [ARGS] [--server URL] [--json | --jsonl]"],
+    summary: "Query a Live server: accounts, games, presence, sessions, teams, the event log.",
+    commands: &[
+        ("accounts", "every account"),
+        ("account GAMERTAG", "one account, with its key owner id and recent games"),
+        ("presence", "who is signed in"),
+        ("games", "games, newest first"),
+        ("game ID", "one game: scoreboard, last 50 kills and winner"),
+        ("events", "the event log from a position"),
+        ("keys GAMERTAG", "an account's signing keys"),
+        ("sessions", "open session advertisements"),
+        ("session ID", "one session advertisement"),
+        ("teams [GAMERTAG]", "open teams, or one account's teams and pending recruits"),
+        ("team ID", "one team with members, properties and permissions"),
+        ("friends GAMERTAG", "an account's friends with presence, and pending requests"),
+        ("verify", "re-check every event's signature and hash chain; exits 1 if any is bad"),
+        ("health", "whether the server is up, and its log position"),
+    ],
+    options: &[
+        ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--json", "print JSON (the default when stdout is not a terminal)"),
+        ("--jsonl", "print one JSON value per line, each item of a list"),
+    ],
+    sections: &[
+        ("GAMES OPTIONS", &[
+            ("--live", "only games in progress"),
+            ("--ended", "only finished games"),
+        ]),
+        ("GAME OPTIONS", &[("--frames", "the game's recorded frames instead of its summary")]),
+        ("EVENTS OPTIONS", &[
+            ("--from <N>", "start after log position N (default 0)"),
+            ("--type <T>", "only events of this type"),
+            ("--stream <S>", "only events of this stream"),
+            ("--follow", "then stream new events as JSON lines"),
+        ]),
+        ("SESSIONS OPTIONS", &[
+            ("--state <STATE>", "only sessions in this state"),
+            ("--hopper <HOPPER>", "only sessions in this hopper"),
+            ("--map <MAP>", "only sessions on this map"),
+            ("--host <HOST>", "only sessions of this host"),
+        ]),
+        ("VERIFY OPTIONS", &[("--from <N>", "start at log position N (default 0)")]),
+    ],
+    examples: &["h2 live q accounts", "h2 live q games --live --json", "h2 live q events --from 100 --follow", "h2 live q verify"],
+    see: &[],
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
@@ -65,8 +87,11 @@ pub fn run(mut args: Args) -> Result<()> {
         (false, false) if std::io::stdout().is_terminal() => Format::Table,
         _ => Format::Json,
     };
-    if args.0.is_empty() || args.0.iter().any(|a| a == "--help" || a == "-h") {
-        bail!("{USAGE}");
+    if args.0.iter().any(|a| a == "--help" || a == "-h") {
+        HELP.exit();
+    }
+    if args.0.is_empty() {
+        return Err(HELP.error("name what to query"));
     }
     let what = args.0.remove(0);
     let client = Client::connect(server)?;
@@ -202,22 +227,22 @@ pub fn run(mut args: Args) -> Result<()> {
                 &[],
             )
         }
-        other => bail!("unknown query {other:?}\n\n{USAGE}"),
+        other => Err(HELP.error(format!("unknown query {other:?}"))),
     }
 }
 
 fn no_more(args: Args) -> Result<()> {
-    if !args.positional_for(USAGE)?.is_empty() {
-        bail!("too many arguments\n\n{USAGE}");
+    if !args.positional_for(&HELP)?.is_empty() {
+        return Err(HELP.error("too many arguments"));
     }
     Ok(())
 }
 
 fn one(args: Args, what: &str) -> Result<String> {
     let [v] = args
-        .positional_for(USAGE)?
+        .positional_for(&HELP)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("{what}\n\n{USAGE}"))?;
+        .map_err(|_| HELP.error(what))?;
     Ok(v)
 }
 
@@ -561,6 +586,11 @@ fn fields(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     #[test]
     fn sessions_query_follows_cursor_and_renders_endpoint_and_slots() {

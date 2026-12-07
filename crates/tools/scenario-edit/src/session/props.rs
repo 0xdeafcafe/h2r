@@ -21,28 +21,50 @@ impl Session {
         self.surface_hit(&ray)
     }
 
+    /// The first level surface straight below `at` and the way it faces.
+    pub fn ground_hit_below(&self, at: Vec3) -> Option<(Vec3, Vec3)> {
+        let ray = Ray {
+            origin: [at[0], at[1], at[2] + GROUND_LIFT],
+            dir: [0.0, 0.0, -1.0],
+        };
+        geometry::surface_with_normal(self.world().0, &ray)
+    }
+
     /// Put every selected placement on the ground below it, as one undo
-    /// step. Returns the placements moved with their new positions;
-    /// refused when none has ground below it (or nothing is selected).
-    pub fn snap_to_ground(&mut self) -> Result<Vec<(BlockKind, usize, Vec3)>> {
+    /// step; with `align`, a placement with a full rotation also tilts
+    /// (pitch and roll, the yaw stays) to the surface's normal, upright
+    /// on a wall or ceiling. Returns the placements moved with their new
+    /// positions; refused when none has ground below it (or nothing is
+    /// selected).
+    pub fn snap_to_ground(&mut self, align: bool) -> Result<Vec<(BlockKind, usize, Vec3)>> {
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
         let mut ops = Vec::new();
         let mut moved = Vec::new();
         for (kind, index) in self.selection() {
-            let Some(f) = crate::layout::block(kind).role(Role::Position) else {
+            let def = crate::layout::block(kind);
+            let Some(f) = def.role(Role::Position) else {
                 continue;
             };
             let Some(at) = s.get(kind, index, f.name).ok().and_then(Value::as_vec3) else {
                 continue;
             };
-            let Some(ground) = self.ground_below(at) else {
+            let Some((ground, normal)) = self.ground_hit_below(at) else {
                 continue;
             };
-            if (ground[2] - at[2]).abs() <= 1e-5 {
-                moved.push((kind, index, at));
-                continue;
+            if (ground[2] - at[2]).abs() > 1e-5 {
+                ops.push(set_op(kind, index, f.name, Value::Vec3(ground)));
             }
-            ops.push(set_op(kind, index, f.name, Value::Vec3(ground)));
+            if align
+                && let Some(r) = def.role(Role::Rotation)
+                && let Some(mut ypr) = s.get(kind, index, r.name).ok().and_then(Value::as_vec3)
+            {
+                let tilt = geometry::tilt_to_normal(ypr[0], normal).unwrap_or([0.0; 2]);
+                if (ypr[1], ypr[2]) != (tilt[0], tilt[1]) {
+                    ypr[1] = tilt[0];
+                    ypr[2] = tilt[1];
+                    ops.push(set_op(kind, index, r.name, Value::Vec3(ypr)));
+                }
+            }
             moved.push((kind, index, ground));
         }
         if moved.is_empty() {
@@ -144,7 +166,7 @@ mod tests {
         let (w0, w1) = ((BlockKind::Weapons, 0), (BlockKind::Weapons, 1));
         ed.select_many(vec![w0, w1]);
         let before = [position(&ed, w0), position(&ed, w1)];
-        let moved = ed.snap_to_ground().unwrap();
+        let moved = ed.snap_to_ground(false).unwrap();
         assert_eq!(moved.len(), 2);
         for (entry, was) in [w0, w1].into_iter().zip(before) {
             let now = position(&ed, entry);
@@ -163,7 +185,7 @@ mod tests {
         ed.set_world_for_tests(floor(500.0));
         ed.select(Some((BlockKind::Weapons, 0)));
         let before = position(&ed, (BlockKind::Weapons, 0));
-        assert!(ed.snap_to_ground().is_err());
+        assert!(ed.snap_to_ground(false).is_err());
         assert_eq!(position(&ed, (BlockKind::Weapons, 0)), before);
         assert!(!ed.can_undo());
         let _ = std::fs::remove_dir_all(dir);

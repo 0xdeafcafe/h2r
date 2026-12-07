@@ -85,16 +85,15 @@ pub(super) fn call(
     // The capture never starts a game of its own. With the serve loop's
     // game link lent it draws that one (pill and status match the real
     // link); with none, it draws a link that is off.
-    h.studio.play.auto_start = false;
     if let Some(l) = lent.as_deref_mut() {
         std::mem::swap(&mut h.studio.play.play, l);
     }
     let drawn = (|| -> Result<(), RpcError> {
-        // The Rush chat runs `rush open` in a PTY: real time passes between
+        // The Chat runs `rush open` in a PTY: real time passes between
         // frames so its view has painted before the last one.
-        let chat_wait = p.opt_u64("rush_chat")?.map(|ms| ms.clamp(100, 20_000));
+        let chat_wait = p.opt_u64("chat")?.map(|ms| ms.clamp(100, 20_000));
         if let Some(ms) = chat_wait {
-            h.studio.open_rush_chat();
+            h.studio.open_chat();
             let start = std::time::Instant::now();
             while start.elapsed().as_millis() < u128::from(ms) {
                 h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;

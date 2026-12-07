@@ -14,14 +14,14 @@ pub(super) const PROJECT: MethodDef = def(
     m::MESH_UV_PROJECT,
     "Project the selected corners in mesh space",
     r#"{"projection":"planar|box|cylindrical","target?":"string"}"#,
-    r#"{"target":"string","class":"string","moved":"integer"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer"}"#,
     r#"{"projection":"planar"}"#,
 );
 pub(super) const TRANSFORM: MethodDef = def(
     m::MESH_UV_TRANSFORM,
     "Transform selected UVs by a two-row affine matrix",
     r#"{"matrix":"[[number;3];2]","merge?":"integer","target?":"string"}"#,
-    r#"{"target":"string","class":"string","moved":"integer"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer"}"#,
     r#"{"matrix":[[1,0,0.25],[0,1,0]]}"#,
 );
 
@@ -29,14 +29,14 @@ pub(super) const UNWRAP: MethodDef = def(
     m::MESH_UV_UNWRAP,
     "Unwrap the selected faces (every face when none is selected): seams at edges flagged seam or sharp and where faces meet at more than `angle` degrees (default 66), charts grown within that angle and cut until each is a disc, each flattened by least squares conformal maps without overlapping itself, scaled to its area and packed into 0 to 1 with `margin` round each (a fraction of the side, default 0.01). Edges between charts are flagged seams; pinned corners keep theirs. One undo step",
     r#"{"angle?":"number","margin?":"number","target?":"string"}"#,
-    r#"{"target":"string","class":"string","moved":"integer","faces":"integer"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer","faces":"integer"}"#,
     r#"{"angle":66}"#,
 );
 pub(super) const RETOPO: MethodDef = def(
     m::MESH_RETOPO,
     "Retopologise the selected faces (every face when none is selected): an isotropic remesh into triangles of `edge_length`, or about `faces` of them (within a few percent), keeping the boundary, edges flagged sharp or seam, material and texture seams and edges sharper than `sharp` degrees (default 30); `iterations` passes (default 5). Corners and skins are resampled from the old faces; the new faces are selected. One undo step",
     r#"{"faces?":"integer","edge_length?":"number","sharp?":"number","iterations?":"integer","target?":"string"}"#,
-    r#"{"target":"string","class":"string","moved":"integer","faces":"integer"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer","faces":"integer"}"#,
     r#"{"faces":2000}"#,
 );
 

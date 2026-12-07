@@ -160,7 +160,7 @@ impl App {
             .tags
             .tag(tag)
             .filter(|t| t.group == PHMO)
-            .ok_or("select a physics model (phmo) tag in the open map")?;
+            .ok_or("select a physics model (phmo) tag in the open scenario")?;
         let bytes = self
             .tags
             .read(tag, entry.address, entry.size)
@@ -227,7 +227,7 @@ impl App {
         &mut self,
         model: Option<map::TagId>,
     ) -> Result<Vec<TargetInfo>, String> {
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let Some(model) = model else {
             return Ok(geometry_edit::list(&mut map));
@@ -350,6 +350,11 @@ impl App {
                 last.ops
             }
         };
+        if done.is_ok()
+            && let Some(op) = ops.last()
+        {
+            self.modeling.tool.params.learn(op);
+        }
         self.modeling.tool.last = Some(super::mesh_tool::LastOp {
             target: last.target,
             ops,
@@ -364,7 +369,7 @@ impl App {
         let edit = match self.modeling.level_collision.get(&structure) {
             Some(edit) => edit.add_box(lo, hi, material),
             None => {
-                let source = self.session.source().cloned().ok_or("no map is open")?;
+                let source = self.session.source().cloned().ok_or("no scenario is open")?;
                 let mut map = source.open().map_err(|e| e.to_string())?;
                 geometry_edit::level_collision::read(&mut map, structure).and_then(|s| s.add_box(lo, hi, material))
             }
@@ -384,7 +389,7 @@ impl App {
     /// target stays the one in edit mode), then filled.
     fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<(), String> {
         let lower = self.modeling.session.lower_lod_targets(t).map_err(|e| e.to_string())?;
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         for &x in &lower {
@@ -399,7 +404,7 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         let info = self

@@ -220,7 +220,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     }
     // The labels the row shows name the tools too; the removed tag-type
     // tabs do not.
-    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Map tags"}))["level_tab"], "tags");
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))["level_tab"], "tags");
     for gone in ["Scenario", "Bitmaps", "Models", "HUD", "Animations"] {
         assert_eq!(
             code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": gone}))),
@@ -306,4 +306,42 @@ fn the_layout_shows_the_maps_tags_and_filters_them() {
     assert_eq!((v["tags"]["uses"].clone(), v["level_tab"].clone(), v["tags"]["shown"].clone()), (Value::Null, json!("outliner"), json!(4)));
     assert!(app.highlighted.is_empty());
     assert_eq!(call(&mut api, &mut app, m::CHAIN_GET, json!({}))["layout"]["level_tab"], "outliner");
+}
+
+#[test]
+fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
+    let mut app = App::new();
+    let mut api = crate::api::Api::new();
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
+    assert_eq!(
+        (v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
+        (json!([]), json!("only_in"), json!("folders")),
+    );
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CHAIN_LAYOUT,
+        json!({"home": "tags", "tags": {"maps": ["alpha", "beta"], "mode": "shared_by", "group_by": "type"}}),
+    );
+    assert_eq!(
+        (v["home"].clone(), v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
+        (json!("tags"), json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
+    );
+    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true });
+    // One field alone leaves the others.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"group_by": "folders"}}));
+    assert_eq!((v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()), (json!(["alpha", "beta"]), json!("shared_by"), json!("folders")));
+    // A bad value refuses the whole request and changes nothing.
+    for bad in [
+        json!({"tags": {"group_by": "kind"}}),
+        json!({"tags": {"mode": "both"}}),
+        json!({"tags": {"maps": "alpha"}}),
+        json!({"tags": {"maps": [3]}}),
+        json!({"tags": {"maps": []}, "home": "other"}),
+        json!({"tags": {"maps": ["gamma"], "mode": "only_in", "group_by": "bogus"}}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    assert_eq!(app.frame.tags_home.maps, ["alpha", "beta"]);
+    assert!(app.frame.tags_home.shared && !app.frame.tags_home.by_type);
 }

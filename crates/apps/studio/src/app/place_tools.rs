@@ -319,7 +319,7 @@ impl App {
         if let Some(why) = self.session.add_refusal(item.block) {
             return Err(why.into());
         }
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let def = scenario_edit::layout::block(item.block);
         let block = s.block(item.block);
         let after = block.len() + points.len();
@@ -372,7 +372,7 @@ impl App {
     /// The launcher at `block` `index`: where it is, its physics model and
     /// the phantom types in it.
     pub fn launcher_info(&mut self, block: BlockKind, index: usize) -> Result<LauncherInfo, String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if index >= s.block(block).len() {
             return Err(format!("{} has {} entries; no index {index}", block.name(), s.block(block).len()));
         }

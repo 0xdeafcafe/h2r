@@ -147,7 +147,7 @@ fn bad(e: impl Into<String>) -> RpcError {
 /// An app-side refusal: a missing map or bitmap is NO_DOCUMENT, an
 /// unknown job or a bad name INVALID_PARAMS, the rest REFUSED.
 fn refused(e: String) -> RpcError {
-    if e.starts_with("no map") {
+    if e.starts_with("no map") || e.starts_with("no scenario") {
         err(code::NO_DOCUMENT, e)
     } else if e.starts_with("no image") || e.contains("not a bitmap") || e.contains("no bitmap") {
         bad(e)

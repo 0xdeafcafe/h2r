@@ -721,6 +721,44 @@ pub fn sun_ratio(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3]) -
     std::array::from_fn(|c| if sun_ref[c] > 1e-6 { sun[c] / sun_ref[c] } else { 0.0 })
 }
 
+/// The drawn sun's angular radius, radians: [`crate::day_cycle::DISC_DEGREES`]
+/// (the true disc) times [`DISC_SCALE`].
+pub fn disc_radius() -> f32 {
+    crate::day_cycle::drawn_disc_radius()
+}
+
+/// How much larger the drawn sun is than the true one
+/// ([`crate::day_cycle::DISC_SCALE`]).
+pub const DISC_SCALE: f32 = crate::day_cycle::DISC_SCALE;
+/// The disc's radiance at the authored sun's strength, a channel over the
+/// scene's 1: past 1 the core saturates to white, and the long path of a
+/// low sun takes it down to orange. **Guess**.
+pub const DISC_PEAK: f32 = 1.6;
+/// Limb darkening's `u`: the edge's share of the centre's falls by this
+/// (the solar disc's, about 0.6).
+pub const LIMB_DARKENING: f32 = 0.6;
+
+/// The sun's disc as the sky shows it towards unit `d` for `tint`'s sun
+/// (`volumes.wgsl`'s `fs_sun_disc`): the sun's light through the air
+/// ([`SkyTint::light`]) times [`DISC_PEAK`], limb-darkened, its edge soft
+/// over a tenth of the radius, and cut at the level horizon, so a setting
+/// sun is a disc the sea (or any ground the depth holds) takes from below.
+/// Added to the sky; zero where the tint is none or the sun is down.
+pub fn sun_disc(tint: &SkyTint, d: [f32; 3]) -> [f32; 3] {
+    let c = d[0] * tint.to_sun[0] + d[1] * tint.to_sun[1] + d[2] * tint.to_sun[2];
+    let radius = disc_radius();
+    // 1 - cos r = r^2 / 2: the disc's squared radius fraction.
+    let x2 = 2.0 * (1.0 - c) / (radius * radius);
+    if x2 >= 1.0 {
+        return [0.0; 3];
+    }
+    let x = x2.sqrt();
+    let limb = 1.0 - LIMB_DARKENING * (1.0 - (1.0 - x2).max(0.0).sqrt());
+    let edge = 1.0 - crate::day_cycle::smoothstep(0.9, 1.0, x);
+    let cut = crate::day_cycle::smoothstep(-0.0005, 0.0015, d[2]);
+    tint.light.map(|k| k * DISC_PEAK * limb * edge * cut)
+}
+
 /// The sun's light at height `h` km over the ground towards `to_sun`, per
 /// unit of its light above the air: the transmittance along it, which
 /// grazes ever lower air as the sun sinks under that height's own horizon
@@ -1478,6 +1516,31 @@ mod tests {
         assert!(Look::default().check().is_ok());
         assert!(Look { scale: 0.0, ..Look::default() }.check().is_err());
         assert_eq!(FIELDS.len(), RANGES.len());
+    }
+
+    /// The drawn sun dims and reddens down the sky, is cut at the level
+    /// horizon and is 0 off its disc and with the sun down.
+    #[test]
+    fn the_sun_disc_sinks_dim_and_red_and_is_cut_at_the_horizon() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let tint = |e: f32| sky_tint(&t, at(e), authored, 1.0, [0.0; 3]);
+        let core = |e: f32| sun_disc(&tint(e), at(e));
+        let (noon, mid, low) = (core(50.0), core(8.0), core(1.0));
+        assert!(noon.iter().all(|c| (c - DISC_PEAK).abs() < 1e-3), "authored: peak white {noon:?}");
+        assert!(lum(noon) > lum(mid) && lum(mid) > lum(low), "{noon:?} {mid:?} {low:?}");
+        assert!(low[0] > low[1] && low[1] > low[2], "orange to red: {low:?}");
+        // Off the disc: nothing; at the rim: less than the core (limb).
+        let r = disc_radius();
+        let rot = |e: f32, by: f32| at(e + by.to_degrees());
+        assert_eq!(sun_disc(&tint(30.0), rot(30.0, 2.0 * r)), [0.0; 3]);
+        assert!(lum(sun_disc(&tint(30.0), rot(30.0, 0.85 * r))) < 0.75 * lum(core(30.0)));
+        // The horizon cuts it: a sun centred on it keeps its upper half.
+        let level = tint(0.0);
+        assert!(lum(sun_disc(&level, rot(0.0, 0.5 * r))) > 0.0, "above the line");
+        assert_eq!(sun_disc(&level, rot(0.0, -0.5 * r)), [0.0; 3], "below the line");
+        // A sun that is down gives no light, so no disc.
+        assert_eq!(sun_disc(&tint(-3.0), at(-3.0)), [0.0; 3]);
     }
 
     #[test]

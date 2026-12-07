@@ -17,6 +17,7 @@ use super::scenario::refused;
 use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
+use crate::app::interact::{ClipAction, Payload, Source, Target};
 use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
 use crate::fields as panel;
 use crate::fields::picker;
@@ -490,10 +491,10 @@ fn choices(app: &mut App, p: &P) -> Reply {
 
 const BYTES: MethodDef = def(
     m::TAG_BYTES,
-    "The bytes of a tag's element (the root, or a block element such as `parts[1]`) or of one field (a tag.set path), as the Bytes lens shows them: the address, the size, the bytes now and in the loaded file as hex, and the spans of its fields at offsets from the address (an element's spans tile it)",
-    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)"}"#,
-    r#"{"address":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]"}"#,
-    r#"{"tag":"itmc"}"#,
+    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `fields` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
+    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","fields?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
+    r#"{"address":"integer","offset":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]","changed":"[{offset,len}]","fields?":"[{offset,len,path,tone,type,value,target?:{offset,count},tag?}]","fields_truncated?":"bool","readings?":"{at,big,field,values:{i8,u8,i16,u16,i32,u32,i64,u64,f32,angle,string_id,tag_ref,tag_id,fourcc,string}}","find?":"{hits:[offset],truncated}"}"#,
+    r#"{"tag":"itmc","offset":0,"len":64,"fields":true,"at":0}"#,
 );
 
 const RESET: MethodDef = def(
@@ -505,10 +506,42 @@ const RESET: MethodDef = def(
 );
 
 fn bytes(app: &mut App, p: &P) -> Reply {
+    use crate::app::byte_map::{self, FindMode, Query};
     let tag = resolve(app, p)?;
     let path = p.opt_str("path")?.unwrap_or_default();
-    tag_api::bytes_of(app.shown_tags(), tag, path)
-        .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))
+    let word = |k: &str| -> Result<Option<u32>, agent_proto::RpcError> {
+        p.opt_u64(k)?
+            .map(|n| u32::try_from(n).map_err(|_| err(code::INVALID_PARAMS, format!("{k}: {n} is too big"))))
+            .transpose()
+    };
+    let offset = word("offset")?;
+    if offset.is_some() && !path.is_empty() {
+        return Err(err(code::INVALID_PARAMS, "path or offset, not both"));
+    }
+    let len = word("len")?;
+    if len.is_some() && offset.is_none() {
+        return Err(err(code::INVALID_PARAMS, "len goes with offset"));
+    }
+    let find = match p.opt_str("find")? {
+        Some(text) => {
+            let id = p.opt_str("find_as")?.unwrap_or("hex");
+            let mode = FindMode::by_id(id).ok_or_else(|| {
+                let ids: Vec<&str> = FindMode::ALL.iter().map(|m| m.id()).collect();
+                err(code::INVALID_PARAMS, format!("find_as: one of {}", ids.join(", ")))
+            })?;
+            Some((text, mode))
+        }
+        None => None,
+    };
+    let q = Query {
+        path,
+        range: offset.map(|o| (o, len)),
+        fields: p.bool("fields")?,
+        at: word("at")?,
+        big: p.bool("big")?,
+        find,
+    };
+    byte_map::bytes_json(app.shown_tags(), tag, &q).map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))
 }
 
 fn reset(app: &mut App, p: &P) -> Reply {
@@ -670,6 +703,14 @@ const BLOCK_CLEAR: MethodDef = def(
     r#"{"tag":"string|integer","path":"string (a block)"}"#,
     r#"{"count":"integer|null (0)","removed":"integer"}"#,
     r#"{"tag":"weap","path":"parts"}"#,
+);
+
+const BLOCK_MOVE: MethodDef = def(
+    m::TAG_BLOCK_MOVE,
+    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step. Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
+    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from":"integer","to":"integer"}"#,
+    r#"{"count":"integer|null (the block's elements)","index":"integer (where the element is now)"}"#,
+    r#"{"tag":"weap","path":"parts","from":0,"to":1}"#,
 );
 
 const REFERENCE: MethodDef = def(
@@ -854,8 +895,8 @@ impl Provider for TagFields {
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
-                "Remove an element of a tag block",
-                r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
+                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`)",
+                r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
@@ -864,6 +905,7 @@ impl Provider for TagFields {
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,
+            BLOCK_MOVE,
             REFERENCE,
             FORM,
         ]
@@ -894,6 +936,7 @@ impl Provider for TagFields {
             m::TAG_BLOCK_DUPLICATE,
             m::TAG_BLOCK_INSERT,
             m::TAG_BLOCK_CLEAR,
+            m::TAG_BLOCK_MOVE,
         ]
         .contains(&method)
         {
@@ -914,7 +957,7 @@ impl Provider for TagFields {
         {
             // The built-in methods run the others as `scenario.*` calls;
             // these two have none to run as.
-            if matches!(method, m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR) {
+            if matches!(method, m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE) {
                 return Some(Err(err(
                     code::REFUSED,
                     "the scenario's placement lists are the Scenario tool's: scenario.add and \
@@ -959,6 +1002,27 @@ impl TagFields {
                 let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
                 Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
             }
+            m::TAG_BLOCK_MOVE => {
+                no_target(app)?;
+                let path = p.str("path")?;
+                let (from, to) = (p.usize("from")?, p.usize("to")?);
+                let payload = Payload::Element { tag: id, path: format!("{path}[{from}]") };
+                let target = Target::Element { tag: id, path: format!("{path}[{to}]") };
+                app.drop_check(&payload, &target)
+                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
+                act(app, Action::Drop { payload, target })?;
+                Ok(json!({ "count": block_count(app, id, path), "index": to }))
+            }
+            m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
+                no_target(app)?;
+                let path = p.str("path")?;
+                let indices = super::interact::indices(p)?;
+                let before = block_count(app, id, path);
+                let source = Source::Elements { tag: id, path: path.to_owned(), indices };
+                act(app, Action::Clipboard(ClipAction::Delete(source)))?;
+                let count = block_count(app, id, path);
+                Ok(json!({ "count": count, "removed": before.zip(count).map(|(b, c)| b - c) }))
+            }
             _ => {
                 no_target(app)?;
                 let path = p.str("path")?;
@@ -995,6 +1059,22 @@ impl TagFields {
             }
         }
     }
+}
+
+/// The elements the block at `path` has now.
+fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
+    let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
+    tag_api::value(&app.tags, id, at, &f).as_array().map(Vec::len)
+}
+
+/// Run a window command that edits the tag, one undo step; a refusal is
+/// `REFUSED` with its reason.
+fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
+    app.perform(action, false).map_err(|r| match r {
+        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+        other => refused(other),
+    })?;
+    Ok(())
 }
 
 /// An edit with no edit target answers `NO_TARGET`: the window asks for one,

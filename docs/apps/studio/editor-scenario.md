@@ -5,6 +5,8 @@ Switch: none.
 
 The Scenario part of the editor: the Maps list, packages, Halo 1 maps, the Map Pack and what the viewport shows. The index is [editor.md](editor.md).
 
+The viewport draws the open map through the game's renderer (`level-frame`, `native_render::Renderer`) with Studio's gizmos, markers and overlays over it; opening a map starts no game ([frame.md](frame.md), "One World").
+
 ## Scenario
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
@@ -25,8 +27,8 @@ its words and titles `app/props.rs`.
  [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
  Blue team · Netgame flags #14
  Transform
- ■ Position  wu   |X 12.40 |Y -3.10 |Z 1.25
-   Facing    deg  (dial) 90.0
+ ■ Position  wu   |[X ▓▓░░] |[Y ▓░░░] |[Z ▓▓▓░]   (number on hover)
+   Facing    deg  (dial) [▓▓▓░░░░░░]
    Snap to ground   Face camera
    Type           [hill] Hill 2 marker      v
    Team           [■] Blue                  v
@@ -38,12 +40,13 @@ its words and titles `app/props.rs`.
 |---|---|
 | Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
 | Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square |
-| Position | Three axis fields with the axis colour stripe and letter. Drag scrubs at half the nudge step (Shift ×10, Alt ×0.1); double-click types |
+| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number shows faint on hover or drag; double-click types one, held to the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
-| Facing | A dial and a number. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
-| Transform commands | **Snap to ground** rests every selected placement on the surface straight below it; **Face camera** turns each to face the camera across the level's plane. One undo step each |
+| Transform commands | **Snap to ground** (End) rests every selected placement on the surface straight below it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); **Face camera** turns each to face the camera across the level's plane. One undo step each |
 | Right-click a row | Copy or paste the vector (`x, y, z`), Level it, quick facings (0, 90, 180, -90) and turns by the angular nudge, Snap to ground, Face camera, and **Reset to the map's value** |
 | Mixed | With several selected, a row whose values differ reads **Mixed**; an edit sets every selected placement, one undo step |
 | Area | A hill corner shows **Corner k of n** and **Convert to area** on one line; an area's shape, sizes (wu) and path points use the same rows |
@@ -385,6 +388,20 @@ Not built yet:
 | No pathfinding | the campaign squad fights from where it stands |
 | One-sided floor | the floor is not seen from below |
 
+### Picking in the viewport
+
+What a click picks is the nearest thing the pointer is on that the level
+does not hide (`viewport::pick_stack`; the sky is [light-lens.md](light-lens.md)). A placement or volume behind the
+shown structure (`Session::wall_distance`) is not under the pointer, so a
+click on a wall selects nothing rather than the flag inside; **X-ray**
+(View menu, `Layers::xray`) picks through. A small thing on or inside a
+big one wins where the pointer is on it: among live objects a bound that
+lies inside the nearer bound's span along the ray and is tighter takes the
+click (`play::select::aim_pick`), and a placement outranks the volume it
+sits in. **Alt-click** (Alt and a click that does not drag) and a click
+again on the same spot take the next thing behind, wrapping
+(`ViewportView::cycle_skip`). The hover draws what the click would pick.
+
 ### The gizmo
 
 The selection's gizmo is ImGuizmo, sized and styled each frame by
@@ -404,6 +421,7 @@ share it.
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
 | Axes | **World** or **Local** sits in the toolbar beside Rotate; a click or X switches it |
+| Sliding | In slide mode a Move drag follows the surface under the pointer ([below](#snap-to-ground-and-move-along-the-ground)) |
 
 The selection's widget marks what the gizmo moves:
 
@@ -419,24 +437,72 @@ The selection's widget marks what the gizmo moves:
 draws a selected flag in Move and Rotate and two selected weapons, and
 checks the label keeps off the gizmo.
 
+### Snap to ground and move along the ground
+
+Two ways to put a placement on the level, both over the selection and both
+reading the level's triangles (`Session::ground_hit_below`, `Session::slide_hit`).
+
+| Way | Where | What it does |
+|---|---|---|
+| Snap to ground | **End**; the **To ground** button beside World in the toolbar (More lists it as **Snap to ground**); Edit > Snap to ground; the Snap popover's **Ground** group; the Properties panel and its rows' right-click menus; `tool.drop` | Every selected placement goes to the first surface straight below it, from half a unit above, as one undo step. A selected encounter spawn or firing position (Encounters tab open) does the same through its own command. A placement with nothing below stays, and the call is refused when none has ground |
+| Slide | The **Slide along the ground** switch in the Snap popover (Edit's View menu has it too), or hold **Shift** for one drag; `place.slide` | Dragging a Move handle follows the pointer: the primary's x and y go to the surface the pointer's ray meets first, the level or another placement's box (never the moved ones'), and the rest of the selection moves by the same x and y |
+
+A slide keeps each placement's height above the ground it started over, so a
+weapon held a unit up stays a unit up over a slope or a step, and it never
+sinks under a surface. The object stays where the drag took hold of it, and
+the toolbar's **grid snap** rounds x and y (**Ctrl** or **Cmd** flips it, as
+for any drag). A step of the drag is `Action::GestureSlide`, merged into the
+gizmo's gesture, so a drag is one undo step and shows live while it runs.
+The first frame of a drag takes its height offsets (`Session::slide_offsets`);
+the viewport keeps them for the drag (`ViewportView::slide_step`).
+
+**Align to the surface** (Snap popover, Tool options' `ground_align`, off by
+default) tilts a placement that has a full rotation to the surface's normal
+(pitch and roll; the yaw stays) when it is snapped or slid, and sets it
+upright on a wall or ceiling. It is off because a weapon, vehicle or spawn
+kept level is what most maps want, and the tilt is the author's choice. With
+the toolbar's **angle snap** on, the slid tilt rounds to the angle step. A
+facing-only placement (a flag) has no tilt.
+
+| Key | Does |
+|---|---|
+| End | Snap the selection to the ground |
+| Shift, held on a Move drag | Slide this drag along the ground |
+
+Not covered: the Game panel's picture slides too (it shares the gizmo), but an
+encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
+
 ### Scatter
 
 **Scatter** (a fold under the Placement tool, `ui/place_tools.rs`) puts
 many entries of one palette item over an area. `viewport/scatter.rs` makes
 the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
 
-| Input | What it does |
-|---|---|
-| Item | A block (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment) and its palette item. A block with no palette (spawns) copies the selected entry (**Copy selected**) |
-| Area | **Box** or **Circle**, dragged on the level with **Show on the level** on; a trigger **Volume**; a netgame **Flag**'s area |
-| Count / Density | A count, or entries per 100 square world units of the area's floor. At most 500 |
-| Spacing | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
-| Yaw | Random, or one angle |
-| Upright / Normal | Stand upright, or tilt to the surface under the point |
-| Scale jitter | Scale 1 ± it (to 0.9), on a block with a scale |
-| Snap to ground | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
-| Avoid | Keep this far from every other placement |
-| Seed, **Re-roll** | The same seed makes the same points; Re-roll draws the next seed |
+```text
+ Scatter
+ [👁] │ [▭ ◎ ▣ ⚑] │ [⟳]       show │ area: box circle volume flag │ random yaw
+ Drag on the level to draw it
+ [⛰ ▢ ⚔ ◈ 🚗 ⚙ 👥 ⚡]  [palette entry  v] [⧉]      block glyphs, entry, copy selected
+ Count Density  [Count ▓▓▓▓░░ 20]
+ [Spacing ▓░░░░ 1.00]  [Scale jitter ░░░░]
+ Upright Normal   (o) Snap to ground   (o) Avoid placements
+ [Keep away ▓░░░]
+ [ Place 12 ]  Re-roll
+```
+
+| Input | Control | What it does |
+|---|---|---|
+| Show | Eye toggle | Draws the area and its points on the level; with Box or Circle, a drag on the level draws the area |
+| Area | Four icons in one well | **Box** or **Circle**, dragged on the level; a trigger **Volume**; a netgame **Flag**'s area. A volume or flag shows one bar over the map's own ones and **Use** |
+| Item | Eight block glyphs (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment), a palette list, a Copy toggle | A block and its palette item. A block with no palette (spawns) copies the selected entry (the **Copy** toggle) |
+| Count / Density | Two segments and one bar | A count (1 to 500), or entries per 100 square world units of the area's floor (0 to 100) |
+| Spacing | Bar, 0 to 25 wu | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
+| Yaw | Rotate toggle | Random, or one angle |
+| Upright / Normal | Two segments | Stand upright, or tilt to the surface under the point |
+| Scale jitter | Bar, 0 to 0.9 | Scale 1 ± it, drawn on a block with a scale |
+| Snap to ground | Switch | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
+| Avoid | Switch and a bar, 0.01 to 25 wu | Keep this far from every other placement |
+| Seed | **Re-roll**; the seed is its tooltip | The same seed makes the same points; Re-roll draws the next seed. `place.scatter` takes a `seed` |
 
 The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
@@ -448,6 +514,20 @@ scatter that falls short (crowded, no ground) says how many and why.
 that turns at a point: select it, **Pick target**, click the level. The
 level draws the arc, the landing marker and the apex handle; dragging the
 landing marker or the apex handle solves again. **Aim launcher** writes it.
+
+```text
+ Launcher
+ [⚔ Lift 3]  [⚡ 12.0 wu/s]  [▤ Shared ×2]       the placement, its push, its shared model
+ [⌖] │ Up Forward   (o) Auto apex  [Apex ▓▓░░ 2.00]
+ [⚡ 9.8 wu/s] [↻ 52°] [▶ 1.4 s] [⛰ 3.1] [✓ Clear]   the solved launch, as badges
+ [ Aim launcher ]
+```
+
+**Pick target** is the crosshair tool (selected while it waits for a
+click). **Apex** is a bar (0.25 to 40 wu over the higher end) shown with
+**Auto apex** off. The speed, elevation, flight time, apex and the
+**Clear** or **Blocked** verdict are badges; the tooltips carry the
+acceleration, the physics model and where the arc hits.
 
 An H2 launcher pushes through its physics model's phantom types
 ([collision.md](../../formats/tags/collision.md), "Phantom types"): each

@@ -8,6 +8,8 @@ autotests = false
 
 [dependencies]
 h1-map = { path = "../h1-map" }
+# The finder's registry (`finder`).
+level-sources = { path = "../../tools/level-sources" }
 tags.workspace = true
 map.workspace = true
 sha2 = { workspace = true }

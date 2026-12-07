@@ -12,6 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use live_proto::hopper::{HALO_2_HOPPER_FILE, HOPPERS, HopperFile, INFLATED_SIZE};
 use live_proto::sign::{KeyPair, issue_token};
 use live_proto::{Gamertag, HALO_2_TITLE_ID, PublishedFile, TitleId, lxm};
@@ -19,12 +20,83 @@ use live_proto::{Gamertag, HALO_2_TITLE_ID, PublishedFile, TitleId, lxm};
 use crate::live_accounts::{self, LocalAccount};
 use crate::live_cmd::{self, Args, Client};
 
-const USAGE: &str = "usage: h2 live admin grant|revoke <gamertag> [--server URL] [--data DIR]
-       h2 live invite grant <gamertag> [--open-cap N] [--server URL] [--data DIR]
-       h2 live invite ungrant <gamertag> [--server URL] [--data DIR]
-       h2 live hopper import <file> [--title ID] [--server URL] [--data DIR]
-       h2 live hopper defaults --out FILE [--raw] [--force]
-       h2 live account export <gamertag> [--file PATH] [--server URL]";
+const SERVER_ROW: (&str, &str) = ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)");
+
+pub(crate) static HELP_ADMIN: Help = Help {
+    name: "h2 live admin",
+    usage: &["h2 live admin <grant|revoke> GAMERTAG [--server URL] [--data DIR]"],
+    summary: "Make an account an admin of a Live server, or end that, as the server's operator.",
+    commands: &[
+        ("grant GAMERTAG", "make the account an admin"),
+        ("revoke GAMERTAG", "end the account's admin rights"),
+    ],
+    options: &[
+        SERVER_ROW,
+        ("--data <DIR>", "the server data folder holding the signing key (default: live/server)"),
+    ],
+    sections: &[],
+    examples: &["h2 live admin grant Alpha", "h2 live admin revoke Alpha --server https://live.example.com"],
+    see: &["docs/live/live-server/admin/live-admin.md"],
+};
+
+pub(crate) static HELP_INVITE_GRANT: Help = Help {
+    name: "h2 live invite grant",
+    usage: &[
+        "h2 live invite grant GAMERTAG [--open-cap N] [--server URL] [--data DIR]",
+        "h2 live invite ungrant GAMERTAG [--server URL] [--data DIR]",
+    ],
+    summary: "Let an account make invite codes on an invite-only server, or end that, as the server's operator.",
+    commands: &[
+        ("grant GAMERTAG", "let the account make invites"),
+        ("ungrant GAMERTAG", "end the account's invite permission"),
+    ],
+    options: &[
+        ("--open-cap <N>", "grant: most invites the account may have open at once"),
+        SERVER_ROW,
+        ("--data <DIR>", "the server data folder holding the signing key (default: live/server)"),
+    ],
+    sections: &[],
+    examples: &["h2 live invite grant Alpha --open-cap 5", "h2 live invite ungrant Alpha"],
+    see: &["docs/live/live-server/admin/live-admin.md"],
+};
+
+pub(crate) static HELP_HOPPER: Help = Help {
+    name: "h2 live hopper",
+    usage: &[
+        "h2 live hopper import FILE [--title ID] [--server URL] [--data DIR]",
+        "h2 live hopper defaults --out FILE [--raw] [--force]",
+    ],
+    summary: "Publish a base hopper (playlist) file to a Live server, or write the built-in playlists to a file.",
+    commands: &[
+        ("import FILE", "publish a hopper image as the server's title file"),
+        ("defaults", "write the playlists a server with no hopper file serves (works offline)"),
+    ],
+    options: &[
+        ("--title <ID>", "import: the title id, 8 hex digits (default: Halo 2's)"),
+        SERVER_ROW,
+        ("--data <DIR>", "import: the server data folder holding the signing key (default: live/server)"),
+        ("--out <FILE>", "defaults: where to write the file"),
+        ("--raw", "defaults: write the raw image a console caches, not the download file"),
+        ("--force", "defaults: replace an existing file"),
+    ],
+    sections: &[],
+    examples: &["h2 live hopper defaults --out /tmp/hoppers.bin", "h2 live hopper import /tmp/hoppers.bin"],
+    see: &["docs/live/live-server/admin/live-admin.md"],
+};
+
+pub(crate) static HELP_ACCOUNT_EXPORT: Help = Help {
+    name: "h2 live account export",
+    usage: &["h2 live account export GAMERTAG [--file PATH] [--server URL]"],
+    summary: "Write a local account's entry for the web app's Admin page to import, after checking its key is current.",
+    commands: &[],
+    options: &[
+        ("--file <PATH>", "write the entry here, readable by you only (default: print it)"),
+        ("--server <URL>", "the Live server to check the key on (default: the account's own)"),
+    ],
+    sections: &[],
+    examples: &["h2 live account export Alpha --file /tmp/alpha.json"],
+    see: &["docs/live/live-server/admin/live-admin.md"],
+};
 
 /// A gamertag for a URL path segment: percent-encoded, since gamertags may
 /// hold spaces.
@@ -40,10 +112,10 @@ fn path_segment(tag: &Gamertag) -> String {
     out
 }
 
-fn one_tag(args: Vec<String>) -> Result<Gamertag> {
-    let [tag] = args.try_into().map_err(|_| {
-        anyhow::anyhow!("takes one gamertag (quote it if it has spaces)\n\n{USAGE}")
-    })?;
+fn one_tag(args: Vec<String>, help: &Help) -> Result<Gamertag> {
+    let [tag] = args
+        .try_into()
+        .map_err(|_| help.error("takes one gamertag (quote it if it has spaces)"))?;
     Gamertag::new(&tag).with_context(|| format!("{tag:?} is not a valid gamertag"))
 }
 
@@ -52,7 +124,7 @@ fn one_tag(args: Vec<String>) -> Result<Gamertag> {
 pub fn admin_grant(mut args: Args) -> Result<()> {
     let server = args.take("--server")?;
     let data = args.take("--data")?;
-    let tag = one_tag(args.positional_for(USAGE)?)?;
+    let tag = one_tag(args.positional_for(&HELP_ADMIN)?, &HELP_ADMIN)?;
     let client = Client::connect(server)?;
     let me = live_cmd::operator(data, &client)?;
     let token = issue_token(
@@ -78,7 +150,7 @@ pub fn admin_grant(mut args: Args) -> Result<()> {
 pub fn admin_revoke(mut args: Args) -> Result<()> {
     let server = args.take("--server")?;
     let data = args.take("--data")?;
-    let tag = one_tag(args.positional_for(USAGE)?)?;
+    let tag = one_tag(args.positional_for(&HELP_ADMIN)?, &HELP_ADMIN)?;
     let client = Client::connect(server)?;
     let me = live_cmd::operator(data, &client)?;
     let token = issue_token(
@@ -112,7 +184,7 @@ pub fn invite_grant(mut args: Args, enabled: bool) -> Result<()> {
     } else {
         None
     };
-    let tag = one_tag(args.positional_for(USAGE)?)?;
+    let tag = one_tag(args.positional_for(&HELP_INVITE_GRANT)?, &HELP_INVITE_GRANT)?;
     let client = Client::connect(server)?;
     let me = live_cmd::operator(data, &client)?;
     let token = issue_token(
@@ -160,9 +232,9 @@ pub fn hopper_import(mut args: Args) -> Result<()> {
         .take("--title")?
         .unwrap_or_else(|| HALO_2_TITLE_ID.to_string());
     let [path] = args
-        .positional_for(USAGE)?
+        .positional_for(&HELP_HOPPER)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("hopper import takes one file\n\n{USAGE}"))?;
+        .map_err(|_| HELP_HOPPER.error("hopper import takes one file"))?;
     let title = TitleId::parse(&title)
         .with_context(|| format!("{title:?} is not a title id (8 hex digits)"))?;
     let bytes = fs::read(&path).with_context(|| format!("reading {path}"))?;
@@ -190,12 +262,12 @@ pub fn hopper_import(mut args: Args) -> Result<()> {
 pub fn hopper_defaults(mut args: Args) -> Result<()> {
     let out = args
         .take("--out")?
-        .ok_or_else(|| anyhow::anyhow!("hopper defaults needs --out FILE\n\n{USAGE}"))?;
+        .ok_or_else(|| HELP_HOPPER.error("hopper defaults needs --out FILE"))?;
     let raw = args.flag("--raw");
     let force = args.flag("--force");
-    let extra = args.positional_for(USAGE)?;
+    let extra = args.positional_for(&HELP_HOPPER)?;
     if !extra.is_empty() {
-        bail!("hopper defaults takes no other arguments\n\n{USAGE}");
+        return Err(HELP_HOPPER.error("hopper defaults takes no other arguments"));
     }
     let file = HopperFile::default_set();
     let size = write_defaults(&file, Path::new(&out), raw, force)?;
@@ -310,7 +382,7 @@ pub fn account_export(mut args: Args) -> Result<()> {
         Some(f) => Some(f),
         None => args.take("--out")?,
     };
-    let tag = one_tag(args.positional_for(USAGE)?)?;
+    let tag = one_tag(args.positional_for(&HELP_ACCOUNT_EXPORT)?, &HELP_ACCOUNT_EXPORT)?;
     let path = live_cmd::accounts_path()?;
     let accounts = live_accounts::load(&path)?;
     let entry = accounts
@@ -360,6 +432,14 @@ pub fn account_export(mut args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(
+            [super::HELP_ADMIN, super::HELP_INVITE_GRANT, super::HELP_HOPPER, super::HELP_ACCOUNT_EXPORT],
+            &[]
+        );
+    }
     use live_proto::Xuid;
     use live_proto::sign::KeyPair;
     use serde_json::json;

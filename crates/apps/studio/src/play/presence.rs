@@ -160,9 +160,12 @@ pub(super) struct Presence {
     link_pending: bool,
     no_indicator: bool,
     link_why: Option<String>,
+    /// The reason in `link_why` is the link's own timeout.
+    link_timeout: bool,
     marks_sent: Option<Instant>,
     marks_pending: bool,
     marks_why: Option<String>,
+    marks_timeout: bool,
     marks_waiting: Option<String>,
     marks_refused: Vec<String>,
     // A replacement may have reached the game even if its reply was lost.
@@ -184,6 +187,42 @@ impl Presence {
             .chain(&self.marks_waiting)
             .chain(&self.marks_refused)
             .map(String::as_str)
+    }
+
+    /// This presence's lines for the pill menu (`play::notes`).
+    pub(super) fn notes(&self, out: &mut super::notes::Notes) {
+        use super::notes::{Note, NoteKind, TIMEOUT_LINE, plain};
+        if self.link_timeout || self.marks_timeout {
+            out.push(Note { kind: NoteKind::Timeout, line: TIMEOUT_LINE.into(), tip: None });
+        }
+        if let Some(why) = self.marks_waiting.as_deref() {
+            let (line, tip) = plain(why);
+            out.push(Note { kind: NoteKind::Waiting, line, tip });
+        }
+        let refusals = self
+            .link_why.iter().filter(|_| !self.link_timeout)
+            .chain(self.marks_why.iter().filter(|_| !self.marks_timeout))
+            .chain(&self.marks_refused);
+        for why in refusals {
+            let (line, tip) = plain(why);
+            out.push(Note { kind: NoteKind::Refused, line, tip });
+        }
+    }
+
+    /// Retry after a timeout: forget it and send the lease again at once.
+    pub(super) fn retry(&mut self) {
+        if self.link_timeout {
+            self.link_why = None;
+            self.link_timeout = false;
+            self.link_sent = None;
+        }
+        if self.marks_timeout {
+            self.marks_why = None;
+            self.marks_timeout = false;
+            self.marks_sent = None;
+            self.sent.clear();
+            self.inputs = None;
+        }
     }
 
     pub(super) fn transport_lost(&mut self) {
@@ -343,6 +382,7 @@ impl Play {
         }
         match purpose {
             Purpose::Indicator => {
+                let timeout = matches!(&result, Err(e) if super::link::timed_out(e));
                 self.presence.link_pending = false;
                 self.presence.no_indicator = matches!(&result, Ok(v) if v["shown"] == false);
                 let why = match result {
@@ -355,15 +395,22 @@ impl Play {
                 };
                 let why = why.map(|reason| format!("{}: {reason}", editor::method::LINK));
                 // A transient error keeps the lease on its normal renewal schedule.
-                // Several failed renewals belong to one failure streak.
+                // Several failed renewals belong to one failure streak. A timeout
+                // is the pill menu's one line, not a message of its own.
                 if (self.presence.link_why.is_none() || self.presence.no_indicator)
                     && let Some(reason) = &why
                 {
-                    app.error(reason.clone());
+                    if timeout {
+                        app.log_debug(reason.clone());
+                    } else {
+                        app.error(reason.clone());
+                    }
                 }
+                self.presence.link_timeout = timeout && why.is_some();
                 self.presence.link_why = why;
             }
             Purpose::Marks => {
+                let timeout = matches!(&result, Err(e) if super::link::timed_out(e));
                 self.presence.marks_pending = false;
                 let reply = result.map_err(|e| e.to_string()).and_then(|v| {
                     serde_json::from_value::<editor::MarksResult>(v)
@@ -403,10 +450,15 @@ impl Play {
                 let why = why.map(|reason| format!("{}: {reason}", editor::method::MARKS));
                 if self.presence.marks_why != why {
                     if let Some(reason) = &why {
-                        self.feedback.problem(app, reason.clone());
+                        if timeout {
+                            app.log_debug(reason.clone());
+                        } else {
+                            self.feedback.problem(app, reason.clone());
+                        }
                     }
                     self.presence.marks_why = why;
                 }
+                self.presence.marks_timeout = timeout && self.presence.marks_why.is_some();
             }
             _ => {}
         }

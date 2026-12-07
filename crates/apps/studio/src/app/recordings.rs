@@ -18,7 +18,7 @@ use hs::recording::{self, Block, Decoded, Game, Recorded};
 use hs::recording_edit::{self, Entry, Stream};
 
 /// The tool's sentence for a map whose block is empty.
-pub const NONE: &str = "This map has no recordings.";
+pub const NONE: &str = "This scenario has no recordings.";
 
 /// The one stream version the player reads (the converter writes it, and
 /// both games' decoders select it for versions 1 to 4's table entry).
@@ -209,14 +209,14 @@ impl super::App {
     /// The open map's recordings, or why there are none to show.
     pub fn recordings_loaded(&self) -> Result<&[Row], String> {
         match &self.scripts.recordings {
-            None => Err("open a map to see its recordings".to_owned()),
+            None => Err("open a scenario to see its recordings".to_owned()),
             Some(Err(e)) => Err(e.clone()),
             Some(Ok(rows)) => Ok(rows),
         }
     }
 
     pub(crate) fn read_recordings(&self) -> Result<(Vec<Row>, Doc), String> {
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         read(&mut map)
     }
@@ -228,7 +228,7 @@ impl super::App {
         self.scripts
             .recording_doc
             .as_mut()
-            .ok_or_else(|| Refusal::refused("open a map to edit its recordings"))
+            .ok_or_else(|| Refusal::refused("open a scenario to edit its recordings"))
     }
 
     /// Replace the entries with `new` and hand the session the diff; on a
@@ -240,7 +240,7 @@ impl super::App {
             .scripts
             .recording_doc
             .as_mut()
-            .ok_or_else(|| Refusal::refused("open a map to edit its recordings"))?;
+            .ok_or_else(|| Refusal::refused("open a scenario to edit its recordings"))?;
         let before = std::mem::replace(&mut doc.entries, new);
         if let Err(why) = push(&mut self.session, doc) {
             doc.entries = before;

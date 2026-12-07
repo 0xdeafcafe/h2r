@@ -267,10 +267,14 @@ pub fn plan_edit(map: &str, item: &Item, before: String, after: String, changes:
 pub fn plan_add(dir: &Path, map: &str, group: Group, text: String, changes: Vec<String>) -> Result<SavePlan, String> {
     let manifest_path = dir.join(MANIFEST_FILE);
     let on_disk = std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let parsed = Manifest::from_toml(&on_disk).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     let tags = dir.join("tags");
     let stem = group.suffix.trim_end_matches(".yaml");
-    let name = look::free_name(&tags, map, stem);
-    let source = format!("tags/{name}");
+    // The map's own source a Remove left (no item names it): taken back
+    // as it is, with its tuning.
+    let own = format!("tags/{map}.{}", group.suffix);
+    let orphan = dir.join(&own).is_file() && !parsed.items.iter().any(|i| i.source.as_deref() == Some(own.as_str()));
+    let source = if orphan { own } else { format!("tags/{}", look::free_name(&tags, map, stem)) };
     let mut manifest = on_disk.clone();
     if !manifest.ends_with('\n') {
         manifest.push('\n');
@@ -281,16 +285,107 @@ pub fn plan_add(dir: &Path, map: &str, group: Group, text: String, changes: Vec<
     ));
     Manifest::from_toml(&manifest).map_err(|e| format!("the manifest would not read: {e}"))?;
     let file = dir.join(&source);
+    let mut files = Vec::new();
+    let mut changes = changes;
+    if orphan {
+        changes = vec![format!("{map} takes {source} back (its {} as it was removed)", group.noun)];
+    } else {
+        files.push(FileChange { path: file.clone(), before: None, after: text });
+    }
+    files.push(FileChange { path: manifest_path, before: Some(on_disk), after: manifest });
+    Ok(SavePlan { map: map.to_owned(), file, changes, new_item: true, files })
+}
+
+/// The plan that takes `map`'s tag of `group` away from it
+/// (docs/apps/studio/light-lens.md, "Clouds and the world as tags"):
+/// `item` (the one that gives it the tag) names the map no more. An item
+/// that names other maps keeps them; an item of the map alone goes from
+/// the manifest with the comment lines over it, and its source stays on
+/// disc, so Add takes it back ([`plan_add`]). Refused for an item whose
+/// `maps` is a scope (`multiplayer`, `all`): it names no map to take out.
+/// The map draws none from its next build (no `clds`: no clouds; no
+/// `wrld`: a planet whose noon sun is the sky tag's).
+pub fn plan_remove(map: &str, item: &Item, group: Group) -> Result<SavePlan, String> {
+    let manifest_path = item.dir.join(MANIFEST_FILE);
+    let on_disk = std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    let after = without_map(&on_disk, &item.source, map)?;
+    let parsed = Manifest::from_toml(&after).map_err(|e| format!("the manifest would not read: {e}"))?;
+    let still = parsed
+        .items
+        .iter()
+        .filter(|i| i.kind == Kind::Tag && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix)) && look::takes(&i.maps, map))
+        .last()
+        .and_then(|i| i.source.clone());
+    let mut changes = vec![match item.shared(map) {
+        Some(others) => format!("{map} no longer takes {} ({others} keep it)", item.source),
+        None => format!("the item of {} goes; the file stays for Add to take back", item.source),
+    }];
+    if let Some(other) = still {
+        changes.push(format!("{map} then takes its {} from {other}", group.noun));
+    }
     Ok(SavePlan {
         map: map.to_owned(),
-        file: file.clone(),
+        file: manifest_path.clone(),
         changes,
-        new_item: true,
-        files: vec![
-            FileChange { path: file, before: None, after: text },
-            FileChange { path: manifest_path, before: Some(on_disk), after: manifest },
-        ],
+        new_item: false,
+        files: vec![FileChange { path: manifest_path, before: Some(on_disk), after }],
     })
+}
+
+/// `manifest` (a `package.toml`'s text) with `map` taken out of the `maps`
+/// of the item whose source is `source`, or that item's block gone (with
+/// the comment lines just over it) when it names the map alone.
+fn without_map(manifest: &str, source: &str, map: &str) -> Result<String, String> {
+    let lines: Vec<&str> = manifest.lines().collect();
+    let starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("[[")).map(|(i, _)| i).collect();
+    let is_source = |l: &str| {
+        let t = l.trim();
+        t.strip_prefix("source").map(str::trim_start).and_then(|r| r.strip_prefix('=')).is_some_and(|v| v.trim().trim_matches(['"', '\'']) == source)
+    };
+    let (start, end) = starts
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| lines[**s].trim() == "[[item]]")
+        .map(|(n, s)| (*s, starts.get(n + 1).copied().unwrap_or(lines.len())))
+        .find(|(s, e)| lines[*s..*e].iter().any(|l| is_source(l)))
+        .ok_or_else(|| format!("no item in package.toml has the source {source}"))?;
+    let at = (start..end)
+        .find(|&i| lines[i].trim_start().starts_with("maps") && lines[i].contains('='))
+        .ok_or_else(|| format!("the item of {source} names no maps"))?;
+    let value = lines[at].split_once('=').map(|(_, v)| v.trim()).unwrap_or_default();
+    let Some(list) = value.strip_prefix('[').and_then(|v| v.split(']').next()) else {
+        return Err(format!("the item of {source} takes every {} map: it names none to take {map} out of", value.trim_matches('"')));
+    };
+    let names: Vec<&str> = list.split(',').map(|n| n.trim().trim_matches(['"', '\''])).filter(|n| !n.is_empty()).collect();
+    if !names.iter().any(|n| look::bare(n) == map) {
+        return Err(format!("the item of {source} does not name {map}"));
+    }
+    let kept: Vec<String> = names.iter().filter(|n| look::bare(n) != map).map(|n| format!("\"{n}\"")).collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    if kept.is_empty() {
+        // The block goes, with its comment lines and one blank line over it.
+        let mut from = start;
+        while from > 0 && lines[from - 1].trim_start().starts_with('#') {
+            from -= 1;
+        }
+        if from > 0 && lines[from - 1].trim().is_empty() {
+            from -= 1;
+        }
+        let mut to = end;
+        // The blank lines ending the block stay with the next one.
+        while to > start + 1 && lines[to - 1].trim().is_empty() && to < lines.len() {
+            to -= 1;
+        }
+        out.extend(lines[..from].iter().map(|l| (*l).to_owned()));
+        out.extend(lines[to..].iter().map(|l| (*l).to_owned()));
+    } else {
+        let indent: String = lines[at].chars().take_while(|c| c.is_whitespace()).collect();
+        out.extend(lines.iter().map(|l| (*l).to_owned()));
+        out[at] = format!("{indent}maps = [{}]", kept.join(", "));
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    Ok(text)
 }
 
 /// Writes a plan, making the source's folder first.
@@ -349,6 +444,54 @@ mod tests {
         assert_eq!(added.source, "tags/ascension.clds.yaml");
         assert!(std::fs::read_to_string(d.join(MANIFEST_FILE)).unwrap().contains("tag = 'sky\\clouds'\nmaps = [\"ascension\"]\n"));
         assert!(write(&plan).is_err(), "a file changed since the plan: refused");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Remove takes the map out of a shared item's `maps`, takes a map's
+    /// own item out whole and leaves its source, which Add takes back;
+    /// an item of a scope is refused.
+    #[test]
+    fn remove_takes_the_map_out_and_add_takes_its_source_back() {
+        let d = std::env::temp_dir().join(format!("h2e-sky-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("tags")).unwrap();
+        let head = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n";
+        let shared = "\n# Open skies.\n[[item]]\nkind = \"tag\"\nsource = \"tags/mp.clds.yaml\"\ntag = 'sky\\clouds'\nmaps = [\"coagulation\", \"headlong\"]\n";
+        let wide = "\n[[item]]\nkind = \"tag\"\nsource = \"tags/all.wrld.yaml\"\ntag = 'sky\\world'\nmaps = \"multiplayer\"\n";
+        std::fs::write(d.join(MANIFEST_FILE), format!("{head}{shared}{wide}")).unwrap();
+        std::fs::write(d.join("tags/mp.clds.yaml"), "fields:\n  coverage: 0.4\n").unwrap();
+
+        // A shared item keeps its other maps.
+        let item = item_of(&d, "coagulation", CLDS).unwrap().unwrap();
+        let plan = plan_remove("coagulation", &item, CLDS).unwrap();
+        assert!(plan.changes[0].contains("headlong keep it"), "{:?}", plan.changes);
+        write(&plan).unwrap();
+        assert_eq!(item_of(&d, "coagulation", CLDS).unwrap(), None, "coagulation draws no clouds");
+        assert_eq!(item_of(&d, "headlong", CLDS).unwrap().unwrap().source, "tags/mp.clds.yaml");
+
+        // Its own item, added, then removed whole; the file stays.
+        let added = plan_add(&d, "coagulation", CLDS, "fields:\n  coverage: 0.7\n".into(), vec![]).unwrap();
+        write(&added).unwrap();
+        let own = item_of(&d, "coagulation", CLDS).unwrap().unwrap();
+        assert_eq!(own.source, "tags/coagulation.clds.yaml");
+        let manifest_before = std::fs::read_to_string(d.join(MANIFEST_FILE)).unwrap();
+        write(&plan_remove("coagulation", &own, CLDS).unwrap()).unwrap();
+        let manifest = std::fs::read_to_string(d.join(MANIFEST_FILE)).unwrap();
+        assert!(!manifest.contains("coagulation"), "the item and its comment go: {manifest}");
+        assert!(manifest.contains("[\"headlong\"]") && manifest.contains("maps = \"multiplayer\""), "{manifest}");
+        assert!(d.join("tags/coagulation.clds.yaml").is_file(), "the source stays");
+
+        // Add takes the same source back, untouched.
+        let back = plan_add(&d, "coagulation", CLDS, "fields:\n  coverage: 0.1\n".into(), vec![]).unwrap();
+        assert_eq!(back.files.len(), 1, "the manifest alone");
+        write(&back).unwrap();
+        assert_eq!(item_of(&d, "coagulation", CLDS).unwrap().unwrap().source, "tags/coagulation.clds.yaml");
+        assert_eq!(std::fs::read_to_string(d.join("tags/coagulation.clds.yaml")).unwrap(), "fields:\n  coverage: 0.7\n");
+        assert_eq!(std::fs::read_to_string(d.join(MANIFEST_FILE)).unwrap(), manifest_before);
+
+        // A scope names no map to take out.
+        let all = item_of(&d, "coagulation", WRLD).unwrap().unwrap();
+        assert!(plan_remove("coagulation", &all, WRLD).unwrap_err().contains("every multiplayer map"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

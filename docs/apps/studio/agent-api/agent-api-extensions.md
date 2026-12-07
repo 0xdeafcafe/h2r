@@ -54,7 +54,26 @@ the window and the API stay one path.
   at most 5000) and `offset` page the rows; `truncated` says more follow.
   A span that falls outside its table is named in `problems` and its
   language is left out of that tag. A map with no readable locale tables
-  answers with no rows and `unavailable` giving the reason.
+  answers with no rows and `unavailable` giving the reason. The write
+  target's overrides are laid over the rows: `package` names the write
+  target, `texts` hold what the game will show, `overridden` lists the
+  languages of a row that are the package's, and `originals` the map's own
+  text of each.
+  `strings.set {id, language, text, package?}` overrides one string of the
+  open map in one language. It writes a line of `strings/<map>.yaml` in the
+  package (the write target, `scratch` when none is chosen) as a `strings`
+  item whose `maps` is that map (`workspace::strings`); the map's build lays
+  it over the locale table, so the game shows it from the map's next load
+  and the bar counts it among the changes that wait on a reload. `id` is
+  the hex `strings.list` gives or a number; `text` is up to 255 UTF-16
+  units (the game's UI buffer) and holds the game's icons as private-use
+  characters (U+E000 to U+F8FF). Every row of the key in that language
+  changes. A key the map lacks in that language is `REFUSED`, and a
+  strings file that does not read is `REFUSED` and left as it is. It
+  answers `{package, file, map, id, language, text, changed}`.
+  `strings.reset {id, language, package?}` takes the line out (the last
+  one takes the file and the item) and answers `{..., removed}`; a string
+  with no override is `removed: false`.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a
@@ -65,7 +84,7 @@ the window and the API stay one path.
   read, with `problem` saying why and at which offset) and `played_by`
   (`[{name, item, count}]` of the scripts that name it, `null` when the
   scripts do not read, with `played_by_unavailable` giving the reason).
-  An empty block answers `note: "This map has no recordings."`.
+  An empty block answers `note: "This scenario has no recordings."`.
   `recording.read {name}` (case-insensitive) answers the stream as
   Halo 2's player reads it: `initial.fields` (the unit control state the
   stream starts from, by field) and `initial.trailer` (the twelve bytes
@@ -109,10 +128,13 @@ the window and the API stay one path.
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
-  `encounters.list`, `select` and `edit`, over `app/encounters.rs`
+  `encounters.list`, `select`, `edit`, `check` and `live`, over
+  `app/encounters.rs` and `app/encounters_live.rs`
   ([encounters.md](../encounters.md), "Interfaces"). Every edit is
   `Action::Encounter` through the same commands as the panel, the
   viewport's clicks and its gizmo, and one undo step of the map.
+  `check` reads the cached findings of `App::encounter_findings`;
+  `live` reads the paired game on its own thread, never the window's.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`
@@ -128,6 +150,17 @@ the window and the API stay one path.
   edits are source edits compiled through `script.compile`'s path, or held
   as pending source where the scripts do not compile
   ([cinematics.md](../cinematics.md), "Set pieces").
+- **Films & Screenshots.** `api/films.rs` registers `Films` for
+  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+  `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
+  every data root that exists (or the one `root` names) and take `search`
+  and `sort`. `film.open {path}` starts the theater player as Studio's game
+  session (`pair::Request::Film`) and is `REFUSED` without the window or
+  `--serve`. `film.control {op}` takes `play`, `pause`, `seek {tick |
+  seconds}`, `speed {speed}` (0.25 to 8), `step {ticks?}`, `camera {mode,
+  player?, look?, movement?}`, `screenshot`, `state` and `close`, and
+  answers with the player: phase, tick, length, speed, camera and, while a
+  jump back restarts the film's game, `seeking {target, progress, line}`.
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model
@@ -343,11 +376,16 @@ the window and the API stay one path.
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
-  hovered), the click mode and the hovered or selected area's chip;
-  `area.select {target?}` selects and frames an area (none clears; in the
-  geometry mode it opens the area); `area.mode {mode?}` reads or sets
-  `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
-  makes. docs/tools/mesh-edit/modeling.md, "Picking an area".
+  hovered, `geometry`), the click mode and the hovered or selected area's
+  chip; `area.select {target?}` selects and frames an area (none clears;
+  in the geometry mode it opens the area); `area.mode {mode?,
+  collision_view?}` reads or sets `objects` or `geometry`, and the
+  collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
+  the hover a ray makes, with its `geometry` and `label`. Each state
+  answer has `geometry` and `hover_geometry` (`render`, `collision`,
+  `both`, or null) and `collision_view`.
+  docs/tools/mesh-edit/modeling.md, "Picking an area";
+  [bsp-editing.md](../bsp-editing.md#visual-or-collision).
 - **BSP geometry.** `api/bsp_mesh.rs`: the Geometry tool's edit mode on the
   level's own geometry. `bsp.mesh.pick {origin, dir, mode?, extend?}` is a
   click in the World (it opens the cluster it meets); `bsp.mesh.select`
@@ -357,10 +395,24 @@ the window and the API stay one path.
   `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
   the level collision rebuilt (REFUSED with the reason when it cannot
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
-  `map-patch` item. Each answers `bsp.mesh.state`: the area, mode,
-  counts, `collision` (`file`, `in_step`, `pending`, `stale`),
-  `lightmap_stale`, `needs_rebake` and `save_refusal`.
+  `map-patch` item. Each answers `bsp.mesh.state`: the area, its
+  `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
+  `lightmap_stale`, `needs_rebake`, `save_refusal`, `sealed` (`{sealed,
+  open, non_manifold}`) and `instance` (the picked snipped placement).
   docs/apps/studio/bsp-editing.md.
+- **BSP surgery.** `api/bsp_mesh.rs`: a piece of the level snipped, moved
+  or copied with the structure kept sealed.
+  `bsp.mesh.select_connected {angle?, concave?, material?}` grows the
+  selected faces to the piece; `bsp.mesh.select {lasso: {eye, points}}`
+  takes the faces seen inside a lasso; `bsp.mesh.snip {to?, translate?,
+  rotate?, copy?}` snips the selection to a new instance (default) or
+  within the structure; `bsp.mesh.transform {translate?, rotate?, copy?,
+  instance?}` moves or copies the selected piece within the structure,
+  or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
+  non-manifold edges, the edges the last refused step would have opened
+  (`refused`) and the snipped instances with their placements. A step
+  that would not leave the structure sealed is REFUSED with the reason
+  and changes nothing. docs/apps/studio/bsp-surgery.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)

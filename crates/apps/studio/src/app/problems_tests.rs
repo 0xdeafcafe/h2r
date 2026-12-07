@@ -36,7 +36,7 @@ fn ui_check(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
 }
 
 fn hud_cannot(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
-    Err("no map is open in the HUD tool".into())
+    Err("no scenario is open in the HUD tool".into())
 }
 
 const INVENTED: &[ContentCheck] = &[
@@ -164,14 +164,14 @@ fn the_open_script_lists_its_diagnostics_and_a_row_opens_its_line() {
     let rows: Vec<_> = app.problems.of(Some("check")).filter(|p| p.area == "scripts").collect();
     assert_eq!(rows.len(), expected.len());
     assert_eq!(narrowed.rows.iter().collect::<Vec<_>>(), rows);
-    assert!(rows.iter().all(|p| p.at.is_some() && p.tool == Some(ToolKind::Variants)));
+    assert!(rows.iter().all(|p| p.at.is_some() && p.tool == Some(ToolKind::Playlists)));
     // The header of the script reads the same rows.
     assert_eq!(app.doc_problem_count(Doc::Rules), expected.len());
     // Opening one shows the script editor with the cursor on the finding.
     let index = app.problems.rows.iter().position(|p| p.area == "scripts").unwrap();
     let (line, col) = app.problems.rows[index].at.unwrap();
     app.dispatch(Action::OpenProblem(index));
-    assert_eq!(app.tool, ToolKind::Variants);
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
     let row = expected.iter().find(|r| r.line == line && r.col == col).unwrap();
     assert_eq!(app.rules.want_cursor, Some(row.at));
 }

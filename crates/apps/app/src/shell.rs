@@ -1643,3 +1643,16 @@ mod redraw_gate_tests {
         assert!(gate.ask(true));
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod owned_policy_tests {
+    use winit::platform::macos::ActivationPolicy;
+
+    /// A game embedded in a tool's window never gets a Dock icon or a menu
+    /// bar; one with a window of its own is an Accessory.
+    #[test]
+    fn an_embedded_game_has_no_dock_icon_and_no_menu() {
+        assert!(matches!(super::owned_policy(true), ActivationPolicy::Prohibited));
+        assert!(matches!(super::owned_policy(false), ActivationPolicy::Accessory));
+    }
+}

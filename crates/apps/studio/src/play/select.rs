@@ -204,16 +204,35 @@ fn aim_pick(
 ) -> Option<Hit> {
     let ray = unit_ray(ray.origin, ray.dir)?;
     let poses = WorldPoses::new(sample);
-    let (distance, object) = sample
+    // Every bound the pointer is inside: where it enters and leaves, and
+    // how big it is.
+    let mut hits: Vec<(f32, f32, f32, &Object)> = sample
         .objects
         .iter()
         .filter_map(|o| {
             let (offset, radius) = local_sphere(o);
             let (center, radius) = poses.sphere(o.id, offset, radius)?;
             let t = ray.sphere(center, radius)?;
-            (t.is_finite() && include(o)).then_some((t, o))
+            if !(t.is_finite() && include(o)) {
+                return None;
+            }
+            let along = dot(sub(center, ray.origin), ray.dir);
+            let out = along + (t - along).abs();
+            Some((t, out, radius, o))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)))?;
+        .collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.3.id.cmp(&b.3.id)));
+    // The nearest bound wins, unless a tighter one lies inside its span
+    // along the ray: a rocket launcher on a hill is not swallowed by the
+    // hill's (or three overlapping hills') bounds.
+    let (distance, _, _, object) = *hits.first()?;
+    let (mut distance, mut object) = (distance, object);
+    let (mut reach, mut radius) = (hits[0].1, hits[0].2);
+    for &(t, out, r, o) in &hits[1..] {
+        if t < reach && r < radius {
+            (distance, object, reach, radius) = (t, o, out, r);
+        }
+    }
     if geometry::surface(wall, &ray).is_some_and(|p| dot(sub(p, ray.origin), ray.dir) <= distance) {
         return None;
     }
@@ -409,7 +428,7 @@ impl super::Play {
 
     pub(crate) fn set_aim_select(app: &mut App, enabled: bool) -> Result<(), &'static str> {
         if enabled && !matching(app) {
-            return Err("aim select needs a live sample for the open map");
+            return Err("aim select needs a live sample for the open scenario");
         }
         set_enabled(app, enabled);
         Ok(())
@@ -621,6 +640,22 @@ mod tests {
         assert!(pick(1.0, [None; 2]).is_none());
         // The aiming unit and its held object are not cursor targets.
         assert!(pick(8.0, [Some(1), Some(2)]).is_none());
+    }
+
+    #[test]
+    fn a_launcher_on_overlapping_hills_is_picked_where_the_pointer_is_on_it_and_the_hill_elsewhere() {
+        let session = Session::new();
+        // Three overlapping hills, 20 across, and a launcher resting on the
+        // middle one (id 9): its bound lies inside theirs along the ray.
+        let world = sample(vec![object(1, 10.0), object(2, 12.0), object(3, 14.0), object(9, 12.0)]);
+        let radius = |o: &Object| ([0.0; 3], if o.id == 9 { 0.5 } else { 10.0 });
+        let pick = |dy: f32| {
+            let ray = Ray { origin: [0.0, dy, 0.0], dir: [1.0, 0.0, 0.0] };
+            aim_pick(|o| placement(&session, o), &world, &ray, &[], |_| true, radius)
+        };
+        assert_eq!(pick(0.0).unwrap().object, 9, "on the launcher");
+        assert_eq!(pick(3.0).unwrap().object, 1, "bare hill: the nearest hill");
+        assert!(pick(30.0).is_none());
     }
 
     #[test]

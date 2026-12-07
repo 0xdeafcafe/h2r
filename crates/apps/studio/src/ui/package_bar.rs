@@ -1,25 +1,27 @@
 //! The package part of the global bar (docs/apps/studio/frame.md, "The global
-//! bar"): **Writes to ▾** names the package edits go to (`scratch` when none
-//! is chosen) and lists the others, with how many packages are on and the
-//! way to the Packages bench, where the stack is in load order with each
-//! package's switch, order, export and what overrides what, and
+//! bar"): **Package ▾**, labelled with the package edits go to (**Unsaved
+//! content package** when none is chosen: the local `scratch`), lists
+//! **Scratch**, the other local packages, **New package…** and **Enabled
+//! packages…**, the way to the Packages bench, where the stack is in load
+//! order with each package's switch, order, export and what overrides what, and
 //! **Import…** reads a `.h2pkg` and shows its preflight before anything is
 //! written. When the running game does not have a change until its map is
 //! reloaded, the bar says how many and offers **Reload map**.
 //!
 //! The reads and writes are `app::package_stack`'s; this file draws them.
-use crate::ui::controls;
+use crate::ui::controls::{self, MenuItem};
 use dear_imgui_rs::Ui;
 
 use super::play::PlayUi;
 use crate::app::{Action, App, EditChoice};
 use crate::play::pair::Request;
 use crate::play::{Apply, LinkView};
-use crate::theme;
+use crate::theme::{self, icon};
 
 const IMPORT: &str = "Import package##bar-import";
 
-/// What the stack asks of the app this frame.
+/// What the stack and the Package menu ask of the app this frame.
+#[derive(Clone)]
 enum Ask {
     Toggle(String, bool),
     Move(String, i32),
@@ -28,12 +30,23 @@ enum Ask {
     Scratch,
     NewPackage,
     Choose(String),
+    /// Open the Packages bench.
+    Stack,
+    /// The write target picked again: nothing to do.
+    Stay,
 }
 
-/// The Writes to menu's text, as drawn (before its ▾).
+/// What the Package menu says before its ▾: the package edits go to, or
+/// **Unsaved content package** while they go to the scratch one.
 fn writes_label(app: &App) -> String {
-    format!("Writes to {}", app.write_target_name())
+    match app.edit_target() {
+        None => UNSAVED.to_owned(),
+        Some(_) => app.write_target_name(),
+    }
 }
+
+/// The Package menu's words while no package is chosen.
+const UNSAVED: &str = "Unsaved content package";
 
 /// The width the bar's package controls take, with the spacing between them.
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
@@ -61,45 +74,49 @@ pub(super) fn draw(
 ) {
     let mut ask: Option<Ask> = None;
     ui.same_line();
-    let tip = "The package edits are written to, and the package stack";
-    // The popup is as wide as its longest row and the check column, so the
-    // Package stack row (its count changes) is never fitted too narrow and
-    // clipped.
-    {
-        let listed = &app.package_set().listed;
-        let on = listed.iter().filter(|l| l.on).count();
-        let mut rows = vec![format!("Package stack: {on} of {} on", listed.len()), "scratch (default)".to_owned()];
-        rows.extend(app.local_packages().into_iter().map(|(_, name)| name));
-        let widest = rows.iter().map(|r| ui.calc_text_size(r)[0]).fold(0.0, f32::max);
-        let min = widest + 2.0 * ui.clone_style().window_padding()[0] + 2.0 * ui.frame_height();
-        super::controls::next_popup_size([min, 0.0], [f32::MAX, f32::MAX]);
-    }
-    if let Some(_popup) = super::controls::menu(ui, &writes_label(app), "bar-writes", tip) {
-        ui.text_disabled("Edits go to");
+    let tip = "Where edits are written, and the packages that are on";
+    let picked = controls::rich_menu(ui, &writes_label(app), "bar-writes", tip, || {
         let target = app.edit_target();
-        if ui.menu_item_enabled_selected_no_shortcut("scratch (default)###writes-scratch", target.is_none(), true) {
-            ask = Some(Ask::Scratch);
-        }
+        let mut rows = vec![
+            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "Scratch", "Studio's own local package, made on the first edit")
+                .current(target.is_none())
+                .row(),
+        ];
         for (id, name) in app.local_packages() {
             if id == crate::app::patch_store::SCRATCH {
                 continue;
             }
             let on = target.as_deref() == Some(id.as_str());
-            if ui.menu_item_enabled_selected_no_shortcut(format!("{name}###writes-{id}"), on, true) && !on {
-                ask = Some(Ask::Choose(id));
-            }
+            // The package in effect again changes nothing.
+            let key = if on { Ask::Stay } else { Ask::Choose(id.clone()) };
+            rows.push(
+                MenuItem::new(key, format!("writes-{id}"), icon::PACKAGE, name, "Write every edit into this local package")
+                    .current(on)
+                    .row(),
+            );
         }
-        ui.separator();
-        if ui.menu_item("New package…") {
-            ask = Some(Ask::NewPackage);
-        }
-        ui.separator();
         let listed = &app.package_set().listed;
         let on = listed.iter().filter(|l| l.on).count();
-        if ui.menu_item(format!("Package stack: {on} of {} on", listed.len())) {
+        rows.extend([
+            MenuItem::new(Ask::NewPackage, "writes-new", icon::PLUS, "New package\u{2026}", "Make a local package and send edits there").row(),
+            MenuItem::new(
+                Ask::Stack,
+                "writes-stack",
+                icon::LAYERS,
+                "Enabled packages\u{2026}",
+                format!("{on} of {} on: switch them and set their load order", listed.len()),
+            )
+            .row(),
+        ]);
+        rows
+    });
+    match picked {
+        Some(Ask::Stack) => {
             let target = app.write_target_name();
             super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
         }
+        Some(Ask::Stay) | None => {}
+        Some(pick) => ask = Some(pick),
     }
     let waiting = app.waiting_count();
     if waiting > 0 {
@@ -221,6 +238,8 @@ fn run(app: &mut App, ask: Ask, dialogs: bool, actions: &mut Vec<Action>) {
             actions.push(Action::ChooseEditTarget(EditChoice::Existing(id)));
             Ok(())
         }
+        // The menu handles these itself.
+        Ask::Stack | Ask::Stay => Ok(()),
     };
     if let Err(e) = done {
         app.error(e);
@@ -248,7 +267,7 @@ fn import_dialog(ui: &Ui, app: &mut App) {
         .map_or("no patches", |p| p.summary.as_str());
     ui.text_wrapped(summary);
     if !open.tree && !a.patches.is_empty() {
-        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open map only.");
+        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open scenario only.");
     }
     if let Some(p) = &open.preflight {
         for (map, id, why) in p.skipped.iter().take(8) {

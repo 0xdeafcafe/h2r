@@ -425,9 +425,10 @@ and `game.edit` ([agent-api.md](../agent-api/agent-api.md)).
 ### Edit a map's textures
 
 The **Textures** workspace paints a map's bitmaps and changes their
-shape. The outliner lists the map's bitmaps (an edited one marked `*`);
-click one and the centre is its canvas, the inspector the image's
-format and budget.
+shape. The outliner lists the map's bitmaps (an edited one has an
+accent dot); click one and the centre is its canvas under a strip of
+icons (tools, colours, channels, view, tiling, zoom, undo), the inspector
+one tab at a time: Tool, Adjust, Image, Sequences, File.
 
 - **Painting.** Brush, eraser, clone, fill, eyedropper, selection and
   the colour adjustments (invert, levels, hue, saturation and value,
@@ -439,21 +440,23 @@ format and budget.
   Alt+click moves it) and a drag copies from it. Fill, adjust, copy and
   turn take the whole image or the rectangle dragged with **Select**.
   With a game paired and **Edit**
-  on, a stroke shows in the game as you paint (above). **PNG** imports
-  a picture into the image and exports one; **Generate...** makes a
+  on, a stroke shows in the game as you paint (above). The **File** tab
+  imports a picture into the image and exports one; **Generate** makes a
   picture from a prompt ([Generating an image](editor-guide-content.md#generating-an-image)).
-- **Resize.** Type a width, height and format and press **Resize**: the
-  image saves at that size and format, every layer resampled and every
-  mip written again. **Auto** fills the format in for the picture: the one
-  it has when that holds its alpha, else DXT1 or DXT5. One undo step. The line under it says what the
-  image saves as against what is stored.
+- **Resize.** In the **Image** tab drag the corner of the size picture
+  (powers of two; double-click it to type a size), pick a format and
+  press the tick: the image saves at that size and format, every layer
+  resampled and every mip written again. **Auto** picks the format for
+  the picture: the one it has when that holds its alpha, else DXT1 or
+  DXT5. One undo step. Two bars beside it compare what the image saves
+  as with what is stored.
 - **Add image** appends an image after the bitmap's last, the size and
   format of the one shown, transparent until you paint, import or
-  generate into it; **New image, generated...** does the same and opens
-  the Generate window on the new image. **Sequences** lists the
-  bitmap's sequences (which images each names, and its sprites) with
-  **Add a sequence** for the selected image. Adding is one undo step
-  each.
+  generate into it; the generate icon beside it does the same and opens
+  the Generate window on the new image. The **Sequences** tab lists the
+  bitmap's sequences (which images each names, and its sprites as tiles:
+  pick one and drag its box on the canvas) with **Add a sequence** for
+  the selected image. Adding is one undo step each.
 - **Saving.** Edits stay in the editor until the map is saved (**File >
   Save**), which writes them into the edit target's package
   (**Export map...** writes a whole `.map`). A bitmap

@@ -228,6 +228,11 @@ pub struct BspInput<'a> {
 pub struct Baked {
     pub bundle: Bundle,
     pub state_hash: Sha256,
+    /// A bake of some pages only ([`bake_bsp_pages`]): the page indexes it
+    /// baked; the bundle holds those and no others, and the caller carries
+    /// the rest from the bundle before it (`Bundle::carry_pages_from`).
+    /// `None`: every page.
+    pub only: Option<Vec<u32>>,
     pub pages: usize,
     /// Covered texels at mip 0, and the samples the paths took.
     pub texels: u64,
@@ -697,6 +702,41 @@ pub fn bake_bsp_within(
     queue: &wgpu::Queue,
     cache: Option<(&Transport, &Solved)>,
 ) -> Result<Baked> {
+    bake_bsp_with(input, tier, memory, bounds, None, device, queue, cache)
+}
+
+/// [`bake_bsp`] for the pages in `only` and no others: the sun's
+/// visibility, the paths, the shade and the finish run for those pages
+/// alone, so a change that reaches a few pages (a moved light, a geometry
+/// edit in one area) costs their share of the bake
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Baking some pages").
+/// The bake reads every page's receivers as a whole bake does (from the
+/// receivers' cache, else drawn); while it is writing that cache (the
+/// first bake of a BSP) it bakes every page and `Baked::only` is `None`.
+/// Page indexes `input.pages` has not are ignored.
+pub fn bake_bsp_pages(
+    input: &BspInput,
+    tier: Tier,
+    memory: Memory,
+    only: &std::collections::BTreeSet<u32>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: Option<(&Transport, &Solved)>,
+) -> Result<Baked> {
+    bake_bsp_with(input, tier, memory, None, Some(only), device, queue, cache)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bake_bsp_with(
+    input: &BspInput,
+    tier: Tier,
+    memory: Memory,
+    bounds: Option<Bounds>,
+    only: Option<&std::collections::BTreeSet<u32>>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: Option<(&Transport, &Solved)>,
+) -> Result<Baked> {
     let solved_tail = cache.map(|(transport, solved)| SolvedTail::new(transport, solved));
     let (tail, tail_name): (&dyn Tail, &'static str) = match &solved_tail {
         Some(t) => (t as &dyn Tail, "solved"),
@@ -715,6 +755,7 @@ pub fn bake_bsp_within(
         tail,
         gpu: Some(cache),
         tail_name,
+        only,
     };
     bake(input, &how, device, queue)
 }
@@ -759,6 +800,7 @@ pub fn bake_with_tail(
         tail,
         gpu: None,
         tail_name,
+        only: None,
     };
     bake(input, &how, device, queue)
 }
@@ -773,6 +815,8 @@ struct How<'a> {
     tail: &'a dyn Tail,
     gpu: Option<Option<(&'a Transport, &'a Solved)>>,
     tail_name: &'static str,
+    /// Bake only these pages ([`bake_bsp_pages`]).
+    only: Option<&'a std::collections::BTreeSet<u32>>,
 }
 
 /// The bake.
@@ -945,6 +989,11 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     let opened = at.elapsed();
     phases.receivers += opened;
     phases.receivers_cache += opened;
+    // A cache being written wants every page's receivers and its first
+    // bake is whole.
+    let only = how.only.filter(|_| writer.is_none());
+    let baking = |index: u32| only.is_none_or(|o| o.contains(&index));
+    let to_bake = input.pages.iter().filter(|p| baking(p.index)).count();
     let cores = crate::transport::threads();
     let mut done = Done::default();
     std::thread::scope(|s| {
@@ -953,7 +1002,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         // Pages flushed so far: a group's span of the progress a paced
         // bake prints (`pace`) is its share of the pages.
         let mut flushed = 0usize;
-        let all_pages = input.pages.len().max(1) as f32;
+        let all_pages = to_bake.max(1) as f32;
         // `last`: no group follows, so its last steps run here on every
         // core rather than beside the next group's.
         let mut flush = |group: &mut Vec<Pending>, phases: &mut Phases, done: &mut Done, last: bool| {
@@ -1046,6 +1095,9 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                     (page, edges, false)
                 }
             };
+            if !baking(spec.index) {
+                continue;
+            }
             edge_texels += edges as u64;
             let covered = page.covered();
             texels += covered as u64;
@@ -1130,6 +1182,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         pages: pages.len(),
         bundle: Bundle::halo2(manifest, pages),
         state_hash,
+        only: only.map(|o| input.pages.iter().map(|p| p.index).filter(|i| o.contains(i)).collect()),
         texels,
         samples,
         seconds: started.elapsed().as_secs_f64(),

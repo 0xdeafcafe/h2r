@@ -155,6 +155,24 @@ terminator or UI truncation. A guest UI adapter must cap at 255 units and append
 NUL; font/glyph interpretation belongs to the renderer. Supplementary-character
 behaviour is code-derived and synthetic-tested, not exercised by this disc.
 
+## Writing a table
+
+`engine_bytes` is the inverse of `engine_wide`: one byte for a unit below
+0x80, two below 0x800, three above, a surrogate unit as its own three bytes
+(the engine keeps only the low 16 bits, so the pair is two units either way),
+a zero unit dropped. `engine_wide(engine_bytes(units)) == units`.
+
+`LocaleTable::replace_text(id, units)` gives every row keyed `id` the new text
+(a key repeated across `unic` spans changes in each) and `Localization::replace_text`
+does so in one language. `LocaleTable::encode` answers the table as the cache
+stores it, `(index, blob)`: every row keeps its place and key, so no `unic` span
+moves, and the blob holds each distinct text once, in the order the rows first
+name it. Rows that shared bytes still do, and bytes no row names are dropped.
+A map build lays the encoded tables over a map's own as `workspace::strings`
+does (the `strings` item, docs/apps/studio/studio-redesign.md, "Contents"): two raw
+resources for each language that changed, and the language's `matg`
+descriptor (`+0x08` count, `+0x0c` data size, `+0x10` and `+0x14` the raws).
+
 ## API and CLI
 
 ```rust,ignore

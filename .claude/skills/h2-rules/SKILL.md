@@ -325,16 +325,15 @@ account publishes at most 200. Full reference:
 
 ## Edit it in Studio, reload it into a game
 
-Studio's **Game type script** window (a tab beside the Variants tool's
-settings) edits one `.rules` file with colouring, problems, completion,
+Studio's **Game type script** window (a tab in the bar) edits one `.rules` file with colouring, problems, completion,
 hover and the check report. **Open in ▾ VS Code** and **Zed** save it
 and open the file there at the cursor; Studio's own edits go to the file a
 second after typing stops. The extension's **H2: Reload Script in Game** and
 **H2: Run Scenario Test...** call Studio over its socket (`rules.reload
-{path}`, `rules.run`). **Open in ▾ Default editor** opens the file
+{path}`, `rules.run`). **Open in editor** opens the file
 in VS Code or Zed when one has the rules extension (else `$VISUAL`,
 `$EDITOR`, `code`, `zed`, `open -t`); each save there comes back into
-Studio, and into the paired game while Reload on save is on. Agents drive the same state over the editor
+Studio, and into the paired game while Reload on save is ticked. Agents drive the same state over the editor
 socket (`h2 studio`, [docs/apps/studio/agent-api/agent-api.md](../../../docs/apps/studio/agent-api/agent-api.md)):
 
 ```sh

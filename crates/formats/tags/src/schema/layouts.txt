@@ -225,7 +225,7 @@ group char 0xec align 4
   0xe4 block 0xb4 align 4
     0x0 tagref
     0x8 tagref
-group clds 0x11c align 4
+group clds 0x124 align 4
   0x114 block 0x8 align 4
     0x0 tagref
 group clwd 0x6c align 4

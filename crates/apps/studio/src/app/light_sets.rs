@@ -189,12 +189,12 @@ pub fn plan_term(term: Term, params: &[Value]) -> Result<Vec<(String, Option<f64
     for (name, value) in term.sets() {
         match listed(params, name) {
             Some(_) => out.push((name.to_owned(), value)),
-            None if value.is_some() => return Err(format!("the game lists no {name}: it cannot show {}", term.name())),
+            None if value.is_some() => return Err(format!("there is no {name} dial: it cannot show {}", term.name())),
             None => {}
         }
     }
     if out.is_empty() {
-        return Err(format!("the game lists neither {LIGHTMAP_VIEW} nor {GI_VIEW}"));
+        return Err(format!("there is neither a {LIGHTMAP_VIEW} nor a {GI_VIEW} dial"));
     }
     Ok(out)
 }
@@ -385,10 +385,10 @@ pub fn bare(map: &str) -> String {
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
 
-/// The map sets are kept for: the paired game's, else the level Here.
+/// The map sets are kept for: the open level, else the paired game's.
 pub fn map_of(app: &App) -> Option<String> {
-    let game = app.pairing.published.as_ref().and_then(|p| p["map"].as_str()).map(str::to_owned);
-    game.or_else(|| crate::app::places::here_map(app)).map(|m| bare(&m)).filter(|m| !m.is_empty())
+    let game = || app.pairing.published.as_ref().and_then(|p| p["map"].as_str()).map(str::to_owned);
+    crate::app::places::here_map(app).or_else(game).map(|m| bare(&m)).filter(|m| !m.is_empty())
 }
 
 /// What an A or B slot flips to.
@@ -461,7 +461,7 @@ impl LightTools {
 
 /// The map's sets, read through the store once and kept until a write.
 pub fn sets(app: &mut App) -> Result<(String, Vec<DialSet>), String> {
-    let map = map_of(app).ok_or("no level open and no game paired: sets are kept per map")?;
+    let map = map_of(app).ok_or("no level open: sets are kept per map")?;
     if let Some((m, s)) = &app.pairing.light_tools.cache
         && *m == map
     {
@@ -485,7 +485,7 @@ pub fn save(app: &mut App, name: &str) -> Result<DialSet, String> {
         return Err("a set needs a name".into());
     }
     if app.pairing.engine.params.is_none() {
-        return Err("the game has not listed its dials yet: nothing to save".into());
+        return Err("the dials are not read yet: nothing to save".into());
     }
     let (map, mut all) = sets(app)?;
     let set = capture(name, &app.pairing.engine);
@@ -524,7 +524,7 @@ pub fn apply(app: &mut App, snap: &Snapshot) -> Result<Apply, String> {
             let (map, all) = sets(app)?;
             let set = all.iter().find(|s| s.name == *name).ok_or_else(|| format!("{map} has no set {name:?}"))?;
             let params =
-                app.pairing.engine.params.as_deref().ok_or("the game has not listed its dials yet: nothing to set")?;
+                app.pairing.engine.params.as_deref().ok_or("the dials are not read yet: nothing to set")?;
             plan_apply(set, params)
         }
     };
@@ -549,7 +549,7 @@ pub fn flip(app: &mut App) -> Result<Apply, String> {
 /// A term view on the game: its view dials set, and Dynamic chosen (the
 /// terms are Dynamic's).
 pub fn view(app: &mut App, term: Term) -> Result<Vec<(String, Option<f64>)>, String> {
-    let params = app.pairing.engine.params.as_deref().ok_or("the game has not listed its dials yet")?;
+    let params = app.pairing.engine.params.as_deref().ok_or("the dials are not read yet")?;
     let sets = plan_term(term, params)?;
     let e = &mut app.pairing.engine;
     for (name, value) in &sets {
@@ -664,14 +664,8 @@ mod tests {
         e.lighting = Some(Lighting::Retail);
         e.asks.clear();
         apply_to(&mut e, &a);
-        assert_eq!(
-            e.asks,
-            [
-                Ask::Param { name: "gi.sky".into(), value: json!(1.6) },
-                Ask::Param { name: "gi.floor".into(), value: Value::Null },
-                Ask::Lighting(Lighting::Dynamic),
-            ]
-        );
+        assert_eq!(hot_render::global().param("gi.sky"), Some(1.6));
+        assert_eq!(e.asks, [Ask::Lighting(Lighting::Dynamic)]);
     }
 
     #[test]

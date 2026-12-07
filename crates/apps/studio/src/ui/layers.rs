@@ -46,70 +46,181 @@ fn layer_glyph(id: LayerId) -> theme::type_glyph::Glyph {
     (shape, [r, g, b, 1.0])
 }
 
-fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+/// A setting row of View, above the layers.
+#[derive(Clone, Copy)]
+enum Setting {
+    ConstructionGrid,
+    BlockoutEdges,
+    ScaleGuides,
+    Plan,
+    Grid,
+    Xray,
+    AllLabels,
+}
+
+/// The View list (docs/apps/studio/design-standards.md, "Menus"): Shading as one
+/// segmented row, the presets, the block-out and label settings as switch
+/// rows, then every layer as a switch row in its type's glyph and ink,
+/// grouped, with its count. A soloable layer's row has Solo on its
+/// right-click; a dragged placement drops on its layer's row.
+pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    use super::controls::{self, MenuItem, MenuRow};
+    use theme::icon;
     let mut layers = app.layers.clone();
     let mut changed = false;
-    ui.align_text_to_frame_padding();
-    ui.text("Shading");
-    ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##viewport-shading", app.lighting.name(), 108.0) {
-        for choice in scenario_edit::native_view::Lighting::ALL {
-            if ui.selectable_config(choice.name()).selected(choice == app.lighting).build() {
-                actions.push(Action::SetLighting(choice));
+
+    let mut settings: Vec<MenuRow<Setting>> = Vec::new();
+    let grid = app.blockout.doc().filter(|_| app.blockout.on).map(|d| d.grid);
+    if app.blockout.on {
+        settings.push(MenuRow::group("Block-out"));
+        settings.push(
+            MenuItem::new(Setting::ConstructionGrid, "construction-grid", icon::MAP, "Construction grid", "The plane new brushes are drawn on")
+                .switch(layers.construction_grid)
+                .row(),
+        );
+        settings.push(
+            MenuItem::new(Setting::BlockoutEdges, "blockout-edges", icon::BOX, "Blockout edges", "Mark the borders and creases of the brushes")
+                .switch(layers.blockout_edges)
+                .row(),
+        );
+        settings.push(
+            MenuItem::new(Setting::ScaleGuides, "blockout-scale-guides", icon::USERS, "Scale guides", "A player's and a vehicle's size beside the brushes")
+                .switch(app.blockout.show_gauges)
+                .row(),
+        );
+        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
+            settings.push(
+                MenuItem::new(Setting::Plan, "blockout-plan", icon::MAP_PLUS, "Plan", "The plan's regions, paths and points over the level")
+                    .switch(app.plan.show)
+                    .row(),
+            );
+        }
+        if let Some(grid) = grid {
+            settings.push(
+                MenuItem::new(Setting::Grid, "blockout-grid", icon::MAP, "Grid step", "Block-out tools round positions and sizes to it")
+                    .value(format!("{grid} u"))
+                    .row(),
+            );
+        }
+    }
+    settings.push(MenuRow::group("Labels"));
+    settings.push(
+        MenuItem::new(Setting::Xray, "xray", icon::EYE, "X-ray", "Draw hidden overlays at quarter strength").switch(layers.xray).row(),
+    );
+    settings.push(
+        MenuItem::new(Setting::AllLabels, "all-labels", icon::SCROLL, "All labels", "Caption every marker and volume, not only the hovered and selected")
+            .switch(layers.all_labels)
+            .row(),
+    );
+
+    let solo = layers.solo();
+    let rows: Vec<(LayerId, MenuItem<LayerId>)> = LayerId::all()
+        .into_iter()
+        .map(|id| {
+            let (glyph, colour) = layer_glyph(id);
+            let count = app.layer_count(id);
+            let explain = match (id.solo_kind().is_some(), solo == Some(id)) {
+                (_, true) => format!("{count} in the level, solo: right-click to show the rest"),
+                (true, false) => format!("{count} in the level; right-click to solo"),
+                (false, _) => format!("{count} in the level"),
+            };
+            let item = MenuItem::new(id, id.id(), glyph, id.label(), explain).colour(colour).switch(layers.visible(id));
+            (id, item)
+        })
+        .collect();
+    let all: Vec<MenuRow<LayerId>> = rows.iter().map(|(_, item)| item.clone().row()).collect();
+    let shading: Vec<&str> = scenario_edit::native_view::Lighting::ALL.iter().map(|l| l.name()).collect();
+    let shading_labels: Vec<String> = shading.iter().map(|s| (*s).to_owned()).collect();
+    let width = controls::rich_width(ui, &settings)
+        .max(controls::rich_width(ui, &all))
+        .max(controls::segmented_width(ui, &shading_labels));
+
+    theme::menu_group(ui, "Shading", width);
+    let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
+        actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
+    }
+
+    theme::menu_group(ui, "Presets", width);
+    let left = ui.cursor_screen_pos()[0];
+    for (i, preset) in Preset::ALL.into_iter().enumerate() {
+        if i > 0 {
+            let room = left + width - ui.item_rect_max()[0];
+            if room >= controls::button_width(ui, preset.label()) {
+                ui.same_line();
             }
         }
-    }
-    ui.separator();
-    if app.blockout.on {
-        changed |= theme::checkbox(ui, "Construction grid###construction-grid", &mut layers.construction_grid);
-        changed |= theme::checkbox(ui, "Blockout edges###blockout-edges", &mut layers.blockout_edges);
-        theme::checkbox(ui, "Scale guides###blockout-scale-guides", &mut app.blockout.show_gauges);
-        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
-            theme::checkbox(ui, "Plan###blockout-plan", &mut app.plan.show);
-        }
-        ui.separator();
-    }
-    for (i, preset) in Preset::ALL.into_iter().enumerate() {
-        if i % 2 == 1 {
-            ui.same_line();
-        }
-        if ui.button(preset.label()) {
+        if controls::action(ui, preset.label(), &format!("preset-{}", preset.id())) {
             layers.apply(preset);
             changed = true;
         }
     }
-    // The block-out grid is a view setting of the World: where it is read and set.
-    if let Some(grid) = app.blockout.doc().filter(|_| app.blockout.on).map(|d| d.grid)
-        && let Some(_list) = super::controls::menu(
-            ui,
-            &format!("Grid {grid} u"),
-            "blockout-grid",
-            "Block-out tools round positions and sizes to the grid",
-        )
-    {
-        for g in forge_shapes::units::GRIDS {
-            if ui.selectable_config(format!("{g} u")).selected(g == grid).build() {
+
+    let spacing = ui.clone_style().item_spacing()[0];
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+    let mut grid_list = false;
+    for row in &settings {
+        match row {
+            MenuRow::Group(label) => theme::menu_group(ui, label, width),
+            MenuRow::Rule => theme::menu_rule(ui, width),
+            MenuRow::Item(item) => {
+                if !controls::rich_row(ui, item, width) {
+                    continue;
+                }
+                match item.key {
+                    Setting::ConstructionGrid => {
+                        layers.construction_grid = !layers.construction_grid;
+                        changed = true;
+                    }
+                    Setting::BlockoutEdges => {
+                        layers.blockout_edges = !layers.blockout_edges;
+                        changed = true;
+                    }
+                    Setting::ScaleGuides => app.blockout.show_gauges = !app.blockout.show_gauges,
+                    Setting::Plan => app.plan.show = !app.plan.show,
+                    Setting::Grid => grid_list = true,
+                    Setting::Xray => {
+                        layers.xray = !layers.xray;
+                        changed = true;
+                    }
+                    Setting::AllLabels => {
+                        layers.all_labels = !layers.all_labels;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    // The grid steps, a list over View.
+    if grid_list {
+        ui.open_popup("##view-grid");
+    }
+    if let Some(grid) = grid {
+        let popup = {
+            let _style = theme::popup_style(ui);
+            ui.begin_popup("##view-grid")
+        };
+        if let Some(_popup) = popup {
+            let steps: Vec<MenuRow<u16>> = forge_shapes::units::GRIDS
+                .iter()
+                .map(|&g| MenuItem::new(g, format!("grid-{g}"), icon::MAP, format!("{g} u"), "").current(g == grid).row())
+                .collect();
+            if let Some(g) = controls::rich_rows(ui, &steps, false) {
                 actions.push(Action::BlockoutGrid(g));
             }
         }
     }
-    changed |= theme::checkbox(ui, "X-ray", &mut layers.xray);
-    ui.set_item_tooltip("Draw occluded overlays at quarter strength");
-    changed |= theme::checkbox(ui, "All labels", &mut layers.all_labels);
-    ui.set_item_tooltip("Caption every marker and volume, not only the hovered, selected and game type's");
+
     let mut previous_group = None;
-    for id in LayerId::all() {
+    for (id, item) in &rows {
+        let id = *id;
         if previous_group != Some(id.group()) {
-            ui.separator();
-            ui.text_disabled(id.group());
+            theme::menu_group(ui, id.group(), width);
             previous_group = Some(id.group());
         }
-        theme::type_glyph::lead(ui, layer_glyph(id));
-        let mut on = layers.visible(id);
-        let label = format!("{} ({})###{}", id.label(), app.layer_count(id), id.id());
-        if theme::checkbox(ui, &label, &mut on) {
+        if controls::rich_row(ui, item, width) {
             layers.set_solo(None);
-            layers.set(id, on);
+            layers.set(id, !layers.visible(id));
             changed = true;
         }
         actions.extend(super::interact::drop_target(
@@ -121,12 +232,23 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             |p, t| app.drop_check(p, t),
         ));
         if id.solo_kind().is_some() {
-            ui.same_line();
-            let active = layers.solo() == Some(id);
-            let name = if active { "Exit Solo" } else { "Solo" };
-            if ui.button(format!("{name}###solo-{}", id.id())) {
-                layers.set_solo((!active).then_some(id));
-                changed = true;
+            let menu = {
+                let _style = theme::popup_style(ui);
+                ui.begin_popup_context_item()
+            };
+            if let Some(_menu) = menu {
+                let active = layers.solo() == Some(id);
+                let (title, explain) = if active {
+                    ("Exit Solo", "Show the layers that were on before")
+                } else {
+                    ("Solo", "Show only this kind; the rest hide until you exit")
+                };
+                let solo: Vec<MenuRow<bool>> =
+                    vec![MenuItem::new(active, format!("solo-{}", id.id()), icon::FOCUS, title, explain).row()];
+                if let Some(active) = controls::rich_rows(ui, &solo, false) {
+                    layers.set_solo((!active).then_some(id));
+                    changed = true;
+                }
             }
         }
     }

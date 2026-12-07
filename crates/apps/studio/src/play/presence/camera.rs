@@ -480,7 +480,7 @@ impl PlayerMove {
             .pairing
             .player()
             .filter(|(p, _)| p.local_user.is_some())
-            .ok_or("moving the player needs a local unit on the open map")?;
+            .ok_or("moving the player needs a local unit on the open scenario")?;
         if !pos.iter().all(|v| v.is_finite()) {
             return Err("player position must be finite".into());
         }

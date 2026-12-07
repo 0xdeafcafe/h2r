@@ -402,10 +402,11 @@ fn vr_pose_set(params: VrPoseSetParams) -> Result<VrPoseSetReply, String> {
 /// `vr.capture`: arms the eye read and defers the reply to its answer.
 fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Result<serde_json::Value, RpcError> {
     use crate::vr_capture::View;
-    let view = View::parse(&params.view).ok_or_else(|| invalid("`view` is eyes, left or right"))?;
+    let wide = params.wide().map_err(invalid)?;
+    let view = View::parse(&params.view).or(wide.map(|_| View::Eyes)).ok_or_else(|| invalid("`view` is eyes, left, right or wide"))?;
     #[cfg(not(feature = "gpu"))]
     {
-        let _ = (view, ctx);
+        let _ = (view, wide, ctx);
         Err(RpcError::new(code::UNAVAILABLE, "this build has no renderer"))
     }
     #[cfg(feature = "gpu")]
@@ -421,6 +422,9 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
                 .join("frames")
                 .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
+        if let Some(shot) = wide {
+            return vr_wide_arm(shot, path, ctx);
+        }
         let slot = crate::vr_capture::arm_shrunk(view, path, params.max_px.unwrap_or(0)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         let started = std::time::Instant::now();
         // The answer comes from the slot (a frame's, or the ask's own
@@ -434,6 +438,29 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
         });
         Ok(serde_json::Value::Null)
     }
+}
+
+/// `vr.capture {view: "wide"}`: asks the renderer for the cube faces from the
+/// head's centre eye and defers the reply to the PNG (`crate::vr_wide`).
+#[cfg(feature = "gpu")]
+fn vr_wide_arm(shot: agent_proto_vr::WideShot, path: std::path::PathBuf, ctx: &mut agent::GameCtx<'_>) -> Result<serde_json::Value, RpcError> {
+    let pose = native_render::immersive::latch()
+        .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no headset pose is held; post one with vr.pose.set"))?;
+    let at = crate::vr_wide::Pose {
+        centre: agent_proto_vr::wide::centre_eye([pose.eyes[0].1, pose.eyes[1].1]),
+        head_q: pose.head.0,
+        epoch: pose.epoch,
+        id: pose.id,
+    };
+    let slot = crate::vr_wide::arm(shot, path, at).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    let started = std::time::Instant::now();
+    ctx.defer_host_wall(crate::vr_wide::WAIT + std::time::Duration::from_secs(5), move || {
+        crate::vr_wide::poll(&slot, started.elapsed()).map(|done| match done {
+            Ok(reply) => serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())),
+            Err(why) => Err(RpcError::new(code::UNAVAILABLE, why)),
+        })
+    });
+    Ok(serde_json::Value::Null)
 }
 
 /// `vr.scale` and `vr.scale.set`: the world scale in force, after the
@@ -452,6 +479,8 @@ fn vr_scale(set: Option<f32>) -> Result<VrScaleReply, String> {
 /// The headset service as `vr.stream.status` reports it.
 fn vr_stream_status() -> VrStreamStatus {
     let service = crate::head_pose_server::service();
+    let (stream, timing) = (crate::head_eyes::sizes(), crate::head_eyes::timing());
+    let perf = crate::stream_perf::current(&timing, &stream);
     VrStreamStatus {
         on: service.is_some(),
         opened_by: service.as_ref().map(|s| s.opened_by.to_owned()),
@@ -464,8 +493,9 @@ fn vr_stream_status() -> VrStreamStatus {
         pose_held: crate::head_pose_server::immersive_pose().is_some(),
         since_ms: service.map(|s| s.since.as_millis() as u64),
         pid: std::process::id(),
-        stream: crate::head_eyes::sizes(),
-        timing: crate::head_eyes::timing(),
+        stream,
+        timing,
+        perf,
     }
 }
 
@@ -529,6 +559,9 @@ fn vr_stream_stop() -> VrStreamStatus {
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
     crate::vr_record::install(agent);
+    // `vr.capture {view: "wide"}` draws its cube faces through the renderer.
+    #[cfg(feature = "gpu")]
+    crate::vr_wide::install_native();
     agent.add_game_method(agent_proto_render::method::RENDER_HEAD, agent::Access::Act, |params, _| {
         let request = serde_json::from_value::<HeadParams>(params)
             .map_err(|err| invalid(err.to_string()))?
@@ -741,6 +774,28 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
 
 #[cfg(test)]
 mod tests {
+    /// Registering the VR methods leaves the renderer's cube drawer in place,
+    /// so `vr.capture {view: "wide"}` is no longer refused for want of one;
+    /// the method's params read as a wide shot.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn registering_the_vr_methods_installs_the_cube_drawer_the_wide_shot_asks() {
+        let _turn = crate::vr_wide::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        crate::vr_wide::install(None);
+        assert!(!crate::vr_wide::available());
+        super::install_methods(&agent::Agent::new());
+        assert!(crate::vr_wide::available());
+        let params: agent_proto_vr::VrCaptureParams = serde_json::from_value(serde_json::json!({"view": "wide", "fov_deg": 120.0})).unwrap();
+        let shot = params.wide().unwrap().expect("a wide shot");
+        // What the method then arms: the front and the sides, in the headset's space.
+        let pose = crate::vr_wide::Pose { centre: [0.0, 1.6, 0.0], head_q: [0.0, 0.0, 0.0, 1.0], epoch: 1, id: 1 };
+        native_render::wide_face::cancel("test start");
+        let _slot = crate::vr_wide::arm(shot, std::env::temp_dir().join("h2-wide-glue.png"), pose).expect("the drawer takes it");
+        assert!(native_render::wide_face::active(), "the renderer's job runs");
+        native_render::wide_face::cancel("test over");
+        crate::vr_wide::install(None);
+    }
+
     #[test]
     fn a_switch_without_adb_opens_the_service_on_the_lan() {
         assert!(super::switch_stream_params(false).lan);

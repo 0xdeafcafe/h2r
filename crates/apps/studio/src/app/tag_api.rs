@@ -432,7 +432,7 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
             .iter()
             .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
             .map(|t| (t.group, t.id.0))
-            .ok_or_else(|| format!("no tag {text:?} in this map"))
+            .ok_or_else(|| format!("no tag {text:?} in this scenario"))
     };
     let bytes: Vec<u8> = match &f.kind {
         Kind::Int {

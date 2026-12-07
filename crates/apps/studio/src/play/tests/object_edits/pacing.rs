@@ -77,19 +77,24 @@ fn gizmo_coalesces_object_frames_flushes_release_and_follows_document_undo() {
     fresh_capture(&app, next);
     app.session.gesture_set([8., 9., 10.], [0.; 3]).unwrap();
     play.request(Request::Apply(Apply::Send));
-    frames_at(&mut play, &mut app, next, "second interval's move", |_, _| {
-        game.calls(OBJECT_SET).len() == 2
-    });
+    // The object follows the field batch a step behind: the held move goes
+    // first, then (a frame later) the latest one.
+    frames_at(&mut play, &mut app, next, "the held move", |_, _| game.calls(OBJECT_SET).len() == 2);
     barrier_at(&mut play, &mut app, next);
-    assert_eq!(game.calls(OBJECT_SET)[1]["pos"], json!([8.,9.,10.]));
+    assert_eq!(game.calls(OBJECT_SET)[1]["pos"], json!([5.,6.,7.]));
+    let next = next + MOVE_EVERY * 2;
+    fresh_capture(&app, next);
+    frames_at(&mut play, &mut app, next, "second interval's move", |_, _| game.calls(OBJECT_SET).len() == 3);
+    barrier_at(&mut play, &mut app, next);
+    assert_eq!(game.calls(OBJECT_SET)[2]["pos"], json!([8.,9.,10.]));
 
     app.session.gesture_set([11., 12., 13.], [0.5, 0., 0.]).unwrap();
     app.session.end_gesture();
     frames_at(&mut play, &mut app, next, "release inside the interval", |_, _| {
-        game.calls(OBJECT_SET).len() == 3
+        game.calls(OBJECT_SET).len() == 4
     });
     barrier_at(&mut play, &mut app, next);
-    let final_pose = game.calls(OBJECT_SET)[2].clone();
+    let final_pose = game.calls(OBJECT_SET)[3].clone();
     assert_eq!(final_pose["pos"], json!([11.,12.,13.]));
     assert!(final_pose["forward"][1].as_f64().unwrap().abs() > 0.1);
     assert!(final_pose["up"].is_array());
@@ -99,10 +104,10 @@ fn gizmo_coalesces_object_frames_flushes_release_and_follows_document_undo() {
     play.request(Request::Apply(Apply::Send));
     fresh_capture(&app, undo);
     frames_at(&mut play, &mut app, undo, "original document frame", |_, _| {
-        game.calls(OBJECT_SET).len() == 4
+        game.calls(OBJECT_SET).len() == 5
     });
     barrier_at(&mut play, &mut app, undo);
-    let restored = &game.calls(OBJECT_SET)[3];
+    let restored = &game.calls(OBJECT_SET)[4];
     assert_eq!(restored["pos"], json!([0.,1.,2.]));
     assert_eq!(restored["forward"], json!([1.,0.,0.]));
 
@@ -111,9 +116,9 @@ fn gizmo_coalesces_object_frames_flushes_release_and_follows_document_undo() {
     play.request(Request::Apply(Apply::Send));
     fresh_capture(&app, redo);
     frames_at(&mut play, &mut app, redo, "redone document frame", |_, _| {
-        game.calls(OBJECT_SET).len() == 5
+        game.calls(OBJECT_SET).len() == 6
     });
-    assert_eq!(game.calls(OBJECT_SET)[4]["pos"], final_pose["pos"]);
+    assert_eq!(game.calls(OBJECT_SET)[5]["pos"], final_pose["pos"]);
 }
 
 #[test]

@@ -602,8 +602,8 @@ pub const POPUP_R: f32 = 6.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
-/// Keyboard focus is a 2 pt accent outline inside the hit area.
-pub const FOCUS_RING_W: f32 = 2.0;
+/// Keyboard focus is a 1 pt accent outline inside the hit area.
+pub const FOCUS_RING_W: f32 = 1.0;
 
 // ---- Space: two densities, chosen by the surface ----
 
@@ -726,10 +726,6 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
 }
 /// The room kept clear at a tab strip's ends (the level's tab rows).
 pub const STRIP_EDGE: f32 = 6.0;
-/// A tool's popover: where its controls start after their labels, and how
-/// wide a slider is.
-pub const TOOL_POPOVER_LABEL: f32 = 90.0;
-pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 
 #[cfg(feature = "native")]
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
@@ -1108,19 +1104,6 @@ pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
     ui.child_window(id).size([0.0, height]).build(ui, body);
 }
 
-/// Two panes side by side that take the whole height left in the panel
-/// and scroll on their own (the tag sheet's form and its aside): `body`
-/// draws pane 0, `width` wide, then pane 1, which takes the rest. One
-/// point short of the height left, so the panel itself never scrolls and
-/// lays its scrollbar over the right pane.
-pub fn side_by_side(ui: &Ui, ids: [&str; 2], width: f32, mut body: impl FnMut(usize)) {
-    let height = (ui.content_region_avail()[1] - 1.0)
-        .max(ui.text_line_height_with_spacing() * 8.0);
-    ui.child_window(ids[0]).size([width, height]).build(ui, || body(0));
-    ui.same_line();
-    ui.child_window(ids[1]).size([0.0, height]).build(ui, || body(1));
-}
-
 /// A pane that scrolls on its own beside others in one panel (the
 /// Console's job list, its log and its shell): `width` wide (0 takes what
 /// is left), the height left in the panel, never less than four lines,
@@ -1133,6 +1116,12 @@ pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl 
         .size([width, height])
         .flags(flags)
         .build(ui, body);
+}
+
+/// A child that takes `flags` and no size of its own (a popover that fits
+/// what it holds).
+pub fn flagged_pane(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
+    ui.child_window(id).child_flags(flags).build(ui, body);
 }
 
 /// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
@@ -1615,6 +1604,83 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     clicked
 }
 
+/// One icon of a vertical rail (the Map home's tools): a `size` square
+/// under `label` (its words before `###` are the tooltip's, not drawn),
+/// the glyph in its own colour, and a 2 pt accent bar at the left edge
+/// while it is the one shown.
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph, size: f32, selected: bool) -> bool {
+    let (clicked, hovered, held) = press_box(ui, label, [size, size]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
+    {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let w = ui.calc_text_size(glyph)[0];
+        let ink_colour = if selected || hovered || held { colour } else { faded(colour, 0.7) };
+        dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
+    }
+    if selected {
+        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+    }
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
+/// The key cap of [`search_button`]: the command glyph and the key.
+const SEARCH_KEY: &str = "\u{e09a}K";
+
+/// The parts of [`search_button`]: its width and the key cap's width.
+fn search_button_parts(ui: &Ui) -> (f32, f32) {
+    let glyph = {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        ui.calc_text_size(icon::SEARCH)[0]
+    };
+    let cap = {
+        let _icon = icon_size(ui, CAPTION_SIZE);
+        ui.calc_text_size(SEARCH_KEY)[0]
+    } + 10.0;
+    (8.0 + glyph + 6.0 + cap + 4.0, cap)
+}
+
+/// The width of a [`search_button`].
+pub fn search_button_width(ui: &Ui) -> f32 {
+    search_button_parts(ui).0
+}
+
+/// A bare button that opens a search: the search glyph, then its shortcut
+/// (Cmd+K) on a raised key cap as [`key_hint`] draws one.
+pub fn search_button(ui: &Ui, id: &str, tip: &str) -> bool {
+    let (w, cap) = search_button_parts(ui);
+    let h = control_h();
+    let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
+    let colour = if hovered || held { TEXT } else { DIM };
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: false, hovered, held });
+    let glyph_w = {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        dl.add_text([x + 8.0, text_top(ui, y, h)], ink(colour), icon::SEARCH);
+        ui.calc_text_size(icon::SEARCH)[0]
+    };
+    let cx = x + 8.0 + glyph_w + 6.0;
+    let top = y + ((h - BADGE_H) * 0.5).round();
+    dl.add_rect([cx, top], [cx + cap, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
+    dl.add_rect([cx + 0.5, top + 0.5], [cx + cap - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
+        .rounding(CONTROL_R)
+        .build();
+    {
+        let _icon = icon_size(ui, CAPTION_SIZE);
+        dl.add_text([cx + 5.0, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
+    }
+    drop(dl);
+    nav_ring(ui);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -1713,10 +1779,7 @@ pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, g
     tab_with_underline(ui, label, selected, document, glyph, DIM)
 }
 
-pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool, glyph: Option<type_glyph::Glyph>) -> bool {
-    tab_with_underline(ui, label, selected, false, glyph, ACCENT)
-}
-
+/// A tab's width for `text` and its glyph: what [`tab_button`] takes.
 pub(crate) fn tab_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> f32 {
     tab_metrics(ui, text, glyph).0
 }
@@ -1825,16 +1888,6 @@ pub(crate) fn document_tab_marked(
         nav_ring(ui);
     }
     clicked
-}
-
-/// After a home's tab on the document strip: the rule under it in the
-/// home's accent, drawn while that home is the one shown.
-pub(crate) fn home_rule(ui: &Ui, colour: [f32; 4]) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    paint()
-        .add_rect([min[0] + 2.0, max[1] - 2.0], [max[0] - 2.0, max[1]], ink(colour))
-        .filled(true)
-        .build();
 }
 
 /// The width [`document_tab_marked`] takes, without the spacing after it.
@@ -2797,6 +2850,262 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
 }
 
+// ---- Rich menus (docs/apps/studio/design-standards.md, "Menus") ----
+
+/// A rich menu row's height with its explainer line, and without one.
+pub(crate) const MENU_ROW_H: f32 = 44.0;
+pub(crate) const MENU_ROW_H_BARE: f32 = 30.0;
+/// The inset of a rich row's icon and of its right edge.
+pub(crate) const MENU_PAD_X: f32 = 10.0;
+/// The icon column: the glyph at [`MENU_ICON_SIZE`] and the gap after it.
+pub(crate) const MENU_ICON_COL: f32 = 28.0;
+pub(crate) const MENU_ICON_SIZE: f32 = 16.0;
+/// The room between a row's title and its shortcut or check.
+pub(crate) const MENU_GAP: f32 = 24.0;
+/// A setting row's switch.
+pub(crate) const MENU_SWITCH_W: f32 = 28.0;
+pub(crate) const MENU_SWITCH_H: f32 = 16.0;
+/// The widest a rich menu grows, popup padding included.
+pub(crate) const MENU_MAX_W: f32 = 420.0;
+/// The narrowest rich menu row.
+pub(crate) const MENU_MIN_ROW_W: f32 = 240.0;
+
+/// What one rich menu row shows (`ui::controls::rich_rows`).
+pub(crate) struct MenuRowLook<'a> {
+    pub icon: &'a str,
+    pub title: &'a str,
+    /// One muted line under the title ("" for none).
+    pub explain: &'a str,
+    /// The key chord at the right ("" for none).
+    pub shortcut: &'a str,
+    /// The place or choice in effect: the selected fill and the accent rule.
+    pub current: bool,
+    /// A toggle that is on: the check at the right.
+    pub checked: bool,
+    /// The icon's ink (a type glyph's colour); dim at rest when None.
+    pub colour: Option<[f32; 4]>,
+    /// A setting's switch at the right, on or off.
+    pub switch: Option<bool>,
+    /// An option's value at the right, before a chevron ("" for none).
+    pub value: &'a str,
+}
+
+/// The line height of the caption font.
+fn caption_line(ui: &Ui) -> f32 {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    ui.text_line_height()
+}
+
+/// `text` cut to `max` points of the caption font.
+pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    fit(ui, text, max)
+}
+
+/// The room a rich row's right side takes: its shortcut and its check,
+/// with the gap before them.
+pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
+    let mut w = 0.0;
+    if !shortcut.is_empty() {
+        w += caption_width(ui, shortcut);
+    }
+    if switch {
+        w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { 8.0 };
+    }
+    if checked {
+        w += ui.calc_text_size(icon::CHECK)[0] + if shortcut.is_empty() { 0.0 } else { 8.0 };
+    }
+    if w > 0.0 { w + MENU_GAP } else { 0.0 }
+}
+
+/// A rich menu row `width` wide at the cursor: the icon, the title, the
+/// explainer under it, the shortcut and check at the right, the hover and
+/// selected fills. `label` is its ID (and what the probe reads). A
+/// disabled block fades all of it. Whether it was clicked, and whether
+/// the title or explainer was cut to fit.
+pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
+    let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
+    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: row.current, hovered, held });
+    if row.current {
+        dl.add_rect([x, y + 8.0], [x + 2.0, y + h - 8.0], ink(ACCENT)).rounding(1.0).filled(true).build();
+    }
+    let strong = row.current || hovered;
+    {
+        let _icon = icon_size(ui, MENU_ICON_SIZE);
+        let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
+        let colour = row.colour.unwrap_or(if strong { TEXT } else { DIM });
+        dl.add_text([x + MENU_PAD_X, top], ink(colour), row.icon);
+    }
+    let left = x + MENU_PAD_X + MENU_ICON_COL;
+    let trail = if row.value.is_empty() {
+        menu_row_trail(ui, row.shortcut, row.checked, row.switch.is_some())
+    } else {
+        ui.calc_text_size(row.value)[0] + 18.0 + MENU_GAP
+    };
+    let room = (x + width - MENU_PAD_X - left).max(0.0);
+    let line = ui.text_line_height();
+    let cap = caption_line(ui);
+    let title_y = if row.explain.is_empty() {
+        text_top(ui, y, h)
+    } else {
+        y + ((h - line - 2.0 - cap) * 0.5).round()
+    };
+    let title = fit(ui, row.title, (room - trail).max(0.0));
+    dl.add_text([left, title_y], ink(TEXT), &title);
+    let mut cut = title != row.title;
+    if !row.explain.is_empty() {
+        let explain = fit_caption(ui, row.explain, room);
+        cut |= explain != row.explain;
+        caption_text(ui, &dl, [left, title_y + line + 2.0], ink(DIM), &explain);
+    }
+    let mut right = x + width - MENU_PAD_X;
+    if row.checked {
+        let w = ui.calc_text_size(icon::CHECK)[0];
+        right -= w;
+        dl.add_text([right, title_y], ink(ACCENT), icon::CHECK);
+        right -= 8.0;
+    }
+    if let Some(on) = row.switch {
+        right -= MENU_SWITCH_W;
+        let top = y + ((h - MENU_SWITCH_H) * 0.5).round();
+        let (a, b) = ([right, top], [right + MENU_SWITCH_W, top + MENU_SWITCH_H]);
+        let r = MENU_SWITCH_H * 0.5;
+        dl.add_rect(a, b, ink(if on { SELECT_HOVER } else { INPUT })).rounding(r).filled(true).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(if hovered { BOX_HOVER } else { RULE_STRONG }))
+            .rounding(r)
+            .build();
+        let knob = [if on { b[0] - r } else { a[0] + r }, a[1] + r];
+        dl.add_circle(knob, r - 3.0, ink(if on { TEXT } else { DIM })).filled(true).build();
+        right -= 8.0;
+    }
+    if !row.value.is_empty() {
+        let w = ui.calc_text_size(row.value)[0];
+        chevron_on(&dl, [right - 5.0, text_top(ui, y, h) + line * 0.5], Chevron::Down, 8.0, DIM);
+        dl.add_text([right - 18.0 - w, text_top(ui, y, h)], ink(TEXT), row.value);
+    } else if !row.shortcut.is_empty() {
+        let w = caption_width(ui, row.shortcut);
+        caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
+    }
+    drop(dl);
+    nav_ring(ui);
+    (clicked, cut)
+}
+
+/// A rich menu's group label: small caps in the caption font, faint, with
+/// room above it unless it opens the menu.
+pub(crate) fn menu_group(ui: &Ui, label: &str, width: f32) {
+    let first = ui.cursor_pos()[1] <= ui.clone_style().window_padding()[1] + 1.0;
+    let above = if first { 2.0 } else { 8.0 };
+    let cap = caption_line(ui);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([width, above + cap + 4.0]);
+    caption_text(ui, &paint(), [x + MENU_PAD_X, y + above], ink(FAINT), &label.to_uppercase());
+}
+
+/// A rich menu's separator: a 1 pt rule with room on each side.
+pub(crate) fn menu_rule(ui: &Ui, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([width, 9.0]);
+    let mid = y + 4.5;
+    paint().add_line([x + MENU_PAD_X, mid], [x + width - MENU_PAD_X, mid], ink(RULE)).build();
+}
+
+/// A level card of the Open level picker (`ui::chain_row`): its width,
+/// its thumbnail's height and the room between cards.
+pub(crate) const MAP_CARD_W: f32 = 168.0;
+pub(crate) const MAP_CARD_THUMB_H: f32 = 84.0;
+pub(crate) const MAP_CARD_GAP: f32 = 8.0;
+
+/// A level kind's tint, on its card's glyph when it has no picture.
+pub(crate) fn level_tint(campaign: bool, multiplayer: bool) -> [f32; 4] {
+    match (campaign, multiplayer) {
+        (true, _) => ACCENT,
+        (_, true) => WARN,
+        _ => DIM,
+    }
+}
+
+/// A level card's height.
+pub(crate) fn map_card_h(ui: &Ui) -> f32 {
+    MAP_CARD_THUMB_H + 6.0 + ui.text_line_height() + 1.0 + caption_line(ui) + 8.0
+}
+
+/// What a level card shows: its picture (a texture and the UVs that crop
+/// it to the thumbnail) or a tinted glyph, its name, the small line and
+/// whether it is the level open.
+pub(crate) struct MapCardLook<'a> {
+    pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
+    pub glyph: (&'a str, [f32; 4]),
+    pub title: &'a str,
+    pub line: &'a str,
+    pub current: bool,
+}
+
+/// A level card at the cursor. `label` is its ID (and what the probe
+/// reads). Whether it was clicked.
+pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
+    let (w, h) = (MAP_CARD_W, map_card_h(ui));
+    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
+    let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
+    match card.picture {
+        Some((texture, uv0, uv1)) => {
+            ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
+        }
+        None => {
+            dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+            let _icon = icon_size(ui, 28.0);
+            let size = ui.calc_text_size(card.glyph.0);
+            let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
+            dl.add_text(at, ink(card.glyph.1), card.glyph.0);
+        }
+    }
+    let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    let left = x + 8.0;
+    let room = w - 16.0;
+    let top = y + MAP_CARD_THUMB_H + 6.0;
+    dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
+    caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
+/// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
+pub(crate) const MENU_TILE_W: f32 = 104.0;
+pub(crate) const MENU_TILE_H: f32 = 76.0;
+pub(crate) const MENU_TILE_GAP: f32 = 6.0;
+
+/// An icon tile at the cursor: a large glyph in its ink over the title,
+/// the selected fill and an accent border when `current`. `label` is its
+/// ID. Whether it was clicked, and whether the title was cut to fit.
+pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current: bool) -> (bool, bool) {
+    let (w, h) = (MENU_TILE_W, MENU_TILE_H);
+    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: current, hovered, held });
+    let border = if current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    {
+        let _icon = icon_size(ui, 24.0);
+        let size = ui.calc_text_size(glyph.0);
+        dl.add_text([(x + (w - size[0]) * 0.5).round(), y + 12.0], ink(glyph.1), glyph.0);
+    }
+    let shown = fit(ui, title, w - 12.0);
+    let tw = ui.calc_text_size(&shown)[0];
+    dl.add_text([(x + (w - tw) * 0.5).round(), y + h - 12.0 - ui.text_line_height()], ink(TEXT), &shown);
+    drop(dl);
+    nav_ring(ui);
+    (clicked, shown != title)
+}
+
 /// A title: SemiBold 16.
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);
@@ -2943,6 +3252,7 @@ pub mod icon {
     pub const MOVE: &str = "\u{e2e5}";
     pub const ROTATE: &str = "\u{e2ea}";
     pub const SEARCH: &str = "\u{e151}";
+    pub const COMMAND: &str = "\u{e09a}";
     pub const FILE: &str = "\u{e0c0}";
     pub const DISC: &str = "\u{e494}";
     pub const LAYERS: &str = "\u{e529}";
@@ -3363,7 +3673,7 @@ mod icon_glyph_tests {
             ("undo-2", icon::UNDO), ("eye", icon::EYE), ("mouse-pointer-2", icon::POINTER),
             ("binary", icon::BINARY), ("diff", icon::DIFF), ("scroll", icon::SCROLL),
             ("terminal", icon::TERMINAL), ("play", icon::PLAY), ("file", icon::FILE),
-            ("search", icon::SEARCH), ("hard-drive", icon::DRIVE),
+            ("search", icon::SEARCH), ("command", icon::COMMAND), ("hard-drive", icon::DRIVE),
         ];
         for (name, glyph) in named {
             let mut chars = glyph.chars();
@@ -3394,9 +3704,9 @@ mod icon_glyph_tests {
     #[test]
     fn the_copy_labels_have_their_glyphs() {
         for label in [
-            "UI screens", "New from this", "No map open", "Saving to scratch", "No game running",
+            "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
-            "Check for problems", "Open a map\u{2026}", "This package\u{2019}s file is missing",
+            "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
             "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {
@@ -3557,3 +3867,305 @@ pub const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
 pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 /// The texture editor's tiled-view seams (`ui::textures`).
 pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
+
+// ---- Visual tools (docs/apps/studio/design-standards.md, "Visual tools") ----
+
+pub mod tool_glyph;
+
+/// A value bar's fill at rest, under the pointer and while dragged.
+pub const VALUE_FILL: [f32; 4] = grey(62);
+pub const VALUE_FILL_HOVER: [f32; 4] = grey(74);
+pub const VALUE_FILL_DRAG: [f32; 4] = rgba(150, 188, 242, 0.42);
+
+/// Geometry kinds: one look each wherever geometry is hovered, selected
+/// or edited (the outline, the face highlight, the badge and the label).
+/// Visual is the edit-mode orange, collision the collision glyph's purple.
+pub mod geo {
+    pub const VISUAL: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
+    pub const VISUAL_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
+    pub const COLLISION: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+    pub const COLLISION_FACE: [f32; 4] = [0.8, 0.475, 0.655, 0.3];
+    /// Collision drawn over the render mesh: its wire.
+    pub const COLLISION_WIRE: [f32; 4] = [0.8, 0.475, 0.655, 0.75];
+    /// The ink of a badge's text on its kind's colour.
+    pub const BADGE_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
+}
+
+/// The sky over a day, for the time bar and the preset tiles: the zenith
+/// and the horizon at midnight, dawn, noon and dusk.
+pub mod sky {
+    pub const NIGHT: [[f32; 4]; 2] = [[0.035, 0.05, 0.11, 1.0], [0.07, 0.10, 0.20, 1.0]];
+    pub const DAWN: [[f32; 4]; 2] = [[0.22, 0.30, 0.52, 1.0], [0.96, 0.62, 0.42, 1.0]];
+    pub const NOON: [[f32; 4]; 2] = [[0.20, 0.44, 0.84, 1.0], [0.62, 0.80, 0.96, 1.0]];
+    pub const DUSK: [[f32; 4]; 2] = [[0.20, 0.18, 0.42, 1.0], [0.95, 0.45, 0.30, 1.0]];
+    pub const SUN: [f32; 4] = [1.0, 0.86, 0.42, 1.0];
+    pub const MOON: [f32; 4] = [0.82, 0.86, 0.95, 1.0];
+    pub const CLOUD: [f32; 4] = [0.94, 0.95, 0.97, 0.9];
+    pub const GROUND: [f32; 4] = [0.11, 0.12, 0.13, 1.0];
+    /// The ball's lit and shaded sides.
+    pub const BALL_LIT: [f32; 4] = [0.36, 0.37, 0.39, 1.0];
+    pub const BALL_SHADE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
+
+    fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    }
+
+    /// The sky's zenith and horizon at `time`, a fraction of the day (0
+    /// and 1 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk).
+    pub fn at(time: f32) -> [[f32; 4]; 2] {
+        let t = time.rem_euclid(1.0) * 4.0;
+        let stops = [NIGHT, DAWN, NOON, DUSK, NIGHT];
+        let i = (t.floor() as usize).min(3);
+        let f = t - i as f32;
+        [mix(stops[i][0], stops[i + 1][0], f), mix(stops[i][1], stops[i + 1][1], f)]
+    }
+
+    /// How high the sun stands at `time`: 1 at noon, 0 at dawn and dusk,
+    /// -1 at midnight.
+    pub fn sun_height(time: f32) -> f32 {
+        -(time.rem_euclid(1.0) * std::f32::consts::TAU).cos()
+    }
+}
+
+/// Pops a [`Paint::clip`] on drop.
+pub(crate) struct PaintClip<'a>(&'a Paint);
+
+impl Drop for PaintClip<'_> {
+    fn drop(&mut self) {
+        // SAFETY: pops the clip pushed by `Paint::clip` on the same list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_PopClipRect(self.0.0) };
+    }
+}
+
+impl Paint {
+    /// A filled convex shape.
+    pub(crate) fn add_poly(&self, points: &[[f32; 2]], colour: [f32; 4]) {
+        let pts: Vec<_> = points.iter().map(|&p| v2(p)).collect();
+        // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_AddConvexPolyFilled(self.0, pts.as_ptr(), pts.len() as i32, u32_colour(colour), 0);
+        }
+    }
+
+    /// A rectangle filled with one colour at each corner: top left, top
+    /// right, bottom right, bottom left.
+    pub(crate) fn add_gradient(&self, a: [f32; 2], b: [f32; 2], corners: [[f32; 4]; 4]) {
+        let [tl, tr, br, bl] = corners.map(u32_colour);
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), tl, tr, br, bl) };
+    }
+
+    /// A stroked arc from `from` to `to` radians (0 is +x, clockwise on
+    /// screen); a full turn is a ring.
+    pub(crate) fn add_arc(&self, centre: [f32; 2], radius: f32, from: f32, to: f32, colour: [f32; 4], thickness: f32) {
+        // SAFETY: builds and strokes a path on the frame's live draw list.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_PathClear(self.0);
+            dear_imgui_rs::sys::ImDrawList_PathArcTo(self.0, v2(centre), radius, from, to, 0);
+            dear_imgui_rs::sys::ImDrawList_PathStroke(self.0, u32_colour(colour), thickness, 0);
+        }
+    }
+
+    /// Clip what is drawn to `a`..`b` (within the current clip) while the
+    /// guard lives.
+    pub(crate) fn clip(&self, a: [f32; 2], b: [f32; 2]) -> PaintClip<'_> {
+        // SAFETY: pushes a clip on the frame's live draw list; the guard pops it.
+        unsafe { dear_imgui_rs::sys::ImDrawList_PushClipRect(self.0, v2(a), v2(b), true) };
+        PaintClip(self)
+    }
+}
+
+/// What a [`value_bar`] shows and how far it runs.
+#[derive(Clone, Copy, Debug)]
+pub struct ValueBar<'a> {
+    /// The short name drawn inside the bar ("" for none).
+    pub label: &'a str,
+    pub lo: f32,
+    pub hi: f32,
+    pub decimals: usize,
+    /// The unit after the number in the hint ("" for none).
+    pub unit: &'a str,
+}
+
+/// The fraction of a bar `v` fills between `lo` and `hi`.
+pub fn bar_fraction(v: f32, lo: f32, hi: f32) -> f32 {
+    if hi <= lo || !v.is_finite() {
+        return 0.0;
+    }
+    ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
+}
+
+/// The number a visual control hints: `decimals` places and its unit.
+pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
+    if unit.is_empty() { format!("{v:.decimals$}") } else { format!("{v:.decimals$} {unit}") }
+}
+
+/// A value set by dragging (design-standards.md, "Visual tools", rule 1):
+/// a bar `width` wide whose fill is the value between `lo` and `hi`, its
+/// short label inside. Drag along it to change the value; the number
+/// shows faint at the right only under the pointer or while dragging;
+/// a double-click types an exact value. Whether the value changed.
+pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
+    let span = (bar.hi - bar.lo).max(f32::EPSILON);
+    let format = format!("%.{}f", bar.decimals);
+    let label = hidden(id).into_owned();
+    let cid = CString::new(label.as_str()).unwrap_or_default();
+    // SAFETY: hashes the label on the current window's ID stack, as the
+    // drag does, and reads whether that item is a text input.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    ui.set_next_item_width(width.max(1.0));
+    if !typing {
+        push_colour(StyleColor::Text, HIDDEN_TEXT);
+    }
+    let changed = {
+        let drag = Drag::<f32, _>::new(label.as_str()).speed(span / width.max(40.0)).range(bar.lo, bar.hi);
+        match NumericFormat::new(format.as_str()) {
+            Ok(f) => drag.display_format(f).build(ui, v),
+            Err(_) => drag.build(ui, v),
+        }
+    };
+    if !typing {
+        pop_colours(1);
+    }
+    #[cfg(feature = "native")]
+    crate::probe::label_last_item(&format!("{}{label}", bar.label));
+    if changed && v.is_finite() {
+        *v = v.clamp(bar.lo, bar.hi);
+    }
+    // SAFETY: as above.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    let active = ui.is_item_active();
+    if typing {
+        focus_ring(ui);
+        return changed;
+    }
+    let hovered = ui.is_item_hovered();
+    let [x0, y0] = ui.item_rect_min();
+    let [x1, y1] = ui.item_rect_max();
+    let dl = paint();
+    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    let frac = bar_fraction(*v, bar.lo, bar.hi);
+    let right = x0 + 1.0 + (x1 - x0 - 2.0) * frac;
+    if right > x0 + 1.5 {
+        let _clip = dl.clip([x0, y0], [right, y1]);
+        dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding(CONTROL_R - 1.0).filled(true).build();
+    }
+    if active || hovered {
+        // The handle: where a drag takes hold.
+        dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
+    }
+    let top = text_top(ui, y0, y1 - y0);
+    let number = hint_number(*v, bar.decimals, bar.unit);
+    let number_w = ui.calc_text_size(&number)[0];
+    let room = x1 - x0 - 12.0;
+    let show_number = active || hovered;
+    let label_room = if show_number { room - number_w - 6.0 } else { room };
+    if !bar.label.is_empty() && label_room > 12.0 {
+        let text = fit(ui, bar.label, label_room);
+        dl.add_text([x0 + 6.0, top], ink(if active || hovered { TEXT } else { DIM }), text);
+    }
+    if show_number {
+        dl.add_text([x1 - 6.0 - number_w, top], ink(if active { TEXT } else { FAINT }), number);
+    }
+    drop(dl);
+    if hovered {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    }
+    if active {
+        focus_ring(ui);
+    }
+    changed
+}
+
+// ---- Canvas colours of the visual tools' drawings ----
+
+/// A hairline border of a picture or a thumbnail at rest.
+pub const HAIRLINE: [f32; 4] = [1.0, 1.0, 1.0, 0.08];
+/// A drawing's soft guide line, and a stronger one.
+pub const GUIDE_SOFT: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
+pub const GUIDE_STRONG: [f32; 4] = [1.0, 1.0, 1.0, 0.45];
+/// A handle in a drawing (the wind arrow) at rest, and the ring that
+/// keeps it legible over a bright picture.
+pub const HANDLE_WARM: [f32; 4] = [0.95, 0.85, 0.5, 0.9];
+pub const HANDLE_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
+/// The 3D axes' x, y and z in a stage drawing.
+pub const AXIS_X: [f32; 4] = [0.85, 0.35, 0.35, 1.0];
+pub const AXIS_Y: [f32; 4] = [0.45, 0.8, 0.45, 1.0];
+pub const AXIS_Z: [f32; 4] = [0.4, 0.55, 0.95, 1.0];
+/// The flare editor's dome picture and its schematic stage, and the
+/// light's centre (a point of light, or the image drawn at full colour).
+pub const DOME_SKY: [f32; 4] = [0.03, 0.04, 0.07, 1.0];
+pub const STAGE_BG: [f32; 4] = [0.05, 0.05, 0.06, 1.0];
+pub const LIGHT_POINT: [f32; 4] = [1.0, 1.0, 0.9, 1.0];
+pub const IMAGE_FULL: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// The cinematic timeline's kinds: travel and animation, sound, a live
+/// take, and the ink on a bright fill.
+pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
+pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
+pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
+pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+
+/// The bytes view's tone bands behind the bytes, and their legend swatches.
+pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];
+pub const BYTES_CHOICE: [f32; 4] = [0.62, 0.45, 0.85, 1.0];
+pub const BYTES_TEXT: [f32; 4] = [0.35, 0.72, 0.52, 1.0];
+pub const BYTES_REFERENCE: [f32; 4] = [0.90, 0.58, 0.30, 1.0];
+pub const BYTES_POINTER: [f32; 4] = [0.85, 0.40, 0.48, 1.0];
+pub const BYTES_PAYLOAD: [f32; 4] = [0.48, 0.70, 0.74, 1.0];
+pub const BYTES_PAD: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
+pub const BYTES_UNKNOWN: [f32; 4] = [0.75, 0.72, 0.35, 1.0];
+
+// ---- Canvas colours of the texture and physics editors ----
+
+/// The texture editor's channel keys (red, green, blue, alpha).
+pub const CHANNEL_R: [f32; 4] = [0.91, 0.38, 0.35, 1.0];
+pub const CHANNEL_G: [f32; 4] = [0.45, 0.80, 0.45, 1.0];
+pub const CHANNEL_B: [f32; 4] = [0.42, 0.62, 0.96, 1.0];
+pub const CHANNEL_A: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
+/// Black and white as drawn ink on a canvas (a swatch, a pixel's contrast).
+pub const PURE_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+pub const PURE_WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// The texture editor's marks (a seam, a selection, a guide).
+pub const MARK_RED: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
+pub const MARK_YELLOW: [f32; 4] = [1.0, 0.9, 0.2, 1.0];
+pub const MARK_GREEN: [f32; 4] = [0.2, 0.85, 0.3, 1.0];
+pub const MARK_CYAN: [f32; 4] = [0.2, 0.85, 0.9, 1.0];
+/// The texture editor's Hue sweep stops after the marks, and a faint guide.
+pub const HUE_BLUE: [f32; 4] = [0.25, 0.35, 1.0, 1.0];
+pub const HUE_MAGENTA: [f32; 4] = [0.9, 0.3, 0.9, 1.0];
+pub const GUIDE_FAINT: [f32; 4] = [0.85, 0.85, 0.85, 0.18];
+/// The physics editor's body fill, and lit.
+pub const PHYSICS_BODY: [f32; 4] = [0.62, 0.62, 0.64, 1.0];
+pub const PHYSICS_LIT: [f32; 4] = [0.85, 0.85, 0.88, 1.0];
+
+#[cfg(test)]
+mod visual_tool_tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_fills_by_its_value_and_never_past_its_ends() {
+        assert_eq!(bar_fraction(0.5, 0.0, 1.0), 0.5);
+        assert_eq!(bar_fraction(-3.0, 0.0, 1.0), 0.0);
+        assert_eq!(bar_fraction(9.0, 0.0, 1.0), 1.0);
+        assert_eq!(bar_fraction(1.0, 1.0, 1.0), 0.0);
+        assert_eq!(bar_fraction(f32::NAN, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_hint_has_its_places_and_unit() {
+        assert_eq!(hint_number(0.5, 2, ""), "0.50");
+        assert_eq!(hint_number(30.0, 0, "deg"), "30 deg");
+    }
+
+    #[test]
+    fn the_sky_runs_night_dawn_noon_dusk_night() {
+        assert_eq!(sky::at(0.0), sky::NIGHT);
+        assert_eq!(sky::at(0.25), sky::DAWN);
+        assert_eq!(sky::at(0.5), sky::NOON);
+        assert_eq!(sky::at(0.75), sky::DUSK);
+        assert_eq!(sky::at(1.0), sky::NIGHT);
+        assert!(sky::sun_height(0.5) > 0.99 && sky::sun_height(0.0) < -0.99);
+        assert!(sky::sun_height(0.25).abs() < 1e-3);
+    }
+}

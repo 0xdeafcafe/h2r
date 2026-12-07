@@ -6,7 +6,8 @@
 //! census cache under the data root.
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
+use cli_help::Help;
 use content::{store::default_data_root};
 use content_hash::Sha256;
 use forge::look::census::{self, Census, Described, MapInfo};
@@ -15,7 +16,19 @@ use map::{CacheType, FourCC, TagId, TagQuery};
 use crate::live_art::Disc;
 use crate::live_models::{MAX_BIPED_TRIANGLES, read_source};
 
-const USAGE: &str = "usage: h2 forge looks [--disc <iso>] [--json]";
+static HELP: Help = Help {
+    name: "h2 forge looks",
+    usage: &["h2 forge looks [--disc ISO] [--json]"],
+    summary: "List the models on the disc that a Forge monitor can take as its look.",
+    commands: &[],
+    options: &[
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+        ("--json", "print the census as JSON"),
+    ],
+    sections: &[],
+    examples: &["h2 forge looks", "h2 forge looks --json"],
+    see: &["docs/extensions/forge/forge-monitor-appearance.md"],
+};
 const BIPD: FourCC = FourCC(*b"bipd");
 const LIGH: FourCC = FourCC(*b"ligh");
 
@@ -30,15 +43,16 @@ fn parse(args: Vec<String>) -> Result<Args> {
     let (mut disc, mut json) = (None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-h" | "--help" => HELP.exit(),
             "--json" if !json => json = true,
             "--disc" if disc.is_none() => {
                 disc = Some(PathBuf::from(
                     args.next()
                         .filter(|s| !s.starts_with("--"))
-                        .context("--disc needs a path")?,
+                        .ok_or_else(|| HELP.error("--disc needs a path"))?,
                 ))
             }
-            _ => bail!("unexpected argument {arg:?}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
     Ok(Args { disc, json })
@@ -167,10 +181,6 @@ impl census::Disc for Hashed<'_> {
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
-    if matches!(args.as_slice(), [arg] if matches!(arg.as_str(), "-h" | "--help")) {
-        println!("{USAGE}");
-        return Ok(());
-    }
     let args = parse(args)?;
     let iso = match args.disc {
         Some(path) => path,
@@ -214,6 +224,11 @@ fn report(found: &Census) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
     use forge::look::census::{Entry, Skipped};
 
     fn args(words: &str) -> Vec<String> {

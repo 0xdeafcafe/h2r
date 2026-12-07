@@ -19,6 +19,7 @@ crate_tree(
     files = [
         ":src",
         "//:content",
+        "//:docs",
     ],
 )
 
@@ -27,6 +28,7 @@ crate_tree(
     files = [
         ":all",
         "//:content",
+        "//:docs",
         "//crates/hooking/guest-layout:src",
         "//crates/runtime/kernel:all",
     ],

@@ -189,7 +189,7 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 
 | Axis | Rows taken |
 |---|---|
-| `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; each weapon's HUD: the `hud` sandbox's weapon of the same role's (see below) |
+| `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; the HUD of each player unit, Elite and weapon, by the role ladder (see below) |
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
@@ -198,9 +198,22 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts.
 
-A weapon draws the `hud` axis's HUD. When `weapons` and `hud` are different sandboxes, `compose` maps each `weapon.*` tag of the `weapons` sandbox (its precision variant included) to the `hud` sandbox's weapon of the same role, its own row or its alias's (`Sandbox::weapon_huds`). The build gives the weapon that weapon's HUD reference, `weap +0x2b0` (`SandboxSource::weapon_hud`).
+A player unit, the multiplayer Elite and each weapon draw the `hud` axis's HUD. The build resolves their `unit.hud` and `weapon.hud` facets by the role ladder (`workspace::facets`, [cross-game-data.md](../../dev/cross-game-data.md)):
 
-Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel at the top right, not Halo 1's panel at the top left over Halo 2's grenades. A role the `hud` sandbox has no tag for keeps the weapon's own HUD. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
+| Rung | When | The object's HUD |
+|---|---|---|
+| 1 own | its sandbox is the `hud` sandbox, or carries the `hud` sandbox's model (`homes`) | its own |
+| 2 role | the `hud` sandbox has a row for its role (`player.multiplayer`, `player.campaign`, `player.elite`, `weapon.*`; a precision tag is its role's) | that object's |
+| 3 alias | the `hud` sandbox aliases the role | the alias's object's |
+| none-row | the `hud` sandbox says `none` for the role (Halo 3's turrets under Halo 2's HUD) | its own |
+| 4 donor | none of these, or the row's object is borrowed (Halo 1's Elite is Halo 2's `elite_mp`) | the `hud` sandbox's kind donor's (`donors: { unit: player.multiplayer }`) |
+| gap | no donor | the build fails, naming the object, the facet and the axis |
+
+A donor must itself be at home under the `hud` sandbox's model. The build gives a unit the donor's HUD interfaces, `unit +0x1a0`, and a weapon the donor's HUD reference, `weap +0x2b0` (`SandboxSource::fill`); the Elite is filled in a multiplayer build only. Each fill is in `Applied::fills` and each resolved object's home in the image entry's `homes`. `h2 sandbox explain <mix>` prints every step.
+
+Halo 1's sandbox says its units carry Halo 1's and Halo 2's HUD (`homes: { unit.hud: [halo1, halo2] }`, the pair the package manifest swaps at game start, [hud.md](../h1-runtime/hud.md)), so a Halo 1 unit under Halo 2's HUD keeps its own. Halo 2's units carry only Halo 2's: under Halo 1's HUD they draw the cyborg's. Halo 3's Spartan under Halo 2's HUD draws Halo 2's player HUD, whose shield meter Halo 2's HUD code draws from the unit's shield; Halo 2's Spartan under Halo 3's HUD draws Halo 3's. Halo 1's Elite draws the multiplayer cyborg's HUD in Halo 1's sandbox (rung 4), its own under Halo 2's HUD (rung 1) and Halo 3's Elite's under Halo 3's (rung 2).
+
+Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel at the top right, not Halo 1's panel at the top left over Halo 2's grenades. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
 
 A multiplayer level uses the first five axes and ignores `campaign`; its id carries the `hud` sandbox there. A campaign level takes `Mix::for_campaign`: `campaign`'s sandbox on every axis but `gameplay`, which comes from the mix. A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
 
@@ -224,8 +237,9 @@ level that has a skeleton and no Halo 1 entry, it delegates to
 `level::assemble` and the level is the disc's bytes with no image. Every
 other case is an image `<images>/<LevelId>.{img,extents}` with a
 `<LevelId>.entry` beside it (level, sandbox, `health`, `hud`, `movement`, store
-revision, starting items, and `formats`: each tag in Halo 1's or Halo 3's
-format by datum); a hit needs both.
+revision, starting items, `formats`: each tag in Halo 1's or Halo 3's
+format by datum, and `homes`: each object the role ladder resolved, by
+datum, with the model each of its ladder facets is at home in); a hit needs both.
 
 The build reads the level through `h1_store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 
@@ -396,9 +410,9 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 
 `level_serve` reads the sandboxes from the content set's `sandbox` items
 (`workspace::sandbox::of_set`) and resolves them against the store's tag
-key index (`SandboxLevels::for_set_keys`). `h2 ark` writes that index
-(`<data>/ark/store-keys.txt`, "Finishing" in
-[ark.md](../../apps/cli/ark.md#finishing)); the launch never scans the store.
+key index (`SandboxLevels::for_set_keys`). `h2 import` writes that index
+(`<data>/finish/store-keys.txt`, "Finishing" in
+[import.md](../../apps/cli/import.md#finishing)); the launch never scans the store.
 With no index, or a store that does not open, the levels are unserved and it
 says why. The campaign cache slots take the native limit when
 the store has a Halo 1 campaign level (`campaign_cache::configure`), since

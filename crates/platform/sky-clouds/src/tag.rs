@@ -21,10 +21,6 @@ pub const SIZE: usize = 0x124;
 /// The offset of `offset` (x, y), after the painted block.
 pub const OFFSET: usize = 0x11c;
 
-/// The least root [`read_root`] takes: one built before `offset`, up to
-/// the painted block's end, reads with the offset at its default.
-pub const MIN_SIZE: usize = PAINTED_BLOCK + PAINTED_ELEMENT;
-
 /// The offset of the flags word; bit 0 is `full_res`.
 pub const FLAGS: usize = 0x30;
 
@@ -108,17 +104,18 @@ pub const LAYOUT: &[(&str, usize)] = &[
     ("offset.y", 0x120),
 ];
 
-/// The layer a `clds` root holds (`root`: at least [`MIN_SIZE`] bytes,
-/// little-endian; a field past the root's end keeps its default), checked
+/// The layer a `clds` root holds (`root`: at least [`SIZE`] bytes,
+/// little-endian; a shorter root, built before the root's last field, is
+/// refused and the map is built again), checked
 /// ([`SkyClouds::check`]). The painted block is not read here: its
 /// references name tags of the map, which [`painted_block`] gives the
 /// caller to resolve.
 pub fn read_root(root: &[u8]) -> Result<SkyClouds, String> {
-    if root.len() < MIN_SIZE {
-        return Err(format!("a clds root is {SIZE:#x} bytes (at least {MIN_SIZE:#x}), not {:#x}", root.len()));
+    if root.len() < SIZE {
+        return Err(format!("a clds root is {SIZE:#x} bytes, not {:#x}: build the map again", root.len()));
     }
     let mut c = SkyClouds::default();
-    for &(name, at) in LAYOUT.iter().filter(|(_, at)| at + 4 <= root.len()) {
+    for &(name, at) in LAYOUT {
         let v = f32::from_le_bytes(root[at..at + 4].try_into().expect("four bytes"));
         c.set_field(name, v);
     }
@@ -246,10 +243,8 @@ mod tests {
         assert_eq!(read_root(&root), Ok(c));
         assert_eq!(painted_block(&root), Some((0, 0)));
         assert_eq!(read_root(&write_root(&SkyClouds::default())), Ok(SkyClouds::default()));
-        // A root built before `offset` reads with it at its default.
-        let mut short = c;
-        short.offset = [0.0, 0.0];
-        assert_eq!(read_root(&root[..MIN_SIZE]), Ok(short));
+        // A root built before `offset` is refused.
+        assert!(read_root(&root[..OFFSET]).is_err_and(|e| e.contains("build the map again")));
     }
 
     /// The definition file (`tag-defs-data/defs/clds.txt`), which the tools

@@ -280,6 +280,15 @@ impl Session {
         }
     }
 
+    /// How far along `ray` it meets the shown structure: what stands in
+    /// front of everything behind it.
+    pub fn wall_distance(&self, ray: &Ray, layers: &Layers) -> Option<f32> {
+        if !layers.visible(LayerId::Structure) {
+            return None;
+        }
+        self.world().0.iter().filter_map(|t| ray.triangle(&t.p)).min_by(f32::total_cmp)
+    }
+
     /// Add an entry at `at` (where the cursor met the level), as one undo
     /// step: a copy of `like`, or a new entry with the palette's first
     /// item. Selects and returns its index.
@@ -298,6 +307,33 @@ impl Session {
         let mut command = Command::add(kind, entry);
         command.label = format!("place {kind:?}");
         self.apply(command)?;
+        self.select(Some((kind, index)));
+        Ok(index)
+    }
+
+    /// Add a new entry at `at` with `fields` set on it, as one undo step:
+    /// Playtest's level check adding a missing flag or starting location
+    /// (docs/apps/studio/playtest.md, "Level readiness"). Selects and
+    /// returns its index.
+    pub fn add_entry_with(
+        &mut self,
+        kind: BlockKind,
+        at: Vec3,
+        fields: &[(&'static str, Value)],
+    ) -> Result<usize> {
+        if let Some(why) = self.add_refusal(kind) {
+            return Err(Error::Refused(why));
+        }
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let entry = s.new_entry(kind, None, Some(at))?;
+        let index = s.block(kind).len();
+        let mut ops = vec![Op::Add { block: kind, entry }];
+        ops.extend(fields.iter().map(|&(field, value)| set_op(kind, index, field, value)));
+        self.apply(Command {
+            label: format!("place {kind:?}"),
+            ops,
+            merge: None,
+        })?;
         self.select(Some((kind, index)));
         Ok(index)
     }

@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::wide::{self, Lens, Projection};
+
 /// A rigid pose.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -248,7 +250,10 @@ pub struct VrPoseSetReply {
 }
 
 /// `vr.capture`: the eye targets as a PNG. `view` is `eyes` (both side
-/// by side, at their own size), `left` or `right`.
+/// by side, at their own size), `left` or `right`; or `wide`, one picture
+/// from the head's centre eye that is not a headset eye (a fisheye by
+/// default): the game draws a cube of faces from the middle of the eyes
+/// and remaps it ([`crate::wide`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VrCaptureParams {
@@ -258,12 +263,74 @@ pub struct VrCaptureParams {
     pub out: Option<String>,
     /// Shrinks the PNG by a whole factor (a box filter) until its longer
     /// side is at most this many pixels; null keeps the eyes' own size.
+    /// Not for `wide`, which has `size`.
     pub max_px: Option<u32>,
+    /// `wide` only: the angle across the picture's width, degrees; 90 to
+    /// 200, default 150 (170 at most for panini and rectilinear).
+    pub fov_deg: Option<f32>,
+    /// `wide` only: `fisheye` (equisolid, the default), `stereographic`,
+    /// `panini` or `rectilinear`.
+    pub projection: Option<Projection>,
+    /// `wide` only: the picture's width and height in pixels; default
+    /// 2560 by 1440, each side 16 to 8192.
+    pub size: Option<[u32; 2]>,
+    /// `wide` only: keep the horizon level (default true); false keeps the
+    /// head's roll.
+    pub level: Option<bool>,
+    /// `wide` only: draw the HUD in the world panel (default false).
+    pub hud: Option<bool>,
 }
 
 impl Default for VrCaptureParams {
     fn default() -> Self {
-        Self { view: "eyes".into(), out: None, max_px: None }
+        Self { view: "eyes".into(), out: None, max_px: None, fov_deg: None, projection: None, size: None, level: None, hud: None }
+    }
+}
+
+/// What `view: "wide"` asked, checked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WideShot {
+    pub lens: Lens,
+    pub size: [u32; 2],
+    pub level: bool,
+    pub hud: bool,
+}
+
+impl VrCaptureParams {
+    /// The wide shot these params ask for: `None` for an eye view, an
+    /// error for a `view` that is none, a wide field out of range, or a
+    /// wide-only field on an eye view.
+    pub fn wide(&self) -> Result<Option<WideShot>, String> {
+        let wide_only = [
+            ("fov_deg", self.fov_deg.is_some()),
+            ("projection", self.projection.is_some()),
+            ("size", self.size.is_some()),
+            ("level", self.level.is_some()),
+            ("hud", self.hud.is_some()),
+        ];
+        match self.view.as_str() {
+            "eyes" | "left" | "right" => {
+                if let Some((name, _)) = wide_only.iter().find(|(_, set)| *set) {
+                    return Err(format!("`{name}` is for view \"wide\"; this view is {}", self.view));
+                }
+                Ok(None)
+            }
+            "wide" => {
+                if self.max_px.is_some() {
+                    return Err("`max_px` is for the eye views; a wide shot has `size`".into());
+                }
+                let lens = Lens::new(self.projection.unwrap_or_default(), self.fov_deg.unwrap_or(wide::FOV_DEFAULT_DEG))?;
+                let size = self.size.unwrap_or(wide::SIZE_DEFAULT);
+                if size.iter().any(|s| !(wide::SIDE_MIN..=wide::SIDE_MAX).contains(s)) {
+                    return Err(format!("`size` sides are {} to {} pixels", wide::SIDE_MIN, wide::SIDE_MAX));
+                }
+                if u64::from(size[0]) * u64::from(size[1]) > wide::PIXELS_MAX {
+                    return Err(format!("`size` is at most {} pixels in all", wide::PIXELS_MAX));
+                }
+                Ok(Some(WideShot { lens, size, level: self.level.unwrap_or(true), hud: self.hud.unwrap_or(false) }))
+            }
+            _ => Err("`view` is eyes, left, right or wide".into()),
+        }
     }
 }
 
@@ -279,6 +346,11 @@ pub struct VrCaptureReply {
     /// The epoch and id of the pose the draw used.
     pub epoch: u32,
     pub pose_id: u64,
+    /// A wide shot's field and projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fov_deg: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<Projection>,
 }
 
 /// `vr.rig`: what hand aim decided on the newest tick, and how the eyes
@@ -523,6 +595,65 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_capture_defaults_to_a_150_degree_fisheye() {
+        let p: VrCaptureParams = serde_json::from_value(serde_json::json!({"view": "wide"})).unwrap();
+        let shot = p.wide().unwrap().unwrap();
+        assert_eq!(shot.lens, Lens { projection: Projection::Fisheye, fov_deg: 150.0 });
+        assert_eq!((shot.size, shot.level, shot.hud), ([2560, 1440], true, false));
+        // An eye view is no wide shot.
+        assert_eq!(VrCaptureParams::default().wide(), Ok(None));
+    }
+
+    #[test]
+    fn a_wide_capture_reads_every_field_and_round_trips() {
+        let p: VrCaptureParams = serde_json::from_value(serde_json::json!({
+            "view": "wide", "fov_deg": 120.0, "projection": "panini", "size": [1920, 1080],
+            "level": false, "hud": true, "out": "/tmp/w.png"
+        }))
+        .unwrap();
+        let shot = p.wide().unwrap().unwrap();
+        assert_eq!(shot.lens, Lens { projection: Projection::Panini, fov_deg: 120.0 });
+        assert_eq!((shot.size, shot.level, shot.hud), ([1920, 1080], false, true));
+        let again: VrCaptureParams = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        assert_eq!(again, p);
+        for name in ["fisheye", "stereographic", "panini", "rectilinear"] {
+            let p: VrCaptureParams = serde_json::from_value(serde_json::json!({"view": "wide", "fov_deg": 100.0, "projection": name})).unwrap();
+            assert_eq!(p.wide().unwrap().unwrap().lens.projection.name(), name);
+        }
+    }
+
+    #[test]
+    fn a_wide_capture_refuses_what_it_cannot_draw() {
+        let ask = |v: serde_json::Value| serde_json::from_value::<VrCaptureParams>(v).unwrap().wide();
+        assert!(ask(serde_json::json!({"view": "wide", "fov_deg": 89.0})).unwrap_err().contains("fov_deg"));
+        assert!(ask(serde_json::json!({"view": "wide", "fov_deg": 201.0})).is_err());
+        assert!(ask(serde_json::json!({"view": "wide", "fov_deg": 180.0, "projection": "rectilinear"})).unwrap_err().contains("rectilinear"));
+        assert!(ask(serde_json::json!({"view": "wide", "size": [8, 1440]})).unwrap_err().contains("size"));
+        assert!(ask(serde_json::json!({"view": "wide", "size": [8192, 8192]})).unwrap_err().contains("pixels"));
+        assert!(ask(serde_json::json!({"view": "wide", "max_px": 512})).unwrap_err().contains("max_px"));
+        assert!(ask(serde_json::json!({"view": "fish"})).unwrap_err().contains("wide"));
+        // A wide-only field on an eye view names itself.
+        assert!(ask(serde_json::json!({"view": "left", "fov_deg": 150.0})).unwrap_err().contains("fov_deg"));
+        assert!(ask(serde_json::json!({"view": "eyes", "hud": true})).unwrap_err().contains("hud"));
+        // And a projection the API does not know is a parse error.
+        assert!(serde_json::from_value::<VrCaptureParams>(serde_json::json!({"view": "wide", "projection": "equirect"})).is_err());
+    }
+
+    #[test]
+    fn a_capture_reply_keeps_the_eye_shape_and_adds_the_wide_fields() {
+        let eye = VrCaptureReply { path: "a.png".into(), size: [2, 1], view: "eyes".into(), ..Default::default() };
+        let json = serde_json::to_value(&eye).unwrap();
+        assert!(json.get("fov_deg").is_none() && json.get("projection").is_none());
+        let wide = VrCaptureReply { fov_deg: Some(150.0), projection: Some(Projection::Fisheye), view: "wide".into(), ..eye.clone() };
+        let json = serde_json::to_value(&wide).unwrap();
+        assert_eq!(json["projection"], "fisheye");
+        assert_eq!(serde_json::from_value::<VrCaptureReply>(json).unwrap(), wide);
+        // An old reply with neither still reads.
+        let old = serde_json::json!({"path": "a.png", "size": [2, 1], "view": "eyes", "present": 1, "epoch": 0, "pose_id": 2});
+        assert_eq!(serde_json::from_value::<VrCaptureReply>(old).unwrap().projection, None);
+    }
+
+    #[test]
     fn rig_reply_round_trips() {
         let r = VrRigReply {
             tick: 3,
@@ -648,6 +779,11 @@ pub struct VrStreamStatus {
     /// once-a-second window (all `None` before one exists).
     #[serde(default)]
     pub timing: VrStreamTiming,
+    /// The encoder, the transport, the frame cadence and the process over
+    /// the last window ([`crate::VrStreamPerf`]); defaults before one
+    /// exists, and from a game that predates it.
+    #[serde(default)]
+    pub perf: crate::VrStreamPerf,
 }
 
 /// Median and 95th percentile, milliseconds, of one stage over a window's frames.

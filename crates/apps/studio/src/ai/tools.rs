@@ -165,7 +165,7 @@ fn scope_first(scope: &str) -> &'static [&'static str] {
             "stage", "ai",
         ],
         "engine" => &[
-            "variant", "playlist", "rules", "ui", "hud", "sound", "voice", "anim", "model", "bitmap",
+            "playlist", "rules", "ui", "hud", "sound", "voice", "anim", "model", "bitmap",
             "image", "script", "forge", "ai",
         ],
         "disc" => &["disc", "tag", "ui", "hud", "model", "bitmap", "image", "sound", "anim", "shader", "voice"],

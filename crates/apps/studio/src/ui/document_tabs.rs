@@ -1,11 +1,12 @@
-//! The two homes (the open map, then Tags) and the open shell documents,
-//! in shell.tabs order, below the global bar
-//! (docs/apps/studio/studio-redesign.md, "Two homes").
+//! The one tab strip below the global bar: the Map | Tags switch between
+//! the two homes at its left, a divider, then the open shell documents in
+//! shell.tabs order (docs/apps/studio/studio-redesign.md, "Two homes").
+//! The level menu is on the global bar (`bar::draw`).
 use std::ops::Range;
 
 use dear_imgui_rs::{MouseButton, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::{chain_row, controls, frame};
+use super::{controls, frame};
 use crate::app::interact::Payload;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App, Doc};
@@ -13,12 +14,11 @@ use crate::ui::interact;
 use crate::theme;
 
 pub(super) const WINDOW: &str = "##document-tabs";
-/// The Tags home's tab.
+/// The switch's two words: the Map home and the Tags home.
+const MAP_HOME: &str = "Scenario";
 const TAGS_HOME: &str = "Tags";
-/// The gap after the two homes, before the open documents.
-const HOME_RULE: f32 = 10.0;
-/// The Map home's accent: the scenario's green.
-const MAP_ACCENT: [f32; 4] = theme::OK;
+/// The gap after the switch, with the divider in its middle.
+const HOME_RULE: f32 = 13.0;
 
 /// Keep the front tab on the strip when there is room for it. The list
 /// menu covers all documents, including a tab too wide for the strip.
@@ -40,7 +40,7 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
     start..end
 }
 
-/// Draw the homes, the tabs and the level menu. An empty Home has no strip.
+/// Draw the home switch and the tabs. An empty Home has no strip.
 pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
     if app.frame.home && app.tabs().is_empty() {
         return 0.0;
@@ -62,9 +62,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
     )
     .build(|| {
-        let mut room = ui.content_region_avail()[0] - controls::menu_width(ui, chain_row::OPEN_LEVEL);
+        let mut room = ui.content_region_avail()[0];
         let docs = app.tabs();
-        // The two homes lead the strip: the open map, then Tags.
+        // The switch leads the strip: Map (while a map is open), then Tags.
         let map_at = docs.iter().position(|tab| tab.doc == Doc::Map);
         let doc_label = |doc| match doc {
             Doc::Map => app.doc_title(doc),
@@ -90,7 +90,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                     app.tags.tag(id).map(|t| theme::type_glyph::tag(t.group)),
                     app.tab_scope(tab.doc).map(|s| s.label()),
                 ),
-                Doc::Map => (Some(theme::type_glyph::level_tab(LevelTab::Outliner)), Some("Map")),
+                Doc::Map => (Some(theme::type_glyph::level_tab(LevelTab::Outliner)), None),
                 _ => (None, None),
             })
             .collect();
@@ -109,9 +109,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 && (!app.frame.repository || app.frame.chain.current().is_some())
         });
         let tags_glyph = theme::type_glyph::tags_home();
-        let homes_w = map_at.map_or(0.0, |i| widths[i])
+        let homes_w = map_at.map_or(0.0, |i| theme::document_tab_marked_width(ui, MAP_HOME, marks[i].0, None) + theme::SEGMENT_GAP)
             + theme::document_tab_marked_width(ui, TAGS_HOME, Some(tags_glyph), None)
-            + 2.0 * spacing
             + HOME_RULE;
         room -= homes_w;
         let in_tags = app.frame.repository && !app.frame.home;
@@ -120,19 +119,16 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         let mut go_tags = false;
         if let Some(i) = map_at {
             let id = format!("document-{:?}", Doc::Map);
-            let (glyph, chip) = marks[i];
-            if controls::document_tab_marked(ui, &labels[i], &id, front == Some(Doc::Map), glyph, chip, false) {
+            let (glyph, _) = marks[i];
+            if controls::document_tab_marked(ui, MAP_HOME, &id, in_map, glyph, None, false) {
                 actions.push(Action::FocusDoc(Doc::Map));
-            }
-            if in_map {
-                theme::home_rule(ui, MAP_ACCENT);
             }
             // A tag dragged from Tags onto the map's tab opens the map, to drop it there.
             if in_tags && interact::dragging_over(ui, |p| matches!(p, Payload::Tag(_))) {
                 go_map = true;
             }
             ui.set_item_tooltip(format!(
-                "Map: {} · the scenario, what it places and the tags it holds · Right-click for Close document",
+                "Scenario: {} · what it places and the tags it holds · Right-click for Close document",
                 doc_label(Doc::Map)
             ));
             if ui.is_item_clicked_with_button(MouseButton::Middle) {
@@ -143,18 +139,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             {
                 actions.push(Action::CloseDoc(Doc::Map));
             }
-            ui.same_line();
-            // The Map tab is drawn: the rest of the strip leaves it out.
+            ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+            // The map is the switch's: the rest of the strip leaves it out.
             widths[i] = 0.0;
         }
-        if controls::document_tab_marked(ui, TAGS_HOME, "home-tags", in_tags && app.frame.chain.current().is_none(), Some(tags_glyph), None, false) {
+        if controls::document_tab_marked(ui, TAGS_HOME, "home-tags", in_tags, Some(tags_glyph), None, false) {
             go_tags = true;
         }
-        if in_tags {
-            theme::home_rule(ui, theme::DIM);
-        }
         ui.set_item_tooltip("Tags: every tag across the maps and packages, with filters and previews (Content > Tags)");
-        ui.same_line_with_spacing(0.0, spacing + HOME_RULE);
+        // The divider between the switch and the documents.
+        {
+            let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+            let x = (max[0] + HOME_RULE * 0.5).round() + 0.5;
+            ui.get_window_draw_list()
+                .add_line([x, min[1] + 4.0], [x, max[1] - 4.0], theme::RULE)
+                .build();
+        }
+        ui.same_line_with_spacing(0.0, HOME_RULE);
         let overflow = !docs.is_empty() && widths.iter().sum::<f32>() > room;
         let shown = if overflow {
             let active = docs
@@ -188,7 +189,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 actions.push(Action::FocusDoc(doc));
             }
             let scope_tip = match chip {
-                Some("This map") => " · Edits apply to this map only",
+                Some("This scenario") => " · Edits apply to this scenario only",
                 Some(_) => " · Edits apply to every map that uses this tag",
                 None => "",
             };
@@ -220,21 +221,27 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             if !first {
                 ui.same_line();
             }
-            first = false;
-            if let Some(_menu) =
-                controls::menu(ui, "Documents", "document-overflow", "All open documents")
-            {
-                for tab in docs {
-                    let doc = tab.doc;
-                    let label = format!("{}###{doc:?}", doc_label(doc));
-                    if ui
-                        .selectable_config(label)
-                        .selected(Some(doc) == front)
-                        .build()
-                    {
-                        actions.push(Action::FocusDoc(doc));
-                    }
-                }
+            let picked = controls::rich_menu(ui, "Documents", "document-overflow", "All open documents", || {
+                docs.iter()
+                    .zip(&marks)
+                    .map(|(tab, (glyph, chip))| {
+                        let doc = tab.doc;
+                        let what = match *chip {
+                            Some("This scenario") => "Edits apply to this scenario only".to_owned(),
+                            Some("Scenario") => "The scenario, what it places and its tags".to_owned(),
+                            Some(_) => "Edits apply to every map that uses this tag".to_owned(),
+                            None => app.doc_title(doc),
+                        };
+                        let explain = if app.doc_dirty(doc) { format!("Unsaved \u{b7} {what}") } else { what };
+                        let icon = (*glyph).map_or(theme::icon::FILE, |(shape, _)| shape);
+                        controls::MenuItem::new(doc, format!("{doc:?}"), icon, doc_label(doc), explain)
+                            .current(Some(doc) == front)
+                            .row()
+                    })
+                    .collect()
+            });
+            if let Some(doc) = picked {
+                actions.push(Action::FocusDoc(doc));
             }
         }
         if let Some(doc) = pin {
@@ -246,10 +253,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         if go_tags {
             frame::show_repository(app);
         }
-        if !first {
-            ui.same_line();
-        }
-        chain_row::level_picker(ui, app);
     });
     height
 }

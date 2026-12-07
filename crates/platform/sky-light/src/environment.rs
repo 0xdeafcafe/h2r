@@ -81,9 +81,45 @@ impl CycleKind {
     }
 }
 
+/// Which sky a map is seen under (Studio's Environment, Sky section): the
+/// retail sky model as it is, or the 3D sky (docs/engine/native-render/
+/// notes/2026-12-07-3d-sky.md): the ring and planets as distant bodies that
+/// the sun passes behind. An option the user picks per map and can switch
+/// back; the original is the default and what a map with no saved
+/// environment has. It changes nothing under Retail or Evolved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SkyChoice {
+    #[default]
+    Original,
+    Threed,
+}
+
+impl SkyChoice {
+    pub const ALL: [SkyChoice; 2] = [SkyChoice::Original, SkyChoice::Threed];
+
+    /// The saved word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Threed => "3d",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(text))
+    }
+}
+
 /// A map's environment as saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvDoc {
+    /// The sky the map is seen under (`"sky"`: `original` or `3d`).
+    pub sky: SkyChoice,
+    /// The 3D sky's bodies (`"bodies"`, [`crate::sky3d`]): the level's own
+    /// ring, planet and moon as its sky model paints them, as the owner
+    /// placed them. Drawn only under [`SkyChoice::Threed`]; kept when the
+    /// map switches back, so the 3D sky returns as it was left.
+    pub bodies: Vec<crate::sky3d::Body>,
     pub kind: CycleKind,
     /// Static: the hour the sun stands at; `None` is the sky's own sun.
     pub hour: Option<f32>,
@@ -106,13 +142,15 @@ pub struct EnvDoc {
 
 impl Default for EnvDoc {
     fn default() -> Self {
-        Self { kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
+        Self { sky: SkyChoice::Original, bodies: Vec::new(), kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
     }
 }
 
 impl EnvDoc {
     pub fn json(&self) -> Value {
         json!({
+            "sky": self.sky.name(),
+            "bodies": crate::sky3d::json(&self.bodies),
             "cycle": self.kind.name(),
             "hour": self.hour,
             "sun": self.sun.map(|[yaw, pitch]| json!({"yaw": yaw, "pitch": pitch})),
@@ -136,6 +174,14 @@ impl EnvDoc {
         let kind = match v.get("cycle").and_then(Value::as_str) {
             None => d.kind,
             Some(t) => CycleKind::parse(t).ok_or_else(|| format!("cycle is static, cycle or scripted, not {t:?}"))?,
+        };
+        let sky = match v.get("sky").and_then(Value::as_str) {
+            None => d.sky,
+            Some(t) => SkyChoice::parse(t).ok_or_else(|| format!("sky is original or 3d, not {t:?}"))?,
+        };
+        let bodies = match v.get("bodies") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(b) => crate::sky3d::from_json(b)?,
         };
         let hour = match v.get("hour") {
             None | Some(Value::Null) => None,
@@ -162,6 +208,8 @@ impl EnvDoc {
             Some(_) => return Err("clouds is {field: number}".into()),
         }
         let doc = Self {
+            sky,
+            bodies,
             kind,
             hour,
             sun,
@@ -189,6 +237,7 @@ impl EnvDoc {
         {
             return Err("sun's pitch is -90 to 90 degrees and its yaw a number".into());
         }
+        crate::sky3d::check(&self.bodies)?;
         if let Some((k, _)) = self.clouds.iter().find(|(_, v)| !v.is_finite()) {
             return Err(format!("clouds.{k} is a number"));
         }
@@ -237,7 +286,7 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), ..sun }
+        Start { clouds: self.clouds.clone(), sky: self.sky, bodies: self.bodies.clone(), ..sun }
     }
 }
 
@@ -253,6 +302,10 @@ pub struct Start {
     pub scale: Option<f32>,
     /// The cloud fields set over the layer's (`clouds.<field>`).
     pub clouds: BTreeMap<String, f32>,
+    /// The sky the map is seen under.
+    pub sky: SkyChoice,
+    /// The 3D sky's bodies ([`EnvDoc::bodies`]).
+    pub bodies: Vec<crate::sky3d::Body>,
 }
 
 /// The saved doc of `map` under `data_root`: `Ok(None)` when none is saved.
@@ -284,6 +337,14 @@ mod tests {
     fn a_doc_round_trips_and_refuses_out_of_range() {
         let doc = EnvDoc { kind: CycleKind::Static, hour: Some(17.5), sun: Some([200.0, 12.0]), clouds: BTreeMap::from([(COVERAGE.to_owned(), 0.7)]), ..EnvDoc::default() };
         assert_eq!(EnvDoc::parse(&doc.to_text()).unwrap(), doc);
+        assert_eq!(EnvDoc::default().sky, SkyChoice::Original, "the original sky is the default");
+        let threed = EnvDoc { sky: SkyChoice::Threed, bodies: vec![crate::sky3d::Body::of(crate::sky3d::BodyKind::Ring)], ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&threed.to_text()).unwrap(), threed, "the 3D sky is saved with the map's environment");
+        assert_eq!(threed.start().sky, SkyChoice::Threed);
+        assert_eq!(threed.start().bodies, threed.bodies, "the bodies go to the map's load");
+        assert!(EnvDoc::from_json(&json!({"bodies": [{"kind": "comet"}]})).is_err());
+        assert_eq!(EnvDoc::from_json(&json!({"sky": "original"})).unwrap().sky, SkyChoice::Original, "and switched back");
+        assert!(EnvDoc::from_json(&json!({"sky": "flat"})).is_err());
         let d = EnvDoc::from_json(&json!({"cycle": "scripted"})).unwrap();
         assert_eq!(d, EnvDoc { kind: CycleKind::Scripted, ..EnvDoc::default() });
         for bad in [

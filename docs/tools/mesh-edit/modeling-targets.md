@@ -324,6 +324,26 @@ only (above). Rewriting bucket streams is deferred.
   stale and preserves those fields. The patches save with the map and
   form one step in the tag document's undo history.
 
+  The **Physics shapes** page (`ui/modeling/physics.rs`) is the shapes
+  drawn as tiles, the shape's fields, and bars:
+
+  ```text
+  Physics shapes
+  [ model: crate_phmo  v ]
+  [ (o) ][ [=] ][ (o) ][ /\ ]        tiles: Sphere 0, Pill 0, Box 0, Polyhedron 0
+  Radius | Translation | Rotation      segments (a hull: a Vertex bar)
+  [Radius ▓▓▓░░░░ 0.250]               a bar per number, the number on hover
+  [X ░░▓▓░░] [Y ▓▓▓░░░] [Z ░░░▓▓▓]
+  [v apply] [<- put back]              icon strip, off until something changed
+  ```
+
+  A radius is one bar; a point (translation, half extents, endpoints, a
+  hull vertex) is three short bars sharing one span that widens when a
+  value outgrows it; a rotation is three rows of three bars between -1
+  and 1. A double-click types an exact value, held to the bar's span.
+  **Apply** pushes `TagAction::SetPhysicsShape`; **Put back** drops the
+  draft.
+
 ## Evidence
 
 - **Code**: no encoder for sections exists in `crates/formats/tags`; the

@@ -1,0 +1,28 @@
+[package]
+name = "cmd-import"
+description = "H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
+# Disc images: the XDVDFS reader and the Map Pack's layout (`xiso::mappack`).
+xiso.workspace = true
+# default.xbe's certificate (title ID).
+xbe.workspace = true
+# Halo 1 cache versions and the Halo 1 title ID.
+h1-map = { path = "../../games/h1-map" }
+# The Halo 2 retail build string (`map::build::BUILD_STRING`).
+map.workspace = true
+
+# The full-screen installer (`ui`); crossterm comes through ratatui.
+ratatui = "0.30"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

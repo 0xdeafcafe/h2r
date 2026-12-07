@@ -22,7 +22,9 @@ use tags::bytes::{f32_at, i16_at, put_f32, put_u16, put_u32, u16_at, u32_at};
 use crate::scenario::{TagGrown, TagRef, TreeGrown};
 use crate::{Error, Result};
 
+pub mod audit;
 mod fields;
+pub use audit::{Finding, Severity, audit};
 pub use fields::{Field, Index, Ty, Val, fields};
 
 /// `(offset in its parent, element size)` of each block.
@@ -88,8 +90,36 @@ pub struct AreaRef {
     pub area: i16,
 }
 
-/// One order: its element (its nested blocks stay where the source has
-/// them) and the areas its two sets name.
+/// Which of an order's two area sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AreaSet {
+    Primary,
+    Secondary,
+}
+
+impl AreaSet {
+    pub fn name(self) -> &'static str {
+        match self {
+            AreaSet::Primary => "primary",
+            AreaSet::Secondary => "secondary",
+        }
+    }
+}
+
+impl AreaRef {
+    /// The element's 8 bytes: kind at `+0`, zone at `+4`, area at `+6`;
+    /// `+2` is written zero, as the Halo 1 converter writes it.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut raw = vec![0u8; layout::ORDER_PRIMARY.1];
+        put_u16(&mut raw, 0, self.kind);
+        put_i16(&mut raw, 4, self.zone);
+        put_i16(&mut raw, 6, self.area);
+        raw
+    }
+}
+
+/// One order: its element and the areas its two sets name (written back
+/// in place, or grown when a set outgrows its source).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Order {
     pub raw: Vec<u8>,
@@ -296,6 +326,25 @@ impl Zone {
 impl Order {
     pub fn name(&self) -> String {
         name32(&self.raw, 0)
+    }
+    pub fn set(&self, set: AreaSet) -> &Vec<AreaRef> {
+        match set {
+            AreaSet::Primary => &self.primary,
+            AreaSet::Secondary => &self.secondary,
+        }
+    }
+    fn set_mut(&mut self, set: AreaSet) -> &mut Vec<AreaRef> {
+        match set {
+            AreaSet::Primary => &mut self.primary,
+            AreaSet::Secondary => &mut self.secondary,
+        }
+    }
+    /// Its area sets as element bytes, primary then secondary.
+    fn rows(&self) -> Vec<Vec<Vec<u8>>> {
+        vec![
+            self.primary.iter().map(AreaRef::bytes).collect(),
+            self.secondary.iter().map(AreaRef::bytes).collect(),
+        ]
     }
 }
 
@@ -565,6 +614,57 @@ impl Encounters {
         Ok(run[run.len() - points.len()..].to_vec())
     }
 
+    /// Send order `order`'s squads to area `area` of zone `zone` too, in
+    /// `set`, with `kind` (0 default, 1 search, 2 goal). An area the set
+    /// already names is refused. Answers its index in the set.
+    pub fn add_order_area(&mut self, order: usize, set: AreaSet, zone: usize, area: usize, kind: u16) -> Result<usize> {
+        if kind > 2 {
+            return Err(Error::Value("kind", "0 default, 1 search or 2 goal"));
+        }
+        if self.zone(zone)?.areas.len() <= area {
+            return Err(Error::Value("area", "no such area in the zone"));
+        }
+        let o = self.orders.get_mut(order).ok_or(Error::Value("order", "no such order"))?;
+        let refs = o.set_mut(set);
+        if refs.iter().any(|r| r.zone as i64 == zone as i64 && r.area as i64 == area as i64) {
+            return Err(Error::Value("area", "the order already names that area in the set"));
+        }
+        refs.push(AreaRef { kind, zone: zone as i16, area: area as i16 });
+        Ok(refs.len() - 1)
+    }
+
+    /// Take entry `index` off order `order`'s `set`.
+    pub fn remove_order_area(&mut self, order: usize, set: AreaSet, index: usize) -> Result<()> {
+        let o = self.orders.get_mut(order).ok_or(Error::Value("order", "no such order"))?;
+        let refs = o.set_mut(set);
+        if index >= refs.len() {
+            return Err(Error::Value("index", "no such entry in the order's set"));
+        }
+        refs.remove(index);
+        Ok(())
+    }
+
+    /// Bind firing position `index` of zone `zone` to the sector it stands
+    /// on (its index in its BSP's data and the surface's facing), or
+    /// clear its sector to all ones with `None`.
+    pub fn put_sector(&mut self, zone: usize, index: usize, on: Option<&crate::nav_view::OnSector>) -> Result<()> {
+        let raw = self
+            .zone_mut(zone)?
+            .positions
+            .get_mut(index)
+            .ok_or(Error::Value("position", "no such firing position"))?;
+        match on {
+            Some(on) => {
+                put_u32(raw, layout::POSITION_SECTOR, on.sector as u32);
+                let [yaw, pitch] = on.normal_angles();
+                put_f32(raw, 0x18, yaw);
+                put_f32(raw, 0x1c, pitch);
+            }
+            None => put_u32(raw, layout::POSITION_SECTOR, u32::MAX),
+        }
+        Ok(())
+    }
+
     /// Take firing position `index` off zone `zone`.
     pub fn remove_position(&mut self, zone: usize, index: usize) -> Result<()> {
         let z = self.zone_mut(zone)?;
@@ -750,6 +850,9 @@ impl EncounterState {
             || next.zones.iter().zip(&src.zones).any(|(n, s)| {
                 n.positions.len() > s.positions.len() || n.areas.len() > s.areas.len()
             })
+            || next.orders.iter().zip(&src.orders).any(|(n, s)| {
+                n.primary.len() > s.primary.len() || n.secondary.len() > s.secondary.len()
+            })
     }
 
     /// Whether any element differs from the source.
@@ -771,9 +874,13 @@ impl EncounterState {
         }
         let (src, now) = (&self.source, &self.now);
         diff_rows(patches, self.at[0], layout::SQUAD_GROUPS.1, &now.groups, &src.groups);
-        let orders: (Vec<_>, Vec<_>) =
-            (now.orders.iter().map(|o| o.raw.clone()).collect(), src.orders.iter().map(|o| o.raw.clone()).collect());
-        diff_rows(patches, self.at[3], layout::ORDERS.1, &orders.0, &orders.1);
+        // Orders keep their count; their area sets are written in place or
+        // grown.
+        let nested = [layout::ORDER_PRIMARY, layout::ORDER_SECONDARY];
+        for (i, (n, s)) in now.orders.iter().zip(&src.orders).enumerate() {
+            let at = self.at[3] + (i * layout::ORDERS.1) as u32;
+            in_place(patches, grown, at, &n.raw, &s.raw, &nested, &n.rows(), &s.rows());
+        }
         // Squads.
         let rows = |s: &Squad| vec![s.starts.clone()];
         let nested = [layout::STARTS];

@@ -34,8 +34,10 @@ Where `h2-tools` comes from (`tools::command`):
    by how to install it.
 
 `h2-tools` itself (`crates/apps/h2-tools/src/main.rs`) is a plain table
-from the command name to its module, with its own usage text
-(`h2-tools --help`); `h2`'s usage names the tools and points there.
+from the command name to its module. Its command list is
+`crates/apps/h2-tools/src/help_index.rs` (`h2-tools --help`, `h2-tools help
+--all`), and each module declares its own `HELP`
+([help.md](../cli/help.md)); `h2`'s list names the tools and points there.
 
 ## Interfaces
 
@@ -46,6 +48,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `rules check\|build\|run\|sim\|caps\|builtin\|settings\|lsp\|editors` | `rules_cmd.rs`, `rules_lsp.rs`, `rules_editors.rs` |
 | `variants port\|from-script` | `variants_cmd.rs` |
 | `package check\|build` | `package_cmd.rs` (over `crates/tools/workspace`; [studio-redesign.md](../studio/studio-redesign.md), "Packages") |
+| `sandbox explain` | `sandbox_cmd.rs` (the role ladder of a sandbox or mix, `workspace::facets`; [cross-game-data.md](../../dev/cross-game-data.md)) |
 | `firefight kit` | `firefight_cmd.rs` |
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `tags`, `tag` | `maps.rs`, `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |

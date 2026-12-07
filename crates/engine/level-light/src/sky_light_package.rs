@@ -1,0 +1,444 @@
+//! The `content/sky` package's `sky-light` items as the sky light and
+//! atmosphere of a map load (docs/engine/native-render/lighting/dynamic-live-gi.md,
+//! "Sky light" and "Dials"). The map's cloud layer and world are its
+//! `clds` and `wrld` tags, not package items (`crate::sky_tags`).
+//!
+//! The map loader reads the package ([`DIR`]) and hands the renderer the
+//! last `sky-light` item whose `maps` take the map loaded
+//! (`native_render::atmosphere::set_look`); a map no item takes has the
+//! renderer's defaults (`set_look(None)`). A package that does not read
+//! leaves the map on the defaults and the load logs why once. Nothing in
+//! it is read by the simulation, so the item has client scope and peers
+//! need not agree.
+//!
+//! [`ensure`] installs the item once per map load, from the same call as the
+//! sky tags' (`native_world_glue`'s `load_bsp`). `render.clouds` on the
+//! agent carries [`state`] as its `sky_light` key: the item in force with
+//! the session's dial overrides, its file and what did not read, which
+//! Studio's Save to map reads.
+//!
+//! The same load puts the map's saved time of day and cloud cover in force
+//! ([`start_environment`], `<data root>/environment/<map>.json`,
+//! `sky_light::environment`; docs/apps/studio/light-lens.md, "Time of day"):
+//! `sun.time` and `sun.time.speed`, a dragged sun's angles, the sun's
+//! strength and `clouds.coverage`, so a map loads at its own time of day
+//! with Studio paired or not.
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use content::package::{Kind, MANIFEST_FILE, Manifest, MapScope, Maps};
+use serde_json::{Value, json};
+use sky_light::SkyLight;
+use sky_light::environment::{EnvDoc, Start};
+
+/// The package's folder, under the working directory (the checkout's top).
+pub const DIR: &str = "content/sky";
+
+/// The map's bare name: `ascension` for `maps/Ascension.map`, or for
+/// `maps\ascension` (the cache header's name is already bare).
+pub(crate) fn bare(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
+    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
+}
+
+/// The scope word a map name falls under: campaign levels start with their
+/// number (`03a_oldmombasa`).
+fn scope_of(map: &str) -> MapScope {
+    match map {
+        "mainmenu" => MapScope::Mainmenu,
+        "shared" | "single_player_shared" => MapScope::Shared,
+        m if m.starts_with(|c: char| c.is_ascii_digit()) => MapScope::Campaign,
+        _ => MapScope::Multiplayer,
+    }
+}
+
+/// Whether an item's `maps` take `map` (a bare name).
+pub fn takes(maps: &Maps, map: &str) -> bool {
+    match maps {
+        Maps::Scope(MapScope::All) => true,
+        Maps::Scope(s) => *s == scope_of(map),
+        Maps::Names(names) => names.iter().any(|n| bare(n) == map),
+    }
+}
+
+/// What one read of the package gave for one map.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Loaded {
+    /// The map's item, when one takes the map and reads.
+    pub item: Option<SkyLight>,
+    /// The file [`Self::item`] was read from.
+    pub source: Option<PathBuf>,
+    /// Why the package or an item did not read.
+    pub problems: Vec<String>,
+}
+
+/// Reads the package in `dir` for `map`: its manifest, then the file of each
+/// `sky-light` item that takes the map (the last one wins).
+pub fn load_dir(dir: &Path, map: &str) -> Loaded {
+    let map = bare(map);
+    let mut out = Loaded::default();
+    let manifest = std::fs::read_to_string(dir.join(MANIFEST_FILE))
+        .map_err(|e| e.to_string())
+        .and_then(|text| Manifest::from_toml(&text).map_err(|e| e.to_string()));
+    let manifest = match manifest {
+        Ok(m) => m,
+        Err(e) => {
+            out.problems.push(format!("{}: {e}", dir.display()));
+            return out;
+        }
+    };
+    for item in manifest.items.iter().filter(|i| i.kind == Kind::SkyLight && takes(&i.maps, &map)) {
+        let Some(source) = item.source.as_deref() else {
+            out.problems.push("a sky-light item has no source".into());
+            continue;
+        };
+        let path = dir.join(source);
+        let read = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| SkyLight::parse(&text));
+        match read {
+            Ok(light) => {
+                out.item = Some(light);
+                out.source = Some(path);
+            }
+            Err(e) => out.problems.push(format!("{}: {e}", path.display())),
+        }
+    }
+    out
+}
+
+/// The renderer's look for an item (`native_render::atmosphere::Look`).
+#[cfg(feature = "gpu")]
+pub fn look_of(s: &SkyLight) -> native_render::atmosphere::Look {
+    native_render::atmosphere::Look {
+        authored: s.authored,
+        cloud: s.cloud,
+        repaint: s.repaint,
+        rayleigh: s.rayleigh,
+        mie: s.mie,
+        albedo: s.albedo,
+        scale: s.scale,
+        aerial: s.aerial,
+    }
+}
+
+/// The item for a renderer look.
+#[cfg(feature = "gpu")]
+fn item_of(l: native_render::atmosphere::Look) -> SkyLight {
+    SkyLight {
+        format: sky_light::FORMAT,
+        authored: l.authored,
+        cloud: l.cloud,
+        repaint: l.repaint,
+        rayleigh: l.rayleigh,
+        mie: l.mie,
+        albedo: l.albedo,
+        scale: l.scale,
+        aerial: l.aerial,
+    }
+}
+
+/// Puts the item [`load_dir`] gives for `map` in force (none: the
+/// defaults), and logs once what did not read.
+pub fn install(dir: &Path, map: &str) -> Loaded {
+    let loaded = load_dir(dir, map);
+    for problem in &loaded.problems {
+        logging::gap!((), "sky light package: {problem}; {map} keeps the default sky light");
+    }
+    #[cfg(feature = "gpu")]
+    native_render::atmosphere::set_look(loaded.item.as_ref().map(look_of));
+    loaded
+}
+
+/// One map load's install.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Installed {
+    pub map: String,
+    /// The map load (`render_bridge::native_map_work::generation`).
+    pub generation: u64,
+    /// The package's folder read.
+    pub package: PathBuf,
+    pub loaded: Loaded,
+    /// The map's saved environment put in force, or why it did not read.
+    pub environment: Result<Option<EnvDoc>, String>,
+}
+
+static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
+
+/// Puts the item of map `map` at map load `generation` in force, once per
+/// load, reading the package at `package` (the checkout's [`DIR`]). A later
+/// call for the same load does nothing.
+pub fn ensure_in(map: &str, generation: u64, package: PathBuf) {
+    {
+        let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+        if installed.as_ref().is_some_and(|i| i.map == map && i.generation == generation) {
+            return;
+        }
+    }
+    let loaded = install(&package, map);
+    let environment = start_environment(&content::store::default_data_root(), map);
+    *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
+}
+
+/// The cloud fields the last map load set from its saved environment, so
+/// the next map without them gives the layer's own back.
+static CLOUDS_SET: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Reads `map`'s saved environment under `data_root` and puts its
+/// [`Start`] on the live sun and the clouds: the time of day and the
+/// clock's speed, or a dragged sun's angles, the sun's strength and the
+/// cloud fields set over the layer's (`sky_clouds::set_override`). Nothing saved: the map's own sky. A file that does not
+/// read is logged once and changes nothing.
+pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, String> {
+    let map = bare(map);
+    let doc = sky_light::environment::load(data_root, &map);
+    let start = match &doc {
+        Ok(Some(d)) => d.start(),
+        Ok(None) => Start::default(),
+        Err(why) => {
+            // A bad saved file is the user's data, not unported code: a warning.
+            logging::warn!(target: "environment", "map environment: {why}; {map} keeps its own sky");
+            Start::default()
+        }
+    };
+    put_start(&start);
+    doc
+}
+
+/// Takes back the cloud fields the last [`start_environment`] set over the
+/// layer (`sky_clouds::set_override`), for a host whose layer is the map's
+/// tag alone (Studio: `app::environment::seed`).
+pub fn drop_start_clouds() {
+    for field in std::mem::take(&mut *CLOUDS_SET.lock().unwrap_or_else(|e| e.into_inner())) {
+        let _ = sky_clouds::set_override(&field, None);
+    }
+}
+
+/// Puts one [`Start`] in force.
+fn put_start(start: &Start) {
+    #[cfg(feature = "gpu")]
+    {
+        use native_render::sun_live;
+        native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
+        native_render::sky_bodies::set_bodies(&start.bodies);
+        if let Some([yaw, pitch]) = start.angles {
+            sun_live::set(yaw.to_radians(), pitch.to_radians());
+        }
+        if let Some(t) = start.time {
+            sun_live::set_time(t);
+        }
+        if let Some(v) = start.speed {
+            sun_live::set_speed(v);
+        }
+        if let Some(s) = start.scale {
+            sun_live::set_scale(s);
+        }
+    }
+    let had = std::mem::replace(
+        &mut *CLOUDS_SET.lock().unwrap_or_else(|e| e.into_inner()),
+        start.clouds.keys().cloned().collect(),
+    );
+    for field in had.iter().filter(|f| !start.clouds.contains_key(*f)) {
+        let _ = sky_clouds::set_override(field, None);
+    }
+    for (field, v) in &start.clouds {
+        if let Err(why) = sky_clouds::set_override(field, Some(*v)) {
+            logging::warn!(target: "clouds", "the map's saved clouds.{field} not set: {why}");
+        }
+    }
+}
+
+/// `render.clouds`' `sky_light` key: the item in force (the renderer's
+/// `atmosphere::in_force`, the loaded item with the session's dial
+/// overrides), the overrides by `render.param` name, the item's file and
+/// what did not read.
+pub fn state() -> Value {
+    let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[cfg(feature = "gpu")]
+    let (in_force, overrides) = (
+        item_of(native_render::atmosphere::in_force()),
+        native_render::atmosphere::overrides().into_iter().collect::<Vec<(&str, f32)>>(),
+    );
+    #[cfg(not(feature = "gpu"))]
+    let (in_force, overrides) = (
+        installed.as_ref().and_then(|i| i.loaded.item).unwrap_or_default(),
+        Vec::<(&str, f32)>::new(),
+    );
+    report(installed.as_ref(), in_force, &overrides)
+}
+
+/// [`state`]'s reply for `installed`, `in_force` the item in force and
+/// `overrides` the session's dials by `render.param` name.
+pub fn report(installed: Option<&Installed>, in_force: SkyLight, overrides: &[(&str, f32)]) -> Value {
+    let overrides: serde_json::Map<String, Value> =
+        overrides.iter().map(|(name, v)| ((*name).to_owned(), json!(v))).collect();
+    let layer = serde_json::to_value(in_force).unwrap_or(Value::Null);
+    let yaml = in_force.to_yaml();
+    let Some(i) = installed else {
+        return json!({
+            "map": null,
+            "in_force": layer,
+            "yaml": yaml,
+            "overrides": overrides,
+            "source": "none",
+            "path": null,
+            "problems": [],
+            "package": null,
+        });
+    };
+    json!({
+        "map": i.map,
+        "generation": i.generation,
+        "in_force": layer,
+        "yaml": yaml,
+        "overrides": overrides,
+        "source": if i.loaded.source.is_some() { "package" } else { "none" },
+        "path": i.loaded.source,
+        "problems": i.loaded.problems,
+        "package": i.package,
+        "environment": match &i.environment {
+            Ok(doc) => doc.as_ref().map_or(Value::Null, EnvDoc::json),
+            Err(why) => json!({"error": why}),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tests that put cloud overrides in the process-global state.
+    static CLOUD_TURN: Mutex<()> = Mutex::new(());
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("h2-sky-light-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const MANIFEST: &str = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n\
+        [[item]]\nkind = \"sky-light\"\nsource = \"all.light.yaml\"\nmaps = \"multiplayer\"\n\n\
+        [[item]]\nkind = \"sky-light\"\nsource = \"ascension.light.yaml\"\nmaps = [\"ascension\"]\n";
+
+    #[test]
+    fn a_map_takes_the_last_item_that_names_it_and_others_the_scope_item() {
+        let d = temp("last");
+        std::fs::write(d.join(MANIFEST_FILE), MANIFEST).unwrap();
+        std::fs::write(d.join("all.light.yaml"), "format: 1\nrayleigh: 2.0\n").unwrap();
+        std::fs::write(d.join("ascension.light.yaml"), "format: 1\nrayleigh: 3.0\nmie: 0.5\n").unwrap();
+        let a = load_dir(&d, "maps/Ascension.map");
+        assert_eq!(a.problems, Vec::<String>::new());
+        let item = a.item.unwrap();
+        assert_eq!((item.rayleigh, item.mie), (3.0, 0.5));
+        assert_eq!(a.source, Some(d.join("ascension.light.yaml")));
+        let z = load_dir(&d, "zanzibar").item.unwrap();
+        assert_eq!((z.rayleigh, z.mie), (2.0, 1.0));
+        assert_eq!(load_dir(&d, "03a_oldmombasa").item, None, "multiplayer scope is not a campaign map");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_bad_item_is_named_and_leaves_the_map_on_the_defaults() {
+        let d = temp("bad");
+        std::fs::write(d.join(MANIFEST_FILE), MANIFEST).unwrap();
+        std::fs::write(d.join("all.light.yaml"), "format: 1\nrayleigh: 9.0\n").unwrap();
+        std::fs::write(d.join("ascension.light.yaml"), "format: 1\n").unwrap();
+        let z = load_dir(&d, "zanzibar");
+        assert_eq!((z.item, z.source), (None, None));
+        assert_eq!(z.problems.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn scope_words_take_their_maps() {
+        assert!(takes(&Maps::Scope(MapScope::Campaign), "03a_oldmombasa"));
+        assert!(!takes(&Maps::Scope(MapScope::Campaign), "zanzibar"));
+        assert!(takes(&Maps::Scope(MapScope::Multiplayer), "zanzibar"));
+        assert!(takes(&Maps::Names(vec!["Ascension".into()]), "ascension"));
+        assert!(takes(&Maps::Scope(MapScope::All), "anything"));
+    }
+
+    #[test]
+    fn a_map_load_reads_its_saved_environment() {
+        let _turn = CLOUD_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = temp("environment");
+        assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(None), "nothing saved: the map's own sky");
+        let doc = EnvDoc {
+            kind: sky_light::environment::CycleKind::Cycle,
+            start_hour: 18.0,
+            clouds: std::collections::BTreeMap::from([("coverage".to_owned(), 0.6)]),
+            ..EnvDoc::default()
+        };
+        sky_light::environment::save(&d, "ascension", &doc).unwrap();
+        assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(Some(doc)), "read by the map's bare name");
+        std::fs::write(sky_light::environment::path(&d, "zanzibar"), "{\"cycle\": \"spin\"}").unwrap();
+        assert!(start_environment(&d, "zanzibar").is_err(), "a bad file is named and changes nothing");
+        let _ = sky_clouds::set_override("coverage", None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_host_whose_layer_is_the_tag_takes_the_files_cloud_fields_back() {
+        let _turn = CLOUD_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = temp("environment-drop");
+        let doc = EnvDoc {
+            clouds: std::collections::BTreeMap::from([("coverage".to_owned(), 0.6), ("density".to_owned(), 0.2)]),
+            ..EnvDoc::default()
+        };
+        sky_light::environment::save(&d, "coagulation", &doc).unwrap();
+        start_environment(&d, "coagulation").unwrap();
+        let has = |name: &str| sky_clouds::overrides().iter().any(|(n, _)| *n == name);
+        assert!(has("density"), "the file's field is an override");
+        drop_start_clouds();
+        assert!(!has("density"), "none stays over the layer: {:?}", sky_clouds::overrides());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn no_package_reads_nothing_and_names_why() {
+        let loaded = load_dir(&std::env::temp_dir().join("h2-no-such-sky-light-package"), "ascension");
+        assert_eq!(loaded.item, None);
+        assert_eq!(loaded.problems.len(), 1);
+    }
+
+    #[test]
+    fn the_report_names_the_item_its_file_and_the_overrides() {
+        let none = report(None, SkyLight::default(), &[]);
+        assert_eq!((none["map"].clone(), none["source"].clone()), (Value::Null, json!("none")));
+        assert_eq!(none["in_force"]["rayleigh"], json!(1.0));
+        let installed = Installed {
+            map: "ascension".into(),
+            generation: 2,
+            package: "content/sky".into(),
+            loaded: Loaded {
+                item: Some(SkyLight { mie: 0.5, ..SkyLight::default() }),
+                source: Some("content/sky/ascension.light.yaml".into()),
+                problems: Vec::new(),
+            },
+            environment: Ok(None),
+        };
+        let in_force = SkyLight { mie: 2.0, ..SkyLight::default() };
+        let r = report(Some(&installed), in_force, &[("atmo.mie", 2.0)]);
+        assert_eq!(r["source"], json!("package"));
+        assert_eq!(r["path"], json!("content/sky/ascension.light.yaml"));
+        assert_eq!(r["in_force"]["mie"], json!(2.0));
+        assert_eq!(r["overrides"]["atmo.mie"], json!(2.0));
+        assert!(r["yaml"].as_str().unwrap().contains("mie: 2.0"));
+    }
+
+    /// Studio's Save to map names the keys it writes
+    /// (`studio::play::look`); the table matches the renderer's.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_fields_match_the_renderers_dials() {
+        let ours: Vec<(&str, &str)> = sky_light::FIELDS.iter().map(|f| (f.param, f.key)).collect();
+        let theirs: Vec<(&str, &str)> = native_render::atmosphere::FIELDS.iter().map(|f| (f.0, f.1)).collect();
+        assert_eq!(ours, theirs);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_defaults_are_the_renderers() {
+        assert_eq!(look_of(&SkyLight::default()), native_render::atmosphere::Look::default());
+    }
+}

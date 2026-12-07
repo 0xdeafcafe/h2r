@@ -195,6 +195,11 @@ pub fn bots_level(level: &boot::level_boot::Request) -> Result<()> {
 #[cfg(unix)]
 const PARENT_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// How long a game that has seen its editor go has to close before it is
+/// ended without ceremony ([`watch_parent`]).
+#[cfg(unix)]
+const PARENT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The editor process a game started with `--editor` belongs to
 /// (`H2_EDITOR_PID`, [`agent_proto::editor::PARENT_ENV`]).
 #[cfg(unix)]
@@ -256,6 +261,12 @@ pub fn watch_parent(parent: Parent) {
         eprintln!("play: the editor (pid {}) has gone; ending the game it owned", parent.pid);
         // SAFETY: signals this process; no memory is touched.
         unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+        // A game wedged in a load never reaches the close the signal asks
+        // for; an orphan must not outlive its editor, so the end is forced.
+        std::thread::sleep(PARENT_GRACE);
+        eprintln!("play: the game did not close in {PARENT_GRACE:?}; ending it");
+        // SAFETY: ends this process at once, as the editor's end calls for.
+        unsafe { libc::_exit(0) };
     });
     if let Err(e) = spawned {
         eprintln!("play: cannot watch the editor (pid {}): {e}", parent.pid);

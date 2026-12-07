@@ -1,7 +1,7 @@
 # Day and night under Lighting Dynamic
 
 Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
-Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
+Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` and `level-light/src/sky_tag_store.rs` (`install`, `world_of`) with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
 Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*` and `night.floor` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
 
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
@@ -17,6 +17,33 @@ sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or mo
                                               ├─> cascades, sun block, solve, volumes: the light
 true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
+
+## The convention
+
+Every sun and sky light is a unit vector **towards the sun**, never the way
+its light travels; a shadow falls along its negative. Halo's world is
+right-handed with x forward, y left and z up; a yaw runs counter-clockwise
+about z seen from above, 0 at +x, and a pitch up from the horizontal. One
+function makes it (`sky_light::sun::to_sun`, `[cos p cos y, cos p sin y,
+sin p]`; `yaw_pitch` is its inverse): retail builds the same vector from a
+sky light's `+0x0c` and `+0x10` (`0x0003eec0`, the lens flare's place), and
+the rebaked sun matches retail's pages only for this sign
+([the Coagulation note](../notes/2026-12-07-coagulation-sunlit-dark.md)).
+Delta Approach's light, yaw -50 and pitch 35 degrees, is
+(0.527, -0.628, 0.574).
+
+| Consumer | Takes | Through |
+|---|---|---|
+| The sky light's tag direction, the bake's sun, the solver's rays | the tag's yaw and pitch | `scenario_edit::scene::to_sun` (the solver's `receiver_to_sky`), `scene::sun_direction` (turned above the horizon for the viewport) |
+| Studio's sun handle and time bar, the Sun section's angles, `env.sun` | a direction | `environment::dir_of` and `angles_of` over `sun_live::sun_direction` and `day_cycle::angles` |
+| The time of day | the world's sun at an hour | `World::sun_at(tag, hours)` |
+| Studio's daylight shading | `to_light` | `scenario_edit::render::day_ratio` (a facing term, no shadows) |
+| The live sun, cascades, sun block, atmosphere, clouds, volumes | `Light::to_light` and `to_sun` | `sun_live::light`; the cascades' depth axis is the negative (`sun_world::light_axes`) |
+| The block-out kit's sun (`azimuth`, `elevation` degrees) | degrees | `scenario_edit::scene::to_sun` |
+
+Tests: `sky_light::sun`, `sun_live` (`the_live_sun_is_the_shared_conversion_and_its_clock_the_worlds_sun`),
+`sun_world` (`a_vertical_post_casts_its_shadow_away_from_the_sun_at_every_hour`) and
+Studio's `environment` (`the_icon_the_bar_the_preview_the_game_and_the_cascades_share_one_sun`).
 
 ## How it works
 
@@ -111,7 +138,7 @@ in the engine names its game.
 
 | Level | Its tag sun | What follows the day |
 |---|---|---|
-| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle the level has no live sun and the day moves nothing | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
+| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle, the sun its sky names (the no-bake path, [dynamic-live-gi.md](dynamic-live-gi.md), "No bake") | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
 | Halo 3 (Valhalla, Guardian) | the sky's sun (`ShaderFamily::to_sun`, `h3_render::lights::sky_sun`) | the cascades and the clouds (`GpuWorld::note_light`); the painted sky, the fog and the clouds' tint from the tag's sun when no bundle solve holds an authored one (`gpu.rs` `sun_frame`); the texels and the atmosphere through the family's day words (`h3_render::day`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md), "Day and night") |
 
 The sky tint's pass (`fs_sky_tint`) runs after every sky of the view,
@@ -136,9 +163,11 @@ hour, then held) and `time_of_day_get`
 |---|---|
 | `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
 | `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
-| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `game_render::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles and the strength; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
+| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `level_light::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles and the strength; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
 | The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
+| The sky choice | `EnvDoc::sky` (`original`, `3d`) in the map's environment file; `day_cycle::sky_3d`; the 3D sky is an option ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md)) |
+| The 3D sky's bodies | the level's own ring, planet and moon read from its sky model (`EnvDoc::bodies`, `sky_light::sky3d`); `sky_bodies` places them, `fs_sky_bodies` draws them, `sky_bodies::eclipse` dims the sun behind them, only under the 3D sky |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |
 | `edit.set`, `edit.batch` on `wrld:sky\world` | a live edit of the world, in force at the next frame |
 

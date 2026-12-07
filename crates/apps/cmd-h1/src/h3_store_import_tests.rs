@@ -385,3 +385,137 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         eprintln!("{sandbox}: {} tags, {} swapped, {} dropped", built.tags, built.applied.swapped, built.applied.dropped);
     }
 }
+
+/// A Halo 3 cache header (`head`, version 11, `foot`) of map type `kind`
+/// (`+0x13c`): what the disc listing reads of each map.
+fn h3_header(kind: i16) -> Vec<u8> {
+    let mut h = vec![0u8; 0x3000];
+    h[..4].copy_from_slice(b"head");
+    h[4..8].copy_from_slice(&11u32.to_be_bytes());
+    h[0x13c..0x13e].copy_from_slice(&kind.to_be_bytes());
+    h[0x2ffc..].copy_from_slice(b"foot");
+    h
+}
+
+/// An XDVDFS image with `default.xex` and `maps/` holding `files`, each at
+/// its own sectors.
+pub(crate) fn fixture_disc(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    use h1_map::testing::{SECTOR, table};
+    // Sector 33 is the root, 34 `maps/`, the files from 35.
+    let mut next = 35u32;
+    let mut writes: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut items = Vec::new();
+    for (name, bytes) in files {
+        items.push((name.as_str(), next, bytes.len() as u32, false));
+        writes.push((next, bytes.clone()));
+        next += bytes.len().div_ceil(SECTOR).max(1) as u32;
+    }
+    let xex = next;
+    writes.push((xex, vec![7; 16]));
+    next += 1;
+    writes.push((34, table(&items)));
+    writes.push((33, table(&[("default.xex", xex, 16, false), ("maps", 34, SECTOR as u32, true)])));
+    let mut img = vec![0u8; next as usize * SECTOR];
+    let vd = 32 * SECTOR;
+    img[vd..vd + 20].copy_from_slice(b"MICROSOFT*XBOX*MEDIA");
+    img[vd + 20..vd + 24].copy_from_slice(&33u32.to_le_bytes());
+    img[vd + 24..vd + 28].copy_from_slice(&(SECTOR as u32).to_le_bytes());
+    for (s, b) in writes {
+        let at = s as usize * SECTOR;
+        img[at..at + b.len()].copy_from_slice(&b);
+    }
+    img
+}
+
+/// The eleven multiplayer maps of the retail Halo 3 disc, by stem: the
+/// `maps/*.map` whose header's map type is 1.
+pub(crate) const RETAIL_MULTIPLAYER: [&str; 11] = [
+    "chill", "construct", "cyberdyne", "deadlock", "guardian", "isolation", "riverworld", "salvation", "shrine",
+    "snowbound", "zanzibar",
+];
+
+/// The retail disc's `maps/` as its headers type it: campaign levels (0),
+/// the multiplayer maps (1), `mainmenu` (2), `shared` (3), `campaign` (4);
+/// and two files that are no map.
+pub(crate) fn retail_listing() -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = [
+        ("010_jungle.map", h3_header(0)),
+        ("100_citadel.map", h3_header(0)),
+        ("campaign.map", h3_header(4)),
+        ("mainmenu.map", h3_header(2)),
+        ("shared.map", h3_header(3)),
+        // Not a cache file: its header does not read, so it is no map.
+        ("broken.map", vec![0; 64]),
+        ("readme.txt", b"not a map".to_vec()),
+    ]
+    .into_iter()
+    .map(|(n, b)| (n.to_owned(), b))
+    .collect();
+    files.extend(RETAIL_MULTIPLAYER.iter().map(|m| (format!("{m}.map"), h3_header(1))));
+    files
+}
+
+#[test]
+fn the_default_maps_are_every_multiplayer_map_on_the_disc() {
+    let dir = tempfile::tempdir().unwrap();
+    let iso = dir.path().join("halo3.iso");
+    std::fs::write(&iso, fixture_disc(&retail_listing())).unwrap();
+    assert_eq!(disc_maps(&iso).unwrap(), RETAIL_MULTIPLAYER);
+    // A disc with no multiplayer map, and no disc, are named.
+    let empty = dir.path().join("empty.iso");
+    std::fs::write(&empty, fixture_disc(&[("shared.map".into(), h3_header(3))])).unwrap();
+    assert!(disc_maps(&empty).unwrap_err().to_string().contains("no multiplayer map"));
+    assert!(disc_maps(&dir.path().join("none.iso")).is_err());
+}
+
+#[test]
+fn every_retail_multiplayer_map_has_its_level_content() {
+    let content = crate::repo_root().join("content");
+    for m in RETAIL_MULTIPLAYER {
+        let c = crate::h3_store_level::content_of(&content, m).unwrap_or_else(|e| panic!("{m}: {e}"));
+        assert!(c.fog.is_some(), "{m}: no [fog]");
+    }
+}
+
+#[test]
+fn one_map_failing_or_panicking_leaves_the_others_imported() {
+    let maps = s(&["chill", "nosuch", "guardian", "shrine"]);
+    let mut said = Vec::new();
+    let reports = each_map(&maps, &mut |l| said.push(l), |stem, say| match stem {
+        "nosuch" => Err(anyhow!("reading nosuch.map from halo3.iso: not found")),
+        "guardian" => panic!("a converter bug"),
+        _ => {
+            say(format!("{stem}: done"));
+            Ok(MapReport { stem: stem.to_owned(), ..MapReport::default() })
+        }
+    });
+    let stems: Vec<&str> = reports.iter().map(|m| m.stem.as_str()).collect();
+    assert_eq!(stems, ["chill", "nosuch", "guardian", "shrine"]);
+    assert_eq!((reports[0].failed.as_deref(), reports[3].failed.as_deref()), (None, None));
+    assert!(reports[1].failed.as_deref().unwrap().contains("nosuch.map"), "{:?}", reports[1].failed);
+    assert!(reports[2].failed.as_deref().unwrap().contains("panicked: a converter bug"), "{:?}", reports[2].failed);
+    assert!(said.iter().any(|l| l.starts_with("nosuch: not imported: ")), "{said:?}");
+    assert!(said.iter().any(|l| l == "shrine: done"), "{said:?}");
+}
+
+/// The disc tier: every multiplayer map of the owner's disc is listed and
+/// has its menu data (names, descriptions, picture) and level content.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
+    let Some(iso) = iso() else {
+        eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
+        return;
+    };
+    let maps = disc_maps(&iso).unwrap();
+    assert_eq!(maps, RETAIL_MULTIPLAYER);
+    let content = crate::repo_root().join("content");
+    for m in &maps {
+        let menu = crate::h3_store_info::read(|| File::open(&iso).map(BufReader::new), m);
+        assert!(menu.notes.is_empty(), "{m}: {:?}", menu.notes);
+        assert!(menu.info.names.contains_key("en") && menu.info.descriptions.contains_key("en"), "{m}");
+        assert!(menu.preview.is_some(), "{m}: no picture");
+        crate::h3_store_level::content_of(&content, m).unwrap_or_else(|e| panic!("{m}: {e}"));
+        eprintln!("{m}: {}", menu.info.names["en"]);
+    }
+}

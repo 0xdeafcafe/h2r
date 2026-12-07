@@ -17,79 +17,78 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 
 use crate::coop_drive;
 use crate::coop_verdict::{self, Roles};
 use crate::live_accounts::{self, LocalAccount};
 use crate::live_cmd::{Client, FriendAction, LIVE_DIR_ENV, friend_run, status_of};
 
-const USAGE: &str = "usage:
-  h2 coop test [--disc ISO] [--players N] [--auto] [--late] [--solo-start] [--drive]
-               [--root DIR] [--out DIR]
-               [--ip ADDR] [--port N] [--server-port N] [--pad host|guest]
-               [--extras] [--fresh] [--dry-run] [-- <more h2 play arguments>]
-  h2 coop verdict <coop.log> [--auto]
+static HELP: Help = Help {
+    name: "h2 coop",
+    usage: &["h2 coop test [OPTIONS] [-- <PLAY ARGS>]", "h2 coop verdict <LOG> [--auto]"],
+    summary: "Run co-op over Live on this Mac with one game window per player, or judge a co-op log.",
+    commands: &[
+        ("test", "start a Live server and the games, then print a checklist (`h2 coop test --help`)"),
+        ("verdict <LOG>", "print the checklist of a coop.log again (`h2 coop verdict --help`)"),
+    ],
+    options: &[],
+    sections: &[],
+    examples: &["h2 coop test --players 3 --auto --drive", "h2 coop verdict coop.log"],
+    see: &["docs/live/coop/live-coop.md"],
+};
 
-Co-op over Live on this Mac (docs/live/coop/live-coop.md section 12). Starts a
-Live server in this process on 127.0.0.1:--server-port (8075), keeping its
-data under --root; makes an account per game (Alpha hosts; Bravo, then
-Charlie, Delta and on to Papa, join) that are friends with the host; and opens one
-`h2 play` window per game (--players, 2 by default, at most 16; past 2 the host gets
-H2_COOP_MAX_PLAYERS), each with
-its own data and Live directory under --root, its own XNet ports (--port,
-31000, then 10 up per game, on --ip, this Mac's LAN address by default) and
-its own agent socket (`h2 agent --socket <path> status`). The host's window
-opens first (its first start may build the game into --out); the others
-once it is signed in, so they never build at the same time. Each window's
-title names its game and role (Halo 2 — Alpha (host)), and the windows
-sit side by side across the main screen, the host leftmost.
+static HELP_TEST: Help = Help {
+    name: "h2 coop test",
+    usage: &["h2 coop test [--disc <PATH>] [--players <N>] [--auto] [OPTIONS] [-- <PLAY ARGS>]"],
+    summary: "Run co-op over Live on this Mac: a Live server and one `h2 play` window per player.",
+    commands: &[],
+    options: &[
+        ("--disc <PATH>", "the disc .iso (default: H2_DISC)"),
+        ("--players <N>", "games to open, 2 to 16; Alpha hosts (default 2)"),
+        ("--auto", "the host invites the guests and each guest accepts"),
+        ("--late", "with --auto, 3+ players: the last guest joins in progress"),
+        ("--solo-start", "with --auto: the host starts alone; every guest joins in progress"),
+        ("--drive", "with --auto: press through the menus over the agent sockets"),
+        ("--pad <host|guest>", "who gets the controllers (default host)"),
+        ("--root <PATH>", "server data, games and logs (default: coop-test in the app data folder)"),
+        ("--out <PATH>", "the game image folder, built first if empty"),
+        ("--ip <ADDR>", "the IPv4 address the games use (default: this Mac's LAN address)"),
+        ("--port <N>", "first game's XNet port; each game adds 10 (default 31000)"),
+        ("--server-port <N>", "the in-process Live server's port (default 8075)"),
+        ("--extras", "install the map pack and Halo 1 into each game's data"),
+        ("--fresh", "forget the server and the accounts, not the game data"),
+        ("--dry-run", "print what would run and start nothing"),
+        ("-- <PLAY ARGS>", "everything after is passed to `h2 play`"),
+    ],
+    sections: &[
+        (
+            "FILES",
+            &[
+                ("<root>/logs/<time>/coop.log", "the co-op lines of every game, timed"),
+                ("<root>/logs/<time>/<tag>.log", "one game's whole stderr"),
+            ],
+        ),
+        ("ENVIRONMENT", &[("H2_DISC", "the disc to read, when --disc is not given")]),
+    ],
+    examples: &[
+        "h2 coop test --players 2",
+        "h2 coop test --players 3 --auto --drive",
+        "h2 coop test --players 4 --auto --solo-start --drive",
+    ],
+    see: &["docs/live/coop/live-coop.md"],
+};
 
-Input: each window takes the keyboard while it has focus. The pads go to
-the host (--pad guest gives them to the first guest; the others have
-none). The guests play without sound.
-
-Once the host is at its main menu (asked over its agent socket), one line
-says what to press next. The menus are yours: on every window, Xbox Live
-(that signs the game in, so the host sees the guests online); on the host,
-Co-op Campaign, a level and difficulty, then Start Game.
-
---auto: the host invites the guests to its lobby by itself, and each guest
-accepts by itself, as if pressed through the friends list. Without it,
-invite from the host's lobby (Y, the friends list) and accept on the guest.
-
---late (with --auto, 3 players or more): the last guest accepts 120 s after
-its invitation (H2_COOP_AUTO_ACCEPT_DELAY), so it arrives while the host is
-in the level and joins in progress (docs/live/coop/live-coop.md section 14); the
-checklist then says whether and at which tick it joined.
-
---solo-start (with --auto): the host starts the campaign alone and every
-guest joins in progress: each accepts 120 s after its invitation, as
---late's guest does (docs/live/coop/live-coop-join.md 13.4). The checklist adds
-a \"solo start\" part: the host started alone as a co-op game, stayed
-joinable, and each guest joined and was placed next to the squad.
-
---drive (with --auto): nobody presses anything. Each game prints the menu
-screen its first player is on (H2_UI_WATCH=1), and this process presses
-through the menus over each game's agent socket, one press at a time, each
-on a screen or a line it waited for: every game signs in to Xbox Live; the
-host picks Co-op Campaign and, once every lobby guest has joined, Start
-Game; each guest goes back to the main menu for the invitation and, if the
-game hasn't taken it 20 s after accepting, joins through the Custom Game
-Browser (the late guest no sooner than 120 s after its invitation). Every
-press is a `coop-drive:` line in coop.log (docs/live/coop/live-coop.md 12.6).
-
-Every game's whole stderr goes to <root>/logs/<time>/<gamertag>.log, and
-their co-op lines (coop-live, coop-probe, coop-auto, skulls, session) to
-coop.log there, with the time since the start. When the last window
-closes (or after Ctrl-C), the checklist prints: each step of section 11.3
-as seen or not seen, where it stopped, and lines that look like trouble.
-`h2 coop verdict` prints it again from a coop.log.
-
---root defaults to coop-test under the application data directory, so
-profiles and accounts last between runs; --fresh forgets the server and the
-accounts (not the game data). --extras installs the map pack and Halo 1
-into each game's data as `h2 play` does (off: co-op needs neither).
---dry-run prints what would run and starts nothing.";
+static HELP_VERDICT: Help = Help {
+    name: "h2 coop verdict",
+    usage: &["h2 coop verdict <LOG> [--auto]"],
+    summary: "Print the co-op checklist of a coop.log again.",
+    commands: &[],
+    options: &[("--auto", "judge the log as an --auto run")],
+    sections: &[],
+    examples: &["h2 coop verdict coop.log --auto"],
+    see: &["docs/live/coop/live-coop.md"],
+};
 
 /// Gamertags in game order: the host first.
 pub const TAGS: [&str; 16] = [
@@ -150,14 +149,14 @@ pub fn parse(
                 match a.as_str() {
                     "--auto" => auto = true,
                     _ if log.is_none() && !a.starts_with("--") => log = Some(PathBuf::from(a)),
-                    _ => bail!("unexpected {a:?}\n\n{USAGE}"),
+                    _ => return Err(HELP_VERDICT.unknown(&a)),
                 }
             }
-            let log = log.with_context(|| format!("verdict takes a coop.log\n\n{USAGE}"))?;
+            let log = log.ok_or_else(|| HELP_VERDICT.error("verdict takes a coop.log"))?;
             return Ok(Cmd::Verdict { log, auto });
         }
-        Some("-h" | "--help") | None => bail!("{USAGE}"),
-        Some(other) => bail!("unknown `h2 coop {other}`\n\n{USAGE}"),
+        None => return Err(HELP.error("expected `test` or `verdict`")),
+        Some(other) => return Err(HELP.error(format!("unknown `h2 coop {other}`"))),
     }
     let mut disc = env("H2_DISC").map(PathBuf::from);
     let mut players = 2;
@@ -221,11 +220,10 @@ pub fn parse(
             "--" => {
                 play_args.extend(it.by_ref());
             }
-            "-h" | "--help" => bail!("{USAGE}"),
-            _ => bail!("unexpected {a:?}\n\n{USAGE}"),
+            _ => return Err(HELP_TEST.unknown(&a)),
         }
     }
-    let disc = disc.with_context(|| format!("no disc: --disc ISO or H2_DISC\n\n{USAGE}"))?;
+    let disc = disc.ok_or_else(|| HELP_TEST.error("no disc: --disc ISO or H2_DISC"))?;
     if solo_start && !auto {
         bail!("--solo-start needs --auto (every guest's accept is held back)");
     }
@@ -489,6 +487,14 @@ pub fn accounts(client: &Client, games: &[Game], all: &Path) -> Result<Vec<Local
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    let own = match args.first().map(String::as_str) {
+        Some("test") => &HELP_TEST,
+        Some("verdict") => &HELP_VERDICT,
+        _ => &HELP,
+    };
+    if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
+        own.exit();
+    }
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     match parse(args, host_dirs::Convention::HOST, env)? {
         Cmd::Verdict { log, auto } => {
@@ -1210,5 +1216,15 @@ mod level_tests {
             "coop-live: hosting a co-op campaign in the game's own lobby"
         );
         assert!(crate::coop_verdict::wanted(&line));
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // The `h2 play` arguments the harness builds for each game, not flags of this command.
+        const PLAY_ARGS: &[&str] = &["--data", "--gamertag", "--live-server", "--no-audio", "--no-gamepads", "--no-halo1", "--no-mappack", "--tile", "--title"];
+        cli_help::assert_help_documented!([super::HELP_TEST, super::HELP_VERDICT], PLAY_ARGS);
     }
 }

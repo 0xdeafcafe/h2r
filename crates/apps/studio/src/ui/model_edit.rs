@@ -14,14 +14,17 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Condition, Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode};
+use geometry_edit::mesh_edit::{EdgeId, FaceId, Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode};
 use geometry_edit::{Target, TargetKind};
 use scenario_edit::geometry::{Bounds, Camera};
 
-use super::controls;
+use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
+use super::modeling::tools::{self, Command};
 use crate::app::map_pack::Picture;
-use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
+use crate::app::geometry_kind::GeometryKind;
+use crate::app::mesh_tool::{self, AdjustUnit, Dispatch, Grab, KEYMAP, ToolKey};
+use crate::theme::tool_glyph::ToolGlyph;
 use crate::app::modeling::{self, ModelAction};
 use crate::App;
 use crate::app::{Action, Doc};
@@ -30,7 +33,7 @@ use crate::viewport::mesh_tool::imgui_key;
 
 /// A drag shorter than this, in pixels, is a click.
 const CLICK_SLACK: f32 = 4.0;
-use crate::theme::model_canvas::{BOX, CANVAS, DOT, EDGE, HINT, LABEL, SELECTED, SELECTED_FACE, SURFACE, WIRE};
+use crate::theme::model_canvas::{BOX, CANVAS, DOT, EDGE, HINT, LABEL, SURFACE, WIRE};
 
 /// How the faces are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,7 +44,27 @@ pub enum Shading {
     Textured,
 }
 
-const SHADINGS: [(Shading, &str); 3] = [(Shading::Solid, "Solid"), (Shading::Wire, "Wire"), (Shading::Textured, "Textured")];
+const SHADINGS: [(Shading, Mark, &str); 3] = [
+    (Shading::Solid, Mark::Drawn(ToolGlyph::Solid), "Solid"),
+    (Shading::Wire, Mark::Drawn(ToolGlyph::Wire), "Wire"),
+    (Shading::Textured, Mark::Font(crate::theme::icon::IMAGE), "Textured"),
+];
+
+/// The tool rail's width: two tools side by side.
+const RAIL_GAP: f32 = 2.0;
+
+/// The last operation followed by the pointer: a drag to the right grows
+/// its value, a click applies it, Esc or a right click takes it back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Adjust {
+    /// Where the pointer was when the operation ran.
+    start: [f32; 2],
+    /// The operation's value, unit and direction when the drag began;
+    /// read on the first frame the applied operation shows.
+    base: Option<(f32, AdjustUnit, Option<Vec3>)>,
+    /// Frames waited for the operation to show (it may have been refused).
+    waited: u8,
+}
 
 /// What the window keeps between frames.
 #[derive(Default)]
@@ -62,13 +85,19 @@ pub struct ModelEditor {
     hint: Option<String>,
     /// Each material's diffuse picture, read once per target and map.
     pictures: Option<((Target, u64), Vec<Option<Arc<Picture>>>)>,
+    /// The last operation while the pointer adjusts it.
+    adjust: Option<Adjust>,
+    /// The edge under the pointer: a loop cut goes through it.
+    hover: Option<EdgeId>,
+    /// A slow last operation as its card has it, until its drag ends.
+    draft: Option<MeshOp>,
 }
 
 impl ModelEditor {
     /// Whether the window has the edit-mode keys this frame: the pointer
     /// is over its canvas, or a modal transform is running.
     pub fn has_keys(&self) -> bool {
-        self.keys || self.modal.is_some()
+        self.keys || self.modal.is_some() || self.adjust.is_some()
     }
 }
 
@@ -127,68 +156,15 @@ fn body(
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
 ) {
-    // The header: select mode, shading, framing, undo and save.
-    let mode = mesh.selection().mode();
-    let modes = [SelectMode::Vert, SelectMode::Edge, SelectMode::Face];
-    let at = modes.iter().position(|m| *m == mode).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &["Vertex 1", "Edge 2", "Face 3"], "model-edit-mode", at) {
-        actions.extend(modeling::step(target, vec![MeshOp::Mode { mode: modes[i] }]));
-    }
-    ui.same_line();
-    let shading = SHADINGS.iter().position(|(s, _)| *s == st.shading).unwrap_or(0);
-    let names: Vec<&str> = SHADINGS.iter().map(|(_, n)| *n).collect();
-    if let Some(i) = controls::segmented(ui, &names, "model-edit-shading", shading) {
-        st.shading = SHADINGS[i].0;
-    }
-    ui.same_line();
-    if ui.button("Frame##model-edit-frame") {
-        st.framed = None;
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Frame the model (Home)");
-    }
-    ui.same_line();
-    let (can_undo, can_redo) = app.doc_can(Doc::Map);
-    let off = ui.begin_disabled_with_cond(!can_undo);
-    if ui.button("Undo##model-edit-undo") {
-        actions.push(Action::UndoDoc(Doc::Map));
-    }
-    drop(off);
-    ui.same_line();
-    let off = ui.begin_disabled_with_cond(!can_redo);
-    if ui.button("Redo##model-edit-redo") {
-        actions.push(Action::RedoDoc(Doc::Map));
-    }
-    drop(off);
-    ui.same_line();
-    let refusal = save_refusal(app);
-    let off = ui.begin_disabled_with_cond(refusal.is_some());
-    if ui.button("Save to package##model-edit-save") {
-        actions.push(Action::Model(ModelAction::SaveToTarget));
-    }
-    drop(off);
-    if let Some(why) = &refusal
-        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.tooltip_text(why);
-    }
+    let kind = app.geometry_kind(target);
+    header(ui, app, st, target, mesh, kind, actions);
 
-    // The live counts and the write class.
-    let s = mesh.stats();
-    let class = app
-        .modeling
-        .session
-        .check(Some(target))
-        .first()
-        .map_or("unchanged", |c| c.class.name())
-        .replace('_', " ");
-    ui.text_colored(
-        crate::theme::DIM,
-        format!(
-            "{} verts  {} edges  {} faces  {} tris   selected {} / {} / {}   {class}",
-            s.verts, s.edges, s.faces, s.triangles, s.selected_verts, s.selected_edges, s.selected_faces
-        ),
-    );
+    // The tools down the left, the mesh beside them.
+    let avail = ui.content_region_avail();
+    let rail_w = 2.0 * crate::theme::control_h() + RAIL_GAP;
+    let mut picked = None;
+    crate::theme::fixed_pane(ui, "##model-edit-rail", [rail_w, avail[1].max(64.0)], || picked = rail(ui, mesh));
+    ui.same_line_with_spacing(0.0, 6.0);
 
     // The canvas.
     let origin = ui.cursor_screen_pos();
@@ -202,8 +178,128 @@ fn body(
         st.camera = Camera::frame_fill(&bounds(mesh), aspect, 0.8);
         st.framed = Some(target);
     }
+    if let Some(command) = picked {
+        rail_command(app, st, target, mesh, command, [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5], actions);
+    }
     input(ui, app, st, target, mesh, origin, size, hovered, actions);
-    draw(ui, app, st, target, mesh, origin, size, gpu, pictures);
+    draw(ui, app, st, target, mesh, kind, origin, size, gpu, pictures);
+
+    // The last operation's card, at the canvas's lower left.
+    let session = &app.modeling.session;
+    let last = app.modeling.tool.last.as_ref().filter(|l| l.target == target && l.rev == session.rev());
+    match last {
+        Some(last) if st.modal.is_none() && st.adjust.is_none() => {
+            let (mark, title) = tools::op_look(last.ops.last());
+            let extent = tools::extent(mesh);
+            let draft = &mut st.draft;
+            controls::last_op(ui, "model-edit-last", [origin[0] + 10.0, origin[1] + size[1] - 10.0], mark, title, kind.also_touches(), || {
+                tools::last_op_body(ui, last, draft, extent, actions);
+            });
+        }
+        Some(_) => {}
+        None => st.draft = None,
+    }
+}
+
+/// The header: the select mode, the shading, framing, undo, redo and
+/// save as icons, the geometry's kind, and the counts, faint, at the end.
+fn header(ui: &Ui, app: &App, st: &mut ModelEditor, target: Target, mesh: &Mesh, kind: GeometryKind, actions: &mut Vec<Action>) {
+    if let Some(key) = tools::mode_switch(ui, mesh, "model-edit-mode") {
+        tools::run(Command::Key(key), &app.modeling.tool.params, mesh, target, actions);
+    }
+    controls::strip_rule(ui);
+    let shading = SHADINGS.iter().position(|(s, ..)| *s == st.shading).unwrap_or(0);
+    let looks: Vec<(Mark, &str)> = SHADINGS.iter().map(|(_, mark, name)| (*mark, *name)).collect();
+    if let Some(i) = controls::icon_segmented(ui, "model-edit-shading", &looks, shading) {
+        st.shading = SHADINGS[i].0;
+    }
+    controls::strip_rule(ui);
+    let (can_undo, can_redo) = app.doc_can(Doc::Map);
+    let refusal = save_refusal(app);
+    let icon = crate::theme::icon::FOCUS;
+    let verbs = [
+        ToolItem::new(Mark::Font(icon), "model-edit-frame", "Frame the model (Home)"),
+        ToolItem::new(Mark::Font(crate::theme::icon::UNDO), "model-edit-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
+        ToolItem::new(Mark::Font(crate::theme::icon::REDO), "model-edit-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
+        ToolItem::new(Mark::Font(crate::theme::icon::SAVE), "model-edit-save", "Save to package").off(refusal),
+    ];
+    match controls::icon_toolbar(ui, &[verbs.as_slice()]) {
+        Some((_, 0)) => st.framed = None,
+        Some((_, 1)) => actions.push(Action::UndoDoc(Doc::Map)),
+        Some((_, 2)) => actions.push(Action::RedoDoc(Doc::Map)),
+        Some(_) => actions.push(Action::Model(ModelAction::SaveToTarget)),
+        None => {}
+    }
+    controls::strip_rule(ui);
+    tools::kind_badge(ui, kind);
+
+    // The live counts and the write class: a status, faint, not a control.
+    let s = mesh.stats();
+    let class = app
+        .modeling
+        .session
+        .check(Some(target))
+        .first()
+        .map_or("unchanged", |c| c.class.name())
+        .replace('_', " ");
+    let selected = match mesh.selection().mode() {
+        SelectMode::Vert => s.selected_verts,
+        SelectMode::Edge => s.selected_edges,
+        SelectMode::Face => s.selected_faces,
+    };
+    let status = format!(
+        "{} verts \u{b7} {} faces \u{b7} {} tris \u{b7} {} selected \u{b7} {class}",
+        crate::theme::thousands(s.verts),
+        crate::theme::thousands(s.faces),
+        crate::theme::thousands(s.triangles),
+        crate::theme::thousands(selected)
+    );
+    controls::same_line_with_room(ui, ui.calc_text_size(&status)[0] + 12.0);
+    controls::readout(ui, &status, Some(crate::theme::FAINT));
+}
+
+/// The tool rail: every tool as an icon, two across, group under group.
+/// The command clicked.
+fn rail(ui: &Ui, mesh: &Mesh) -> Option<Command> {
+    let mut picked = None;
+    let mut groups = vec![tools::TRANSFORM.to_vec()];
+    groups.extend(tools::edit_groups(true));
+    for (g, group) in groups.iter().enumerate() {
+        if g > 0 {
+            // A hairline between groups.
+            let [x, y] = ui.cursor_screen_pos();
+            ui.dummy([2.0 * crate::theme::control_h() + RAIL_GAP, 5.0]);
+            crate::theme::paint().add_line([x + 4.0, y + 2.5], [x + 2.0 * crate::theme::control_h() + RAIL_GAP - 4.0, y + 2.5], crate::theme::RULE).build();
+        }
+        for (i, command) in group.iter().enumerate() {
+            if i % 2 == 1 {
+                ui.same_line_with_spacing(0.0, RAIL_GAP);
+            }
+            if controls::icon_tool(ui, &tools::item(*command, mesh, "model-edit-tool")) {
+                picked = Some(*command);
+            }
+        }
+    }
+    picked
+}
+
+/// A tool of the rail: a transform starts its modal drag about the
+/// selection from `centre` (the canvas's middle), anything else applies
+/// its ops and leaves the card to adjust them.
+fn rail_command(app: &App, st: &mut ModelEditor, target: Target, mesh: &Mesh, command: Command, centre: [f32; 2], actions: &mut Vec<Action>) {
+    let grab = match command {
+        Command::Key(ToolKey::Move) => Some(ModalKind::Move),
+        Command::Key(ToolKey::Rotate) => Some(ModalKind::Rotate),
+        Command::Key(ToolKey::Scale) => Some(ModalKind::Scale),
+        _ => None,
+    };
+    match grab {
+        Some(kind) => start_modal(st, mesh, kind, centre, false),
+        None => {
+            st.hint = None;
+            tools::run(command, &app.modeling.tool.params, mesh, target, actions);
+        }
+    }
 }
 
 /// Why Save would be refused now, said before the click.
@@ -247,6 +343,12 @@ fn input(
     let aspect = size[0] / size[1];
     let uv = |p: [f32; 2]| [(p[0] - origin[0]) / size[0], (p[1] - origin[1]) / size[1]];
     let typing = io.want_text_input();
+
+    // The last operation follows the pointer until a click or Esc.
+    if let Some(adjust) = st.adjust.take() {
+        st.adjust = adjusting(ui, app, st, target, mesh, size, adjust, actions);
+        return;
+    }
 
     // A modal transform owns the pointer and the keys until it ends.
     if let Some((modal, start)) = &mut st.modal {
@@ -311,6 +413,14 @@ fn input(
         }
     }
 
+    // The edge under the pointer: where a loop cut would go.
+    st.hover = if hovered && st.down.is_none() {
+        let at = uv(mouse);
+        mesh_tool::pick(mesh, SelectMode::Edge, &st.camera.ray(at[0], at[1], aspect)).map(EdgeId)
+    } else {
+        None
+    };
+
     // Selection: a click picks, a drag boxes. Shift adds (a click
     // toggles), Ctrl takes away from a box.
     if hovered && !io.key_alt() && ui.is_mouse_clicked(MouseButton::Left) {
@@ -357,15 +467,17 @@ fn input(
         {
             continue;
         }
-        match mesh_tool::key_ops(key, &app.modeling.tool.params, mesh, None) {
+        match mesh_tool::key_ops(key, &app.modeling.tool.params, mesh, st.hover) {
             Ok(Dispatch::Ops(ops)) => {
                 st.hint = None;
-                actions.extend(modeling::step(target, ops));
-                // What an extrude or a copy made is selected: G moves it, as
-                // in Blender.
-                if matches!(key, ToolKey::Extrude | ToolKey::Duplicate) {
+                // What the pointer does next: a copy is moved (G, as in
+                // Blender); an op with a value to drag follows the pointer.
+                if key == ToolKey::Duplicate {
                     start_modal(st, mesh, ModalKind::Move, mouse, true);
+                } else if ops.last().is_some_and(|op| mesh_tool::adjusting(op).is_some()) {
+                    st.adjust = Some(Adjust { start: mouse, base: None, waited: 0 });
                 }
+                actions.extend(modeling::step(target, ops));
             }
             Ok(Dispatch::Gizmo(grab)) => {
                 let kind = match grab {
@@ -378,6 +490,75 @@ fn input(
             Err(why) => st.hint = Some(why),
         }
     }
+}
+
+/// One frame of the last operation following the pointer: its value
+/// from how far right the pointer has gone since it ran, applied in its
+/// place (`ModelAction::RedoLast`). A click or Enter keeps it; Esc or a
+/// right click undoes it. The adjustment to carry on with, if any.
+#[allow(clippy::too_many_arguments)]
+fn adjusting(
+    ui: &Ui,
+    app: &App,
+    st: &mut ModelEditor,
+    target: Target,
+    mesh: &Mesh,
+    size: [f32; 2],
+    mut adjust: Adjust,
+    actions: &mut Vec<Action>,
+) -> Option<Adjust> {
+    let session = &app.modeling.session;
+    let last = app.modeling.tool.last.as_ref().filter(|l| l.target == target && l.rev == session.rev());
+    let Some((last, op)) = last.and_then(|l| Some((l, l.ops.last()?))) else {
+        // Not applied yet, or refused: give it a few frames, then let go.
+        adjust.waited += 1;
+        return (adjust.waited < 4).then_some(adjust);
+    };
+    let (from, unit, dir) = match adjust.base {
+        Some(base) => base,
+        None => {
+            let a = mesh_tool::adjusting(op)?;
+            adjust.base = Some((a.value, a.unit, a.dir));
+            (a.value, a.unit, a.dir)
+        }
+    };
+    let cancel = ui.is_key_pressed_with_repeat(Key::Escape, false) || ui.is_mouse_clicked(MouseButton::Right);
+    if cancel {
+        actions.push(Action::UndoDoc(Doc::Map));
+        return None;
+    }
+    let confirm = ui.is_key_pressed_with_repeat(Key::Enter, false)
+        || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false)
+        || ui.is_mouse_clicked(MouseButton::Left);
+    if confirm {
+        // The click that kept it is no selection click.
+        st.down = None;
+        return None;
+    }
+    let pivot = mesh_tool::selection_centre(mesh).unwrap_or_else(|| math::add(st.camera.eye(), st.camera.forward()));
+    let per_px = modal_view(&st.camera, pivot, size[1]).units_per_px;
+    let value = mesh_tool::adjust_drag(from, unit, ui.io().mouse_pos()[0] - adjust.start[0], per_px);
+    let next = mesh_tool::adjusted(op, value, dir);
+    if next != *op {
+        let mut ops = last.ops.clone();
+        if let Some(slot) = ops.last_mut() {
+            *slot = next;
+        }
+        actions.push(Action::Model(ModelAction::RedoLast { ops }));
+    }
+    Some(adjust)
+}
+
+/// What the canvas says while the last operation follows the pointer:
+/// its name and its value as it stands.
+fn adjust_label(op: &MeshOp) -> Option<String> {
+    let a = mesh_tool::adjusting(op)?;
+    let (_, name) = tools::op_look(Some(op));
+    Some(match a.unit {
+        AdjustUnit::Length => format!("{name} {:.3}", a.value),
+        AdjustUnit::Factor => format!("{name} {:.0}%", a.value * 100.0),
+        AdjustUnit::Count => format!("{name} \u{d7} {:.0}", a.value),
+    })
 }
 
 /// G, R or S on the selection: a modal transform about its centre. After
@@ -415,11 +596,14 @@ fn draw(
     st: &mut ModelEditor,
     target: Target,
     mesh: &Mesh,
+    kind: GeometryKind,
     origin: [f32; 2],
     size: [f32; 2],
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
 ) {
+    // The selection wears its geometry's kind.
+    let (selected, selected_face) = (kind.outline(), kind.face());
     let aspect = size[0] / size[1];
     let camera = st.camera;
     let eye = camera.eye();
@@ -521,7 +705,7 @@ fn draw(
                 let corners: Option<Vec<[f32; 2]>> = mesh.face_verts(f).into_iter().map(at).collect();
                 if let Some(c) = corners {
                     for k in 1..c.len().saturating_sub(1) {
-                        list.add_triangle(c[0], c[k], c[k + 1], SELECTED_FACE).filled(true).build();
+                        list.add_triangle(c[0], c[k], c[k + 1], selected_face).filled(true).build();
                     }
                 }
             }
@@ -534,7 +718,7 @@ fn draw(
             }
             for v in sel.verts().filter(|&v| mesh.is_vert(v)) {
                 if let Some(p) = at(v) {
-                    list.add_circle(p, 3.5, SELECTED).filled(true).build();
+                    list.add_circle(p, 3.5, selected).filled(true).build();
                 }
             }
         }
@@ -543,7 +727,17 @@ fn draw(
     for e in sel.edges().filter(|&e| mesh.is_edge(e)) {
         let [a, b] = mesh.edge_verts(e);
         if let (Some(a), Some(b)) = (at(a), at(b)) {
-            list.add_line(a, b, SELECTED).thickness(2.0).build();
+            if let Some(second) = kind.second_outline() {
+                list.add_line(a, b, second).thickness(4.0).build();
+            }
+            list.add_line(a, b, selected).thickness(2.0).build();
+        }
+    }
+    // The edge under the pointer, in edge mode: where a loop cut goes.
+    if let Some(e) = st.hover.filter(|&e| sel.mode() == SelectMode::Edge && mesh.is_edge(e) && st.modal.is_none()) {
+        let [a, b] = mesh.edge_verts(e);
+        if let (Some(a), Some(b)) = (at(a), at(b)) {
+            list.add_line(a, b, HINT).thickness(1.5).build();
         }
     }
 
@@ -557,6 +751,31 @@ fn draw(
         }
     }
     let text = [origin[0] + 8.0, origin[1] + 8.0];
+    if let Some(adjust) = &st.adjust {
+        // The operation following the pointer: its value, and the drag.
+        let last = app.modeling.tool.last.as_ref().filter(|l| l.target == target);
+        if let Some(label) = last.and_then(|l| l.ops.last()).and_then(adjust_label) {
+            list.add_text(text, LABEL, label);
+            list.add_text([text[0], text[1] + 16.0], LABEL, "Drag right for more, click or Enter to apply, Esc or right-click to cancel");
+        }
+        let to = ui.io().mouse_pos();
+        list.add_line(adjust.start, [to[0], adjust.start[1]], HINT).thickness(1.0).build();
+        list.add_circle([to[0], adjust.start[1]], 3.0, HINT).filled(true).build();
+        return;
+    }
+    if mesh.face_count() == 0 {
+        // Nothing to edit: say what would put something here.
+        let line = "This section has no faces. Undo, or leave edit mode and pick another section";
+        let w = ui.calc_text_size(line)[0];
+        list.add_text([origin[0] + (size[0] - w) * 0.5, origin[1] + size[1] * 0.5], LABEL, line);
+        return;
+    }
+    if st.modal.is_none() && st.hint.is_none() && sel.len() == 0 {
+        // Nothing selected: what to do, quiet, at the foot.
+        let line = "Click to select \u{b7} drag a box \u{b7} double-click a loop \u{b7} then pick a tool";
+        let w = ui.calc_text_size(line)[0];
+        list.add_text([origin[0] + size[0] - w - 10.0, origin[1] + size[1] - 24.0], crate::theme::FAINT, line);
+    }
     match (&st.modal, &st.hint) {
         (Some((m, _)), _) => {
             let help = "X Y Z axis (Shift: plane), type a number, Enter or click to apply, Esc or right-click to cancel";

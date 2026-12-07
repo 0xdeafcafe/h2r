@@ -23,7 +23,7 @@ use agent_proto::RpcError;
 
 const GET: MethodDef = def(
     m::WORLD_GET,
-    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`Game is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
+    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`The live view is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
     "{}",
     r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
     "null",
@@ -95,8 +95,8 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build. Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`), with an item already (with `add`), with nothing changed, or when the source would not read back as the layer",
-    r#"{"write?":"boolean","add?":"boolean"}"#,
+    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map draws no clouds from its next build; written, the viewport draws no clouds at once: the renderer's layer, every `clouds.*` override over it and the open map's tag until its next build are all out of the picture (taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
+    r#"{"write?":"boolean","add?":"boolean","remove?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]","shared_with":"string|null"}"#,
     r#"{"write":true}"#,
 );
@@ -270,13 +270,11 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
     Ok(json!({"paired": paired, "mode": mode, "projection": slug(projection_of(mode)), "modes": modes}))
 }
 
-/// `clouds.params`: the game's cloud parameters as `Play::engine_pump`
-/// last read them; a read asks for them again.
+/// `clouds.params`: the cloud parameters Studio holds, read now.
 fn clouds_params(app: &mut App) -> Reply {
+    app.pairing.engine.refresh_now();
     let paired = app.pairing.published.is_some();
-    let offered = app.pairing.engine.params.is_some();
-    app.pairing.engine.params_wanted = true;
-    Ok(app.pairing.engine.clouds_json(paired, offered))
+    Ok(app.pairing.engine.clouds_json(paired, true))
 }
 
 /// A set's `value`: a finite number, or null for the default.
@@ -291,19 +289,16 @@ fn set_value(p: &P) -> Result<Option<f64>, RpcError> {
     }
 }
 
-/// One parameter the game lists, set through [`Engine::set_param`] and sent
-/// by `Play::engine_pump` as a `render.param`; `which` names the list a
-/// refusal points at.
+/// One parameter Studio holds, set through [`Engine::set_param`] in the
+/// renderer's state; `which` names the list a refusal points at.
 ///
 /// [`Engine::set_param`]: crate::play::engine::Engine::set_param
 fn set_listed(app: &mut App, name: &str, value: Option<f64>, which: &str) -> Reply {
-    if app.pairing.published.is_none() {
-        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
-    }
+    app.pairing.engine.refresh_now();
     if app.pairing.engine.param(name).is_none() {
-        return Err(err(code::INVALID_PARAMS, format!("the game lists no parameter {name:?} ({which} lists them)")));
+        return Err(err(code::INVALID_PARAMS, format!("no parameter {name:?} ({which} lists them)")));
     }
-    app.pairing.engine.set_param(name, value);
+    crate::app::environment_undo::set_dial(app, name, value);
     Ok(json!({"requested": true, "name": name, "value": value}))
 }
 
@@ -323,16 +318,14 @@ const SKY_LIGHT_SAVE: MethodDef = def(
     r#"{"write":true}"#,
 );
 
-/// `light.params`: the Environment tool's dials as the pump last read them; a
-/// read asks for them again.
+/// `light.params`: the Environment tool's dials, read now.
 fn light_params(app: &mut App) -> Reply {
+    app.pairing.engine.refresh_now();
     let paired = app.pairing.published.is_some();
-    let offered = app.pairing.engine.params.is_some();
-    app.pairing.engine.params_wanted = true;
-    Ok(look::json(&app.pairing.engine, paired, offered))
+    Ok(look::json(&app.pairing.engine, paired, true))
 }
 
-/// `light.set`: any parameter the game lists, as a dial sets it.
+/// `light.set`: any parameter Studio holds, as a dial sets it.
 fn light_set(app: &mut App, p: &P) -> Reply {
     let name = p.str("name")?.to_owned();
     let value = set_value(p)?;
@@ -344,12 +337,35 @@ fn light_set(app: &mut App, p: &P) -> Reply {
 /// `write`.
 fn clouds_save(app: &mut App, p: &P) -> Reply {
     let add = p.bool("add")?;
-    let plan = if add { clouds::plan_add(app) } else { clouds::plan_save(app) }.map_err(|why| err(code::REFUSED, why))?;
+    let remove = p.bool("remove")?;
+    if add && remove {
+        return Err(err(code::REFUSED, "add and remove are each other's opposite: pass one"));
+    }
     let write = p.bool("write")?;
+    let shared = clouds::find(app).ok().and_then(|t| t.item.and_then(|i| i.shared(&t.map)));
+    if remove {
+        let plan = clouds::plan_remove(app).map_err(|why| err(code::REFUSED, why))?;
+        if write {
+            clouds::remove(app).map_err(|why| err(code::REFUSED, why))?;
+        }
+        let mut v = plan.json();
+        v["written"] = json!(write);
+        v["shared_with"] = json!(shared);
+        return Ok(v);
+    }
+    if add && write {
+        let plan = clouds::plan_add(app).map_err(|why| err(code::REFUSED, why))?;
+        clouds::add(app).map_err(|why| err(code::REFUSED, why))?;
+        let mut v = plan.json();
+        v["written"] = json!(true);
+        v["shared_with"] = json!(null);
+        return Ok(v);
+    }
+    let plan = if add { clouds::plan_add(app) } else { clouds::plan_save(app) }.map_err(|why| err(code::REFUSED, why))?;
     if write {
         sky_tags::write(&plan).map_err(|why| err(code::REFUSED, why))?;
     }
-    let shared = clouds::find(app).ok().and_then(|t| t.item.and_then(|i| i.shared(&t.map)));
+    let shared = if add { None } else { shared };
     if write {
         clouds::wrote(app);
     }
@@ -414,7 +430,10 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
     let base = clouds::now(app, &t)
         .filter(|_| t.found())
         .ok_or_else(|| err(code::REFUSED, format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map)))?;
-    let layer = styled.map_or(base, |s| clouds_style::styled(&base, s));
+    // Without a style, the layer the renderer has in force (the tag's, put
+    // there first), as the editor's picture draws it.
+    clouds::sync(app);
+    let layer = styled.map_or_else(|| sky_clouds::get().unwrap_or(base), |s| clouds_style::styled(&base, s));
     let mut orbit = clouds_view::Orbit::default();
     if let Some(y) = p.opt_f32("yaw")? {
         orbit.yaw = y.to_radians();
@@ -425,10 +444,10 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
     if let Some(z) = p.opt_f32("zoom")? {
         orbit.zoom = z.clamp(0.15, 4.0);
     }
-    let sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun);
+    let sun = clouds_render::sun_for(crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun), &layer);
     let camera = clouds_view::camera(&layer, &orbit, size);
     let rgba = clouds_render::render_png(&gpu.device, &gpu.queue, &layer, sun, &camera, size, &out).map_err(|why| err(code::FAILED, why))?;
-    let sky = clouds_render::sky_colour(sun[2]).map(|c| (c * 255.0).round());
+    let sky = clouds_render::sky_colour(clouds_render::dir_of(sun)[2]).map(|c| (c * 255.0).round());
     let changed = rgba
         .chunks(4)
         .filter(|px| (0..3).any(|i| (f64::from(px[i]) - sky[i]).abs() > 6.0))
@@ -438,7 +457,7 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
         "path": out,
         "width": size[0],
         "height": size[1],
-        "sun": sun,
+        "sun": clouds_render::dir_of(sun),
         "camera": {"position": camera.position, "forward": camera.forward, "fov_deg": clouds_view::FOV_DEG},
         "style": style,
         "cloud_share": share,

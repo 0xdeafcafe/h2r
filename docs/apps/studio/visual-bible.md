@@ -1,7 +1,7 @@
 # The visual bible: reference cards that steer original maps and assets
 
-Status: Slices 1 to 4 and 5 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig; `reference.sample`, `geometry.survey`, `reference.measure`; the Library's Art bible, the card page, the Style aside, the `reference` review kind; `reference.brief`, the plan's `references` block, the `brief` param of `image.generate` and `ai.generate`; `reference.sources`). Slice 5's generator half (`plan_gen` reading `params` and `bindings`) waits on [blockout.md](blockout.md#slices) slice 6; slice 6 is the first set of cards.
-Code: `crates/tools/reference-kit` (card, check, index, join, sample, survey, measure, brief, sources), `crates/apps/studio/src/api/reference.rs` and `reference/` (measure, briefs, page), `crates/apps/studio/src/app/reference.rs`, `crates/apps/studio/src/ui/reference.rs`, `crates/tools/plan-gen/src/plan.rs` (`References`), `content/reference/` (`sources.md`; the cards are slice 6). Agent workflow: [the art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md). Stands on `content/blockout/materials.yaml`, `crates/apps/studio/src/api/models.rs` (`model.render`), `crates/apps/studio/src/api/shell_capture.rs` (`shell.capture`), `crates/apps/studio/src/api/review.rs`. Tests: named per slice.
+Status: Slices 1 to 4 and 5 built (the card, its checks, the index, `reference.list`, `.read`, `.check`, `.capture`, the orthographic `view.snapshot`, the neutral `shader.preview` rig; `reference.sample`, `geometry.survey`, `reference.measure`; the Library's Art bible, the card page, the Style aside, the `reference` review kind; `reference.brief`, the plan's `references` block, the `brief` param of `image.generate` and `ai.generate`; `reference.sources`; the encyclopedia: `reference.articles`, `.article`, `.articles.check`, `reference.brief`'s `articles`, the Library's Encyclopedia and the article page). Slice 5's generator half (`plan_gen` reading `params` and `bindings`) waits on [blockout.md](blockout.md#slices) slice 6; slice 6 is the first set of cards.
+Code: `crates/tools/reference-kit` (card, check, index, join, sample, survey, measure, brief, sources, encyclopedia), `crates/apps/studio/src/api/reference.rs` and `reference/` (measure, briefs, page), `crates/apps/studio/src/app/reference.rs`, `crates/apps/studio/src/ui/reference.rs`, `crates/tools/plan-gen/src/plan.rs` (`References`), `content/reference/` (`sources.md`, `encyclopedia/`; the cards are slice 6). Agent workflow: [the art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md). Stands on `content/blockout/materials.yaml`, `crates/apps/studio/src/api/models.rs` (`model.render`), `crates/apps/studio/src/api/shell_capture.rs` (`shell.capture`), `crates/apps/studio/src/api/review.rs`. Tests: named per slice.
 Switch: none.
 
 The visual bible is a catalogue of **reference cards**. A card takes one
@@ -352,6 +352,8 @@ kept, `discarded` to `retired`. Only the owner's verdict moves a card to
 |---|---|---|
 | Library, **Art bible** (beside **Tags**, when cards or notes exist) | cards by faction, each with a state mark (approved, proposed, draft, stale, retired), then **Sources** (the cards' published evidence and `content/reference/sources.md`) and **Retro notes** (its bullets under a heading with "retro") | `ui/reference.rs` `library`, `lines` |
 | Card page, `reference:<id>` opened as a tag is (`chain.open`, a click) | head (name, faction, kind, uses, state), **Evidence** (the local captures, drawn from `<data>/reference/<disc digest>/<id>/captures/`), **Measured values** (`~` for an estimate, `<key>` for a measure not here), **Rules** (do, avoid), **Sources**, **Applications** | `ui/reference.rs` `CardUi`, `api/reference/page.rs` |
+| Library, **Art bible**, **Encyclopedia** section | the articles by faction then kind, each a row with its summary; the search field narrows cards and articles together | `ui/reference.rs` `article_lines`, `app/reference.rs` `Reference::articles` |
+| Article page, `article:<slug>` opened as a card is | the title, faction and kind, the summary, the body drawn as text (headings, lists, tables, bold, italic) with each `[[link]]` clickable (a broken one marked), **See also**, **Linked from**, **Cards** (each opening its card) and **Sources** (title, author, date; the URL as a tooltip) | `ui/reference/article.rs` `ArticleUi`, `words`, `wrap` |
 | **Style** aside of the block-out brush bench and the image editor | the cards that apply (a tip the brush kind names; palettes and materials for an asset tool), each opening its card | `ui/reference.rs` `style_aside` |
 
 The card page's verbs: **Use in plan** and **Use for asset** pick the card
@@ -361,6 +363,66 @@ disc. **Review** adds a `reference` review item for a `proposed` card.
 A verdict writes the card's `state` line in its file
 (`App::reference_set_state`), and only the owner's verdict in the Review
 panel approves: an agent's `review.resolve` with `accepted` is `REFUSED`.
+
+## The encyclopedia
+
+Beside the cards, `content/reference/encyclopedia/` holds short articles on
+Halo design: its history, cultures, species, architecture, materials,
+typography, brands, vehicles, weapons, places and events. A card says what
+to do; an article says why, in words an artist can read before cutting a
+brief. Articles are text: they carry no retail picture and cite public
+sources only ("Rules and limits").
+
+```text
+content/reference/encyclopedia/<faction>/<slug>.md      faction: forerunner | covenant | human | flood
+---
+title: UNSC aesthetic
+faction: human
+kind: aesthetic              # history culture species aesthetic architecture material
+                             # typography company brand vehicle weapon place technology event
+summary: One line, shown in lists.
+see_also: [covenant-aesthetic]
+cards: [human-concrete-and-metal]      # reference card ids, may be empty
+sources:
+  - {title: "An Affinity for Art", author: Chris Wood, date: 2004, url: "https://..."}
+---
+Markdown: ##/### headings, paragraphs, - lists, **bold**, *italic*, tables,
+links [[slug]] or [[slug|text]] to any article in any faction.
+
+## Look            (aesthetic articles: the artist rules a brief carries)
+- Plain steel plates, hazard stripes, no warm lights.
+```
+
+| Rule | |
+|---|---|
+| Slug | the file name without `.md` (a `slug:` key, if given, must equal it); unique across all factions |
+| Faction | the folder; a link is by slug alone and crosses factions |
+| `## Look` | an `aesthetic` article has one: a list of rules in plain words, one idea each. `reference.brief` takes the section, not the article |
+| Cards | `cards:` names the reference cards that act on the article's subject; an unknown id is a finding |
+| Backlinks | not written: the reader lists every article that links to this one in its body or `see_also` |
+
+`reference_kit::encyclopedia` parses (a small YAML reader, no new
+dependency), indexes the tree, resolves links, lists backlinks and runs the
+check; `markdown` reads the body into blocks and spans the page draws.
+`reference.articles`, `.article` and `.articles.check` are its API
+([agent-api-media.md](agent-api/agent-api-media.md#reference-cards)), and
+`reference.brief`'s `articles: [slug]` adds each article's `## Look` rules
+after the cards, in the same 1,600 character budget (an article with no
+Look section or no room is in `dropped` as `article:<slug>`). The articles
+are not in the index revision: a brief names its articles, and its digest
+covers their text.
+
+| Check (`reference.articles.check`) | Fails when |
+|---|---|
+| `broken-link` | a `[[slug]]` or a `see_also` entry names no article |
+| `unknown-kind`, `unknown-faction` | the value is not in the lists above |
+| `faction-folder` | the faction is not the folder the file is in |
+| `slug-file`, `duplicate-slug` | the slug is not the file name, or two articles share one |
+| `missing-title`, `missing-summary` | either is empty |
+| `unknown-card` | a `cards` id is no reference card |
+| `unknown-field` | a front matter key nothing reads |
+| `missing-look` | an `aesthetic` article has no `## Look` |
+| `unreadable` | the file has no front matter, or it does not parse |
 
 ## Rules and limits
 
@@ -429,6 +491,7 @@ strips at the entrance, with the ford and the high ramp left in place.
 | 3 (built) | Measure | `reference.sample`, `geometry.survey`, `reference.measure` | a synthetic PNG's shares; an invented structure's areas; the measure door's refusals (`reference-kit` `src/measure_tests.rs`, `api/tests/reference_tests.rs`) |
 | 4 (built) | Review | the Library's Art bible, the card page, the Style aside, `review.add` kind `reference`, the states | the verdict table, the Library's lines over invented cards (`app/reference.rs`, `ui/reference.rs`), a verdict over a card file and a `shell.capture` of the page with no findings (`api/tests/reference_bible_tests.rs`, capture skipped without a GPU adapter) |
 | 5 (built but the generator half) | Briefs | `reference.brief`, the plan's `references`, the `brief` param of `image.generate` and `ai.generate`, `reference.sources` | a frozen brief is byte-equal on a second cut; a disc input with a brief is `ai.disc_upload` (`reference-kit` `src/measure_tests.rs`, `plan-gen` `src/tests.rs`, `api/tests/reference_tests.rs`) |
+| (built) | The encyclopedia | `reference_kit::encyclopedia`, `reference.articles`, `.article`, `.articles.check`, `reference.brief`'s `articles`, the Library's Encyclopedia, the article page; the articles are written by their own lanes | parse, links, backlinks and each check over invented articles (`reference-kit` `src/encyclopedia/tests.rs`); the methods and a brief with Look rules (`api/tests/reference_articles_tests.rs`); the Library's lines and the page's word layout (`ui/reference.rs`, `ui/reference/article.rs`) |
 | 6 | The first set | the thirteen cards and the Spillway Application | each card `approved` by the owner; the report attaches the renders |
 
 Slices 1 to 4 need nothing unbuilt. Slice 5's generator half

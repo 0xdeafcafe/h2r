@@ -146,7 +146,7 @@ impl Context {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
-    /// `Escape`, `Tab`, `Space`, `Home`, `Left`, `Right`, `Up`, `Down`,
+    /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
     /// `PageUp`, `PageDown`, `F2`, `F5`, `F12`, or one of `/ . [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
@@ -217,6 +217,9 @@ pub enum Command {
     Paste,
     Duplicate,
     Delete,
+    /// Put every selected placement (or the encounter's spawn or firing
+    /// position) on the surface below it.
+    SnapToGround,
     /// Put the keyboard in the focused panel's search box.
     Find,
     /// Leave the innermost thing: a placing tool, edit mode, the
@@ -285,7 +288,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("P"), X::Global, C::Palette, "Quick open"),
     shell(cmd("K"), X::Global, C::CommandBar, "Command bar: go to anything, run any command"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
-    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(cmd("Q"), X::Global, C::Quit, "Quit"),
     shell(cmd("Z"), X::Global, C::Undo, "Undo"),
@@ -295,8 +298,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
-    shell(cmd("["), X::Global, C::ChainBack, "Back along the chain"),
-    shell(cmd("]"), X::Global, C::ChainForward, "Forward along the chain"),
+    shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
+    shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(cmd("R"), X::Global, "Run a console command"),
@@ -309,6 +312,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("D"), X::Scene, C::Duplicate, "Duplicate the selection"),
     shell(key("Delete"), X::Scene, C::Delete, "Delete the selection"),
     shell(key("Backspace"), X::Scene, C::Delete, "Delete the selection"),
+    shell(key("End"), X::Scene, C::SnapToGround, "Snap the selection to the ground"),
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     shell(key("W"), X::Scene, C::GizmoMove, "Move gizmo"),
     shell(key("E"), X::Scene, C::GizmoRotate, "Rotate gizmo"),
@@ -601,6 +605,7 @@ mod tests {
             (C::Duplicate, "Cmd+D"),
             (C::Find, "Cmd+F"),
             (C::Delete, "Del"),
+            (C::SnapToGround, "End"),
             (C::StepOut, "Esc"),
             (C::Frame, "F"),
             (C::CheatSheet, "Cmd+/"),

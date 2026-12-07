@@ -31,6 +31,14 @@ const FEATURES: &[(&str, &str)] = &[
     (editor::method::FOCUS, "Focusing the game window"),
 ];
 
+/// The calls that carry placement edits into the running level.
+const LIVE_EDITS: &[&str] = &[
+    sim::method::MAP_RELOAD,
+    sim::method::OBJECT_SET,
+    sim::method::OBJECT_DELETE,
+    sim::method::OBJECT_RESPAWN,
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Controls {
     pub pause: Option<&'static str>,
@@ -84,6 +92,54 @@ impl Play {
             return Err(format!("the game does not offer {name}"));
         }
         Ok(())
+    }
+
+    /// The pill menu's lines (`play::notes`): the calls the engine build
+    /// lacks as one quiet line, what waits on the live view, and the
+    /// presence leases' own (a timeout, a refusal).
+    pub(super) fn notes(&self) -> super::notes::Notes {
+        use super::notes::{Note, NoteKind, Notes, missing_line};
+        let mut notes = Notes::default();
+        if self.is_paired() && self.methods.is_some() {
+            let missing: Vec<&str> = FEATURES
+                .iter()
+                .filter(|(method, _)| !self.has_method(method))
+                .map(|(method, _)| *method)
+                .collect();
+            if !missing.is_empty() {
+                let only_live_edits = missing.iter().all(|m| LIVE_EDITS.contains(m));
+                let tip = FEATURES
+                    .iter()
+                    .filter(|(method, _)| missing.contains(method))
+                    .map(|(_, feature)| *feature)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                notes.push(Note {
+                    kind: NoteKind::Missing,
+                    line: missing_line(only_live_edits).into(),
+                    tip: Some(format!("Not in this engine build: {tip}")),
+                });
+            }
+            if self.objects.waiting_for_sample.is_some() {
+                notes.push(Note {
+                    kind: NoteKind::Waiting,
+                    line: "Object edits wait for the live view of this scenario".into(),
+                    tip: None,
+                });
+            }
+        }
+        self.presence.notes(&mut notes);
+        notes
+    }
+
+    /// Send the leases again after the engine didn't answer.
+    pub fn retry_presence(&mut self) {
+        self.presence.retry();
+    }
+
+    /// Whether the engine build streams live objects (the aim row needs it).
+    pub(super) fn can_sample(&self) -> bool {
+        self.methods.is_none() || self.has_method(live::SUBSCRIBE)
     }
 
     pub(super) fn unavailable_features(&self) -> Vec<String> {
@@ -150,6 +206,7 @@ mod tests {
 
     use super::*;
     use crate::app::Action;
+    use crate::play::notes;
     use crate::play::link::{Event, Purpose};
     use crate::play::testing::{Temp, fake};
     use crate::play::Apply;
@@ -242,5 +299,86 @@ mod tests {
         });
         assert_eq!(journals.load(Ordering::Relaxed), 0);
         assert!(game.calls(sim::method::STATE_SET).is_empty());
+    }
+
+    fn paired() -> (Play, App, fake::Game) {
+        let game = fake::Game::start("notes", "example", SessionKind::Local);
+        let mut play = Play::new();
+        let mut app = App::new();
+        play.retry = Some(Endpoint::Unix(game.path.clone()));
+        play.on_event(&mut app, Event::Connected);
+        (play, app, game)
+    }
+
+    fn timeout() -> RpcError {
+        let mut e = RpcError::new(agent_proto::code::UNAVAILABLE, "no answer in 10s; the game is busy");
+        e.data = Some(json!({"timeout": true}));
+        e
+    }
+
+    fn lines(play: &Play, app: &App) -> Vec<String> {
+        play.link_view(app).notes.iter().map(|n| n.line.clone()).collect()
+    }
+
+    #[test]
+    fn missing_calls_are_one_quiet_line_with_no_method_names() {
+        let (mut play, mut app, _game) = paired();
+        let all: Vec<&str> = FEATURES
+            .iter()
+            .map(|(m, _)| *m)
+            .filter(|m| !LIVE_EDITS.contains(m))
+            .collect();
+        play.received_methods(&mut app, Ok(json!(all)));
+        let view = play.link_view(&app);
+        // The agent API keeps the raw reasons.
+        assert!(view.unavailable.iter().any(|r| r.contains(sim::method::OBJECT_SET)));
+        let missing: Vec<_> = view
+            .notes
+            .iter()
+            .filter(|n| n.kind == notes::NoteKind::Missing)
+            .collect();
+        assert_eq!(missing.len(), 1, "{:?}", view.notes);
+        assert_eq!(missing[0].line, notes::missing_line(true));
+        for note in view.notes.iter() {
+            for text in std::iter::once(&note.line).chain(&note.tip) {
+                assert!(!notes::names_a_method(text), "{text}");
+            }
+        }
+
+        // Several kinds of missing call still make one line.
+        play.received_methods(&mut app, Ok(json!([])));
+        let view = play.link_view(&app);
+        let missing = view.notes.iter().filter(|n| n.kind == notes::NoteKind::Missing).count();
+        assert_eq!(missing, 1);
+        assert!(!view.can_sample);
+        for note in view.notes.iter() {
+            for text in std::iter::once(&note.line).chain(&note.tip) {
+                assert!(!notes::names_a_method(text), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_timeouts_are_one_line_with_retry() {
+        let (mut play, mut app, _game) = paired();
+        play.received_methods(&mut app, Ok(json!(FEATURES.iter().map(|(m, _)| *m).collect::<Vec<_>>())));
+        for _ in 0..3 {
+            play.presence_answer(&mut app, Purpose::Indicator, Err(timeout()));
+            play.presence_answer(&mut app, Purpose::Marks, Err(timeout()));
+        }
+        let timeouts: Vec<_> = lines(&play, &app)
+            .into_iter()
+            .filter(|l| l == notes::TIMEOUT_LINE)
+            .collect();
+        assert_eq!(timeouts.len(), 1);
+        assert_eq!(lines(&play, &app), [notes::TIMEOUT_LINE]);
+        for line in lines(&play, &app) {
+            assert!(!notes::names_a_method(&line) && !line.contains("10s") && !line.contains("code"));
+        }
+        // The raw reason stays for the agent API.
+        assert!(play.link_view(&app).unavailable.iter().any(|r| r.contains("no answer in")));
+        // Retry forgets it until the next answer says otherwise.
+        play.retry_presence();
+        assert!(lines(&play, &app).is_empty());
     }
 }

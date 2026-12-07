@@ -149,25 +149,6 @@ impl WeaponHost for WeaponCalls {
         crate::tag_store::record::<sim_tags::generated::Weap>(&self.0.cx, record.field(sim_objects::ObjectCore::DEFINITION))
     }
 
-    async fn step_command(&mut self, _: &mut ObjectRecord, _: u32, command: sim_objects::weapon_steps::Cmd) {
-        use sim_objects::weapon_steps::Cmd;
-        // Halo 2's lock-on has no indicator on the unit and no warning to
-        // the target (docs/games/h3/weapon-sim.md, "Lock-on"): the two
-        // commands are named gaps, the rest of a step's commands are not
-        // carried out here yet.
-        match command {
-            Cmd::TrackIndicator => logging::gap!(
-                (),
-                "Halo 3 lock-on: the owner's tracking indicator (`0x82324878`) has no Halo 2 counterpart to switch on"
-            ),
-            Cmd::TargetWarn { .. } => logging::gap!(
-                (),
-                "Halo 3 lock-on: the warning to a tracked or locked target (`0x82322390`) has no Halo 2 counterpart"
-            ),
-            _ => {}
-        }
-    }
-
     fn constants(&self) -> Constants {
         let h = &self.0;
         let time = h.u32_at(points::GAME_TIME.base);

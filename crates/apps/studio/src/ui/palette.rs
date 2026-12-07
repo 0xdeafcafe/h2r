@@ -1,20 +1,27 @@
 //! Studio's keyboard command bar (docs/apps/studio/studio-redesign.md,
-//! "Command bar"): one input over results in sections, each with a dim
-//! header and its count. With a tag open its fields come first
+//! "Command bar"; docs/apps/studio/frame.md, "Command bar"): a floating
+//! panel with one input over results in sections, each with a dim header
+//! and its count, and a preview of the selected result at the right. With a tag open its fields come first
 //! (`fields::find` through `command.list`), then commands, tags and the
 //! other destinations. Local clicks and keyboard picks run on the same
 //! API instance as socket clients (`command.list`, `command.run`),
 //! including its registered providers.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{DrawListMut, Key, ListClipper, MouseButton, Ui, WindowFlags};
+use dear_imgui_rs::{DrawListMut, Key, ListClipper, MouseButton, Ui, WindowFlags, WindowHoveredFlags};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::controls::fit_text;
+use super::map_list::MapListUi;
+use super::tags::preview::{Sound, Visual};
 use crate::api::Api;
 use crate::app::App;
+use crate::app::graph::Address;
 use crate::theme::{self, icon};
+use crate::viewport::Gpu;
+use map::FourCC;
+use tags::repo::TagKey;
 
 const POPUP: &str = "Command bar###palette";
 /// Rows the bar asks `command.list` for: the open tag's fields, and the
@@ -27,7 +34,19 @@ const FIELD_CAP: usize = 8;
 const SECTION_CAP: usize = 5;
 /// Rows the list is tall; Page Up and Page Down move this far.
 const ROWS: usize = 14;
-const HINT: &str = "Up/Down move · Enter go · Tab section · = values  > commands  # tags  @ objects  : panels  ? ask · Esc close";
+/// The panel's widest and tallest, in points (capped by the viewport).
+const PANEL_W: f32 = 980.0;
+const PANEL_H: f32 = 540.0;
+/// A result row's height, and the footer's.
+const ROW_H: f32 = 30.0;
+const FOOTER_H: f32 = 34.0;
+/// The list's share of the panel's width; the preview takes the rest.
+const LIST_SHARE: f32 = 0.58;
+/// How long the selection holds still before its preview is read, so
+/// typing and arrowing never wait on one.
+const SETTLE: f32 = 0.15;
+/// Maps a tag's "used by" line names before `+N`.
+const MAPS_SHOWN: usize = 6;
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum Mode {
@@ -71,7 +90,6 @@ enum Section {
     Open,
     Panels,
     Objects,
-    Ask,
     Other,
 }
 
@@ -84,7 +102,6 @@ impl Section {
             "level" | "project" | "recent" | "package" | "item" | "voice" | "map" => Section::Open,
             "panel" | "tab" | "scope" => Section::Panels,
             "object" | "placement" => Section::Objects,
-            "chat" => Section::Ask,
             _ => Section::Other,
         }
     }
@@ -94,10 +111,9 @@ impl Section {
             Section::Fields => "Fields",
             Section::Commands => "Commands",
             Section::Tags => "Tags",
-            Section::Open => "Open",
-            Section::Panels => "Panels",
+            Section::Open => "Levels and projects",
+            Section::Panels => "Places",
             Section::Objects => "Objects",
-            Section::Ask => "Ask",
             Section::Other => "Other",
         }
     }
@@ -198,6 +214,149 @@ fn spans(text: &str, words: &[String]) -> Vec<(usize, usize)> {
     merged
 }
 
+/// The keys and clicks of one frame that close or step back the bar.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Pressed {
+    escape: bool,
+    /// Cmd+K (Ctrl+K) again.
+    toggle: bool,
+    /// A click on nothing of the bar.
+    outside: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verdict {
+    Stay,
+    /// Leave an argument form for the list.
+    Back,
+    Close,
+}
+
+/// What a frame's keys do. Esc closes the bar from anywhere in it, except
+/// that in an argument form it steps back to the list; the toggle and a
+/// click outside always close.
+fn verdict(pressed: Pressed, in_form: bool) -> Verdict {
+    if pressed.toggle || pressed.outside {
+        Verdict::Close
+    } else if pressed.escape {
+        if in_form { Verdict::Back } else { Verdict::Close }
+    } else {
+        Verdict::Stay
+    }
+}
+
+/// The request for keyboard focus on the search field. A window that is
+/// still sizing itself drops a focus request, so it is made again every
+/// frame until the field is seen active.
+#[derive(Default, Debug)]
+struct Focus {
+    want: bool,
+}
+
+impl Focus {
+    fn ask(&mut self) {
+        self.want = true;
+    }
+
+    /// Whether to request focus this frame.
+    fn pending(&self) -> bool {
+        self.want
+    }
+
+    /// The field's state after it was drawn.
+    fn seen(&mut self, active: bool) {
+        if active {
+            self.want = false;
+        }
+    }
+}
+
+/// A tag group in words for a type chip: the kind's name where Studio has
+/// one (`Scenario`, `Shader`, `Biped`), else the Guerilla name spelled out
+/// (`Ai dialogue globals`), else the kind row's label, else the four
+/// letters.
+fn type_name(group: FourCC) -> String {
+    if let Some(word) = crate::app::kinds::group_word(group) {
+        return word.to_owned();
+    }
+    if let Some(name) = crate::app::kinds::extension_known(group) {
+        let mut words = name.replace('_', " ");
+        if let Some(first) = words.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        return words;
+    }
+    let row = crate::app::kinds::kind(group);
+    if !row.is_default() {
+        return row.label.to_owned();
+    }
+    crate::app::kinds::group_id(group)
+}
+
+/// A tag row's `tag:<map>:<group>:<path>` id, split.
+fn tag_parts(id: &str) -> Option<(&str, FourCC, &str)> {
+    let rest = id.strip_prefix("tag:")?;
+    let mut parts = rest.splitn(3, ':');
+    let (map, group, path) = (parts.next()?, parts.next()?, parts.next()?);
+    let group = tags::defs::parse_fourcc(&format!("{group:4}"))?;
+    Some((map, group, path))
+}
+
+/// The word a non-tag row's chip shows.
+fn kind_word(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "level" | "map" => "Level",
+        "project" => "Project",
+        "package" => "Package",
+        "recent" => "Recent",
+        "item" => "Item",
+        "voice" => "Voice",
+        "object" | "placement" => "Object",
+        "panel" | "tab" | "scope" => "Place",
+        "field" => "Field",
+        _ => return None,
+    })
+}
+
+/// Whether Studio can draw a picture of a tag of `group` (the tag form's
+/// well, `tag_preview::Visual`).
+fn has_picture(group: FourCC) -> bool {
+    group.0 == *b"bitm"
+        || group.0 == *b"mode"
+        || crate::app::kinds::kind(group).preview == crate::app::kinds::Preview::ModelRender
+}
+
+fn has_sound(group: FourCC) -> bool {
+    group.0 == *b"snd!"
+}
+
+/// What the preview pane holds for a tag beyond its name.
+struct TagInfo {
+    id: String,
+    size: Option<String>,
+    maps: Vec<String>,
+}
+
+/// The size and the maps of the tag `key` (row `id`).
+fn tag_info(app: &mut App, id: &str, key: &TagKey) -> TagInfo {
+    let size = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key))
+        .and_then(|tag| app.shown_tags().tag(tag).map(|entry| entry.size))
+        .filter(|size| *size > 0)
+        .map(crate::app::map_tags::size_text);
+    let maps = app
+        .index()
+        .ok()
+        .and_then(|ix| ix.reach(&Address::tag(key)))
+        .unwrap_or_default();
+    TagInfo { id: id.to_owned(), size, maps }
+}
+
+/// Wrapped text in the dim colour.
+fn dim_wrapped(ui: &Ui, text: &str) {
+    let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+    ui.text_wrapped(text);
+}
+
 #[derive(Default)]
 pub(super) struct PaletteUi {
     opening: Option<Mode>,
@@ -210,7 +369,12 @@ pub(super) struct PaletteUi {
     cursor: usize,
     form: Option<Vec<String>>,
     error: Option<String>,
-    focus: bool,
+    focus: Focus,
+    /// The cursor's row id and how long (s) it has held still.
+    held: (String, f32),
+    info: Option<TagInfo>,
+    visual: Visual,
+    sound: Sound,
 }
 
 impl PaletteUi {
@@ -234,21 +398,45 @@ impl PaletteUi {
         self.items = layout(&self.entries, &self.expanded);
     }
 
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api) {
+    fn close(&mut self, ui: &Ui, api: &mut Api) {
+        ui.close_current_popup();
+        api.end_command_bar();
+    }
+
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let opening = self.opening.take();
         if let Some(mode) = opening {
             *self = Self {
                 mode,
-                focus: true,
+                focus: Focus { want: true },
+                // The picture cache outlives one opening.
+                visual: std::mem::take(&mut self.visual),
+                sound: std::mem::take(&mut self.sound),
                 ..Self::default()
             };
             api.begin_command_bar();
             ui.open_popup(POPUP);
         }
+        let [vw, vh] = ui.main_viewport().work_size();
+        let [vx, vy] = ui.main_viewport().work_pos();
+        let size = [PANEL_W.min(vw * 0.92), PANEL_H.min(vh * 0.8)];
+        // SAFETY: plain next-window requests on the UI thread, read by the
+        // modal begun next (condition 1 is Always).
+        unsafe {
+            use dear_imgui_rs::sys;
+            sys::igSetNextWindowPos(
+                sys::ImVec2 { x: vx + vw * 0.5, y: vy + vh * 0.12 },
+                1,
+                sys::ImVec2 { x: 0.5, y: 0.0 },
+            );
+            sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
+        }
         let Some(_popup) = ui
             .begin_modal_popup_config(POPUP)
             .flags(
-                WindowFlags::ALWAYS_AUTO_RESIZE
+                WindowFlags::NO_TITLE_BAR
+                    | WindowFlags::NO_RESIZE
+                    | WindowFlags::NO_SCROLLBAR
                     | WindowFlags::NO_SAVED_SETTINGS
                     | WindowFlags::NO_MOVE,
             )
@@ -257,18 +445,29 @@ impl PaletteUi {
             api.end_command_bar();
             return;
         };
-        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
-            if self.form.take().is_some() {
-                self.focus = true;
+        let io = ui.io();
+        let pressed = Pressed {
+            escape: ui.is_key_pressed_with_repeat(Key::Escape, false),
+            // The press that opens the bar is not also the press that closes it.
+            toggle: opening.is_none()
+                && (io.key_super() || io.key_ctrl())
+                && ui.is_key_pressed_with_repeat(Key::K, false),
+            outside: opening.is_none()
+                && ui.is_mouse_clicked(MouseButton::Left)
+                && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
+        };
+        match verdict(pressed, self.form.is_some()) {
+            Verdict::Close => return self.close(ui, api),
+            Verdict::Back => {
+                self.form = None;
+                self.focus.ask();
                 self.error = None;
-            } else {
-                ui.close_current_popup();
-                api.end_command_bar();
+                return;
             }
-            return;
+            Verdict::Stay => {}
         }
 
-        let width = theme::PALETTE_WIDTH.min(ui.main_viewport().work_size()[0] * 0.9);
+        let width = ui.content_region_avail()[0];
         let enter = ui.is_key_pressed_with_repeat(Key::Enter, false)
             || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false);
         let chosen = self.selected();
@@ -278,55 +477,15 @@ impl PaletteUi {
         if let (Some(inputs), Some(at)) = (self.form.as_mut(), chosen) {
             let entry = &self.entries[at];
             let fields = fields(entry);
-            if draw_fields(
-                ui,
-                width,
-                entry,
-                fields,
-                inputs,
-                std::mem::take(&mut self.focus),
-            ) || enter
-            {
+            let focus = std::mem::take(&mut self.focus.want);
+            if draw_fields(ui, width, entry, fields, inputs, focus) || enter {
                 match arguments(fields, inputs) {
                     Ok(params) => self.run(ui, app, api, params),
                     Err(error) => self.error = Some(error),
                 }
             }
         } else {
-            if std::mem::take(&mut self.focus) {
-                ui.set_keyboard_focus_here();
-            }
-            ui.set_next_item_width(width);
-            let query_id = match self.mode {
-                Mode::All => "##palette-query",
-                Mode::Open => "##open-query",
-            };
-            let changed = ui
-                .input_text(query_id, &mut self.query)
-                .hint(match self.mode {
-                    Mode::Open => "Open a level, project, tag or object…",
-                    Mode::All => "Search fields, commands, tags…",
-                })
-                .build();
-            if opening.is_some() || changed {
-                self.error = None;
-                self.entries.clear();
-                self.expanded.clear();
-                match api.call(
-                    app,
-                    m::COMMAND_LIST,
-                    json!({"query": self.query, "mode": self.mode.name(), "limit": LIMIT}),
-                ) {
-                    Ok(mut result) => {
-                        if let Value::Array(rows) = result["entries"].take() {
-                            self.entries = rows;
-                        }
-                    }
-                    Err(error) => self.error = Some(error.message),
-                }
-                self.relayout();
-                self.cursor = step(&self.items, 0, 0);
-            }
+            self.search_field(ui, app, api, width, opening.is_some());
             let previous = self.cursor;
             let key = |k| ui.is_key_pressed_with_repeat(k, true);
             let tab = ui.is_key_pressed_with_repeat(Key::Tab, false);
@@ -345,13 +504,11 @@ impl PaletteUi {
             } else if tab {
                 // Tab would move the keyboard focus off the input: keep it.
                 self.cursor = next_section(&self.items, self.cursor, !ui.io().key_shift());
-                self.focus = true;
+                self.focus.ask();
             }
-            let clicked = self.results(
-                ui,
-                width,
-                opening.is_some() || changed || previous != self.cursor,
-            );
+            let moved = opening.is_some() || previous != self.cursor;
+            let clicked = self.body(ui, app, gpu, pictures, width, moved);
+            self.footer(ui);
             if enter || clicked {
                 self.activate(ui, app, api);
             }
@@ -360,6 +517,52 @@ impl PaletteUi {
             ui.separator();
             let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
             ui.text_wrapped(error);
+        }
+    }
+
+    /// The big search field with its icon; runs `command.list` when the
+    /// text changed (or on opening).
+    fn search_field(&mut self, ui: &Ui, app: &mut App, api: &mut Api, width: f32, opening: bool) {
+        let [x, y] = ui.cursor_screen_pos();
+        let changed = {
+            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([30.0, 9.0]));
+            if self.focus.pending() {
+                ui.set_keyboard_focus_here();
+            }
+            ui.set_next_item_width(width);
+            let query_id = match self.mode {
+                Mode::All => "##palette-query",
+                Mode::Open => "##open-query",
+            };
+            ui.input_text(query_id, &mut self.query)
+                .hint(match self.mode {
+                    Mode::Open => "Open a level, project, tag or object…",
+                    Mode::All => "Search fields, commands, tags…",
+                })
+                .build()
+        };
+        self.focus.seen(ui.is_item_active());
+        let h = ui.item_rect_size()[1];
+        ui.get_window_draw_list()
+            .add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
+        if opening || changed {
+            self.error = None;
+            self.entries.clear();
+            self.expanded.clear();
+            match api.call(
+                app,
+                m::COMMAND_LIST,
+                json!({"query": self.query, "mode": self.mode.name(), "limit": LIMIT}),
+            ) {
+                Ok(mut result) => {
+                    if let Value::Array(rows) = result["entries"].take() {
+                        self.entries = rows;
+                    }
+                }
+                Err(error) => self.error = Some(error.message),
+            }
+            self.relayout();
+            self.cursor = step(&self.items, 0, 0);
         }
     }
 
@@ -372,7 +575,7 @@ impl PaletteUi {
                 self.relayout();
                 // The first row it hid now sits where the More row was.
                 self.cursor = step(&self.items, self.cursor, 0);
-                self.focus = true;
+                self.focus.ask();
             }
             Some(Item::Entry(i)) => {
                 let entry = &self.entries[i];
@@ -382,7 +585,7 @@ impl PaletteUi {
                 let n = fields(entry).len();
                 if n > 0 {
                     self.form = Some(vec![String::new(); n]);
-                    self.focus = true;
+                    self.focus.ask();
                     self.error = None;
                 } else {
                     self.run(ui, app, api, json!({}));
@@ -392,12 +595,33 @@ impl PaletteUi {
         }
     }
 
-    /// The list, the selected row's detail and the key hint. True when a
-    /// row was activated by the mouse (a double click, or one click on a
+    /// The list at the left and the preview at the right. True when a row
+    /// was activated by the mouse (a double click, or one click on a
     /// `More` row).
-    fn results(&mut self, ui: &Ui, width: f32, reveal: bool) -> bool {
-        let row_height = ui.frame_height_with_spacing();
-        let height = (row_height * ROWS as f32).min(ui.main_viewport().work_size()[1] * 0.5);
+    fn body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32, reveal: bool) -> bool {
+        let spacing = ui.clone_style().item_spacing()[0];
+        let list_w = ((width - spacing) * LIST_SHARE).floor();
+        let height = (ui.content_region_avail()[1] - FOOTER_H).max(ROW_H * 3.0);
+        let activated = self.list(ui, list_w, height, reveal);
+        ui.same_line();
+        // The selection holds still before its preview is read.
+        let id = self
+            .selected()
+            .map(|i| text(&self.entries[i], "id").to_owned())
+            .unwrap_or_default();
+        if self.held.0 == id {
+            self.held.1 += ui.io().delta_time();
+        } else {
+            self.held = (id, 0.0);
+        }
+        let settled = self.held.1 >= SETTLE;
+        theme::fixed_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
+            self.preview(ui, app, gpu, pictures, settled);
+        });
+        activated
+    }
+
+    fn list(&mut self, ui: &Ui, width: f32, height: f32, reveal: bool) -> bool {
         let words = marks(&self.query);
         let mut activated = false;
         theme::fixed_pane(ui, "##palette-results", [width, height], || {
@@ -422,7 +646,7 @@ impl PaletteUi {
                 };
                 if hit {
                     self.cursor = i;
-                    self.focus = true;
+                    self.focus.ask();
                     self.error = None;
                     activated = matches!(item, Item::More { .. })
                         || ui.is_mouse_double_clicked(MouseButton::Left);
@@ -432,13 +656,102 @@ impl PaletteUi {
                 }
             }
         });
-        // The selected row's detail, one line.
-        let detail = self.selected().map_or("", |i| text(&self.entries[i], "detail"));
-        let detail = detail.lines().next().unwrap_or("");
-        ui.text_colored(theme::DIM, fit_text(ui, detail, width));
-        ui.separator();
-        ui.text_disabled(fit_text(ui, HINT, width));
         activated
+    }
+
+    /// The key hints under the panel.
+    fn footer(&self, ui: &Ui) {
+        ui.separator();
+        theme::key_hint(ui, "Up/Down", "move");
+        ui.same_line_with_spacing(0.0, 12.0);
+        theme::key_hint(ui, "Enter", "open");
+        ui.same_line_with_spacing(0.0, 12.0);
+        theme::key_hint(ui, "Esc", "close");
+        ui.same_line_with_spacing(0.0, 12.0);
+        theme::key_hint(ui, "Tab", "section");
+        ui.same_line_with_spacing(0.0, 12.0);
+        ui.align_text_to_frame_padding();
+        ui.text_disabled("> commands  # tags  @ objects  : places  = values  ? ask");
+    }
+
+    /// The selected result: type, path, size and users for a tag with its
+    /// picture or sound; a level's thumbnail; a command's description.
+    fn preview(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, settled: bool) {
+        let Some(at) = self.selected() else {
+            ui.text_disabled("Select a result to preview it");
+            return;
+        };
+        let entry = &self.entries[at];
+        let id = text(entry, "id");
+        let width = ui.content_region_avail()[0];
+        let kind = text(entry, "kind");
+        if let Some((_, group, path)) = tag_parts(id) {
+            let (shape, colour) = theme::type_glyph::tag(group);
+            ui.text_colored(colour, shape);
+            ui.same_line();
+            ui.text(type_name(group));
+            dim_wrapped(ui, path);
+            if !settled {
+                return;
+            }
+            let key = TagKey::new(group, path);
+            if self.info.as_ref().is_none_or(|i| i.id != id) {
+                self.info = Some(tag_info(app, id, &key));
+            }
+            if let Some(info) = &self.info {
+                if let Some(size) = &info.size {
+                    ui.text_disabled(format!("Size  {size}"));
+                }
+                if !info.maps.is_empty() {
+                    let more = info.maps.len().saturating_sub(MAPS_SHOWN);
+                    let list = info.maps.iter().take(MAPS_SHOWN).cloned().collect::<Vec<_>>().join(", ");
+                    let tail = if more > 0 { format!(" +{more}") } else { String::new() };
+                    dim_wrapped(ui, &format!("Used by  {list}{tail}"));
+                }
+            }
+            ui.spacing();
+            if has_picture(group) {
+                let height = Visual::well_height(width).min(ui.content_region_avail()[1]);
+                self.visual.draw_in_well(ui, app, &key, gpu, pictures, "palette-preview", height);
+            } else if has_sound(group)
+                && let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))
+            {
+                self.sound.draw(ui, app, tag, false);
+            }
+            return;
+        }
+        if let Some(stem) = id.strip_prefix("level:h2:") {
+            let (shape, colour) = theme::type_glyph::tag(FourCC(*b"scnr"));
+            ui.text_colored(colour, shape);
+            ui.same_line();
+            ui.text(text(entry, "label"));
+            dim_wrapped(ui, text(entry, "detail"));
+            ui.spacing();
+            let card = app.halo2_card(stem).map(|c| (c.picture.clone(), c.description.clone()));
+            if let Some((picture, description)) = card {
+                if let Some(pic) = picture
+                    && let Some(tex) = pictures.picture(gpu, "palette-level", &pic)
+                {
+                    let fit = (width / pic.width.max(1) as f32).min(1.0);
+                    ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+                }
+                ui.text_wrapped(description);
+            }
+            return;
+        }
+        // Commands and the rest: the name, its description, its key.
+        ui.text_colored(theme::DIM, icon::ZAP);
+        ui.same_line();
+        ui.text(text(entry, "label"));
+        if let Some(word) = kind_word(kind) {
+            ui.text_disabled(word);
+        }
+        dim_wrapped(ui, text(entry, "detail"));
+        let shortcut = text(entry, "shortcut");
+        if !shortcut.is_empty() {
+            ui.spacing();
+            theme::key_hint(ui, shortcut, "shortcut");
+        }
     }
 
     fn run(&mut self, ui: &Ui, app: &mut App, api: &mut Api, params: Value) {
@@ -492,7 +805,7 @@ fn header(ui: &Ui, entries: &[Value], section: Section, count: usize) {
     let count = count.to_string();
     let count_x = x + w - ui.calc_text_size(&count)[0] - 4.0;
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 2.0, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 12.0).max(0.0)));
+    draw.add_text([x + 8.0, ty], theme::DIM, fit_text(ui, &title, (count_x - x - 12.0).max(0.0)));
     draw.add_text([count_x, ty], theme::DIM, &count);
     draw.add_line([x, y + h], [x + w, y + h], theme::RAISED).build();
 }
@@ -521,27 +834,44 @@ fn marked(ui: &Ui, draw: &DrawListMut<'_>, x: f32, y: f32, text: &str, words: &[
     cx
 }
 
-/// One result: a glyph, the label with its matches marked and, for a
-/// field, its crumbs before it and its value and kind at the right; for
-/// any other row its detail dim after the label and its shortcut at the
-/// right.
+/// A small rounded chip on the draw list: `text` in `ink` on `fill`, its
+/// right edge at `right`; the x it starts at.
+#[allow(clippy::too_many_arguments)]
+fn chip_at(ui: &Ui, draw: &DrawListMut<'_>, right: f32, y: f32, h: f32, text: &str, fill: [f32; 4], ink: [f32; 4]) -> f32 {
+    let w = ui.calc_text_size(text)[0] + 12.0;
+    let x = right - w;
+    let top = y + (h - ui.text_line_height() - 4.0) * 0.5;
+    draw.add_rect([x, top], [x + w, top + ui.text_line_height() + 4.0], fill)
+        .rounding(theme::CONTROL_R)
+        .filled(true)
+        .build();
+    draw.add_text([x + 6.0, top + 2.0], ink, text);
+    x
+}
+
+/// One result: its type glyph in the type's colour, the label with its
+/// matches marked and, for a field, its crumbs before it and its value
+/// and kind at the right; for any other row its path or detail dim after
+/// the label, and at the right a chip with the type in words (a tag's
+/// group, a level, a project) or the command's shortcut on a key cap.
 fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String]) -> bool {
     let kind = text(entry, "kind");
-    let glyph = match kind {
-        "field" => icon::SLIDERS,
-        "tag" => icon::BOX,
-        "placement" | "object" => icon::CROSSHAIR,
-        "map" | "level" => icon::MAP,
-        "scope" | "panel" | "tab" => icon::LAYERS,
-        "package" => icon::PACKAGE,
-        "voice" => icon::SOUND,
-        "project" => icon::FOLDER,
-        "command" | "method" => icon::ZAP,
-        _ => icon::FILE,
+    let tag = tag_parts(text(entry, "id"));
+    let (glyph, glyph_colour) = match (kind, &tag) {
+        (_, Some((_, group, _))) => theme::type_glyph::tag(*group),
+        ("level" | "map", _) => theme::type_glyph::tag(FourCC(*b"scnr")),
+        ("field", _) => (icon::SLIDERS, theme::DIM),
+        ("placement" | "object", _) => (icon::CROSSHAIR, theme::DIM),
+        ("scope" | "panel" | "tab", _) => (icon::LAYERS, theme::DIM),
+        ("package", _) => (icon::PACKAGE, theme::DIM),
+        ("voice", _) => (icon::SOUND, theme::DIM),
+        ("project", _) => (icon::FOLDER, theme::DIM),
+        ("command" | "method", _) => (icon::ZAP, theme::DIM),
+        _ => (icon::FILE, theme::DIM),
     };
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail_width();
-    let height = ui.frame_height();
+    let height = ROW_H;
     let clicked = ui
         .selectable_config(format!("##palette-{i}"))
         .size([0.0, height])
@@ -556,8 +886,8 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
     let enabled = entry["enabled"] != false;
     let color = if enabled { theme::TEXT } else { theme::DIM };
     let draw = ui.get_window_draw_list();
-    draw.add_text([x + 2.0, ty], theme::DIM, glyph);
-    let left = x + ui.frame_height();
+    draw.add_text([x + 8.0, ty], glyph_colour, glyph);
+    let left = x + 30.0;
     let label = text(entry, "label");
     let label = label.lines().next().unwrap_or("");
     let span = right - left;
@@ -566,7 +896,7 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
         // [crumbs >] Label ........ value   kind
         let kind_words = text(field, "type");
         let kind_text = fit_text(ui, kind_words, span * 0.2);
-        let kind_x = right - ui.calc_text_size(&kind_text)[0] - 4.0;
+        let kind_x = right - ui.calc_text_size(&kind_text)[0] - 8.0;
         draw.add_text([kind_x, ty], theme::DIM, &kind_text);
         let value = text(field, "value");
         let value_max = span * 0.32;
@@ -586,23 +916,35 @@ fn entry_row(ui: &Ui, entry: &Value, i: usize, selected: bool, words: &[String])
             cx = marked(ui, &draw, cx, ty, " › ", &[], theme::DIM, limit - cx);
         }
         marked(ui, &draw, cx, ty, label, words, color, limit - cx);
-    } else {
-        let shortcut = text(entry, "shortcut");
-        let key_x = right - ui.calc_text_size(shortcut)[0] - 4.0;
-        draw.add_text([key_x, ty], theme::DIM, shortcut);
-        let limit = key_x - if shortcut.is_empty() { 0.0 } else { 12.0 };
-        let cx = marked(ui, &draw, left, ty, label, words, color, (limit - left).min(span * 0.6));
-        let detail = text(entry, "detail");
-        let detail = detail.lines().next().unwrap_or("");
-        marked(ui, &draw, cx + 12.0, ty, detail, words, theme::DIM, limit - cx - 12.0);
+        return clicked;
     }
+    // The right end: a type chip, or a shortcut on a key cap.
+    let shortcut = text(entry, "shortcut");
+    let chip = match (&tag, kind_word(kind)) {
+        (Some((_, group, _)), _) => Some(type_name(*group)),
+        (_, Some(word)) => Some(word.to_owned()),
+        _ => None,
+    };
+    let mut limit = right - 8.0;
+    if !shortcut.is_empty() {
+        limit = chip_at(ui, &draw, limit, y, height, shortcut, theme::RAISED, theme::TEXT) - 8.0;
+    } else if let Some(chip) = chip {
+        let chip = fit_text(ui, &chip, span * 0.25);
+        limit = chip_at(ui, &draw, limit, y, height, &chip, theme::INPUT, theme::DIM) - 8.0;
+    }
+    let cx = marked(ui, &draw, left, ty, label, words, color, (limit - left).min(span * 0.6));
+    let detail = match &tag {
+        Some((_, _, path)) => path,
+        None => text(entry, "detail").lines().next().unwrap_or(""),
+    };
+    marked(ui, &draw, cx + 12.0, ty, detail, words, theme::DIM, limit - cx - 12.0);
     clicked
 }
 
 /// A capped section's `N more` row.
 fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let height = ui.frame_height();
+    let height = ROW_H;
     let clicked = ui
         .selectable_config(format!("##palette-more-{i}"))
         .size([0.0, height])
@@ -612,7 +954,7 @@ fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     if ui.is_item_visible() {
         let ty = y + (height - ui.text_line_height()) * 0.5;
         ui.get_window_draw_list()
-            .add_text([x + ui.frame_height(), ty], theme::DIM, format!("{hidden} more"));
+            .add_text([x + 30.0, ty], theme::DIM, format!("{hidden} more"));
     }
     clicked
 }
@@ -767,6 +1109,68 @@ mod tests {
         assert_eq!(next_section(&items, 4, true), 7);
         assert_eq!(next_section(&items, 7, true), 1);
         assert_eq!(next_section(&items, 1, false), 7);
+    }
+
+    #[test]
+    fn esc_closes_from_anywhere_and_steps_back_from_a_form() {
+        let none = Pressed::default();
+        assert_eq!(verdict(none, false), Verdict::Stay);
+        let esc = Pressed { escape: true, ..none };
+        assert_eq!(verdict(esc, false), Verdict::Close);
+        assert_eq!(verdict(esc, true), Verdict::Back);
+        let toggle = Pressed { toggle: true, ..none };
+        assert_eq!(verdict(toggle, false), Verdict::Close);
+        assert_eq!(verdict(toggle, true), Verdict::Close);
+        let outside = Pressed { outside: true, ..none };
+        assert_eq!(verdict(outside, true), Verdict::Close);
+    }
+
+    #[test]
+    fn focus_is_asked_until_the_field_is_seen_active() {
+        let mut focus = Focus::default();
+        assert!(!focus.pending());
+        focus.ask();
+        // The first frames of the window may drop the request.
+        focus.seen(false);
+        focus.seen(false);
+        assert!(focus.pending());
+        focus.seen(true);
+        assert!(!focus.pending());
+        // Clicking a row takes the focus away; ask again.
+        focus.ask();
+        assert!(focus.pending());
+    }
+
+    #[test]
+    fn tag_types_are_named_in_words() {
+        let name = |g: &[u8; 4]| type_name(FourCC(*g));
+        assert_eq!(name(b"scnr"), "Scenario");
+        assert_eq!(name(b"shad"), "Shader");
+        assert_eq!(name(b"bipd"), "Biped");
+        assert_eq!(name(b"bitm"), "Bitmap");
+        // Not in the table of words: the Guerilla name, spelled out.
+        assert_eq!(name(b"adlg"), "Ai dialogue globals");
+        // Unknown to everything: the four letters.
+        assert_eq!(name(b"zzzz"), "zzzz");
+    }
+
+    #[test]
+    fn a_tag_row_id_splits_into_map_group_and_path() {
+        let (map, group, path) = tag_parts("tag:zanzibar:weap:objects\\weapons\\rifle").unwrap();
+        assert_eq!((map, group.0, path), ("zanzibar", *b"weap", "objects\\weapons\\rifle"));
+        // A group with a trailing space is written trimmed.
+        let (_, group, _) = tag_parts("tag::sky:sky\\day").unwrap();
+        assert_eq!(group.0, *b"sky ");
+        assert!(tag_parts("level:h2:zanzibar").is_none());
+        assert!(tag_parts("tag:zanzibar:weap").is_none());
+    }
+
+    #[test]
+    fn pictures_are_offered_for_bitmaps_and_models_only() {
+        assert!(has_picture(FourCC(*b"bitm")));
+        assert!(has_picture(FourCC(*b"mode")));
+        assert!(!has_picture(FourCC(*b"zzzz")));
+        assert!(has_sound(FourCC(*b"snd!")));
     }
 
     #[test]

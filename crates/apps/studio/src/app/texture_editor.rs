@@ -171,7 +171,7 @@ impl App {
 
     /// Show `op` on the canvas as it would be, without editing (or stop
     /// showing one). Refused when the op itself would be.
-    pub(super) fn bitmap_preview(&mut self, preview: Option<(TagId, BitmapOp)>) -> Result<(), String> {
+    pub(super) fn bitmap_op_preview(&mut self, preview: Option<(TagId, BitmapOp)>) -> Result<(), String> {
         if let Some((tag, op)) = &preview {
             self.ensure_bitmap(*tag)?;
             let open = self

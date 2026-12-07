@@ -477,6 +477,23 @@ fn spawn_waits_for_the_move_reply_and_defers_focus_pause() {
     assert!(game.calls(agent_proto::editor::method::FOCUS).is_empty());
 }
 
+/// The live view's held start stays held when its launch finishes: only
+/// Run mission or Start round resumes it. Resumed, a multiplayer round ran
+/// to its end and the engine went to its main menu.
+#[test]
+fn a_held_launch_finishes_without_resuming_the_engine() {
+    let (_t, game, mut app, mut play) = paired("held-launch", "example", SessionKind::Local);
+    play.pause();
+    until(&mut play, &mut app, "the hold", |p, _| p.status.as_ref().is_some_and(|s| s.at.paused));
+    app.pairing.held = true;
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = None;
+    play.continue_playtest(&mut app);
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(game.calls(method::RESUME).is_empty(), "a held launch was resumed");
+    assert!(game.agent.is_paused());
+}
+
 #[test]
 fn waiting_for_a_missing_local_player_expires() {
     let (_t, game, mut app, mut play) = paired("spawn-expiry", "example", SessionKind::Local);
@@ -1003,7 +1020,7 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert_eq!(n.matches, MapMatch::Same);
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
-    assert_eq!(play.link_view(&app).text, "Game running");
+    assert_eq!(play.link_view(&app).text, "Engine running");
     // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
@@ -1739,12 +1756,13 @@ fn a_reconnect_to_the_same_process_keeps_the_session() {
     assert!(app.pairing.resolver.admits(stamp));
 }
 
-/// The pill and the status line agree through a launch: `Starting ...` while
-/// the game comes up, still so after the world revision moves under the
-/// load (the launch is not cancelled), and `Game running` once the finder
-/// sees the game, even with a second game in the finder.
+/// The pill says `Preparing the live view of ...` while Studio's engine
+/// comes up, still so after the world revision moves under the load (the
+/// launch is not cancelled), and still so once the finder sees the engine,
+/// even with a second one in the finder: never `Engine on mainmenu` or a
+/// socket (docs/apps/studio/design-standards.md, "Editor words").
 #[test]
-fn the_pill_says_starting_through_a_launch_then_one_game_running() {
+fn the_pill_says_preparing_through_a_launch_until_the_link_is_up() {
     let t = Temp::new("launch-pill");
     let own = Game::start("launch-own", "example", SessionKind::Local);
     let other = Game::start("launch-other", "example", SessionKind::Local);
@@ -1755,21 +1773,21 @@ fn the_pill_says_starting_through_a_launch_then_one_game_running() {
     play.own_game = Some(("example".into(), true));
     play.waiting = Waiting::Launch;
     play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
-    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+    assert_eq!(play.link_view(&app).text, "Preparing the live view of example\u{2026}");
 
     // The level loading moves the world revision: the launch stays.
     play.play_world = app.session.world_rev().wrapping_add(1);
     play.update_at(&mut app, Instant::now());
     assert_eq!(play.waiting, Waiting::Launch);
     assert!(play.pending_spawn.is_some());
-    assert_eq!(play.link_view(&app).text, "Starting example\u{2026}");
+    assert_eq!(play.link_view(&app).text, "Preparing the live view of example\u{2026}");
 
-    // Both games answer: the one Studio started is one game running.
+    // Both answer: the one Studio started is still being prepared.
     play.finder = finder_for(&[&own, &other]);
     until(&mut play, &mut app, "both games found", |p, _| p.finder.running().len() == 2);
     play.update_at(&mut app, Instant::now());
     assert!(play.own_announced);
-    assert_eq!(play.link_view(&app).text, "Game running");
+    assert_eq!(play.link_view(&app).text, "Preparing the live view of example\u{2026}");
     let n = play.notice(&app).unwrap();
     assert_eq!(n.socket, Some(own.path.clone()));
     if let Some(mut c) = play.child.take() {
@@ -1813,7 +1831,7 @@ fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
             }
             Err(e) => panic!("{e}"),
         }
-        assert_eq!(app.pairing.link.as_ref().unwrap().text, "Starting example\u{2026}", "capture {n}");
+        assert_eq!(app.pairing.link.as_ref().unwrap().text, "Preparing the live view of example\u{2026}", "capture {n}");
     }
     api.give_back(&mut play);
     let kill = |play: &mut Play| {
@@ -1832,7 +1850,7 @@ fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
     // may log their own gaps).
     let said: Vec<String> = app.log().iter().skip(lines).map(|l| format!("{l:?}")).collect();
     assert!(
-        !said.iter().any(|l| l.contains("Halo 2") || l.contains("the game exited") || l.contains("stopped the game")),
+        !said.iter().any(|l| l.contains("Halo 2") || l.contains("live view's engine")),
         "the capture logged about a game: {said:?}"
     );
     kill(&mut play);
@@ -1855,11 +1873,7 @@ fn a_bare_capture_queues_no_preview_start() {
         Err(e) if e.code == code::NO_GPU => {}
         Err(e) => panic!("{e}"),
     }
-    assert!(
-        !app.pairing.requests.iter().any(|r| matches!(r, pair::Request::StartPreview)),
-        "{:?}",
-        app.pairing.requests
-    );
+    assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
 }
 
 /// A game inside a map load answers nothing on its own thread until the
@@ -1880,7 +1894,7 @@ fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
     // The game's thread reaches no boundary from here, as in a load.
     thread::sleep(Duration::from_millis(300));
     // A read that waits for the game's thread, ahead of every status poll.
-    play.call(agent_proto::method::WORLD_COUNT, Value::Null, Purpose::Other);
+    play.call(agent_proto::method::PROFILE_COUNTERS, Value::Null, Purpose::Other);
     until(&mut play, &mut app, "the load's stage in the status", |p, _| {
         p.game_load().is_some_and(|l| l.stage == "activate")
     });
@@ -1898,4 +1912,35 @@ fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
         !said.iter().any(|l| l.contains("render.view") || l.contains("loading its level") || l.contains("no answer")),
         "a load refusal is not a problem: {said:?}"
     );
+}
+
+/// **End test** and the Stop request give the World back to the map: the
+/// live view is off, the picture is no longer shown and the input is
+/// Studio's (docs/apps/studio/game-view.md, "In the viewport").
+#[test]
+fn stop_returns_the_world_to_the_map() {
+    use crate::app::world::Source;
+    let (_t, _game, mut app, mut play) = paired("stop-to-map", "example", SessionKind::Local);
+    app.frame.world.asked = Source::Game;
+    app.pairing.input.request_capture();
+    play.request(Request::Stop);
+    play.update(&mut app);
+    assert_eq!(app.frame.world.asked, Source::Draft);
+    assert_eq!(app.world_shown().source, Source::Draft);
+    assert!(!app.pairing.input.captured(), "the input goes back to Studio");
+}
+
+/// Run mission and Start round start Studio's own game: with a game someone
+/// else started connected they refuse, and never take it over.
+#[test]
+fn run_mission_never_attaches_to_a_strangers_game() {
+    let (_t, game, mut app, mut play) = paired("no-stranger", "example", SessionKind::Local);
+    let stranger = Endpoint::Unix(game.path.clone());
+    let kept = app.pairing.resolver.current().cloned();
+    play.request(Request::StartOwn);
+    play.update(&mut app);
+    assert!(play.child.is_none(), "no game of Studio's was started");
+    assert_eq!(play.endpoint(), Some(&stranger));
+    assert_eq!(app.pairing.resolver.current(), kept.as_ref());
+    assert!(app.pairing.resolver.may_stop().is_err(), "Studio may not end a game it did not start");
 }

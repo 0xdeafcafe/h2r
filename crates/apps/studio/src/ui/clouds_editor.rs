@@ -28,9 +28,10 @@ use sky_clouds::SkyClouds;
 use super::controls;
 use crate::app::App;
 use crate::app::clouds;
-use crate::app::clouds_render::{CloudPreview, SETTLE};
+use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
-use crate::app::clouds_view::{self as cv, Drag, Grab, Orbit};
+use crate::app::clouds_view::{self as cv, Drag, Grab, Ink, Orbit, Prim};
+use native_render::clouds::Sun;
 use crate::theme;
 use crate::viewport::Gpu;
 
@@ -118,7 +119,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>
 pub fn tab(ui: &Ui, app: &mut App, tag: TagId, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
     let doc = clouds::find(app).ok().and_then(|t| t.doc);
     if doc != Some(tag) {
-        controls::readout(ui, "This clds tag is not the open map's: the Clouds editor edits the map's own. Its fields are under Parameters.", None);
+        controls::readout(ui, "This clds tag is not the open scenario's: the Clouds editor edits the map's own. Its fields are under All fields.", None);
         return;
     }
     if app.pairing.environment.clouds_editor {
@@ -128,15 +129,16 @@ pub fn tab(ui: &Ui, app: &mut App, tag: TagId, st: &mut CloudsEditorUi, gpu: &mu
     body(ui, app, st, gpu);
 }
 
-/// The sun on the clouds now: the map's at the hour, else the layer's own.
-fn sun_now(app: &mut App, layer: &SkyClouds) -> [f32; 3] {
-    crate::app::sky_pick::lights(app, Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun)
+/// The sun on the clouds now, as the game's cloud pass takes it: the
+/// map's at the hour, else the layer's own (`clouds_render::sun_for`).
+fn sun_now(app: &mut App, layer: &SkyClouds) -> Sun {
+    crate::app::clouds_render::sun_for(crate::app::sky_pick::lights(app, Instant::now()).map(|l| l.sun), layer)
 }
 
 /// What a picture of `layer` shows, as bytes: a new one draws again.
-fn key_of(layer: &SkyClouds, sun: [f32; 3], extra: &[f32]) -> Vec<u8> {
+fn key_of(layer: &SkyClouds, sun: Sun, extra: &[f32]) -> Vec<u8> {
     let mut k = sky_clouds::tag::write_root(layer);
-    for v in sun.iter().chain(extra) {
+    for v in clouds_render::dir_of(sun).iter().chain(extra) {
         k.extend_from_slice(&v.to_le_bytes());
     }
     k
@@ -170,12 +172,43 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
     let foot = ui.frame_height_with_spacing() + 4.0;
     let size = [(avail[0] - SIDE - 8.0).max(160.0), (avail[1] - foot).max(120.0)];
     let mut hint = None;
-    ui.child_window("##clouds-picture-pane").size(size).build(ui, || {
+    theme::fixed_pane(ui, "##clouds-picture-pane", size, || {
         hint = picture(ui, app, st, gpu, &layer, sun, size);
     });
     ui.same_line();
-    ui.child_window("##clouds-side").size([SIDE, size[1]]).build(ui, || side(ui, app, st, &layer));
+    theme::fixed_pane(ui, "##clouds-side", [SIDE, size[1]], || side(ui, app, st, &layer));
     footer(ui, st, hint);
+}
+
+/// The editor inline, in the Environment tool's Clouds section
+/// (docs/apps/studio/light-lens.md, "Clouds"): the same parts stacked for
+/// the narrow column, the style tiles wrapping, the picture the column's
+/// width with its handles, the wind's play and Undo under it, then the
+/// body, the wind and the light. The section's head says where the tag
+/// lives (Add and Remove) and its foot saves it, so the window's head is
+/// not drawn. While the window is open the section says so.
+pub fn inline(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
+    if app.pairing.environment.clouds_editor {
+        controls::readout(ui, "The Clouds editor is open in its window.", None);
+        return;
+    }
+    let Ok(t) = clouds::find(app) else { return };
+    let Some(layer) = clouds::now(app, &t).filter(|_| t.found()) else { return };
+    let sun = sun_now(app, &layer);
+    styles(ui, app, st, gpu, &layer, sun);
+    let w = ui.content_region_avail()[0].max(160.0);
+    let size = [w, (w * 0.62).clamp(160.0, 360.0)];
+    let hint = picture(ui, app, st, gpu, &layer, sun, size);
+    footer(ui, st, hint);
+    let undo_off = app.pairing.environment.cloud_undo.is_empty().then_some("Nothing to undo");
+    if controls::action_off(ui, "Undo", "clouds-inline-undo", undo_off) {
+        clouds::undo(app);
+    }
+    ui.same_line();
+    if controls::ghost(ui, "Open in a window", "clouds-inline-window") {
+        clouds::open_editor(app);
+    }
+    side(ui, app, st, &layer);
 }
 
 /// The map, where its tag lives, Undo and Save.
@@ -219,7 +252,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
 }
 
 /// The style tiles, each its style drawn small with the map's light.
-fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: [f32; 3]) {
+fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: Sun) {
     let tiles = st.tiles.get_or_insert_with(|| Tiles {
         preview: CloudPreview::new(gpu.device),
         tiles: Vec::new(),
@@ -241,7 +274,11 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
         }
     }
     // One stale tile drawn a frame: its style over this layer's light.
-    let sun_q = sun.map(|c| (c * 20.0).round() / 20.0);
+    let q = |d: [f32; 3]| d.map(|c| (c * 20.0).round() / 20.0);
+    let sun_q = match sun {
+        Sun::Fixed(d) => Sun::Fixed(q(d)),
+        Sun::Fallback(d) => Sun::Fallback(q(d)),
+    };
     let orbit = Orbit { yaw: -2.4, pitch: 0.22, zoom: 1.5 };
     if let Some((i, styled, key)) = STYLES.iter().enumerate().find_map(|(i, s)| {
         let styled = clouds_style::styled(layer, s);
@@ -257,8 +294,13 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
     let now = clouds_style::matching(layer);
     let label_h = ui.text_line_height_with_spacing();
     for (i, s) in STYLES.iter().enumerate() {
+        // The tiles wrap to the room there is (the Environment tool's
+        // column takes two or three a line).
         if i > 0 {
             ui.same_line();
+            if ui.content_region_avail()[0] < THUMB[0] as f32 {
+                ui.new_line();
+            }
         }
         let origin = ui.cursor_screen_pos();
         let w = [THUMB[0] as f32, THUMB[1] as f32 + label_h];
@@ -284,8 +326,13 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
 
 /// The picture with the volume and its handles over it, and the pointer's
 /// drags; what the pointer is over, for the foot.
-fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: [f32; 3], size: [f32; 2]) -> Option<Grab> {
+fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: Sun, size: [f32; 2]) -> Option<Grab> {
     let px = [size[0].max(8.0) as u32, size[1].max(8.0) as u32];
+    // The picture draws the layer the renderer has in force
+    // (`sky_clouds::get`, with any session override over it), as the game
+    // and the World viewport do; the tag's value is put there first.
+    clouds::sync(app);
+    let drawn_layer = sky_clouds::get().unwrap_or(*layer);
     // A drag keeps the camera it started with, so the handle stays under
     // the pointer while the layer moves.
     let framed = st.drag.map_or(*layer, |d| d.start);
@@ -293,14 +340,14 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     if st.playing {
         st.seconds += ui.io().delta_time();
     }
-    let key = key_of(layer, sun, &[st.orbit.yaw, st.orbit.pitch, st.orbit.zoom, px[0] as f32, px[1] as f32, st.seconds, framed.altitude, framed.thickness]);
+    let key = key_of(&drawn_layer, sun, &[st.orbit.yaw, st.orbit.pitch, st.orbit.zoom, px[0] as f32, px[1] as f32, st.seconds, framed.altitude, framed.thickness]);
     if st.drawn.as_ref() != Some(&key) {
         st.drawn = Some(key);
         st.settled = 0;
     }
     let preview = st.preview.get_or_insert_with(|| CloudPreview::new(gpu.device));
     if st.settled < SETTLE || st.playing {
-        preview.draw(gpu.device, gpu.queue, layer, sun, &cam, px, st.seconds, 1);
+        preview.draw(gpu.device, gpu.queue, &drawn_layer, sun, &cam, px, st.seconds, 1);
         st.settled += 1;
         crate::perf::keep_drawing("clouds editor");
     }
@@ -326,25 +373,6 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         Some((id, _)) => dl.add_image(id.texture_id(), origin, max, [0.0, 0.0], [1.0, 1.0], [1.0; 4]),
         None => dl.add_rect(origin, max, theme::INPUT).filled(true).build(),
     }
-    let at = |p: [f32; 3]| cv::project(&cam, p).map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
-    // The ground's grid, faint, in short pieces so a line half behind the
-    // camera still draws its front.
-    let line = |a: [f32; 3], b: [f32; 3], colour: [f32; 4], width: f32, pieces: usize| {
-        for k in 0..pieces {
-            let (s0, s1) = (k as f32 / pieces as f32, (k + 1) as f32 / pieces as f32);
-            let p = |s: f32| [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
-            if let (Some(x), Some(y)) = (at(p(s0)), at(p(s1))) {
-                dl.add_line(x, y, colour).thickness(width).build();
-            }
-        }
-    };
-    for (a, b) in cv::grid(&framed) {
-        line(a, b, [1.0, 1.0, 1.0, 0.10], 1.0, 16);
-    }
-    let gz = cv::Gizmo::of(layer);
-    for (a, b) in gz.edges() {
-        line(a, b, [1.0, 1.0, 1.0, 0.45], 1.0, 4);
-    }
     let over = if let Some(d) = st.drag {
         Some(d.grab)
     } else if hovered {
@@ -352,25 +380,20 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     } else {
         None
     };
-    // The wind's arrow from the top's middle to its tip.
-    let top = gz.handle(layer, Grab::Top);
-    let tip = gz.handle(layer, Grab::Wind);
-    if let (Some(a), Some(b)) = (at(top), at(tip)) {
-        let colour = if over == Some(Grab::Wind) { theme::ACCENT } else { [0.95, 0.85, 0.5, 0.9] };
-        dl.add_line(a, b, colour).thickness(2.0).build();
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let l = dx.hypot(dy).max(1e-3);
-        let (ux, uy) = (dx / l, dy / l);
-        let head = 9.0;
-        dl.add_triangle(b, [b[0] - ux * head - uy * head * 0.5, b[1] - uy * head + ux * head * 0.5], [b[0] - ux * head + uy * head * 0.5, b[1] - uy * head - ux * head * 0.5], colour)
-            .filled(true)
-            .build();
-    }
-    for h in [Grab::Top, Grab::Bottom, Grab::Extent, Grab::Stretch] {
-        if let Some(p) = at(gz.handle(layer, h)) {
-            let hot = over == Some(h);
-            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, if hot { theme::ACCENT } else { theme::TEXT }).filled(true).build();
-            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, [0.0, 0.0, 0.0, 0.6]).thickness(1.0).build();
+    // Everything over the picture draws inside its rectangle: the grid
+    // reaches far past it, and the window's draw list would carry it into
+    // the panes around.
+    {
+        let _clip = dl.push_clip_rect(origin, max, true);
+        for prim in cv::overlay(&cam, &framed, layer, origin, size, over) {
+            match prim {
+                Prim::Line { a, b, ink, width } => dl.add_line(a, b, ink_colour(ink)).thickness(width).build(),
+                Prim::Disc { at, radius, ink } => {
+                    dl.add_circle(at, radius, ink_colour(ink)).filled(true).build();
+                    dl.add_circle(at, radius, theme::HANDLE_SHADOW).thickness(1.0).build();
+                }
+                Prim::Head { tip, back, ink } => dl.add_triangle(tip, back[0], back[1], ink_colour(ink)).filled(true).build(),
+            }
         }
     }
     drop(dl);
@@ -407,6 +430,17 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         st.orbit = st.orbit.zoomed(wheel);
     }
     over
+}
+
+/// The colour a drawn piece takes.
+fn ink_colour(ink: Ink) -> [f32; 4] {
+    match ink {
+        Ink::Grid => theme::PIXEL_GRID,
+        Ink::Edge => theme::GUIDE_STRONG,
+        Ink::Wind(true) | Ink::Handle(true) => theme::ACCENT,
+        Ink::Wind(false) => theme::HANDLE_WARM,
+        Ink::Handle(false) => theme::TEXT,
+    }
 }
 
 /// The words of an undo step a grab makes.
@@ -455,7 +489,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
     if f > 0.0 {
         dl.add_rect(origin, [origin[0] + w * f, max[1]], fill).rounding(3.0).filled(true).build();
     }
-    let border = if hovered || active { theme::BOX_HOVER } else { [1.0, 1.0, 1.0, 0.08] };
+    let border = if hovered || active { theme::BOX_HOVER } else { theme::HAIRLINE };
     dl.add_rect(origin, max, border).rounding(3.0).build();
     let text_y = origin[1] + (BAR_H - ui.text_line_height()) * 0.5;
     match labels.split_once('|') {
@@ -533,6 +567,8 @@ fn side(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     bar(ui, app, st, layer, "edge", "Fraying", 0.0, 1.0, "Rims and bases fraying into wisps");
     bar(ui, app, st, layer, "curl", "Curl", 0.0, 2.0, "Frayed edges swirling into strands");
     bar(ui, app, st, layer, "cirrus", "Cirrus", 0.0, 1.0, "A thin sheet of streaks high above the layer");
+    theme::section(ui, "Wind");
+    wind(ui, app, st, layer);
     theme::section(ui, "Light");
     swatch(ui, app, st, layer, "sun_tint", "Sun", "The sun's colour on the clouds");
     ui.same_line();
@@ -547,6 +583,50 @@ fn side(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     ui.same_line();
     swatch(ui, app, st, layer, "lit_tone", "Lit", "The painted lit tone");
     bar(ui, app, st, layer, "paint", "Lit|Painted", 0.0, 1.0, "The volumetric light graded to the painted tones");
+}
+
+/// The most wind the dial's speed takes, world units a second (the
+/// fields' own range, `play::look`).
+const WIND_MAX: f32 = 20.0;
+
+/// The wind as a heading and a speed (`wind.x`, `wind.y` together): the
+/// compass turns where the clouds drift to, the bar how fast; the picture's
+/// wind arrow drags both.
+fn wind(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
+    let [x, y] = layer.wind;
+    let (heading, speed) = wind_polar(x, y);
+    let mut h = heading;
+    let mut v = speed;
+    let turn = controls::Dial { label: "Heading", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
+    let turned = controls::dial(ui, "clouds-wind-heading", &mut h, turn);
+    ui.set_item_tooltip("Where the clouds drift to, degrees from +x");
+    st.end(ui, "clouds-wind-heading");
+    ui.same_line();
+    let pace = controls::Dial { label: "Speed", lo: 0.0, hi: WIND_MAX, unit: "", decimals: 1, compass: false };
+    let sped = controls::dial(ui, "clouds-wind-speed", &mut v, pace);
+    ui.set_item_tooltip("How fast the clouds drift, world units a second");
+    st.end(ui, "clouds-wind-speed");
+    if turned || sped {
+        let id = if turned { "clouds-wind-heading" } else { "clouds-wind-speed" };
+        let [nx, ny] = wind_xy(h, v);
+        let begin = st.begin(id);
+        if let Err(why) = clouds::set_fields(app, &[("wind.x", Some(nx)), ("wind.y", Some(ny))], "clouds wind", begin) {
+            st.said = Some(why);
+        }
+    }
+}
+
+/// The wind `(x, y)` as a heading (degrees from +x, 0 to 360) and a speed.
+fn wind_polar(x: f32, y: f32) -> (f32, f32) {
+    (y.atan2(x).to_degrees().rem_euclid(360.0), x.hypot(y))
+}
+
+/// A heading and a speed as the wind's `(x, y)`, the speed held to
+/// [`WIND_MAX`].
+fn wind_xy(heading: f32, speed: f32) -> [f32; 2] {
+    let s = speed.clamp(0.0, WIND_MAX);
+    let r = heading.to_radians();
+    [s * r.cos(), s * r.sin()]
 }
 
 /// The foot: what the pointer is over, the wind's play, the view's reset
@@ -568,5 +648,24 @@ fn footer(ui: &Ui, st: &mut CloudsEditorUi, over: Option<Grab>) {
         (Some(s), _) => controls::readout(ui, s, Some(theme::WARN)),
         (None, Some(g)) => controls::readout(ui, g.about(), None),
         (None, None) => controls::readout(ui, "Drag the clouds, their handles or the sky; right-drag to turn, the wheel to zoom", None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wind_turns_and_speeds_as_one_vector() {
+        let (h, v) = wind_polar(0.0, 5.0);
+        assert!((h - 90.0).abs() < 1e-4 && (v - 5.0).abs() < 1e-5);
+        let (h, _) = wind_polar(-3.0, -3.0);
+        assert!((h - 225.0).abs() < 1e-3, "{h}");
+        let [x, y] = wind_xy(180.0, 4.0);
+        assert!((x + 4.0).abs() < 1e-4 && y.abs() < 1e-4);
+        let [x, y] = wind_xy(45.0, 100.0);
+        assert!((x.hypot(y) - WIND_MAX).abs() < 1e-3, "held to the most");
+        let (h, v) = wind_polar(wind_xy(300.0, 7.0)[0], wind_xy(300.0, 7.0)[1]);
+        assert!((h - 300.0).abs() < 1e-3 && (v - 7.0).abs() < 1e-4);
     }
 }

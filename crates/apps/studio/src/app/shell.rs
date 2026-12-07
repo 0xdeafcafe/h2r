@@ -48,7 +48,7 @@ use super::{Action, App, Pick, TagAction, ToolKind};
 /// its steps on the tag document's counter ([`super::TagDoc::next_step`]),
 /// so a document takes them newest first wherever they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stack {
+pub(crate) enum Stack {
     /// The tag's own fields: [`super::TagDoc`].
     Tags,
     /// A sound's mouth curves ([`super::sound_mouth`]).
@@ -90,8 +90,6 @@ impl Stack {
 pub enum Doc {
     /// The open map: its placements, in the Scenario tool.
     Map,
-    /// The game variant open in the Variants tool.
-    Variant,
     /// The playlist file open in the Playlists tool.
     Playlists,
     /// The screen shown in the UI Screens tool.
@@ -127,7 +125,6 @@ pub enum Surface {
     Tags,
     /// The map's scripts, read only.
     Scripts,
-    Variants,
     Playlists,
     UiScreens,
     Hud,
@@ -141,9 +138,8 @@ impl Surface {
     /// [`Surface::Hud`] stay the surfaces their documents show on, but
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
-    pub const EDITORS: [(Surface, &'static str); 4] = [
-        (Surface::Scene, "Map"),
-        (Surface::Variants, "Game variants"),
+    pub const EDITORS: [(Surface, &'static str); 3] = [
+        (Surface::Scene, "Scenario"),
         (Surface::Playlists, "Playlists"),
         (Surface::Textures, "Textures"),
     ];
@@ -160,7 +156,6 @@ impl Surface {
             Surface::Scene => ToolKind::Scenario,
             Surface::Tags => ToolKind::Tags,
             Surface::Scripts => ToolKind::Scripts,
-            Surface::Variants => ToolKind::Variants,
             Surface::Playlists => ToolKind::Playlists,
             Surface::UiScreens => ToolKind::UiScreens,
             Surface::Hud => ToolKind::Hud,
@@ -176,7 +171,6 @@ impl From<ToolKind> for Surface {
             ToolKind::Scenario => Surface::Scene,
             ToolKind::Tags => Surface::Tags,
             ToolKind::Scripts => Surface::Scripts,
-            ToolKind::Variants => Surface::Variants,
             ToolKind::Playlists => Surface::Playlists,
             ToolKind::UiScreens => Surface::UiScreens,
             ToolKind::Hud => Surface::Hud,
@@ -247,7 +241,7 @@ impl Scope {
     pub fn of_tool(tool: ToolKind) -> Scope {
         match tool {
             ToolKind::Scenario | ToolKind::Scripts | ToolKind::Textures => Scope::Level,
-            ToolKind::Variants | ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
+            ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
                 Scope::Engine
             }
             ToolKind::Tags => Scope::Disc,
@@ -261,7 +255,7 @@ impl Scope {
         match self {
             Scope::Project => None,
             Scope::Level => Some(ToolKind::Scenario),
-            Scope::Engine => Some(ToolKind::Variants),
+            Scope::Engine => Some(ToolKind::Playlists),
             Scope::Disc => Some(ToolKind::Tags),
             Scope::Package => Some(ToolKind::Package),
         }
@@ -299,9 +293,8 @@ impl Default for Scopes {
 }
 
 /// The tools' documents, in the order their tabs are first given.
-pub const TOOL_DOCS: [Doc; 9] = [
+pub const TOOL_DOCS: [Doc; 8] = [
     Doc::Map,
-    Doc::Variant,
     Doc::Playlists,
     Doc::Ui,
     Doc::Hud,
@@ -316,12 +309,11 @@ impl Doc {
     pub fn holder(self) -> Option<ToolKind> {
         Some(match self {
             Doc::Map => ToolKind::Scenario,
-            Doc::Variant => ToolKind::Variants,
             Doc::Playlists => ToolKind::Playlists,
             Doc::Ui => ToolKind::UiScreens,
             Doc::Hud => ToolKind::Hud,
-            // The script editor docks beside the variant's settings.
-            Doc::Rules => ToolKind::Variants,
+            // The script editor draws over the Engine scope's surface.
+            Doc::Rules => ToolKind::Playlists,
             Doc::SourceAsset(_) => ToolKind::Tags,
             // The voice document draws over the field panel's surface,
             // as the sound editor does (`ui::voices::window`).
@@ -337,7 +329,6 @@ impl Doc {
     pub fn tool_id(self) -> Option<&'static str> {
         Some(match self {
             Doc::Map => "map",
-            Doc::Variant => "variant",
             Doc::Playlists => "playlists",
             Doc::Ui => "ui",
             Doc::Hud => "hud",
@@ -560,14 +551,6 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
-            Doc::Variant => self
-                .variants
-                .as_ref()
-                .and_then(|e| e.current())
-                .map_or_else(
-                    || "variant".to_owned(),
-                    |v| variants::panel::strip_icon(&v.name()),
-                ),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
@@ -658,10 +641,6 @@ impl App {
                 .open
                 .as_ref()
                 .map_or((false, false), |open| open.can()),
-            Doc::Variant => self
-                .variants
-                .as_ref()
-                .map_or((false, false), |e| (e.can_undo(), e.can_redo())),
             Doc::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
             Doc::Ui => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
             Doc::Hud => self
@@ -676,10 +655,6 @@ impl App {
     fn tool_doc_open(&self, doc: Doc) -> bool {
         match doc {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
-            Doc::Variant => self
-                .variants
-                .as_ref()
-                .is_some_and(|e| e.current().is_some()),
             Doc::Playlists => self.hoppers.is_open(),
             Doc::Ui => self.ui_screens.pick.is_some(),
             Doc::Hud => self.hud.session.is_some(),
@@ -713,10 +688,13 @@ impl App {
                     bench: None,
                     preview: false,
                 });
-                if focus_new {
+                // A map opened to show one of its tags (Open in a map, the
+                // edit line's map pick) leaves that tag's tab in front.
+                let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
+                if focus_new && !for_tag {
                     self.tabs.front = Some(doc);
                     if doc == Doc::Rules {
-                        self.set_tool(ToolKind::Variants);
+                        self.set_tool(ToolKind::Playlists);
                     }
                 }
             } else if !open && self.tabs.has(doc) {
@@ -967,6 +945,17 @@ impl App {
         self.tabs.front = own.or(map);
     }
 
+    /// The script editor draws over the Playlists tool's surface, so a
+    /// script tab in front would answer a request for the playlists. Asking
+    /// for the Playlists tool brings the playlist document forward (or none,
+    /// when no playlist file is open) and leaves the script's tab open.
+    pub(super) fn leave_script_for(&mut self, tool: ToolKind) {
+        if tool == ToolKind::Playlists && self.tabs.front == Some(Doc::Rules) {
+            self.tabs.front = self.tabs.has(Doc::Playlists).then_some(Doc::Playlists);
+            self.tabs.scopes.seen = (self.tool, self.tabs.front);
+        }
+    }
+
     /// `tool` shows `doc`: its editor's tool, and for a tag in the Tags
     /// tool, the tag selected there.
     fn shows(&self, doc: Doc, tool: ToolKind) -> bool {
@@ -1005,7 +994,7 @@ impl App {
                 }
                 self.sync_tags();
                 let Some(t) = self.tags.tag(id) else {
-                    return self.error(format!("no tag {:#010x} in the open map", id.0));
+                    return self.error(format!("no tag {:#010x} in the open scenario", id.0));
                 };
                 if kinds::kind(t.group).editor == Editor::Scenario {
                     self.remember_tag(id, false);
@@ -1235,7 +1224,7 @@ impl App {
     /// the oldest undone that is still right. The stack it came from and
     /// what it changed; `Ok(None)` with no step to take, `Err` when the tag
     /// document refuses.
-    fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
+    pub(super) fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
         let top = self.doc_top(id);
         let floor = top.map_or(0, |(_, serial)| serial);
         let stack = if undo {
@@ -1370,5 +1359,33 @@ impl App {
             }
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod front_tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, app, kit_id};
+
+    /// **Edit only in <map>** on a tag's sheet opens that map for the tag:
+    /// the map's tab, new on the strip, leaves the tag's tab in front and
+    /// open as fields (the pick used to end on the scenario).
+    #[test]
+    fn a_map_opened_for_a_tag_leaves_the_tags_tab_in_front() {
+        let t = Temp::new("edit-only-in-map");
+        let mut app = app(&t.0);
+        let asset = {
+            let tag = app.tags.tag(kit_id()).unwrap();
+            format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+        };
+        app.dispatch(Action::OpenFields { asset, map: None });
+        assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+        // The map's tab arrives after the tag's, as when the pick opened the map.
+        app.tabs.remove(Doc::Map);
+        assert!(!app.tabs.has(Doc::Map));
+        app.sync_tabs();
+        assert!(app.tabs.has(Doc::Map));
+        assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+        assert!(app.as_fields(kit_id()));
     }
 }

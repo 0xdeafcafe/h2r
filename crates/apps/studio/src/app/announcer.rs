@@ -254,7 +254,7 @@ impl App {
         } else {
             Some(retail.why.clone().unwrap_or_else(|| {
                 format!(
-                    "{} of the open map's retail announcer lines read (at least {MIN_RETAIL} are needed)",
+                    "{} of the open scenario's retail announcer lines read (at least {MIN_RETAIL} are needed)",
                     retail.measured.len()
                 )
             }))

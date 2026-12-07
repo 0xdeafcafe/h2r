@@ -46,6 +46,30 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::BSP_MESH_SAVE {
         app.dispatch(Action::SetAllowUnverifiedGeometry(true));
     }
+    if matches!(name, m::BSP_MESH_SNIP | m::BSP_MESH_TRANSFORM) {
+        tree(api, app);
+    }
+}
+
+/// A tree grown on the floor with the collision left alone (an inset
+/// square moved to x 0.5 to 1.5, y 1.5 to 2.5, raised 1), Keep collision
+/// in step on again, and the tree selected: picked on its top and grown
+/// by Select connected (docs/apps/studio/bsp-surgery.md).
+fn tree(api: &mut Api, app: &mut App) -> Value {
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(api, app, m::BSP_MESH_SELECT, json!({"mode": "face", "all": true}));
+    let grow = json!([
+        {"op": "inset", "thickness": 1.5},
+        {"op": "transform", "matrix": [[1, 0, 0, -1], [0, 1, 0, 0], [0, 0, 1, 0]]},
+        {"op": "extrude_faces", "offset": [0, 0, 1]},
+        {"op": "select_none"}
+    ]);
+    call(api, app, m::BSP_MESH_OP, json!({"ops": grow}));
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(true)));
+    down(api, app, 1.0, 2.0, false);
+    let s = call(api, app, m::BSP_MESH_SELECT_CONNECTED, json!({}));
+    assert_eq!(s["selected"], 6, "the top's two triangles and four sides");
+    s
 }
 
 /// A click straight down at `(x, y)` in face mode.
@@ -266,4 +290,103 @@ fn save_puts_a_map_patch_in_the_edit_target_that_rebuilds_the_edited_map() {
     assert!(dir.join(again["patch"].as_str().unwrap()).is_file());
     let manifest = std::fs::read_to_string(dir.join("package.toml")).unwrap();
     assert_eq!(manifest.matches("map-patch").count(), 1, "one item per map: {manifest}");
+}
+
+#[test]
+fn the_state_says_whether_an_edit_touches_collision_too() {
+    let t = Temp::new("bsp-mesh-geometry");
+    let (mut api, mut app, _) = level(&t);
+    // No area open: no kind.
+    assert_eq!(call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}))["geometry"], Value::Null);
+    // In step: the floor's edits rebuild the level collision.
+    let s = down(&mut api, &mut app, 1.0, 1.0, false);
+    assert_eq!((s["geometry"].clone(), s["keep_collision"].clone()), (json!("both"), json!(true)));
+    assert_eq!(app.geometry_kind(floor()).name(), "both");
+    // The mesh methods on the same target agree.
+    assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["geometry"], "both");
+    // Collision let go: visual geometry alone.
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!((s["geometry"].clone(), s["keep_collision"].clone()), (json!("render"), json!(false)));
+    assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["geometry"], "render");
+    let listed = call(&mut api, &mut app, m::GEOMETRY_LIST, json!({}));
+    let row = listed.as_array().unwrap().iter().find(|r| r["target"] == FLOOR).unwrap();
+    assert_eq!((row["geometry"].clone(), row["kind"].clone()), (json!("render"), json!("cluster")));
+}
+
+#[test]
+fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed_and_a_copy_is_a_placement() {
+    let t = Temp::new("bsp-mesh-snip");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let before = tree(&mut api, &mut app);
+    // The floor's outer border is open, as the file has it; nothing else.
+    assert_eq!(before["sealed"], json!({"sealed": false, "open": 4, "non_manifold": 0}));
+    let faces = before["faces"].as_u64().unwrap();
+
+    let s = call(&mut api, &mut app, m::BSP_MESH_SNIP, json!({"to": "instance"}));
+    assert_eq!(s["instance"], json!({"definition": 0, "placement": 0}));
+    assert_eq!(s["sealed"], before["sealed"], "the hole is capped");
+    assert_eq!(s["faces"].as_u64().unwrap(), faces - 6 + 1);
+    assert_eq!(s["collision"]["state"], "in_step");
+    assert!(s["save_refusal"].as_str().unwrap().contains(geometry_edit::SNIPPED_SAVE_REFUSAL));
+
+    let s = call(
+        &mut api,
+        &mut app,
+        m::BSP_MESH_TRANSFORM,
+        json!({"instance": {"definition": 0, "placement": 0}, "copy": true, "translate": [0, 1, 0]}),
+    );
+    assert_eq!(s["instance"], json!({"definition": 0, "placement": 1}));
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    let placements = sealed["instances"][0]["placements"].as_array().unwrap().clone();
+    assert_eq!(placements.len(), 2);
+    let y = |p: &Value| p["position"][1].as_f64().unwrap();
+    assert!((y(&placements[1]) - y(&placements[0]) - 1.0).abs() < 1e-4);
+    assert_eq!(sealed["instances"][0]["faces"], 7, "the tree closed at its foot");
+    assert_eq!(sealed["refused"], Value::Null);
+
+    // Undo takes the copy back, then the snip.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    assert_eq!(sealed["instances"][0]["placements"].as_array().unwrap().len(), 1);
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!(s["faces"].as_u64().unwrap(), faces);
+}
+
+#[test]
+fn a_copy_that_cannot_seal_is_refused_with_its_edges_and_changes_nothing() {
+    let t = Temp::new("bsp-mesh-refuse");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let before = tree(&mut api, &mut app);
+    // A copy left where the tree stands would share every edge with it.
+    let bad = api.call(&mut app, m::BSP_MESH_TRANSFORM, json!({"copy": true}));
+    assert_eq!(code_of(bad), code::REFUSED);
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    assert!(!sealed["refused"]["non_manifold_edges"].as_array().unwrap().is_empty(), "the edges drawn in red");
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!((s["faces"].clone(), s["ops"].clone()), (before["faces"].clone(), before["ops"].clone()));
+
+    // Moved up within the structure it seals: its foot is capped.
+    let s = call(&mut api, &mut app, m::BSP_MESH_TRANSFORM, json!({"translate": [0, 0, 0.5]}));
+    assert_eq!(s["sealed"], before["sealed"]);
+    assert_eq!(s["faces"].as_u64().unwrap(), before["faces"].as_u64().unwrap() + 2);
+    let z = floor_at(&rebuilt(&app), 1.0, 2.0).expect("the moved top");
+    assert!((z - 1.5).abs() < 1e-3, "{z}");
+}
+
+#[test]
+fn a_lasso_takes_the_faces_seen_inside_it() {
+    let t = Temp::new("bsp-mesh-lasso");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let lasso = json!({"eye": [2, 2, 10], "points": [[-1, -1, 5], [5, -1, 5], [5, 5, 5], [-1, 5, 5]]});
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"lasso": lasso}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("face"), json!(2)));
+    // A lasso round one corner of the floor holds no whole face.
+    let corner = json!({"eye": [2, 2, 10], "points": [[3, 3, 5], [5, 3, 5], [5, 5, 5], [3, 5, 5]]});
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"lasso": corner}));
+    assert_eq!(s["selected"], 0);
 }

@@ -23,6 +23,7 @@ use crate::voice::VoiceError;
 use crate::voice::dataset;
 
 pub(super) mod lines;
+pub(super) mod new_line;
 mod setup;
 
 /// The document's UI-only state.
@@ -55,7 +56,7 @@ pub struct VoicesUi {
 }
 
 /// `m:ss.t` of `ms`.
-fn clock(ms: u64) -> String {
+pub(super) fn clock(ms: u64) -> String {
     format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
 }
 

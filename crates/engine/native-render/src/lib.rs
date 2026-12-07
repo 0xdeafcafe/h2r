@@ -50,6 +50,8 @@ pub mod cull;
 pub mod cull_snapshot;
 pub mod day_cycle;
 #[cfg(feature = "gpu")]
+pub mod hot_params;
+#[cfg(feature = "gpu")]
 pub mod cull_gpu;
 pub mod decal;
 pub mod decal_material;
@@ -96,6 +98,7 @@ pub mod head_seal;
 pub mod hand_pose;
 pub mod rig_probe;
 pub mod immersive;
+pub mod wide_face;
 pub mod eye_flight;
 pub mod vr_cull;
 pub mod sight;
@@ -241,6 +244,7 @@ pub mod showcase_gpu;
 #[cfg(feature = "gpu")]
 pub mod stage_images;
 pub mod sun_casters;
+pub mod sky_bodies;
 pub mod sun_live;
 pub mod sun_cycle;
 pub mod sun_tap;
@@ -262,7 +266,9 @@ pub mod volumes_gpu;
 #[cfg(feature = "gpu")]
 pub mod atmosphere;
 #[cfg(feature = "gpu")]
+pub mod cloud_fog;
 pub mod cloud_shadow;
+pub mod nobake;
 #[cfg(feature = "gpu")]
 pub mod sky_visibility;
 pub mod text;
@@ -301,7 +307,7 @@ pub use frame_owner::FrameOwner;
 #[cfg(feature = "gpu")]
 pub use page::PageFrames;
 #[cfg(feature = "gpu")]
-pub use renderer::Renderer;
+pub use renderer::{HostedFrame, Renderer};
 #[cfg(feature = "gpu")]
 pub use stage::{
     EyeFormat, Frame, FrameBuilder, FrameOp, Readback, ReadbackResult, Stage, StageWork, frame_builder,

@@ -251,13 +251,11 @@ file, so it carries no signature.
   name rules below), none listed twice. The field is absent when empty, so
   a bundle without suggestions keeps its bytes and id. `Bundle::with_maps`
   sets them and `portable::read` refuses a file over the cap, by
-  name. Two writers set them. Studio's variant tool has a **Suggest map
-  variants** section under Export: it lists this machine's map variants
+  name. A writer sets them with `VariantEditor::export_current_with`,
+  taking up to eight of this machine's map variants
   (`forge::files::variants::suggestable`: every map's, saved then
-  fetched, the map tier and other builders' files left out), ticks up to
-  eight in order, and Export then writes a version-2 file
-  (`VariantEditor::export_current_with`, `Action::ExportVariantWith`);
-  with none ticked it writes the version-1 text it always did. A record
+  fetched, the map tier and other builders' files left out) in order;
+  with none it writes the version-1 text it always did. A record
   that names a built-in script carries it in the file
   (`portable::builtin_attach`): its engine's built-in, or for a record on
   the script index, which has no engine to name one by (a new Slayer
@@ -371,8 +369,6 @@ names none; a saved variant opened that way is unsaved until it is
 saved. A game type with no built-in script (a type the engine has none
 for) opens as the type's plain defaults and the status says it has no
 script.
-The editor asks before picking another variant over unsaved changes
-(editor.md, "Game variants").
 
 ## Tests
 

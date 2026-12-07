@@ -24,10 +24,12 @@ mod multi;
 mod nav;
 mod props;
 mod read;
+mod slide;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
+pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
@@ -539,6 +541,15 @@ impl Session {
         }
     }
 
+    /// Give the open map a scene of the test's own (a sky model's parts for
+    /// the 3D sky's survey, `app::sky3d`).
+    #[doc(hidden)]
+    pub fn set_scene_for_tests(&mut self, scene: Scene) {
+        if let Some(d) = self.doc.as_mut() {
+            d.scene = Some(Arc::new(scene));
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {
@@ -766,8 +777,18 @@ impl Session {
         layers: &Layers,
         accepts: impl Fn(usize) -> bool,
     ) -> Option<usize> {
+        self.pick_filtered_volume_t(ray, layers, accepts).map(|(_, i)| i)
+    }
+
+    /// As [`Self::pick_filtered_volume`], with how far along the ray it is entered.
+    pub fn pick_filtered_volume_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        accepts: impl Fn(usize) -> bool,
+    ) -> Option<(f32, usize)> {
         let shown = |kind: VolumeKind| layers.visible(LayerId::Volume(kind));
-        self.volumes()?.pick_filtered(ray, shown, accepts).map(|(_, i)| i)
+        self.volumes()?.pick_filtered(ray, shown, accepts)
     }
 
     /// The placement under a camera ray, if any.
@@ -803,6 +824,18 @@ impl Session {
         linked: &BTreeSet<(BlockKind, usize)>,
         glyph_visible: impl Fn(BlockKind, usize) -> bool,
     ) -> Option<(BlockKind, usize)> {
+        self.pick_filtered_linked_t(ray, layers, linked, glyph_visible).map(|(_, b, i)| (b, i))
+    }
+
+    /// As [`Self::pick_filtered_linked`], with how far along the ray the
+    /// hit is, to test it against what stands in front of it.
+    pub fn pick_filtered_linked_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        glyph_visible: impl Fn(BlockKind, usize) -> bool,
+    ) -> Option<(f32, BlockKind, usize)> {
         if let Some(scene) = self.scene() {
             return scene.pick_visible(&self.markers, ray, layers, &self.selection(), linked, glyph_visible);
         }
@@ -811,7 +844,7 @@ impl Session {
         }
         let markers = self.markers.iter()
             .filter(|m| layers.placement(m.block) && glyph_visible(m.block, m.index));
-        geometry::pick_glyph(markers, ray).map(|(_, block, index)| (block, index))
+        geometry::pick_glyph(markers, ray)
     }
 
     /// Edits since the last save (undoing back to the saved state clears it).

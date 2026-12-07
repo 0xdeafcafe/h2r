@@ -124,7 +124,10 @@ fn readback_for(
     // by the frame it is read back for, and the stream's client count
     // still gates the encoder.
     let ask = crate::vr_capture::take();
-    let eyes = eyes || ask.is_some();
+    // A wide shot's face is read from the eye targets as well, at their own
+    // size and in RGBA ([`crate::vr_wide`]).
+    let face = native_render::wide_face::wants_read();
+    let eyes = eyes || ask.is_some() || face;
     if write.is_none() && shot.is_none() && !eyes {
         return None;
     }
@@ -132,7 +135,7 @@ fn readback_for(
     // The immersive sidecar takes NV12, which the renderer's compute
     // pass makes on the GPU; `vr.capture` asks the same frame in RGBA, so
     // a frame it asked of stays RGBA (and the encoder converts it).
-    let want = if ask.is_none() && crate::head_eyes::wants_nv12() {
+    let want = if ask.is_none() && !face && crate::head_eyes::wants_nv12() {
         native_render::EyeFormat::Nv12
     } else {
         native_render::EyeFormat::Rgba
@@ -146,6 +149,10 @@ fn readback_for(
     let eye_answer = move |result: native_render::ReadbackResult, format: native_render::EyeFormat| {
         if let Some(ask) = ask {
             ask.answer(n, &result);
+        }
+        // A wide shot's face is not a headset frame: its stream skips it.
+        if crate::vr_wide::face_read(&result, format == native_render::EyeFormat::Rgba) {
+            return;
         }
         crate::head_eyes::frame_in(result, format == native_render::EyeFormat::Nv12, slot);
     };

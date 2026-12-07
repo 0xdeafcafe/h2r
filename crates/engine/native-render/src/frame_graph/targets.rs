@@ -151,7 +151,9 @@ impl Target {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
+            // The scene's colour may be viewed as its sRGB twin: a host's
+            // pass whose pipelines encode on write (`level-frame`'s layers).
+            view_formats: if format == COLOUR_FORMAT { &[wgpu::TextureFormat::Rgba8UnormSrgb] } else { &[] },
         });
         let view = level_view(&texture, 0);
         let layers = layers_view(&texture, 0);

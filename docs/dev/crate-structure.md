@@ -39,6 +39,20 @@ and `background` and `timeline` are guest-free runtime utilities. The
 runtime and hook dependencies sit in `render-bridge`; `scene-extract`,
 which reads guest offsets, is not guest-free. The types `d3d` and
 `frame-scene` share sit below both in `crates/platform/frame-types`.
+
+`level-light` is the guest-free home of level lighting, so Studio loads it
+without the game's process: the lightmap bundle pick and state hash
+(`relight`, `lightmap_state`), the sky and material look packages, the
+rebake's state machine (`rebake_job::Job`), Dynamic's own-bake decision
+(`dynamic_prep`) and the map's sky tags put in force (`sky_tag_store::install`).
+`game-render` and `game-core` keep the guest side (the loaded-BSP record, the
+bake's child process, the tag index) and wrap it at the old paths.
+`level-frame` is the spike of Studio's own level frame: a `FrameScene` and
+its `FrameOp`s made from a map document's typed data (layers a host
+gives, each as one stage at its slot) and drawn by `native_render::Renderer`,
+so the game's passes run in the game's order with no game
+(docs/engine/native-render/notes/2026-12-07-level-frame-spike.md).
+Tools may depend on it; it depends on no tool (its tests use `scenario-edit` as a dev-dependency).
 The rules file lists each dependency exception and the condition for
 removing it.
 
@@ -75,7 +89,7 @@ private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 | Crate | Holds |
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture, the `vr.cull_snapshot` method (`vr_cull_snapshot`); it reads `game-render`'s frame capture |
-| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting, the lightmap state record and the rebake beside the game (`rebake_job`) and the Dynamic bake it starts (`dynamic_prep`), the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, the cinematic pass and reflection tint seam (`cinematic_pass`), the debug views and the live-cube seam (`live_cubes`), and the `render.*` agent methods (`render_agent`, `render_gpu_profile`, `agent_spawn_view`, `agent_flycam`, `render_core_methods`) |
+| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting's glue (the pure parts are `level-light`), the lightmap state record and the rebake beside the game (`rebake_job`) and the Dynamic bake it starts (`dynamic_prep`), the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, the cinematic pass and reflection tint seam (`cinematic_pass`), the debug views and the live-cube seam (`live_cubes`), and the `render.*` agent methods (`render_agent`, `render_gpu_profile`, `agent_spawn_view`, `agent_flycam`, `render_core_methods`) |
 | `h1-runtime` (in `crates/games`, listed in `SPLIT_HOMES`) | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text, the script builtins, `h1_cinematics` (it fills `game-render`'s `cinematic_pass` seam), the projectile curves and the scope zoom; it reads `game-core` and `game-render` through private globs |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |

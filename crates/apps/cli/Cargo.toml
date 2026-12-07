@@ -10,6 +10,8 @@ path = "src/main.rs"
 required-features = ["host"]
 
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 mem-watch.workspace = true
 film = { path = "../../live/film" }
 # The disc and output helpers h2-tools shares (docs/apps/h2-tools/cli-tools.md).
@@ -155,10 +157,8 @@ cmd-live = { path = "../cmd-live", default-features = false }
 cmd-drive = { path = "../cmd-drive", default-features = false }
 # h2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
 cmd-dev = { path = "../cmd-dev", default-features = false }
-# `h2 ark`: the disc folder's scan and the full-screen installer (docs/apps/cli/ark.md).
-cmd-ark = { path = "../cmd-ark" }
-# The installs `h2 ark`, `h2 package prepare` and Studio's content home share (docs/apps/cli/ark.md, "Installs").
-ark-install = { path = "../ark-install", optional = true }
+# `h2 import`: the disc folder's scan and the full-screen picker; the imports run here (docs/apps/cli/import.md).
+cmd-import = { path = "../cmd-import" }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
@@ -202,7 +202,6 @@ desktop = [
     "cmd-live/desktop",
     "cmd-drive/desktop",
     "cmd-dev/desktop",
-    "dep:ark-install",
     "boot/gpu",
     "boot/movie-playback",
     "boot/local-io",

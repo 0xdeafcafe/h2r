@@ -3,11 +3,46 @@ use std::fs::File;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use font::{Font, RenderOptions};
 
 use crate::safe_out::OutDir;
 
-const USAGE: &str = "usage: h2 font [disc.iso] <font> <text> --out <file.png> [--color RRGGBB[AA]] [--bg RRGGBB[AA]] [--glyph-colors] [--icons xbox|xbox360|playstation|keyboard|remote] [--bindings FILE] [--force] [--disc disc.iso]\n       h2 font --all [disc.iso]\n\n<font> is a file under /maps/fonts, e.g. conduit-13 or jpn_DFGHSMGoth_anti_con-13.\n<text> is UTF-8 on the command line and laid out as UTF-16; \\r or \\n start a new line.\nThe PNG has a transparent background; existing files are not replaced unless --force.\n--all parses and fully validates every font file and exits non-zero on any failure.";
+static HELP: Help = Help {
+    name: "h2 font",
+    usage: &[
+        "h2 font [DISC] FONT TEXT --out FILE.png [OPTIONS]",
+        "h2 font --all [DISC]",
+    ],
+    summary: "Render text with a packed font from /maps/fonts to a PNG, or validate every font.",
+    commands: &[],
+    options: &[
+        ("--out <FILE>", "the PNG to write (required unless --all)"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+        ("--all", "parse and validate every font file; exit non-zero on any failure"),
+        ("--color <RRGGBB[AA]>", "text colour (default ffffff)"),
+        ("--bg <RRGGBB[AA]>", "background colour (default transparent)"),
+        ("--glyph-colors", "keep the colours baked into the glyphs"),
+        ("--icons <SET>", "draw button icons: xbox|xbox360|playstation|keyboard|remote"),
+        ("--bindings <FILE>", "key bindings that pick the icons (needs --icons)"),
+        ("--force", "replace an existing PNG"),
+        ("--", "everything after is text, so it can start with a dash"),
+    ],
+    sections: &[(
+        "ARGUMENTS",
+        &[
+            ("DISC", "an .iso or .xbe, before FONT (same as --disc)"),
+            ("FONT", "a file under /maps/fonts, e.g. conduit-13"),
+            ("TEXT", "UTF-8; \\n or \\r starts a new line"),
+        ],
+    )],
+    examples: &[
+        "h2 font conduit-13 \"Hello\" --out /tmp/hello.png",
+        "h2 font conduit-13 \"Press A\" --icons xbox360 --out /tmp/a.png --force",
+        "h2 font --all",
+    ],
+    see: &[],
+};
 
 fn read_fonts(
     disc: &std::path::Path,
@@ -89,6 +124,7 @@ fn parse_args(args: Vec<String>) -> Result<Args> {
             "-h" | "--help" => r.help = true,
             // After "--" everything is positional, so text can start with a dash.
             "--" => r.positional.extend(args.by_ref()),
+            f if f.starts_with("--") => return Err(HELP.unknown(f)),
             _ => r.positional.push(a),
         }
     }
@@ -144,8 +180,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         help,
     } = parse_args(args)?;
     if help {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
     if all && (icons.is_some() || bindings.is_some()) {
         bail!("--all validates original disc fonts; choose a font to preview icons");
@@ -162,7 +197,11 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         disc = Some(PathBuf::from(positional.remove(0)));
     }
     if positional.len() != want {
-        bail!("{USAGE}");
+        return Err(HELP.error(if all {
+            "--all takes no font or text"
+        } else {
+            "expected a FONT and a TEXT"
+        }));
     }
     let disc = match disc {
         Some(d) => d,
@@ -273,6 +312,11 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn v(a: &[&str]) -> Vec<String> {

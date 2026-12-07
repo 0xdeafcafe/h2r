@@ -27,7 +27,7 @@ pub struct Interact;
 
 const CLIP: &str = r#"{"kind":"placements|element|block|field|tag|text|null","summary":"string|null","text":"string|null (what the system clipboard holds)","clip":"object|null (the clip as JSON: placements carry their entries' bytes as hex)"}"#;
 const DID: &str = r#"{"did":"[string] (the status lines)","clipboard":"the clipboard.get reply"}"#;
-const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root)","names?":"[string] (what=fields: the field names to copy)","text?":"string"}"#;
+const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|elements|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root; for what=elements the list's: parts)","names?":"[string] (what=fields: the field names to copy)","indices?":"[integer] (what=elements: the elements of the list, in any order)","from?":"integer (what=elements: the first of a range)","to?":"integer (what=elements: the last of the range)","text?":"string"}"#;
 const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
 
 impl Provider for Interact {
@@ -54,22 +54,22 @@ impl Provider for Interact {
             ),
             def(
                 m::CLIPBOARD_COPY,
-                "Copy (Cmd+C): the selected placements or the ones named (they become the selection), a field's value (a list field: every element), several fields of one element (`what: fields`: `path` is the element, `names` the fields; each keeps its relative path, label, kind and value), one list element, a tag's path, or text. Nothing is edited",
+                "Copy (Cmd+C): the selected placements or the ones named (they become the selection), a field's value (a list field: every element), several fields of one element (`what: fields`: `path` is the element, `names` the fields; each keeps its relative path, label, kind and value), one list element, a chunk of a list (`what: elements`: `path` is the list, with `indices` or the range `from` to `to`; the clip is a block of them in the list's order), a tag's path, or text. Nothing is edited",
                 SOURCE,
                 DID,
                 r#"{"what":"placements","placements":[{"block":"starting_locations","index":0}]}"#,
             ),
             def(
                 m::CLIPBOARD_CUT,
-                "Cut (Cmd+X): copy, then remove the placements or the list element as one undo step. REFUSED for a field's value, a tag's path and text, and where the removal is",
+                "Cut (Cmd+X): copy, then remove the placements, the list element or the chunk of a list (`what: elements`) as one undo step. REFUSED for a field's value, a tag's path and text, and where the removal is",
                 SOURCE,
                 DID,
                 r#"{"what":"placements","placements":[{"block":"starting_locations","index":1}]}"#,
             ),
             def(
                 m::CLIPBOARD_PASTE,
-                "Paste (Cmd+V), one undo step. `to: cursor` (the default) puts placements into the level with their middle at `at` (else where the cursor last met the level, else the camera's focus), their layout kept, and selects them; a tag's path places that tag. `to: field` sets the field at `path` from a value, text or a tag's path, or appends copied elements to a list field. `to: element` inserts copied elements before `path` (parts[1]). `to: fields` pastes copied fields onto the element at `path` (empty for the root), matched by name and kind, else label and kind, as one undo step; `review: true` edits nothing and returns the review (`changes` old to new, `unchanged`, `skipped` with reasons). `text` is the system clipboard's text: text this clipboard did not put there becomes the clip first. REFUSED with the reason when the clip does not fit",
-                r#"{"to?":"cursor|field|element|fields","at?":"[x,y,z]","tag?":"string","path?":"string","text?":"string","review?":"boolean (to=fields: return the review, edit nothing)"}"#,
+                "Paste (Cmd+V), one undo step. `to: cursor` (the default) puts placements into the level with their middle at `at` (else where the cursor last met the level, else the camera's focus), their layout kept, and selects them; a tag's path places that tag. `to: field` sets the field at `path` from a value, text or a tag's path, or appends copied elements to a list field. `to: element` inserts copied elements before `path` (parts[1]; the list's count as the index is its end) and `to: after` after it; a chunk copied from one tag pastes into another tag's list of the same element. `to: over` puts copied elements over `path` and the elements after it: each takes the copied values and keeps its own nested lists and data, and nothing is added. `to: fields` pastes copied fields onto the element at `path` (empty for the root), matched by name and kind, else label and kind, as one undo step; `review: true` edits nothing and returns the review (`changes` old to new, `unchanged`, `skipped` with reasons). `text` is the system clipboard's text: text this clipboard did not put there becomes the clip first. REFUSED with the reason when the clip does not fit",
+                r#"{"to?":"cursor|field|element|after|over|fields","at?":"[x,y,z]","tag?":"string","path?":"string","text?":"string","review?":"boolean (to=fields: return the review, edit nothing)"}"#,
                 DID,
                 r#"{"at":[1,2,3]}"#,
             ),
@@ -111,7 +111,7 @@ impl Provider for Interact {
             m::CLIPBOARD_GET => Ok(clipboard(app)),
             m::CLIPBOARD_COPY => source(app, &p).and_then(|s| clip(app, ClipAction::Copy(s), true)),
             m::CLIPBOARD_CUT => source(app, &p).and_then(|s| {
-                if matches!(s, Source::Element { .. }) {
+                if matches!(s, Source::Element { .. } | Source::Elements { .. }) {
                     no_target(app)?;
                 }
                 clip(app, ClipAction::Cut(s), true)
@@ -159,7 +159,7 @@ fn clipboard(app: &App) -> Value {
 fn perform(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, RpcError> {
     app.perform(action, discard).map_err(|r| match r {
         Refused::Unsaved(_) => err(code::UNSAVED, r.to_string()),
-        Refused::Failed(e) if e.starts_with("no map") => err(code::NO_DOCUMENT, e),
+        Refused::Failed(e) if e.starts_with("no map") || e.starts_with("no scenario") => err(code::NO_DOCUMENT, e),
         Refused::Failed(e) => err(code::REFUSED, e),
     })
 }
@@ -213,6 +213,10 @@ fn source(app: &mut App, p: &P) -> Result<Source, RpcError> {
             let (tag, path) = tag_path(app, p.0, "element")?;
             Source::Element { tag, path }
         }
+        "elements" => {
+            let (tag, path) = tag_path(app, p.0, "elements")?;
+            Source::Elements { tag, path, indices: indices(p)? }
+        }
         "fields" => {
             let (tag, element) = tag_path(app, p.0, "fields")?;
             let names = p
@@ -233,10 +237,25 @@ fn source(app: &mut App, p: &P) -> Result<Source, RpcError> {
         "text" => Source::Text(p.str("text")?.to_owned()),
         other => {
             return Err(bad(format!(
-                "what: no {other:?} (selection, placements, field, fields, element, tag, text)"
+                "what: no {other:?} (selection, placements, field, fields, element, elements, tag, text)"
             )));
         }
     })
+}
+
+/// The elements a call names: `indices`, or the range `from` to `to`.
+pub(super) fn indices(p: &P) -> Result<Vec<u32>, RpcError> {
+    if let Some(list) = p.get("indices") {
+        return list
+            .as_array()
+            .and_then(|a| a.iter().map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok())).collect::<Option<Vec<u32>>>())
+            .ok_or_else(|| bad("indices: expected [integer]"));
+    }
+    let (from, to) = (p.usize("from")? as u32, p.usize("to")? as u32);
+    if from > to {
+        return Err(bad("from: the range's first element is not after its last"));
+    }
+    Ok((from..=to).collect())
 }
 
 fn paste(app: &mut App, p: &P) -> Reply {
@@ -252,6 +271,17 @@ fn paste(app: &mut App, p: &P) -> Reply {
             let (tag, path) = tag_path(app, p.0, "element")?;
             PasteTo::Element { tag, path }
         }
+        "after" => {
+            no_target(app)?;
+            let (tag, path) = tag_path(app, p.0, "element")?;
+            let (list, index) = crate::app::interact::split_element(&path).map_err(bad)?;
+            PasteTo::Element { tag, path: format!("{list}[{}]", index + 1) }
+        }
+        "over" => {
+            no_target(app)?;
+            let (tag, path) = tag_path(app, p.0, "element")?;
+            PasteTo::Over { tag, path }
+        }
         "fields" => {
             no_target(app)?;
             let (tag, element) = tag_path(app, p.0, "fields")?;
@@ -264,7 +294,7 @@ fn paste(app: &mut App, p: &P) -> Reply {
             }
             PasteTo::Fields { tag, element }
         }
-        other => return Err(bad(format!("to: no {other:?} (cursor, field, element, fields)"))),
+        other => return Err(bad(format!("to: no {other:?} (cursor, field, element, after, over, fields)"))),
     };
     let system = p.opt_str("text")?.map(str::to_owned);
     clip(app, ClipAction::Paste { to, system }, true)

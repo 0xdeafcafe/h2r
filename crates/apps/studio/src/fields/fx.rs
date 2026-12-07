@@ -455,9 +455,9 @@ fn stage(
         }
     }
     for (axis, colour) in [
-        ([1.0, 0.0, 0.0], [0.85, 0.35, 0.35, 1.0]),
-        ([0.0, 1.0, 0.0], [0.45, 0.8, 0.45, 1.0]),
-        ([0.0, 0.0, 1.0], [0.4, 0.55, 0.95, 1.0]),
+        ([1.0, 0.0, 0.0], theme::AXIS_X),
+        ([0.0, 1.0, 0.0], theme::AXIS_Y),
+        ([0.0, 0.0, 1.0], theme::AXIS_Z),
     ] {
         if let (Some((a, _)), Some((b, _))) = (to_screen([0.0; 3]), to_screen(axis.map(|x: f32| x * 0.5))) {
             dl.add_line(a, b, colour).thickness(1.5).build();
@@ -795,9 +795,9 @@ fn nice_step(raw: f32) -> f32 {
         return 1.0;
     }
     let p = 10f32.powf(raw.log10().floor());
-    [1.0, 2.0, 5.0, 10.0]
+    [1u8, 2, 5, 10]
         .into_iter()
-        .map(|k| k * p)
+        .map(|k| f32::from(k) * p)
         .find(|s| *s >= raw)
         .unwrap_or(10.0 * p)
 }

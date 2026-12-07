@@ -57,8 +57,7 @@ pub struct Sun {
 impl Sun {
     /// The unit vector from the ground towards the sun.
     pub fn direction(&self) -> [f32; 3] {
-        let (az, el) = (self.azimuth.to_radians(), self.elevation.to_radians());
-        [el.cos() * az.cos(), el.cos() * az.sin(), el.sin()]
+        scenario_edit::scene::to_sun(self.azimuth.to_radians(), self.elevation.to_radians())
     }
 }
 

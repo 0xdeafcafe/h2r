@@ -387,31 +387,6 @@ pub trait WeaponHost {
         let _ = object;
         None
     }
-
-    /// The game's ticks per second.
-    fn tick_rate(&self) -> i16 {
-        crate::weapon_steps::rate_of(self.constants().tick)
-    }
-
-    /// What the host knows of `object` that the body does not, for a
-    /// registered step's trigger loop.
-    fn step_facts(&mut self, object: u32) -> crate::weapon_steps::Facts {
-        let _ = object;
-        crate::weapon_steps::Facts::default()
-    }
-
-    /// A registered step's command the body does not carry out: an effect,
-    /// a unit event, the holder told. A host without it does nothing.
-    fn step_command(
-        &mut self,
-        body: &mut ObjectRecord,
-        object: u32,
-        command: crate::weapon_steps::Cmd,
-    ) -> impl Future<Output = ()> + Send {
-        async move {
-            let _ = (body, object, command);
-        }
-    }
 }
 
 /// `fdfb0 (object) -> al`, and the barrel loop's index above it: the

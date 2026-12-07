@@ -1,0 +1,13 @@
+[package]
+name = "cli-help"
+description = "The one help format of the h2 and h2-tools commands: sections rendered uniformly, closest-flag suggestions, and the test that a command's help names every flag its parser reads (docs/apps/cli/help.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+
+[lints]
+workspace = true

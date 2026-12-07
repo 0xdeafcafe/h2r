@@ -4,7 +4,6 @@
 
 use std::path::{Path, PathBuf};
 
-use ::variants::save::{CONTENT_TYPES, SaveStore, XbeNames};
 use scenario_edit::{BlockKind, fixture};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -25,16 +24,15 @@ mod concepts_tests;
 mod look_tests;
 mod blockout_tests;
 mod game_tests;
-mod live_start_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
 mod review_tests;
 mod scope_tests;
-mod chat_tests;
+mod chat_scope_tests;
 mod ai_tests;
+mod asset_maker_tests;
 mod markers_tests;
-mod script_variants_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
@@ -75,6 +73,7 @@ mod ui_setting_tests;
 mod shader_tests;
 mod reference_tests;
 mod reference_bible_tests;
+mod reference_articles_tests;
 mod siege_tests;
 mod new_map_tests;
 mod history_tests;
@@ -113,26 +112,8 @@ fn app(t: &Temp) -> App {
     .unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
-    let names = XbeNames {
-        file_names: (0..CONTENT_TYPES).map(|i| format!("t{i}")).collect(),
-        labels: (0..CONTENT_TYPES).map(|i| format!("L{i}")).collect(),
-    };
-    // The fallback schema (no disc) has no built-in variants: give it one.
-    let mut schema = ::variants::Schema::fallback();
-    schema.builtins.push(::variants::schema::Builtin {
-        name: "Slayer".into(),
-        game_type: ::variants::GameType::Slayer,
-        description: 0,
-        pairs: Vec::new(),
-    });
     app.dispatch(Action::OpenSource(map));
     assert!(app.session.is_open());
-    // After the source: opening one replaces a variant editor made for
-    // another (App::ensure_variants).
-    app.set_variant_editor(::variants::VariantEditor::new(
-        schema,
-        Some(SaveStore::new(t.path("saves"), Some(names))),
-    ));
     app
 }
 
@@ -161,7 +142,7 @@ fn flag_position(app: &App) -> [f32; 3] {
 }
 
 /// The example params of `d` with the test's paths and values in.
-fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
+fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
     let mut text = d.example.to_owned();
     let out = t.path("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -186,41 +167,6 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
     }
-    if text.contains("$SETTING") {
-        // A setting of the open variant and another value for it.
-        app.ensure_variants();
-        let e = app.variants.as_ref().unwrap();
-        let v = e.current().unwrap();
-        // The fallback schema (no disc) knows no choices: any value goes,
-        // so flip one between 0 and 1.
-        let known: Vec<_> = v
-            .known_settings()
-            .into_iter()
-            .filter(|(id, _)| ::variants::schema::applies(*id, v.game_type()))
-            .collect();
-        let (id, other) = known
-            .iter()
-            .find_map(|&(id, now)| {
-                let d = e.schema().settings.get(&id)?;
-                let other = d.choices.iter().find(|c| c.value != now)?.value;
-                Some((id, other))
-            })
-            .or_else(|| {
-                known
-                    .iter()
-                    .find(|(id, _)| {
-                        e.schema()
-                            .settings
-                            .get(id)
-                            .is_some_and(|d| d.choices.is_empty())
-                    })
-                    .map(|&(id, now)| (id, i32::from(now == 0)))
-            })
-            .expect("a setting the variant can change");
-        text = text
-            .replace("\"$SETTING\"", &id.0.to_string())
-            .replace("\"$VALUE\"", &other.to_string());
-    }
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name))
 }
 
@@ -233,7 +179,6 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     let mut c = |m: &str, p: Value| {
         call(api, app, m, p);
     };
-    let new_variant = json!({"variant": {"new": "slayer"}, "discard": true});
     match name {
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
@@ -255,7 +200,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SIEGE_LAYOUT => siege_tests::line_map(api, app, t),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
-        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE => {
+        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
             app.dispatch(Action::SetAllowGrowth(true));
             let at = |x: f32, y: f32| [x, y, 0.0];
             let n = [0.0, 0.0, 1.0];
@@ -321,7 +266,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_LAYOUT => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
@@ -392,7 +337,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The textured map with a level, its floor picked (moved, for undo
         // and save).
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }
@@ -450,7 +395,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_REFERENCE | m::TAG_FORM => {
+        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM => {
             // The invented weapon with two parts in a full block
             // (app/tag_tests.rs); an insert needs room made first.
             let map = t.path("weapon.map");
@@ -479,8 +424,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::REFERENCE_CHECK
         | m::REFERENCE_CAPTURE
         | m::REFERENCE_MEASURE
-        | m::REFERENCE_BRIEF => {
+        | m::REFERENCE_BRIEF
+        | m::REFERENCE_ARTICLES
+        | m::REFERENCE_ARTICLE
+        | m::REFERENCE_ARTICLES_CHECK => {
             reference_tests::setup(t);
+            reference_articles_tests::setup(t);
         }
         // A synthetic swatch the sample example reads.
         m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),
@@ -552,6 +501,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The fake sidecar installed and Cortana's dataset built.
             super::voice_clone::test_setup(app, true, true);
         }
+        m::VOICE_NEWLINE_SETUP => {
+            // Nothing installed or built: the chain does it all.
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_NEWLINE_WRITE
+        | m::VOICE_NEWLINE_OFFER
+        | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_BATCH
+        | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
+        m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
+            // A draft of Cortana's with a take, and a package for it.
+            super::voice_newline::test_draft(app, true);
+        }
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
@@ -559,7 +522,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::VOICE_COMMIT => {
             // A line to copy, and a checkout to copy it into.
             c(m::VOICE_SAY, json!({"text": "Superbounce", "play": false}));
-            std::fs::create_dir_all(t.path("out/art/announcer")).unwrap();
+            std::fs::create_dir_all(t.path("out/content/announcer")).unwrap();
         }
         m::VOLUME_LIST | m::VOLUME_SELECT | m::VOLUME_SET | m::VOLUME_REMOVE | m::VOLUME_ADD => {
             let map = t.path("volumes.map");
@@ -586,7 +549,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT => {
+        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
@@ -764,7 +727,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"kind": "screen", "title": "Lobby rows", "note": "on the grid", "target": {"screen": screen}}),
             );
         }
-        n if n.starts_with("chat.") => chat_tests::setup(app, t),
+        n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
@@ -777,22 +740,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 m::DOC_OPEN,
                 json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}),
             );
-            c(m::DOC_OPEN, new_variant);
-        }
-        m::VARIANT_GET | m::VARIANT_SET | m::VARIANT_RENAME | m::VARIANT_EXPORT | m::VARIANT_MAPS => {
-            c(m::DOC_OPEN, new_variant)
-        }
-        m::VARIANT_COPY => c(m::DOC_OPEN, json!({"variant": {"builtin": 0}})),
-        m::VARIANT_DELETE => {
-            c(m::DOC_OPEN, new_variant);
-            app.dispatch(Action::SaveVariant);
-        }
-        m::VARIANT_IMPORT => {
-            c(m::DOC_OPEN, new_variant);
-            c(
-                m::VARIANT_EXPORT,
-                json!({"path": t.path("out/v.h2variant").display().to_string()}),
-            );
+            // The entry takes the script open in the editor.
+            app.rules.open_starter("slayer").unwrap();
         }
         m::UI_PRESS | m::UI_WIDGETS | m::UI_RENDER => {
             let first = crate::app::UiScreens::tree()[0].0;
@@ -874,6 +823,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VR_BENCH_STATUS | m::VR_BENCH_WEAPONS | m::VR_BENCH_VERDICTS
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
+        | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1281,6 +1232,57 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
         code_of(api.call(&mut app, m::TAG_RESET, json!({"tag": weap, "path": "parts"}))),
         code::INVALID_PARAMS
     );
+}
+
+/// `tag.bytes` over a range: the fields the lens tints with their
+/// targets, the readings at an offset, find, and the runs changed from
+/// the file.
+#[test]
+fn tag_bytes_gives_a_range_with_its_fields_readings_finds_and_changes() {
+    use crate::app::tag_tests;
+    let t = Temp::new("tag-bytes-range");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+
+    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "fields": true}));
+    assert_eq!((all["address"].clone(), all["offset"].clone(), all["size"].clone()), (json!(tag_tests::WEAP), json!(0), json!(0x40)));
+    assert_eq!(all["changed"], json!([]));
+    let fields = all["fields"].as_array().unwrap();
+    let paths: Vec<&str> = fields.iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["speed", "flags", "mode", "parts", "parts[0].item", "parts[0].value", "parts[1].item", "parts[1].value"]);
+    assert_eq!(fields[0]["tone"], "number");
+    assert_eq!(fields[0]["value"], "2.5");
+    assert_eq!(fields[3]["target"], json!({"offset": 0x10, "count": 2}));
+    assert!(fields[4]["tag"].as_str().unwrap().starts_with("itmc:"), "{}", fields[4]);
+    assert_eq!(fields[6].get("tag"), None, "a reference to no tag names none");
+    assert_eq!(all["fields_truncated"], false);
+
+    let part = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0x1c, "len": 8, "at": 0x24}));
+    assert_eq!((part["address"].clone(), part["size"].clone()), (json!(tag_tests::PARTS + 0xc), json!(8)));
+    assert_eq!(part["readings"]["field"], "parts[1].value");
+    assert_eq!(part["readings"]["values"]["u32"], "9");
+    assert_eq!(part["readings"]["values"]["i8"], "9");
+    let speed = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "path": "speed", "at": 0}));
+    assert_eq!(speed["readings"]["values"]["f32"], "2.5");
+
+    let found = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "find": "9", "find_as": "u32"}));
+    assert_eq!(found["find"], json!({"hits": [0x24], "truncated": false}));
+
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "mode", "value": "on"}));
+    let changed = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "len": 0x10}));
+    assert_eq!(changed["changed"], json!([{"offset": 6, "len": 1}]));
+
+    for bad in [
+        json!({"tag": weap, "offset": 0x40}),
+        json!({"tag": weap, "offset": 0, "path": "speed"}),
+        json!({"tag": weap, "len": 4}),
+        json!({"tag": weap, "at": 0x40}),
+        json!({"tag": weap, "find": "zz"}),
+        json!({"tag": weap, "find": "1", "find_as": "nope"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::TAG_BYTES, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
 }
 
 /// `tag.elements` titles a list's elements by the block's `title=` field,
@@ -1784,6 +1786,12 @@ fn every_method_in_methods_has_a_test() {
                         | m::VR_BENCH_SAVE
                         | m::VR_BENCH_AB
                         | m::VR_BENCH_VERDICT
+                        // The editor's controls too; the key map's bind is a file step and needs none.
+                        | m::VR_EDITOR_GRAPHICS
+                        | m::VR_EDITOR_STREAM
+                        | m::VR_EDITOR_ORBIT
+                        | m::VR_EDITOR_WEAPON
+                        | m::VR_EDITOR_RECORD
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL
@@ -1846,6 +1854,7 @@ fn every_method_in_methods_has_a_test() {
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
+                        | m::ENV_SKY
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
@@ -1853,7 +1862,17 @@ fn every_method_in_methods_has_a_test() {
                         // the real converters (api/tests/content_tests.rs
                         // checks the refusals).
                         | m::CONTENT_INSTALL
+                        // No candidate to keep without an owner; a script run needs
+                        // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
+                        | m::MAKE_LIKE_KEEP
+                        | m::MAKE_CODE_PARAMS
+                        | m::MAKE_CODE_RUN
+                        | m::MAKE_CODE_RESULT
+                        | m::MAKE_CODE_KEEP
                 ) && e.code == code::REFUSED => {}
+            // The invented map has no locale table to name a string of
+            // (api/strings.rs tests the write over a package).
+            (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
             // No tag tree under the test's data root: the build and the
@@ -2037,8 +2056,14 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume"}));
+    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true}));
     assert!(app.pairing.pause_while_editing);
+    // Play's own game is kept after Stop unless this is turned off.
+    let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
+    assert_eq!(kept["keep_game_loaded"], false);
+    assert!(!app.pairing.keep_game_loaded);
+    let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 
@@ -2098,7 +2123,7 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "off");
     assert_eq!(
         status["link"],
-        json!({"state":"no_game", "text":"No game", "why":null, "issues":[]})
+        json!({"state":"no_game", "text":"No live view", "why":null, "issues":[]})
     );
     let game = fake::Game::start("api-link", "example", SessionKind::Local);
     fake::pair_for_view(&mut play, &mut app, &game);
@@ -2669,6 +2694,8 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
     );
     assert_eq!(ray["surface"]["index"], 2);
     assert_eq!(ray["surface"]["class"], "collision_only");
+    // A surface is collision geometry; nothing is selected yet.
+    assert_eq!((ray["surface"]["geometry"].clone(), ray["geometry"].clone()), (json!("collision"), Value::Null));
     assert!((ray["distance"].as_f64().unwrap() - 5.0).abs() < 1e-4);
     let point = call(
         &mut api,
@@ -2700,9 +2727,11 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
         }),
     );
     assert_eq!(picked["selected"], 2);
+    assert_eq!(picked["geometry"], "collision");
     assert_eq!(app.session.selected(), None);
     let cleared = call(&mut api, &mut app, m::COLLISION_SELECT, Value::Null);
     assert_eq!(cleared["selected"], Value::Null);
+    assert_eq!(cleared["geometry"], Value::Null);
     let framed = call(
         &mut api,
         &mut app,
@@ -2710,6 +2739,7 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
         json!({"index": 0, "focus": true}),
     );
     assert_eq!(framed["selected"], 0);
+    assert_eq!(framed["geometry"], "collision");
     let target = app.session.camera().target;
     assert!(
         (target[0] - 205.0).abs() < 1e-3 && (target[1] - 205.0).abs() < 1e-3,
@@ -3322,13 +3352,6 @@ fn undo_and_redo_through_the_api_for_each_document() {
         m::SCENARIO_SET,
         json!({"block": "netgame_flags", "index": 0, "field": "position", "value": [4, 5, 6]}),
     );
-    // The variant tool is shown now: undo still names the map.
-    call(
-        &mut api,
-        &mut app,
-        m::DOC_OPEN,
-        json!({"variant": {"new": "slayer"}}),
-    );
     let v = call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
     assert_eq!(v["done"], true);
     assert_eq!(flag_position(&app), before);
@@ -3336,19 +3359,6 @@ fn undo_and_redo_through_the_api_for_each_document() {
     assert_eq!(v["done"], false, "nothing left");
     call(&mut api, &mut app, m::DOC_REDO, json!({"doc": "map"}));
     assert_eq!(flag_position(&app), [4.0, 5.0, 6.0]);
-
-    call(
-        &mut api,
-        &mut app,
-        m::VARIANT_RENAME,
-        json!({"name": "Renamed"}),
-    );
-    let name = |app: &App| app.variants.as_ref().unwrap().current().unwrap().name();
-    assert_eq!(name(&app), "Renamed");
-    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "variant"}));
-    assert_ne!(name(&app), "Renamed");
-    call(&mut api, &mut app, m::DOC_REDO, json!({"doc": "variant"}));
-    assert_eq!(name(&app), "Renamed");
 
     let hop = t.path("multiplayer_hopper.dat").display().to_string();
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": hop}));
@@ -6854,84 +6864,6 @@ fn the_tags_tree_is_refused_inside_a_git_checkout() {
         .unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
     assert!(e.message.contains("nope.map"), "{}", e.message);
-}
-
-/// A map variant document of an invented map, for `variant.maps`.
-fn map_variant_doc(title: &str) -> forge_doc::ForgeDoc {
-    use forge_doc::{BlockKind as B, BuilderVersions, Edit, ForgeDoc, MapRef, Op, OpId, Placement, Sha256};
-    let mut doc = ForgeDoc {
-        format: forge_doc::FORMAT,
-        builder: BuilderVersions::CURRENT,
-        base: MapRef {
-            map: "fixture".into(),
-            sha256: Sha256::of(b"an invented map"),
-        },
-        sources: vec![],
-        title: title.into(),
-        author: "Editor".into(),
-        description: String::new(),
-        recipes: vec![],
-        imports: vec![],
-        ops: vec![Op {
-            id: OpId(1),
-            edit: Edit::Placement(Placement::Add {
-                block: B::NetgameFlags,
-                like: None,
-                fields: vec![],
-            }),
-        }],
-        expect: None,
-        waves: None,
-    };
-    doc.format = doc.required_format();
-    doc
-}
-
-#[test]
-fn variant_export_suggests_the_map_variants_variant_maps_lists() {
-    let t = Temp::new("variant-maps");
-    let mut app = app(&t);
-    let mut api = Api::new();
-    let data = t.path("data");
-    // None on a machine with none.
-    let none = call(&mut api, &mut app, m::VARIANT_MAPS, json!({}));
-    assert_eq!(none["maps"], json!([]));
-    let castle = map_variant_doc("Castle");
-    forge::files::variants::save(&data, &castle, false).unwrap();
-    forge::files::variants::save(&data, &map_variant_doc("Tower"), false).unwrap();
-    let listed = call(&mut api, &mut app, m::VARIANT_MAPS, json!({}));
-    let maps = listed["maps"].as_array().unwrap();
-    assert_eq!(maps.len(), 2);
-    assert_eq!((maps[0]["name"].as_str(), maps[0]["map"].as_str()), (Some("Castle"), Some("fixture")));
-    assert_eq!(maps[0]["variant"], castle.id().unwrap().to_string());
-    assert_eq!(maps[0]["base"], castle.base.sha256.to_string());
-    assert_eq!(maps[0]["source"], "saved");
-
-    call(&mut api, &mut app, m::DOC_OPEN, json!({"variant": {"new": "slayer"}, "discard": true}));
-    let out = t.path("out/suggest.h2variant");
-    let r = call(
-        &mut api,
-        &mut app,
-        m::VARIANT_EXPORT,
-        json!({"path": out.display().to_string(), "maps": [maps[1]["variant"], maps[0]["variant"]]}),
-    );
-    assert_eq!(r["maps"], 2);
-    let b = ::variants::portable::read(&std::fs::read_to_string(&out).unwrap()).unwrap();
-    let got: Vec<_> = b.maps.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(got, ["Tower", "Castle"], "in the order asked");
-    assert_eq!(b.maps[1].base, castle.base.sha256.to_string());
-    // Without maps it is the version-1 file it was.
-    let plain = t.path("out/plain.h2variant");
-    call(&mut api, &mut app, m::VARIANT_EXPORT, json!({"path": plain.display().to_string()}));
-    assert!(std::fs::read_to_string(&plain).unwrap().contains("\"version\": 1"));
-    // An id this machine has no map variant of is refused by name.
-    let bad = api.call(
-        &mut app,
-        m::VARIANT_EXPORT,
-        json!({"path": t.path("out/bad.h2variant").display().to_string(), "maps": ["0".repeat(64)]}),
-    );
-    assert_eq!(code_of(bad), code::INVALID_PARAMS);
-    assert!(!t.path("out/bad.h2variant").exists());
 }
 
 /// One Halo 1 level's card rendered from the real tag store

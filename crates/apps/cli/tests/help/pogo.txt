@@ -1,0 +1,26 @@
+USAGE
+  h2 pogo kit MAP [--out FILE] [--disc DISC]
+  h2 pogo models [--out DIR]
+
+Add the pogo stick to a disc multiplayer map, or write its three looks as OBJ
+files.
+
+COMMANDS
+  kit MAP  add the pogo stick's looks to the map; print the weapon tags and tag
+           memory taken
+  models   write each look's mesh as DIR/pogo_<look>.obj
+
+OPTIONS
+  --out <PATH>   kit: write the map built, to FILE; models: the folder (default:
+                 .)
+  --disc <PATH>  kit: the disc, an .iso or extracted folder (default: the repo
+                 disc)
+  -h, --help     show this help
+
+EXAMPLES
+  h2 pogo kit lockout
+  h2 pogo kit lockout --out /tmp/lockout.map
+  h2 pogo models --out /tmp/pogo
+
+SEE
+  content/pogo/README.md

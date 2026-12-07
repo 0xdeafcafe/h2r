@@ -38,6 +38,8 @@ fn ground(app: &mut App) {
 
 /// The sky's sun as the tag document would give it, or none.
 fn tag_sun(app: &mut App, sun: Option<[f32; 3]>) {
+    // The tag document loads before the key is read, as a call would load it.
+    app.sync_tags();
     app.pairing.environment.tag_sun = Some(((app.tags.rev(), app.session.world_rev()), sun.map(|d| (d, [1.0; 3]))));
 }
 
@@ -47,7 +49,7 @@ fn up(deg: f32) -> [f32; 3] {
 }
 
 fn pick(api: &mut Api, app: &mut App, uv: [f32; 2], select: bool) -> Value {
-    call(api, app, m::VIEW_PICK, json!({"uv": uv, "size": SIZE, "select": select}))
+    call(api, app, m::VIEW_PICK, json!({"uv": uv, "size": [SIZE[0] as u32, SIZE[1] as u32], "select": select}))
 }
 
 #[test]
@@ -130,4 +132,91 @@ fn the_sun_handle_picks_the_sun_where_the_shared_projection_puts_it() {
 
     // The time bar along the foot takes a click there.
     assert_eq!(pick(&mut api, &mut app, [0.5, 0.99], false)["kind"], "bar");
+}
+
+/// A ray from `from` through the glyph of marker `m` (at its lift).
+fn through(app: &App, m: usize, from: [f32; 3]) -> scenario_edit::geometry::Ray {
+    let p = app.session.markers()[m].position;
+    let to = [p[0], p[1], p[2] + 0.3];
+    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    scenario_edit::geometry::Ray { origin: from, dir: d.map(|c| c / l) }
+}
+
+/// A wall (two triangles) across the ray `ray` at `t` along it.
+fn wall_at(app: &mut App, ray: &scenario_edit::geometry::Ray, t: f32) {
+    let c = [0, 1, 2].map(|i| ray.origin[i] + ray.dir[i] * t);
+    let n = ray.dir.map(|x| -x);
+    let (u, v) = ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    let at = |a: f32, b: f32| [0, 1, 2].map(|i| c[i] + u[i] * a * 200.0 + v[i] * b * 200.0);
+    app.session.set_world_for_tests(vec![
+        Tri { p: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0)], n },
+        Tri { p: [at(-1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], n },
+    ]);
+}
+
+#[test]
+fn a_wall_in_front_of_a_placement_is_picked_not_the_placement_and_xray_and_cycling_pick_through() {
+    let t = Temp::new("view-pick-occlusion");
+    let (mut app, _api) = ready(&t);
+    let m = 0;
+    let want = Action::Select(Some((app.session.markers()[m].block, app.session.markers()[m].index)));
+    let p = app.session.markers()[m].position;
+    let ray = through(&app, m, [p[0], p[1], p[2] + 30.0]);
+    let empty = std::collections::BTreeSet::new();
+    let at = |app: &App, skip| crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, skip);
+
+    app.session.set_world_for_tests(Vec::new());
+    assert_eq!(at(&app, 0), want, "nothing in front: the placement");
+
+    wall_at(&mut app, &ray, 10.0);
+    assert_eq!(at(&app, 0), Action::Select(None), "a wall in front hides it: the click lands on the wall");
+    assert!(app.session.surface_hit_visible(&ray, &app.layers).is_some());
+    assert_eq!(crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None), Some(Action::Select(None)));
+
+    app.layers.xray = true;
+    assert_eq!(at(&app, 0), want, "X-ray picks through");
+    app.layers.xray = false;
+
+    // A wall behind the placement does not hide it.
+    wall_at(&mut app, &ray, 40.0);
+    assert_eq!(at(&app, 0), want);
+}
+
+#[test]
+fn alt_click_cycles_to_the_next_thing_behind_and_wraps() {
+    let t = Temp::new("view-pick-cycle");
+    let (mut app, _api) = ready(&t);
+    app.session.set_world_for_tests(Vec::new());
+    let ms = app.session.markers().to_vec();
+    assert!(ms.len() >= 2, "the example level has placements");
+    // Along the line through two placements: the nearer first, then the other.
+    let (a, b) = (&ms[0], &ms[1]);
+    let d = [a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]];
+    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let from = [0, 1, 2].map(|i| a.position[i] + d[i] / l * 20.0 + if i == 2 { 0.3 } else { 0.0 });
+    let ray = scenario_edit::geometry::Ray { origin: from, dir: [0, 1, 2].map(|i| -d[i] / l) };
+    let empty = std::collections::BTreeSet::new();
+    let stack = crate::viewport::pick_stack(&app.session, &ray, &app.layers, &empty, None);
+    assert!(stack.len() >= 2, "{stack:?}");
+    let at = |skip| crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, skip);
+    assert_eq!(at(0), stack[0]);
+    assert_eq!(at(1), stack[1], "Alt-click: the next behind");
+    assert_eq!(at(stack.len()), stack[0], "and round again");
+}
+
+#[test]
+fn a_click_on_open_sky_leaves_the_clouds_editor_and_the_open_tool_alone() {
+    let t = Temp::new("view-pick-sky-quiet");
+    let (mut app, mut api) = ready(&t);
+    env::ensure(&mut app).unwrap();
+    ground(&mut app);
+    tag_sun(&mut app, None);
+    app.pairing.environment.draft.clouds.insert(crate::app::clouds::COVERAGE.to_owned(), 0.5);
+    look(&mut app, up(40.0));
+    assert!(!app.pairing.environment.clouds_editor);
+    let v = pick(&mut api, &mut app, [0.5, 0.5], true);
+    assert_eq!(v["kind"], "clouds");
+    assert_eq!(app.pairing.environment.picked, Some(env::SkyPick::Clouds), "it picks the clouds quietly");
+    assert!(!app.pairing.environment.clouds_editor, "but does not open their editor");
 }

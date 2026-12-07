@@ -720,7 +720,7 @@ reads the new bytes and writes its own copy at the same boundary.
   reload** with the game's reason, and a `MISMATCH` marks it `conflict`;
   sending again after a mismatch commits against the pairs the game said
   it holds. The Modeling tool's collision box sets the edit
-  (`ModelAction::AddCollisionBox`: the section's Add collision box, the
+  (`ModelAction::AddCollisionBox`: the section's collision box tool, the
   editor API's `geometry.collision.add_box`; each box goes onto the ones
   before, from the file's collision), and `ModelAction::ClearCollision`
   (`geometry.collision.clear`) drops it, which stages the file's blocks

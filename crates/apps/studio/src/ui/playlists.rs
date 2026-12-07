@@ -4,12 +4,19 @@
 //! working copy go through `HopperSession::edit_with` (one undo step per
 //! change, a run of typing or dragging in one field is one step); file
 //! commands go back to [`App`] as [`Action`]s.
+//!
+//! Commands are icons (a file strip over the list, a tool strip on each
+//! entry), the playlists are painted rows with a size bar, an entry's
+//! weight is a bar and its chance a share bar, and an unused slot offers
+//! its kinds as tiles. The raw fields at the foot of the inspector keep
+//! their number boxes: they are the file's bytes, as the tag Fields page
+//! is (docs/apps/studio/design-standards.md, "Rule 1").
 
-use crate::ui::controls;
+use crate::ui::controls::{self, Mark, ToolItem};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Direction, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use editor_core::map_groups::MapGroup;
 use hopper_edit::choices::{Choice, variant_label};
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
@@ -68,23 +75,29 @@ fn title_of(h: &EditHopper) -> &str {
 
 /// The file commands and the 16 playlists.
 pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
-    if ui.button(format!("{} New", icon::PLUS)) {
-        actions.push(Action::NewHopper);
+    let file = [
+        ToolItem::new(Mark::Font(icon::PLUS), "playlist-new", "A blank file: every playlist empty"),
+        ToolItem::new(
+            Mark::Font(icon::SPARKLES),
+            "playlist-default",
+            "The default lineup a Live server serves before a file is published",
+        ),
+        ToolItem::new(
+            Mark::Font(icon::FOLDER_OPEN),
+            "playlist-open",
+            "Open a multiplayer_hopper.dat (a console image or a downloaded envelope)",
+        ),
+    ];
+    match controls::icon_toolbar(ui, &[file.as_slice()]) {
+        Some((_, 0)) => actions.push(Action::NewHopper),
+        Some((_, 1)) => actions.push(Action::NewDefaultHopper),
+        Some((_, 2)) => {
+            if let Some(p) = open_dialog(dialogs) {
+                actions.push(Action::OpenHopper(p));
+            }
+        }
+        _ => {}
     }
-    ui.set_item_tooltip("A blank file: every playlist empty");
-    ui.same_line();
-    if ui.button("Default lineup") {
-        actions.push(Action::NewDefaultHopper);
-    }
-    ui.set_item_tooltip("The playlists a Live server serves before any file is published");
-    if ui.button(format!("{} Open...", icon::FOLDER_OPEN))
-        && let Some(p) = open_dialog(dialogs)
-    {
-        actions.push(Action::OpenHopper(p));
-    }
-    ui.set_item_tooltip(
-        "A multiplayer_hopper.dat: the console's raw image or a downloaded envelope",
-    );
     if !states::panel(ui, app, Panel::PlaylistList) {
         return;
     }
@@ -111,22 +124,7 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
             let bad = errors
                 .iter()
                 .any(|e| e.starts_with(&format!("Playlist {}:", h.index + 1)));
-            let text = format!(
-                "{:>2}  {}{}##hopper-{}",
-                h.index + 1,
-                title_of(h),
-                if bad {
-                    format!("  {}", icon::ALERT)
-                } else {
-                    String::new()
-                },
-                h.index
-            );
-            if ui
-                .selectable_config(text)
-                .selected(app.hopper_selected == h.index)
-                .build()
-            {
+            if playlist_row(ui, h, app.hopper_selected == h.index, bad) {
                 pick = Some(h.index);
             }
             ui.set_item_tooltip(format!(
@@ -141,6 +139,91 @@ pub fn list(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, actions: &mut 
         app.hopper_selected = i;
         app.hopper_preset = None;
     }
+}
+
+/// The share of the file's entry room `n` entries take, 0 to 1.
+fn fill(n: usize) -> f32 {
+    (n as f32 / MAX_RECORDS as f32).clamp(0.0, 1.0)
+}
+
+/// A thin bar `width` wide filled to `fraction`; `tip` is its tooltip.
+fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
+    let h = theme::CONTROL_H_COMPACT;
+    ui.dummy([width, h]);
+    let [x, y] = ui.item_rect_min();
+    let (top, bottom) = (y + (h - 4.0) * 0.5, y + (h + 4.0) * 0.5);
+    let dl = theme::paint();
+    dl.add_rect([x, top], [x + width, bottom], theme::BG).rounding(2.0).filled(true).build();
+    if fraction > 0.0 {
+        let end = x + (width * fraction).max(2.0);
+        dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+    }
+    drop(dl);
+    ui.set_item_tooltip(tip);
+}
+
+/// One playlist as a painted row: its number, its title and, when it has
+/// entries, how full it is; a mark where the file's check names it.
+/// Whether it was clicked.
+fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
+    let width = ui.content_region_avail()[0];
+    let height = theme::control_h();
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("###hopper-{}", h.index), [width, height]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    theme::paint_face(&dl, [x, y], [x + width, y + height], theme::Face::Bare, theme::Press { selected, hovered, held });
+    let unused = model::is_unused(h);
+    let mut right = x + width - 8.0;
+    if bad {
+        controls::paint_mark(ui, &dl, Mark::Font(icon::ALERT), [right - 8.0, y + height * 0.5], theme::ERROR);
+        right -= 22.0;
+    }
+    if !unused {
+        let bar = 44.0;
+        let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
+        dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
+        let end = right - bar + (bar * fill(h.records.len())).max(2.0);
+        dl.add_rect([right - bar, top], [end.min(right), bottom], theme::faded(theme::ACCENT, 0.6))
+            .rounding(2.0)
+            .filled(true)
+            .build();
+        right -= bar + 8.0;
+    }
+    let number = format!("{:>2}", h.index + 1);
+    theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
+    let colour = if unused { theme::DIM } else { theme::TEXT };
+    let title = theme::fit(ui, title_of(h), (right - (x + 34.0)).max(16.0));
+    dl.add_text([x + 34.0, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
+    drop(dl);
+    theme::nav_ring(ui);
+    clicked
+}
+
+/// A hopper type's short name ("unranked teams"), from [`TYPES`].
+fn type_name(t: u32) -> String {
+    TYPES
+        .iter()
+        .find(|(v, _)| *v == t)
+        .and_then(|(_, l)| l.split_once(" - "))
+        .map_or_else(|| format!("type {t}"), |(_, name)| name.to_owned())
+}
+
+/// A small icon command on an entry row that is a chevron.
+fn chevron_tool(ui: &Ui, id: &str, tip: &str, dir: theme::Chevron, off: bool) -> bool {
+    let h = theme::control_h();
+    let _grey = ui.begin_disabled_with_cond(off);
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("###{id}"), [h, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    theme::paint_face(&dl, [x, y], [x + h, y + h], theme::Face::Bare, theme::Press { selected: false, hovered, held });
+    let colour = if hovered || held { theme::TEXT } else { theme::DIM };
+    theme::chevron_on(&dl, [x + h * 0.5, y + h * 0.5], dir, 8.0, colour);
+    drop(dl);
+    theme::nav_ring(ui);
+    if !off {
+        ui.set_item_tooltip(tip);
+    }
+    clicked && !off
 }
 
 pub fn open_dialog(dialogs: bool) -> Option<PathBuf> {
@@ -201,12 +284,17 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         let f = ui.push_font(fonts.title);
         ui.text(format!("{}  Playlist {}", icon::LAYERS, sel + 1));
         f.pop();
-        ui.same_line();
-        ui.text_disabled(format!(
-            "   type {}   {} / {MAX_RECORDS} entries",
-            h.hopper_type,
-            h.records.len()
-        ));
+        if !model::is_unused(h) {
+            ui.same_line_with_spacing(0.0, 12.0);
+            controls::mark_badge(ui, Mark::Font(icon::USERS), &type_name(h.hopper_type), theme::ACCENT);
+            ui.same_line_with_spacing(0.0, 8.0);
+            share_bar(
+                ui,
+                90.0,
+                fill(h.records.len()),
+                &format!("{} of {MAX_RECORDS} entries", h.records.len()),
+            );
+        }
         // An unused slot: pick a kind to make it a playlist (the
         // template's descriptor, which the raw fields cannot build).
         if model::is_unused(h) {
@@ -215,19 +303,37 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             } else {
                 "This slot is unused: the game shows no playlist here. Make one of these kinds; it starts with that kind's rules and one entry."
             });
-            for t in defaults::templates() {
-                if ui.button(format!("Make a {} playlist##make-{}", t.title, t.playlist_id)) {
-                    actions.push(Action::EditPlaylist(PlaylistEdit::Kind {
-                        playlist: sel,
-                        template: t.playlist_id,
-                    }));
-                }
+            let kinds = defaults::templates();
+            let tiles: Vec<controls::Thumb> = kinds
+                .iter()
+                .map(|t| {
+                    controls::Thumb::new(
+                        format!("playlist-make-{}", t.playlist_id),
+                        t.title,
+                        format!("Make a {} playlist", t.title),
+                    )
+                })
+                .collect();
+            let picked = controls::thumbnail_grid(ui, &tiles, None, [96.0, 44.0], |dl, _, a, b| {
+                dl.add_rect(a, b, theme::RAISED).rounding(theme::CONTROL_R).filled(true).build();
+                controls::paint_mark(ui, dl, Mark::Font(icon::USERS), [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], theme::DIM);
+            });
+            if let Some(t) = picked.and_then(|i| kinds.get(i)) {
+                actions.push(Action::EditPlaylist(PlaylistEdit::Kind {
+                    playlist: sel,
+                    template: t.playlist_id,
+                }));
             }
             let k = fr.key;
             return (fr, k);
         }
-        ui.same_line();
-        if controls::ghost(ui, "Remove playlist", &format!("clear-{sel}")) {
+        ui.same_line_with_spacing(0.0, 12.0);
+        let clear = ToolItem::new(
+            Mark::Font(icon::TRASH),
+            format!("playlist-clear-{sel}"),
+            "Remove this playlist when the file is saved",
+        );
+        if controls::icon_tool(ui, &clear) {
             actions.push(Action::EditPlaylist(PlaylistEdit::Clear { playlist: sel }));
         }
         let label_w = 110.0;
@@ -254,7 +360,7 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         }
         fr.changed(ui, c, key(("description", sel)));
         ui.spacing();
-        entries_table(ui, h, view, sel, &mut fr, actions);
+        entries_table(ui, h, view, sel, &mut fr);
         let errors = model::errors(view.baseline, hoppers);
         if !errors.is_empty() {
             ui.separator();
@@ -294,7 +400,6 @@ fn entries_table(
     view: &EditView<'_>,
     sel: usize,
     fr: &mut Frame,
-    actions: &mut Vec<Action>,
 ) {
     let chances = model::chances(h);
     let n = h.records.len();
@@ -303,7 +408,7 @@ fn entries_table(
     let mut add = false;
     let mut pick: Option<(usize, GameVariant)> = None;
     let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V | TableFlags::RESIZABLE;
-    if let Some(_t) = ui.begin_table_with_flags("##entries", 7, flags) {
+    if let Some(_t) = ui.begin_table_with_flags("##entries", 6, flags) {
         let col = |name: &str, w: Option<f32>| {
             let (flags, width) = match w {
                 Some(w) => (TableColumnFlags::NONE, TableColumnWidth::Fixed(w)),
@@ -314,10 +419,9 @@ fn entries_table(
         col("#", Some(24.0));
         col("Map", Some(170.0));
         col("Game variant", None);
-        col("", Some(40.0));
-        col("Weight", Some(70.0));
-        col("Chance", Some(56.0));
-        col("", Some(140.0));
+        col("Weight", Some(130.0));
+        col("Chance", Some(64.0));
+        col("", Some(150.0));
         ui.table_headers_row();
         for (i, r) in h.records.iter_mut().enumerate() {
             let _id = ui.push_id(i as i32);
@@ -336,33 +440,25 @@ fn entries_table(
                 pick = Some((i, v));
             }
             ui.table_next_column();
-            if ui.button("Edit") {
-                actions.push(Action::EditEntryVariant(sel, i));
-            }
-            ui.set_item_tooltip("Edit in the variant tool: opens a copy of this variant there");
-            ui.table_next_column();
-            let mut w = i64::from(r.dwords[0]);
-            let c = theme::number_i64(ui, "##weight", &mut w, ui.content_region_avail()[0], 0.2, 1, MAX_WEIGHT as i64);
+            let mut w = r.dwords[0].clamp(1, MAX_WEIGHT);
+            let width = ui.content_region_avail()[0];
+            let c = controls::count_bar(ui, "playlist-weight", "Weight", &mut w, 1, MAX_WEIGHT, width);
             if c {
-                weight = Some((i, w.clamp(1, MAX_WEIGHT as i64) as u32));
+                weight = Some((i, w));
             }
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(format!(
-                "{:.1}%",
-                100.0 * chances.get(i).copied().unwrap_or(0.0)
-            ));
+            let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
+            share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
             ui.table_next_column();
-            row_buttons(ui, i, n, &mut op);
+            row_tools(ui, i, n, &mut op);
         }
     }
-    let d = ui.begin_disabled_with_cond(n >= MAX_RECORDS);
-    if ui.button(format!("{} Add an entry", icon::PLUS)) {
+    let add_item = ToolItem::new(Mark::Font(icon::PLUS), "playlist-add-entry", "Add an entry (a copy of the last one)")
+        .off((n >= MAX_RECORDS).then_some("A playlist holds no more entries"));
+    if controls::icon_tool(ui, &add_item) {
         add = true;
     }
-    d.end();
-    ui.set_item_tooltip("Copies the last entry");
     if let Some((i, v)) = pick
         && let Err(e) = model::set_variant(&mut h.records[i], &v)
     {
@@ -404,30 +500,26 @@ fn entries_table(
     }
 }
 
-fn row_buttons(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
-    let button = |enabled: bool, f: &dyn Fn() -> bool| -> bool {
-        let d = ui.begin_disabled_with_cond(!enabled);
-        let c = f();
-        d.end();
-        c
-    };
-    if button(i > 0, &|| ui.arrow_button("##up", Direction::Up)) {
+/// An entry's tools: move it, duplicate it, remove it.
+fn row_tools(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
+    if chevron_tool(ui, "playlist-entry-up", "Move up", theme::Chevron::Up, i == 0) {
         *op = Some(RowOp::Up(i));
     }
-    ui.same_line();
-    if button(i + 1 < n, &|| ui.arrow_button("##down", Direction::Down)) {
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    if chevron_tool(ui, "playlist-entry-down", "Move down", theme::Chevron::Down, i + 1 >= n) {
         *op = Some(RowOp::Down(i));
     }
-    ui.same_line();
-    if button(n < MAX_RECORDS, &|| controls::ghost(ui, icon::COPY, icon::COPY)) {
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let copy = ToolItem::new(Mark::Font(icon::COPY), "playlist-entry-copy", "Duplicate")
+        .off((n >= MAX_RECORDS).then_some("A playlist holds no more entries"));
+    if controls::icon_tool(ui, &copy) {
         *op = Some(RowOp::Copy(i));
     }
-    ui.set_item_tooltip("Duplicate");
-    ui.same_line();
-    if button(n > 1, &|| controls::ghost(ui, icon::TRASH, icon::TRASH)) {
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let remove = ToolItem::new(Mark::Font(icon::TRASH), "playlist-entry-remove", "Remove").off((n <= 1).then_some("A playlist keeps one entry"));
+    if controls::icon_tool(ui, &remove) {
         *op = Some(RowOp::Remove(i));
     }
-    ui.set_item_tooltip("Remove");
 }
 
 fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
@@ -595,17 +687,17 @@ pub fn inspector(
                     }
                 }
             }
-            let d = ui.begin_disabled_with_cond(r.records.is_empty());
-            if ui.button(format!(
-                "Fill playlist {} with {} entries",
-                sel + 1,
-                r.records.len()
-            )) {
+            let fill_item = ToolItem::new(
+                Mark::Font(icon::CHECK),
+                "playlist-fill",
+                format!("Fill playlist {} with {} entries", sel + 1, r.records.len()),
+            )
+            .off(r.records.is_empty().then_some("None of this preset's games is available"));
+            if controls::icon_tool(ui, &fill_item) {
                 hoppers[sel] = presets::apply(&hoppers[sel], &r);
                 preset = None;
                 fr.seal = true;
             }
-            d.end();
         }
         ui.separator();
         variant_files(ui, view, st, fonts, dialogs, actions);
@@ -624,6 +716,17 @@ pub fn inspector(
     }
 }
 
+/// Pick a `.h2variant` file to load into the picker.
+fn import_dialog(dialogs: bool) -> Option<PathBuf> {
+    if !dialogs {
+        return None;
+    }
+    rfd::FileDialog::new()
+        .set_title("Load a game variant")
+        .add_filter("Game variant", &[variants::portable::EXTENSION])
+        .pick_file()
+}
+
 /// Loading `.h2variant` files into the picker and re-reading the saves.
 fn variant_files(
     ui: &Ui,
@@ -635,12 +738,18 @@ fn variant_files(
 ) {
     theme::bold_text(ui, fonts, "Variants for the entries");
     if let Some(c) = view.choices {
-        ui.text_disabled(format!(
-            "{} built-in, {} saved, {} from files",
-            c.builtins.len(),
-            c.saved.len(),
-            c.files.len()
-        ));
+        let kinds = [
+            (icon::DISC, c.builtins.len(), "built-in", "Built-in variants"),
+            (icon::FILE, c.saved.len(), "saved", "Variants saved in Studio"),
+            (icon::FOLDER_OPEN, c.files.len(), "from files", "Variants loaded from .h2variant files"),
+        ];
+        for (k, (glyph, n, word, tip)) in kinds.into_iter().enumerate() {
+            if k > 0 {
+                ui.same_line_with_spacing(0.0, 6.0);
+            }
+            controls::mark_badge(ui, Mark::Font(glyph), &format!("{n} {word}"), theme::DIM);
+            ui.set_item_tooltip(tip);
+        }
         for n in &c.notes {
             ui.text_wrapped(n);
         }
@@ -649,23 +758,21 @@ fn variant_files(
     ui.input_text("##variant-path", &mut st.variant_path)
         .hint("a .h2variant file")
         .build();
-    if ui.button(format!("{} Browse...", icon::FOLDER_OPEN))
-        && let Some(p) = super::variants::import_dialog(dialogs)
-    {
-        st.variant_path = p.display().to_string();
-        actions.push(Action::LoadVariantFile(p));
-    }
-    ui.same_line();
-    let d = ui.begin_disabled_with_cond(st.variant_path.trim().is_empty());
-    if ui.button("Load") {
-        actions.push(Action::LoadVariantFile(PathBuf::from(
-            st.variant_path.trim(),
-        )));
-    }
-    d.end();
-    ui.same_line();
-    if ui.button("Refresh saved") {
-        actions.push(Action::RefreshPickerVariants);
+    let empty = st.variant_path.trim().is_empty();
+    let browse = ToolItem::new(Mark::Font(icon::FOLDER_OPEN), "playlist-variant-browse", "Browse for a .h2variant file");
+    let load = ToolItem::new(Mark::Font(icon::PACKAGE_OPEN), "playlist-variant-load", "Load the file named above")
+        .off(empty.then_some("Type or browse to a .h2variant file first"));
+    let refresh = ToolItem::new(Mark::Font(icon::ROTATE), "playlist-variant-refresh", "Read the saved variants again");
+    match controls::icon_toolbar(ui, &[[browse].as_slice(), [load, refresh].as_slice()]) {
+        Some((0, _)) => {
+            if let Some(p) = import_dialog(dialogs) {
+                st.variant_path = p.display().to_string();
+                actions.push(Action::LoadVariantFile(p));
+            }
+        }
+        Some((1, 0)) => actions.push(Action::LoadVariantFile(PathBuf::from(st.variant_path.trim()))),
+        Some((1, _)) => actions.push(Action::RefreshPickerVariants),
+        _ => {}
     }
 }
 
@@ -769,5 +876,25 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
             }
             fr.changed(ui, c, key(("raw-dword2", sel, i)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_playlist_fills_in_share_of_the_entry_room() {
+        assert_eq!(fill(0), 0.0);
+        assert_eq!(fill(MAX_RECORDS), 1.0);
+        assert_eq!(fill(MAX_RECORDS * 3), 1.0);
+        assert!((fill(MAX_RECORDS / 4) - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_hopper_type_is_named_without_its_number() {
+        assert_eq!(type_name(3), "unranked teams");
+        assert_eq!(type_name(5), "clan match");
+        assert_eq!(type_name(9), "type 9");
     }
 }

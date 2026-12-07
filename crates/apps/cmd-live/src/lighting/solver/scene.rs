@@ -101,9 +101,7 @@ impl Scene {
 /// the signed spherical direction and a positive displacement. The sky
 /// model's rotation belongs to the flare/display path.
 pub(in crate::lighting) fn receiver_to_sky(yaw: f32, pitch: f32) -> Vec3 {
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    [cp * cy, cp * sy, sp]
+    scenario_edit::scene::to_sun(yaw, pitch)
 }
 
 /// A cluster's lighting sky (0x00130f60): its first sky field, else its
@@ -736,6 +734,12 @@ mod tests {
     fn lighting_skies_keep_the_signed_direction_and_use_only_permitted_fallbacks() {
         let d = receiver_to_sky(std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_4);
         assert!(d[0].abs() < 1e-6 && d[1] > 0.70 && d[2] < -0.70);
+        // The solver's sky ray is the one conversion every sun uses, towards
+        // the sun, and Delta Approach's light is the census's vector.
+        let (yaw, pitch) = ((-50.0f32).to_radians(), 35.0f32.to_radians());
+        assert_eq!(receiver_to_sky(yaw, pitch), scenario_edit::scene::to_sun(yaw, pitch));
+        let delta = receiver_to_sky(yaw, pitch);
+        assert!((delta[0] - 0.527).abs() < 1e-3 && (delta[1] + 0.628).abs() < 1e-3 && (delta[2] - 0.574).abs() < 1e-3, "{delta:?}");
         let flags = [Some(16), Some(0), None];
         assert_eq!(lighting_sky(0, 1, None, &flags), Some(0));
         assert_eq!(lighting_sky(-1, 0, Some(1), &flags), Some(1));

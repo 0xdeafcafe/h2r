@@ -78,7 +78,8 @@ impl Group {
         match name.split('.').next().unwrap_or_default() {
             "sun" => Self::Sun,
             "lightmap" => Self::Lightmaps,
-            "gi" => Self::Bounce,
+            // The no-bake path's dials sit with the bounce they stand in for.
+            "gi" | "nobake" => Self::Bounce,
             "vol" => Self::Volumes,
             _ if name.starts_with(CLOUDS_PREFIX) => Self::Clouds,
             _ => Self::Other,
@@ -162,7 +163,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("gi.floor", _) => (0.0, 0.2),
         ("gi.bounces", _) => (0.0, 8.0),
         ("gi.shoulder", _) => (0.0, 1.5),
-        ("gi.attached" | "vol.density" | "vol.sun" | "vol.planar", _) => (0.0, 4.0),
+        ("gi.attached" | "vol.density" | "vol.sun" | "vol.planar" | "nobake.sun" | "nobake.sky", _) => (0.0, 4.0),
         ("vol.lamps", _) => (0.0, 256.0),
         ("vol.height", _) => (0.0, 200.0),
         ("vol.g", _) => (-0.95, 0.95),
@@ -641,7 +642,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
             text.push('\n');
         }
         text.push_str(&format!(
-            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to map).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
+            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
             spec.noun, spec.word
         ));
         Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;
@@ -743,6 +744,7 @@ mod tests {
         let row = json!({"default": 1.0});
         assert_eq!(Group::of("vol.density"), Group::Volumes);
         assert_eq!(Group::of("gi.attached"), Group::Bounce);
+        assert_eq!(Group::of("nobake.sun"), Group::Bounce, "the no-bake dials sit with the bounce");
         assert!(Group::ALL.contains(&Group::Volumes));
         assert_eq!(control_of("vol.on", &row, Some(1.0)), Control::Switch);
         assert_eq!(control_of("vol.vr", &json!({"default": 0.0}), Some(0.0)), Control::Switch);

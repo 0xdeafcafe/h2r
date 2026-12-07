@@ -228,7 +228,7 @@ team = 0
 - **The map.** A disc map name resolves as for any match. Otherwise the
   name is an installed kit package, as the lobby's map select lists it:
   its package directory (`firefight-<map>`) or its list name
-  (`Firefight – <map>`), and the lobby is opened on its map list slot
+  (`Firefight · <map>`), and the lobby is opened on its map list slot
   (`sim_glue::kit_request`).
 - **The seat rule.** Bots sit on the player teams only: team 0 with one
   team, 0 or 1 with two. The AI's team is never a seat, so any other

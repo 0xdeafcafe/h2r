@@ -864,6 +864,58 @@ impl Bundle {
         }
     }
 
+    /// Why `previous`'s pages cannot stand in for the pages of a bake of
+    /// some pages only, judged from its manifest alone: it is another
+    /// basis, density or tier of density, or has other suns (each page
+    /// carries a layer a sun), or the map or BSP is another's.
+    /// `suns` and `scale` are the new bake's.
+    pub fn carry_refusal(previous: &Manifest, bsp: u16, suns: usize, scale: u8) -> Option<String> {
+        if previous.basis != Basis::Halo2 {
+            return Some("the bundle before it is not a Halo 2 bundle".into());
+        }
+        if previous.bsp != bsp {
+            return Some(format!("the bundle before it is BSP {}'s", previous.bsp));
+        }
+        if previous.suns.len() != suns {
+            return Some(format!("the bundle before it has {} suns, this bake {suns}", previous.suns.len()));
+        }
+        if previous.scale != scale {
+            return Some(format!("the bundle before it has pages at {}x, this bake {scale}x", previous.scale));
+        }
+        None
+    }
+
+    /// Fills this bundle, which holds the pages of a bake of some pages
+    /// only, with `previous`'s pages for every index in `all` it lacks, in
+    /// page order. Returns how many were carried. An error names the page
+    /// that is not in `previous` or is another size: the bake is then
+    /// whole.
+    pub fn carry_pages_from(&mut self, previous: &Bundle, all: &[(u32, [u32; 2])]) -> Result<usize, String> {
+        let mut carried = 0;
+        let mut pages = Vec::with_capacity(all.len());
+        for &(index, size) in all {
+            if let Some(i) = self.pages.iter().position(|p| p.index == index) {
+                pages.push(self.pages.swap_remove(i));
+                continue;
+            }
+            let old = previous
+                .pages
+                .iter()
+                .find(|p| p.index == index)
+                .ok_or_else(|| format!("page {index} is not in the bundle before it"))?;
+            if [old.width, old.height] != size {
+                return Err(format!(
+                    "page {index} is {}x{} in the bundle before it, {}x{} now",
+                    old.width, old.height, size[0], size[1]
+                ));
+            }
+            pages.push(old.clone());
+            carried += 1;
+        }
+        self.pages = pages;
+        Ok(carried)
+    }
+
     /// The manifest's page list, from whichever page list the basis uses.
     fn page_shapes(&self) -> Vec<PageShape> {
         match self.manifest.basis {

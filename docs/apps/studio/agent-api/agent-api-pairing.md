@@ -71,8 +71,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-  `game.settings` reads or sets `pause_while_editing` (default false)
-  and `spawn` (`auto`, `level`, `resume`, `camera` or `selection`).
+  `game.settings` reads or sets `pause_while_editing` (default false),
+  `keep_game_loaded` (default true: Stop pauses Studio's own game and keeps it
+  for the next Play) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  `selection`). `play.state` reads where Studio's own game is: `idle`,
+  `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
+  the warm game"). `game.stop` ends the game even when it would be kept.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step requires a paused game and accepts `ticks`
@@ -87,10 +91,30 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
 - **VR.** `game.vr {op}` queues one step of the Game panel's VR section
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
   (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
-  hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right}` (`vr.capture`),
+  hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
+  [`vr.capture`'s](../../../extensions/agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)),
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
-  (`vr.replay.stop`) and `status`, which reads `{on, status, line, error, usb, busy, pose,
+  (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
   recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **VR editor.** `vr.editor.*` drive the VR editor page
+  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
+  the key map's file steps are `REFUSED` with no game session.
+  `graphics {key?, value?}` reads the game's Video settings
+  (`settings.list {screen: "video"}`) or sets one (`settings.set`);
+  `stream {on?, fps?}` turns the headset stream on and sets 1 to 10 frames a
+  second; `orbit {on?, azimuth_deg?, distance_m?, height_m?}` turns the body
+  view on and moves its camera round the player; `weapon {weapon}` gives a
+  weapon and opens its grip for `game.grip`; `keys {op: listen|cancel|bind|reset|save,
+  slot?, input?}` edits the key map (slots jump, crouch, fire, reload, melee,
+  grenade, switch_weapon, flashlight, switch_grenades, crouch_alt; inputs a, b,
+  x, y, left_grip, right_grip, left_stick, right_stick, left_trigger,
+  right_trigger; `bind`, `reset`, `cancel` and `save` need no game);
+  `record {op: status|save|replay|stop, name?, file?, speed?}` saves the
+  game's ring of headset samples and replays one. `status` reads
+  `{graphics: {read, reading, rows}, stream: {on, fps, frames}, orbit,
+  mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
+  applied}, record: {status, last}, vr, line, error}` and needs the window or
+  `--serve`.
 - **VR bench.** `vr.bench.*` queue one step of the Game panel's VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
   the controls are `REFUSED` with no game session. `give {weapon}` (a name of
@@ -405,7 +429,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `collision.at {origin, dir}` returns the first surface a ray meets and
   `{point}` the one a point lies on (within `within`, 0.05 units), each
   whatever layers are shown; `select` selects it. `collision.select
-  {index, focus}` selects a surface and frames it. Instanced geometry's
+  {index, focus}` selects a surface and frames it. Each surface row has
+  `geometry: "collision"`, and each answer's own `geometry` is
+  `collision` while a surface is selected, else null. Instanced geometry's
   collision is in the same list, placed in the world, with the
   placement's index as `instance` (`null` for the structure's own).
   `collision.objects` lists each placed object tag's model, `coll` and

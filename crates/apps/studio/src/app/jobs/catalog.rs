@@ -129,7 +129,7 @@ pub const CATALOG: &[JobSpec] = &[
         "open-geometry",
         "Open level geometry",
         Studio(m::GEOMETRY_OPEN),
-        &[arg("target", "Geometry target in the open map")],
+        &[arg("target", "Geometry target in the open scenario")],
     ),
     job(
         "split-lighting",
@@ -230,6 +230,9 @@ pub const CATALOG: &[JobSpec] = &[
             flag("--bsp", optional("bsp", "BSP index")),
             switch("--all", optional("all", "true: every BSP")),
             flag("--tier", optional("tier", "draft, standard or final")),
+            flag("--pages", optional("pages", "lightmap pages of the BSP, comma separated")),
+            flag("--gpu-share", optional("gpu_share", "full or low: low runs niced, beside the editor")),
+            flag("--memory", optional("memory", "low, balanced or high")),
         ],
     ),
     job(

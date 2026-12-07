@@ -23,26 +23,59 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use app::{Notice, NoticeKind};
 
 /// The child's exit code for "restart into the ready build" (EX_TEMPFAIL).
 pub const RESTART_EXIT: i32 = 75;
 
-const USAGE: &str = "usage:
-  h2 play --follow [--repo PATH] [--branch master] [--remote origin] [--no-fetch]
-          [--poll SECS] [--fresh-data] [--cache DIR] <h2 play arguments>
-
-Runs `h2 play` as a child and follows a branch: every --poll seconds (45)
-it fetches <remote>/<branch> (or reads the local <branch> with --no-fetch),
-builds each new commit in its own worktree under the cache dir (default
-`follow` in the cache directory, docs/runtime/vfs/storage.md), and shows a
-banner in the game window.
-F5 on \"Update ready\" restarts into the new build; F6 hides the banner.
-The game's data dir stays the same unless --fresh-data. Closing the window
-ends it. The child installs a mappack.iso beside the disc into its data dir
-as `h2 play` does (--no-mappack and H2_MAPPACK=0 reach it), and converts a
-halo1.iso there again when a new build's converter version changed
-(--no-halo1 and H2_HALO1=0 reach it).";
+static HELP: Help = Help {
+    name: "h2 play --follow",
+    usage: &["h2 play --follow [OPTIONS] [DISC] [PLAY ARGS]"],
+    summary: "Play a branch and restart into each new build of it, built in its own worktree.",
+    commands: &[],
+    options: &[
+        ("--follow", "run the follow supervisor (required)"),
+        ("--repo <PATH>", "the checkout to follow (default: the one holding the current folder)"),
+        ("--branch <NAME>", "the branch to follow (default master)"),
+        ("--remote <NAME>", "the remote to fetch it from (default origin)"),
+        ("--no-fetch", "read the local branch instead of fetching"),
+        ("--poll <SECS>", "how often to look for a new commit, at least 5 (default 45)"),
+        ("--fresh-data", "start the game on empty data"),
+        ("--cache <PATH>", "builds and logs (default: `follow` in the cache folder)"),
+    ],
+    sections: &[
+        (
+            "PLAY FLAGS (passed to `h2 play`)",
+            &[
+                ("--out <PATH>", "the game image folder (default: $TMPDIR/h2boot)"),
+                ("--data <PATH>", "the game's data folder"),
+                ("--slices <N>", "run this many slices, then stop"),
+                ("--transfers <N>", "disc transfers per slice"),
+                ("--aspect <RATIO>", "the picture shape: source, 4:3 or 16:9"),
+                ("--scaling <MODE>", "fit, integer or stretch"),
+                ("--input-timeline <PATH>", "play a recorded input timeline"),
+                ("--bindings <PATH>", "a TOML table of input bindings"),
+                ("--movies <PATH>", "another movie install"),
+                ("--join <URL>", "open a Halo 2 session link (implies --live)"),
+                ("--live-server <URL>", "sign in to this Live service"),
+                ("--gamertag <NAME>", "the account to sign in as"),
+                ("--no-mappack, --no-halo1", "skip those imports (or H2_MAPPACK=0, H2_HALO1=0)"),
+            ],
+        ),
+        (
+            "IN THE GAME",
+            &[("F5", "on \"Update ready\": restart into the new build"), ("F6", "hide the banner")],
+        ),
+        ("ENVIRONMENT", &[("H2_DISC", "the disc, when none is given")]),
+    ],
+    examples: &[
+        "h2 play --follow disc/halo2.iso",
+        "h2 play --follow --branch my-branch --no-fetch disc/halo2.iso",
+        "h2 play --follow --poll 20 --fresh-data disc/halo2.iso",
+    ],
+    see: &["docs/runtime/vfs/storage.md"],
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
@@ -464,7 +497,7 @@ fn parse_args(args: Vec<String>) -> Result<FollowArgs> {
             "--fresh-data" => f.fresh_data = true,
             "--cache" => f.cache = Some(PathBuf::from(val()?)),
             "--follow-status" => bail!("--follow-status is for the supervisor's child"),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if PLAY_VALUE_FLAGS.contains(&a.as_str()) => {
                 let v = val()?;
                 f.play.extend([a, v]);
@@ -1430,7 +1463,7 @@ pub fn lock(cache: &Path, what: &str) -> Result<fs::File> {
 pub fn run(args: Vec<String>) -> Result<()> {
     let f = parse_args(args)?;
     let (disc, out, data) = play_paths(&f.play);
-    let disc = disc.with_context(|| format!("no disc given and H2_DISC is not set\n\n{USAGE}"))?;
+    let disc = disc.ok_or_else(|| HELP.error("no disc given and H2_DISC is not set"))?;
     let repo = match &f.repo {
         Some(r) => r.clone(),
         None => PathBuf::from(
@@ -1541,6 +1574,18 @@ pub fn run(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // Flags of git and h2 build that the supervisor runs, the child-only
+        // `--follow-status`, and play flags documented but never spelled here.
+        const OTHER: &[&str] = &[
+            "--absolute-git-dir", "--check", "--detach", "--force", "--follow-status",
+            "--git-common-dir", "--no-halo1", "--no-mappack", "--porcelain", "--quiet", "--release", "--show-toplevel",
+            "--verify", "-C", "-n", "-p",
+        ];
+        cli_help::assert_help_documented!(super::HELP, OTHER);
+    }
 
     #[test]
     fn fresh_data_reports_live_outside_the_emptied_data_dir() {

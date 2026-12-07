@@ -2,20 +2,28 @@
 //! solved, fitted to the retail lightmap and filled, with the report the
 //! checkpoint reads (live-gi.md, "The checkpoint").
 use super::{World, cache, disc, fit, transport};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
-const USAGE: &str = "usage: h2 lighting bake <map> [--bsp N] [--disc ISO] [--from DIR] [--gains A,B,..] --out DIR
-Traces live GI's transport for one BSP (surfels, receivers, probes, links,
-light footprints), solves every source group, fits their strengths to the
-retail lightmap with a third of the charts held out, adds the fill and
-writes transport.h2gi, fit.json and report.md to DIR, which must be new or
-empty and outside Git. Nothing is installed.
---from DIR takes the trace from an earlier run's transport.h2gi instead of
-tracing again: the fit alone runs. It is refused when the map, BSP,
-structure or cache version differ. --gains sets the fit's gain grid.";
+static HELP: Help = Help {
+    name: "h2 lighting bake",
+    usage: &["h2 lighting bake MAP --out DIR [--bsp N] [--disc ISO] [--from DIR] [--gains A,B,..]"],
+    summary: "Trace live GI's light transport for one BSP, fit it to the retail lightmap and write the report.",
+    commands: &[],
+    options: &[
+        ("--out <DIR>", "where to write transport.h2gi, fit.json and report.md; new or empty, outside Git"),
+        ("--bsp <N>", "scenario BSP, counted from zero (default 0)"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+        ("--from <DIR>", "reuse the trace of an earlier run's transport.h2gi; only the fit runs"),
+        ("--gains <A,B,..>", "the gain grid the fit tries"),
+    ],
+    sections: &[("NOTES", &[("--from", "refused when the map, BSP, structure or cache version differ")])],
+    examples: &["h2 lighting bake lockout --out /tmp/bake", "h2 lighting bake lockout --from /tmp/bake --gains 0.5,1,2 --out /tmp/bake2"],
+    see: &["docs/engine/native-render/lighting/live-gi.md"],
+};
 
 /// The checkpoint's bars (live-gi.md, "The checkpoint"), fill off.
 const EXPLAINED_BAR: f32 = 0.6;
@@ -27,8 +35,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit();
             }
             "--bsp" if bsp.is_none() => {
                 bsp = Some(args.next().context("--bsp needs N")?.parse::<usize>()?)
@@ -51,11 +58,12 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
                 disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?))
             }
             s if !s.starts_with('-') && name.is_none() => name = Some(arg),
-            _ => bail!("unexpected argument {arg}\n{USAGE}"),
+            _ if HELP.flags().contains(arg.as_str()) => return Err(HELP.error(format!("{arg} given twice"))),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
-    let name = name.context(USAGE)?;
-    let out = out.context(USAGE)?;
+    let name = name.ok_or_else(|| HELP.error("needs a MAP"))?;
+    let out = out.ok_or_else(|| HELP.error("needs --out DIR"))?;
     let bsp_index = bsp.unwrap_or(0);
     let (mut map, mut files) = crate::bitmap::open(&name, disc.clone())?;
     let palette = crate::lighting::scene_palette(disc);
@@ -357,4 +365,12 @@ fn reuse(dir: &std::path::Path, key: &cache::Key, receivers: usize) -> Result<tr
         t.receivers.len()
     );
     Ok(t)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

@@ -2,7 +2,17 @@
 
 mod toasts;
 mod vr_bench;
+mod vr_perf;
+mod vr_editor;
+mod vr_inspector;
 mod vr_scene;
+
+/// What the frame shots set on the VR workspace.
+#[cfg(test)]
+pub(crate) mod vr_shots {
+    pub(crate) use super::vr_editor::{Tab, View, show};
+    pub(crate) use super::vr_inspector::open_test_pose;
+}
 
 use std::path::PathBuf;
 
@@ -10,7 +20,6 @@ use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
-use crate::app::game_window::Placement;
 use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
@@ -27,22 +36,6 @@ pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "level-game-controls";
 
-/// The Game view's **Pop out**: the picture moves into Studio's Game
-/// window (`app::game_window`, docs/apps/studio/game-view.md, "Pop out").
-/// Off with its reason in a Studio with no window to host it.
-fn pop_out_button(ui: &Ui, app: &mut App) {
-    let hosted = app.game_window.hosted();
-    let off = (!hosted).then_some(crate::app::game_window::NO_WINDOW);
-    if super::controls::action_off(ui, "Pop out", "game-pop-out", off)
-        && let Err(why) = app.game_window.request(Placement::Window)
-    {
-        app.error(why);
-    }
-    if hosted {
-        ui.set_item_tooltip("Show the game in a window of its own; closing it snaps it back here");
-    }
-}
-
 /// The panel's state around [`Play`].
 pub struct PlayUi {
     pub play: Play,
@@ -57,10 +50,6 @@ pub struct PlayUi {
     world_seen: Source,
     compare: bool,
     wipe: f32,
-    /// Whether the World panel may start a game of its own
-    /// (`App::world_live_wanted`). Off for a capture, which must never
-    /// launch a game it cannot own.
-    pub auto_start: bool,
 }
 
 impl Default for PlayUi {
@@ -70,13 +59,12 @@ impl Default for PlayUi {
             step_ticks: 1,
             mode_file: String::new(),
             game_view: GameViewUi::default(),
-            level_game: true,
+            level_game: false,
             preview_kind: None,
             campaign_walkthrough: false,
-            world_seen: Source::Game,
+            world_seen: Source::Draft,
             compare: false,
             wipe: 0.5,
-            auto_start: true,
         }
     }
 }
@@ -111,11 +99,11 @@ impl PlayUi {
             };
             let (message, yes, no, alternative) = match prompt.ask {
                 play::playtest::Ask::Send => (
-                    "Send your edits to this game?", "Send edits".into(), "Cancel".into(), "cancel",
+                    "Send your edits to the live view?", "Send edits".into(), "Cancel".into(), "cancel",
                 ),
                 play::playtest::Ask::Load => (
-                    "The game is running another map.",
-                    format!("Load {} in the game", app.loaded_map().unwrap_or("map")),
+                    "The engine is running another map.",
+                    format!("Load {} in the live view", app.loaded_map().unwrap_or("map")),
                     format!("Open {} here", self.play.map().unwrap_or("map")),
                     "open",
                 ),
@@ -142,39 +130,70 @@ impl PlayUi {
         let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
             return;
         };
-        if view.paired && ui.menu_item("Open the Engine bench") {
-            super::frame::hop(app, crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() });
-            ui.close_current_popup();
+        use super::controls::{MenuItem, MenuRow};
+        #[derive(Clone, Copy)]
+        enum Session {
+            Stop,
+            Pause,
+            Resume,
+            Step,
+            Aim,
         }
-        if let Some(summary) = view.issue_summary()
-            && ui.menu_item(format!("Show patches: {summary}"))
-        {
-            app.pairing.open_pending = true;
-            super::open_panel(app, "patches");
-            ui.close_current_popup();
+        let held = app.pairing.held;
+        let mut rows: Vec<MenuRow<Session>> = Vec::new();
+        // The session's own controls first: End and Pause or Resume.
+        if view.can_stop {
+            let (title, explain) = if held {
+                ("Stop preview", "Let go of the held preview and close the live view")
+            } else {
+                ("End", "Stop the game and go back to editing")
+            };
+            rows.push(MenuItem::new(Session::Stop, "session-stop", icon::STOP, title, explain).row());
         }
-        if view.can_stop && ui.menu_item(if app.pairing.held { "Stop preview" } else { "End test" }) {
-            app.pairing.input.request_release();
-            self.play.request(Request::Stop);
+        if !held && view.controls.can_toggle_pause(view.paused) {
+            rows.push(if view.paused {
+                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume", "Let the game run on from here").row()
+            } else {
+                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause", "Freeze the game to look around and edit").row()
+            });
         }
-        if !app.pairing.held && view.controls.can_toggle_pause(view.paused) {
-            let (label, request) = if view.paused { ("Resume test", Request::Resume) } else { ("Pause test", Request::Pause) };
-            if ui.menu_item(label) {
-                self.play.request(request);
+        let first_others = rows.len();
+        if !held && view.paused && view.controls.step.is_none() {
+            rows.push(
+                MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
+            );
+        }
+        // An engine build that cannot stream live objects has no aim row to grey.
+        if view.paired && view.can_sample {
+            let can_aim = crate::play::Play::can_aim_select(app);
+            rows.push(
+                MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the live view picks what the crosshair is on")
+                    .checked(app.pairing.selection.enabled)
+                    .off((!can_aim).then_some("Waits for the live view of this scenario"))
+                    .row(),
+            );
+        }
+        // A rule between the session's controls and the other items.
+        if first_others > 0 && first_others < rows.len() {
+            rows.insert(first_others, MenuRow::Rule);
+        }
+        match super::controls::rich_rows(ui, &rows, false) {
+            Some(Session::Stop) => {
+                app.pairing.input.request_release();
+                self.play.request(Request::Stop);
             }
-        }
-        if !app.pairing.held && view.paused && view.controls.step.is_none() && ui.menu_item("Step simulation") {
-            self.step_by(app.pairing.inspect.step_ticks());
+            Some(Session::Pause) => self.play.request(Request::Pause),
+            Some(Session::Resume) => self.play.request(Request::Resume),
+            Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
+            Some(Session::Aim) => {
+                let enabled = app.pairing.selection.enabled;
+                if let Err(why) = crate::play::Play::set_aim_select(app, !enabled) {
+                    app.error(why);
+                }
+            }
+            None => {}
         }
         if view.paired {
-            ui.separator();
-            let enabled = app.pairing.selection.enabled;
-            let can_aim = crate::play::Play::can_aim_select(app);
-            if ui.menu_item_enabled_selected_no_shortcut("Select what the player aims at", enabled, can_aim)
-                && let Err(why) = crate::play::Play::set_aim_select(app, !enabled)
-            {
-                app.error(why);
-            }
             self.edit_switch(ui, view);
         }
 
@@ -190,8 +209,16 @@ impl PlayUi {
             _ => {}
         }
 
-        for reason in &view.unavailable {
-            ui.text_wrapped(reason);
+        for note in view.notes.iter() {
+            ui.text_wrapped(&note.line);
+            if let Some(tip) = &note.tip
+                && ui.is_item_hovered()
+            {
+                ui.tooltip_text(tip);
+            }
+            if note.kind == play::notes::NoteKind::Timeout && ui.small_button("Retry") {
+                self.play.retry_presence();
+            }
         }
     }
 
@@ -204,7 +231,7 @@ impl PlayUi {
         ui.set_item_tooltip(if on {
             "Return to View mode"
         } else {
-            "Send tag and placement edits to the paired game"
+            "Send tag and placement edits to the live view"
         });
     }
 
@@ -245,24 +272,6 @@ impl PlayUi {
         }
     }
 
-    /// The scenario's run action's name for the level open (`Run mission`,
-    /// `Start round`, `Run scenario`), as the World's bar says it.
-    pub(super) fn run_label(&self) -> &'static str {
-        match self.preview_kind.map(|(_, kind)| kind) {
-            Some(map::CacheType::Campaign) => "Run mission",
-            Some(map::CacheType::Multiplayer) => "Start round",
-            _ => "Run scenario",
-        }
-    }
-
-    /// The Environment tool's start (`ui::light`): the scenario's run action, a
-    /// held preview released.
-    pub(super) fn start_from_light(&mut self, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        self.start_scenario_test(app, false, held);
-    }
-
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
@@ -276,11 +285,8 @@ impl PlayUi {
     }
 
     /// The VR editor owns its test scene and uses the same game link as the scenario.
-    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        self.vr_scene(ui, app);
-        if self.play.displayed_link(app).paired {
-            self.vr(ui, gpu);
-        }
+    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts) {
+        self.vr_workspace(ui, app, gpu, fonts);
     }
 
     #[cfg(test)]
@@ -306,9 +312,10 @@ impl PlayUi {
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
     }
 
-    /// What the canvas says while a game for this level is on its way in
-    /// and Studio's own frame stands in for it: `Loading <level>`, or
-    /// `None` when no game is coming or the game's picture is shown.
+    /// What the canvas says while the live view of this level is on its
+    /// way in and Studio's own frame stands in for it: the one quiet line
+    /// `Preparing the live view of <level>…` (`play::preparing`), or
+    /// `None` when none is coming, it failed, or its picture is shown.
     pub(super) fn world_loading(&self, app: &App) -> Option<String> {
         if !self.level_game
             || app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
@@ -321,9 +328,7 @@ impl PlayUi {
         let view = self.play.displayed_link(app);
         let starting = view.own.as_ref().is_some_and(|own| own.level == map);
         let here = view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        // The game's own progress through the load, once its status says.
-        let progress = self.play.game_load().map(|l| format!(" ({})", l.describe())).unwrap_or_default();
-        (starting || here).then(|| format!("Loading {map}\u{2026}{progress}"))
+        (starting || here).then(|| play::preparing(map))
     }
 
     pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
@@ -336,7 +341,9 @@ impl PlayUi {
                 app.pairing.input.request_release();
             }
         }
-        let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        if app.session.map_name().is_none() {
+            return;
+        }
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
@@ -345,23 +352,14 @@ impl PlayUi {
         }
         let [w, h] = world_size;
         self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
-        if self.level_game && self.auto_start && crate::play::pair::isolated().is_none() {
-            app.world_live_wanted();
-            if app.pairing.hold_next {
-                app.pairing.view.choose(camera::Mode::Editor, None);
-            }
-        }
         let view = self.play.displayed_link(app);
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
             && view.own.as_ref().is_some_and(|own| own.running);
-        let returned_to_menu = view.own.as_ref().is_some_and(|own| own.running && own.level == map)
-            && !on_scenario
-            && self.play.status.as_ref().is_some_and(|status| status.at.phase == agent_proto::Phase::Menu);
-        let failure = app.pairing.start_failure.clone().or_else(|| {
-            returned_to_menu.then(|| "The test returned to the main menu before opening this scenario.".into())
-        });
+        // A start that failed, in the editor's words (`Play::follow_open_map`
+        // names a level that never opened); never retried on its own.
+        let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         let walkthrough = campaign && self.campaign_walkthrough;
         if running {
@@ -373,10 +371,14 @@ impl PlayUi {
                 ui.same_line();
                 super::controls::readout(ui, "Campaign walkthrough", None);
             }
+        } else if let Some(why) = &failure {
+            super::controls::readout(ui, why, None);
+            super::controls::same_line_if_fits(ui, "Start again");
+            if super::controls::primary_action_off(ui, "Start again", "live-view-start-again", None) {
+                self.start_scenario_test(app, walkthrough, held);
+            }
         } else {
-            let label = if failure.is_some() {
-                "Retry test"
-            } else if walkthrough {
+            let label = if walkthrough {
                 "Start walkthrough"
             } else {
                 match self.preview_kind.map(|(_, kind)| kind) {
@@ -385,7 +387,7 @@ impl PlayUi {
                     _ => "Run scenario",
                 }
             };
-            let off = (!view.can_play && !held).then_some("Wait for the current launch or playtest to finish");
+            let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
             if super::controls::primary_action_off(ui, label, "run-scenario", off) {
                 self.start_scenario_test(app, walkthrough, held);
             }
@@ -399,20 +401,6 @@ impl PlayUi {
                 if ui.selectable_config("Campaign walkthrough").selected(walkthrough).build() {
                     self.campaign_walkthrough = true;
                 }
-            }
-        }
-        if app.game_window.popped() {
-            super::controls::same_line_if_fits(ui, "Snap game back");
-            if super::controls::ghost(ui, "Snap game back", "game-snap-back") {
-                let _ = app.game_window.request(Placement::Docked);
-            }
-            ui.set_item_tooltip("The game is in its own window: bring it back into this view");
-        }
-        if let Some(why) = &failure {
-            super::controls::same_line_if_fits(ui, "Launch failed");
-            if let Some(_details) = super::controls::menu(ui, "Launch failed", "scenario-run-error", "View launch details") {
-                ui.text(format!("Couldn't start {map}"));
-                ui.text_wrapped(why);
             }
         }
     }
@@ -440,8 +428,6 @@ impl PlayUi {
             super::controls::same_line_if_fits(ui, "Take control");
             capture_toggle(ui, app);
         }
-        super::controls::same_line_if_fits(ui, "Pop out");
-        pop_out_button(ui, app);
         super::controls::same_line_if_fits(ui, "Controls");
         if let Some(_popup) = super::controls::menu(ui, "Controls", LEVEL_CONTROLS, "Start, stop and the game's details") {
             let height = ui.main_viewport().work_size()[1] * 0.5;
@@ -658,139 +644,6 @@ impl PlayUi {
         }
     }
 
-    /// Enable VR on the one game, the synthetic rig and the eyes it draws
-    /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let on = self.play.vr.on();
-        let busy = self.play.vr.busy();
-        {
-            let _off = ui.begin_disabled_with_cond(busy);
-            if on {
-                if ui.button("Disable VR##vr") {
-                    self.play.request(R::Vr(VrOp::Disable));
-                }
-            } else if ui.button("Enable VR##vr") {
-                self.play.request(R::Vr(VrOp::Enable { lan: false }));
-            }
-        }
-        if let Some(s) = &self.play.vr.status {
-            let held = if s.pose_held { "pose held" } else { "no pose" };
-            ui.text_disabled(format!(
-                "{} · port {} · {} · process {}",
-                if s.on { "On" } else { "Off" },
-                s.port.map_or("-".into(), |p| p.to_string()),
-                held,
-                s.pid
-            ));
-        }
-        if !self.play.vr.usb.is_empty() {
-            ui.text_disabled(&self.play.vr.usb);
-        }
-        if !self.play.vr.line.is_empty() {
-            if self.play.vr.error {
-                ui.text_colored(theme::WARN, &self.play.vr.line);
-            } else {
-                ui.text(&self.play.vr.line);
-            }
-        }
-        if !on {
-            return;
-        }
-        let mut pose = self.play.vr.pose;
-        let mut changed = false;
-        for (label, v, lo, hi) in [
-            ("Head yaw (deg)##vr-yaw", &mut pose.yaw_deg, -180.0, 180.0),
-            ("Head pitch (deg)##vr-pitch", &mut pose.pitch_deg, -80.0, 80.0),
-            ("Head height (m)##vr-h", &mut pose.head[1], 0.2, 2.2),
-        ] {
-            ui.set_next_item_width(220.0);
-            changed |= ui.slider_config(label, lo, hi).build(v);
-        }
-        changed |= theme::checkbox(ui, "Hands##vr-hands", &mut pose.hands);
-        if changed {
-            self.play.vr.pose = pose;
-        }
-        if ui.button("Send pose##vr") {
-            self.play.request(R::Vr(VrOp::Pose {
-                yaw_deg: pose.yaw_deg,
-                pitch_deg: pose.pitch_deg,
-                head: pose.head,
-                hands: pose.hands,
-            }));
-        }
-        for view in ["eyes", "left", "right"] {
-            ui.same_line();
-            if ui.button(format!("Capture {view}##vr-{view}")) {
-                self.play.request(R::Vr(VrOp::Capture(view.into())));
-            }
-        }
-        self.vr_replay(ui);
-        if let Some(shot) = self.play.vr.shot.as_ref()
-            && let Some(tex) = self.game_view.vr_shot(shot, gpu)
-        {
-            let wide = ui.content_region_avail()[0].max(64.0);
-            let [w, h] = shot.size;
-            ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
-            ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
-        }
-    }
-
-    /// The owner's headset motion replayed through the game's pose path
-    /// (docs/apps/studio/game-view.md, "Enable VR"): a recordings picker
-    /// and a Replay action on Studio's own game.
-    fn vr_replay(&mut self, ui: &Ui) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let picked = self.play.vr.picked.clone();
-        let label = picked.as_deref().unwrap_or("Recordings");
-        if super::controls::picker(ui, label, "vr-recordings") {
-            self.play.request(R::Vr(VrOp::Recordings));
-            ui.open_popup("vr-recordings-list");
-        }
-        if let Some(_popup) = ui.begin_popup("vr-recordings-list") {
-            if self.play.vr.recordings.is_empty() {
-                super::controls::readout(ui, "No recordings yet", None);
-            }
-            for f in self.play.vr.recordings.clone() {
-                let line = format!("{}  {:.0} s  {} samples", f.name, f.span_s, f.samples);
-                if ui
-                    .selectable_config(format!("{line}##{}", f.name))
-                    .selected(picked.as_deref() == Some(f.name.as_str()))
-                    .build()
-                {
-                    self.play.vr.picked = Some(f.name);
-                }
-            }
-        }
-        ui.same_line();
-        let off = match &picked {
-            None => Some("Pick a recording first"),
-            Some(_) if self.play.vr.busy() => Some("Waiting for the game"),
-            _ => None,
-        };
-        if super::controls::action_off(ui, "Replay", "vr-replay", off)
-            && let Some(file) = picked
-        {
-            self.play.request(R::Vr(VrOp::Replay(file)));
-        }
-        ui.same_line();
-        if super::controls::action(ui, "Stop replay", "vr-replay-stop") {
-            self.play.request(R::Vr(VrOp::ReplayStop));
-        }
-        if let Some(r) = &self.play.vr.replay {
-            super::controls::readout(
-                ui,
-                &format!(
-                    "Aim error: mean {:.2} deg, max {:.2} deg over {} ticks",
-                    r.aim.mean_deg, r.aim.max_deg, r.aim.n
-                ),
-                None,
-            );
-        }
-    }
-
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
             if ui.button(format!("{} Go to player", icon::CROSSHAIR)) {
@@ -991,56 +844,49 @@ pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
 }
 
 /// The sun controls in the viewport's Lighting menu when the choice is
-/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the time of day, a sweep
-/// and its speed, the yaw, pitch and strength, and Reset. Each change is
-/// left on `Engine::sun`; the pump sends one `render.sun` a frame.
+/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the day as a bar of sky
+/// (drag the sun for the time), the ball (drag the sun round for its yaw
+/// and pitch), the strength, the sweep and its speed, and Reset. Each
+/// change is left on `Engine::sun`; the pump sends one `render.sun` a
+/// frame.
 pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
-    use crate::play::sun::{DAYS, PITCH_MAX, PITCH_MIN, SCALE_MAX};
+    use super::controls::{self, Mark, ToolItem};
+    use crate::play::sun::{DAYS, PITCH_MIN, SCALE_MAX};
+    use crate::theme::tool_glyph::ToolGlyph;
     let sun = &mut app.pairing.engine.sun;
-    ui.set_next_item_width(120.0);
     let mut time = sun.time;
-    if ui.slider_f32("Time of day###sun-time", &mut time, 0.0, 1.0) {
+    if controls::sky_bar(ui, "sun-time", &mut time, [260.0, 44.0]) {
         sun.set_time(time);
     }
-    ui.set_item_tooltip("Time of day: midnight at the edges, noon in the middle; sun and moon follow the world");
-    if super::controls::switch(ui, "Sweep", "sun-sweep", sun.sweeping) {
-        let on = !sun.sweeping;
-        sun.set_sweeping(on);
-    }
-    ui.set_item_tooltip("Run the day round and round");
-    ui.same_line();
-    let day = if sun.day_seconds() == DAYS[sun.day.min(DAYS.len() - 1)].1 {
-        DAYS[sun.day.min(DAYS.len() - 1)].0.to_owned()
-    } else {
-        format!("{} s", sun.day_seconds())
-    };
-    if let Some(_list) = super::controls::menu(ui, &format!("A day: {day}"), "sun-day", "How long the sweep takes for one day") {
-        let chosen = sun.day;
-        for (i, (label, _)) in DAYS.iter().enumerate() {
-            if ui.selectable_config(label).selected(i == chosen).build() {
-                sun.choose_day(i);
-            }
-        }
-    }
-    ui.set_next_item_width(120.0);
-    let mut yaw = sun.yaw;
-    if ui.slider_f32("Yaw (degrees)###sun-yaw", &mut yaw, -180.0, 360.0) {
+    let (mut yaw, mut pitch) = (sun.yaw.rem_euclid(360.0), sun.pitch);
+    if controls::direction_ball(ui, "sun-ball", &mut yaw, &mut pitch, 84.0, PITCH_MIN) {
         sun.set_yaw(yaw);
-    }
-    ui.set_next_item_width(120.0);
-    let mut pitch = sun.pitch;
-    if ui.slider_f32("Pitch (degrees)###sun-pitch", &mut pitch, PITCH_MIN, PITCH_MAX) {
         sun.set_pitch(pitch);
     }
-    ui.set_next_item_width(120.0);
-    let mut scale = sun.scale;
-    if ui.slider_f32("Strength###sun-strength", &mut scale, 0.0, SCALE_MAX) {
-        sun.set_scale(scale);
-    }
-    if super::controls::action(ui, "Reset sun", "sun-reset") {
-        sun.reset();
-    }
-    ui.set_item_tooltip("Back to the sky tag's own sun");
+    ui.same_line();
+    ui.group(|| {
+        let mut scale = sun.scale;
+        let bar = theme::ValueBar { label: "Strength", lo: 0.0, hi: SCALE_MAX, decimals: 2, unit: "" };
+        if controls::value_bar(ui, "sun-strength", &mut scale, 160.0, bar) {
+            sun.set_scale(scale);
+        }
+        let mut sweeping = sun.sweeping;
+        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "sun-sweep", "Run the day round and round", &mut sweeping) {
+            sun.set_sweeping(sweeping);
+        }
+        ui.same_line();
+        let names: Vec<&str> = DAYS.iter().map(|(label, _)| *label).collect();
+        let listed = sun.day.min(DAYS.len() - 1);
+        let mut day = if sun.day_seconds() == DAYS[listed].1 { listed } else { usize::MAX };
+        if theme::segmented(ui, "sun-day", &names, &mut day) {
+            sun.choose_day(day);
+        }
+        ui.set_item_tooltip("How long the sweep takes for one day");
+        let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "sun-reset", "Back to the sky tag's own sun");
+        if controls::icon_tool(ui, &back) {
+            sun.reset();
+        }
+    });
 }
 
 fn camera_picker(ui: &Ui, app: &mut App) {

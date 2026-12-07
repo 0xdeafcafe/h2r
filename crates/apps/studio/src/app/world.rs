@@ -1,7 +1,9 @@
 //! World, the one picture of the level (docs/apps/studio/frame.md, "One
-//! World"): the game's own frames when a game is on this level, Studio's
-//! Draft render when none is. Both carry the same gizmos, and a place or a
-//! move through either writes the same level-scoped patch.
+//! World"): Studio's own Draft render by default; the game's own frames
+//! only while Play runs and a game is on this level. Both carry the same
+//! gizmos, and a place or a move through either writes the same
+//! level-scoped patch. Nothing here starts a game: Play is the only way in
+//! (`play::warm`).
 //!
 //! The source is what is asked for (`Source`); what is shown follows from
 //! where the game is ([`shown`]). A game on another level, or none, shows
@@ -17,10 +19,11 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The paired game's frames, when it is on this level.
-    #[default]
+    /// The paired game's frames, when it is on this level. Asked for by Play,
+    /// a test or `world.source`; Stop gives the World back to the Draft.
     Game,
     /// Studio's own render of the level.
+    #[default]
     Draft,
 }
 
@@ -69,8 +72,8 @@ pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
     match (asked, at) {
         (Source::Draft, _) => draft(None, false),
         (Source::Game, GameAt::Here) => Shown { source: Source::Game, why: None, bring: false },
-        (Source::Game, GameAt::Nowhere) => draft(Some("No game is paired".into()), false),
-        (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("Game is on {map}")), own),
+        (Source::Game, GameAt::Nowhere) => draft(None, false),
+        (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("The live view is on {map}")), own),
     }
 }
 
@@ -90,30 +93,6 @@ impl super::App {
             Some(here) if here == map => GameAt::Here,
             _ => GameAt::Elsewhere(map.to_owned()),
         }
-    }
-
-    /// The World is on Live (the Game source) for the open level: with no
-    /// session, ask for Studio's own game on that level, once; and when
-    /// that game was started this way for another level, restart it on
-    /// this one (docs/apps/studio/game-view.md, "The one session"). A
-    /// game started any other way, or someone else's, is left alone.
-    pub fn world_live_wanted(&mut self) {
-        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
-        if self.pairing.auto_live.as_deref() == Some(map.as_str()) {
-            return;
-        }
-        let link = self.pairing.link.clone();
-        let paired = link.as_ref().is_some_and(|l| l.paired);
-        let own = link.as_ref().is_some_and(|l| l.own.is_some());
-        let ours = self.pairing.auto_live.is_some();
-        // An explicit test keeps its level while the editor opens other tabs.
-        if (paired && !own) || (own && (!ours || !self.pairing.held)) {
-            return;
-        }
-        self.pairing.auto_live = Some(map);
-        self.pairing.hold_next = true;
-        self.pairing.start_failure = None;
-        self.pairing.requests.push(crate::play::pair::Request::StartPreview);
     }
 
     /// Start a test in the preview that booted with simulation held.
@@ -188,12 +167,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_world_asks_for_the_draft_by_default() {
+        assert_eq!(World::default().asked, Source::Draft);
+    }
+
+    #[test]
     fn the_game_shows_only_on_its_level() {
         let g = shown(Source::Game, &GameAt::Here, true);
         assert_eq!((g.source, g.why, g.bring), (Source::Game, None, false));
         let none = shown(Source::Game, &GameAt::Nowhere, false);
         assert_eq!((none.source, none.bring), (Source::Draft, false));
-        assert!(none.why.is_some());
+        assert_eq!(none.why, None, "no game is not a reason to say anything");
     }
 
     #[test]
@@ -201,7 +185,7 @@ mod tests {
         let there = GameAt::Elsewhere("ascension".into());
         let own = shown(Source::Game, &there, true);
         assert_eq!((own.source, own.bring), (Source::Draft, true));
-        assert_eq!(own.why.as_deref(), Some("Game is on ascension"));
+        assert_eq!(own.why.as_deref(), Some("The live view is on ascension"));
         assert!(!shown(Source::Game, &there, false).bring, "a game Studio did not start is not moved");
     }
 

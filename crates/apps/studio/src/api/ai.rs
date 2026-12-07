@@ -24,9 +24,9 @@ const JOB_SHAPE: &str = r#"{"id":"integer","kind":"string","provider":"string","
 const METHODS: &[MethodDef] = &[
     def(
         "ai.providers",
-        "Every generator and chat provider: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key)",
+        "Every generator: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key)",
         "{}",
-        r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model}]","chat":"[{id,model,privacy,key_service,key_present}]"}"#,
+        r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model}]"}"#,
         "null",
     ),
     def(
@@ -171,21 +171,7 @@ fn providers(app: &App) -> Value {
             })
         })
         .collect();
-    let chats: Vec<Value> = app
-        .ai
-        .chats()
-        .iter()
-        .map(|p| {
-            json!({
-                "id": p.id(),
-                "model": p.default_model(),
-                "privacy": p.privacy().name(),
-                "key_service": p.key_service(),
-                "key_present": p.key_service().is_some_and(|s| keys.present(s)),
-            })
-        })
-        .collect();
-    json!({"providers": gens, "chat": chats})
+    json!({"providers": gens})
 }
 
 fn inputs(p: &P) -> Result<Vec<Input>, RpcError> {

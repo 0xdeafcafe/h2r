@@ -14,7 +14,6 @@ use sim_world::{Reader, RestoreError, Store, Writer};
 use crate::grenade::GrenadeState;
 use crate::projectile::state::ProjectileState;
 use crate::state::H3Object;
-use crate::weapon::WeaponState;
 use crate::{Step, biped, lookup};
 
 /// The section's kind: the first of `sim-world`'s game kinds
@@ -22,13 +21,12 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 
-/// The Halo 3 bipeds', weapons' and units' grenade state.
+/// The Halo 3 bipeds', units' grenades' and projectiles' state.
 #[derive(Debug, Default)]
 pub struct H3Store {
     pub(crate) objects: BTreeMap<u32, H3Object>,
-    pub(crate) weapons: BTreeMap<u32, WeaponState>,
     pub(crate) grenades: BTreeMap<u32, GrenadeState>,
     pub(crate) projectiles: BTreeMap<u32, ProjectileState>,
 }
@@ -36,7 +34,6 @@ pub struct H3Store {
 /// What a saved section holds.
 struct Saved {
     objects: BTreeMap<u32, H3Object>,
-    weapons: BTreeMap<u32, WeaponState>,
     grenades: BTreeMap<u32, GrenadeState>,
     projectiles: BTreeMap<u32, ProjectileState>,
 }
@@ -67,12 +64,10 @@ impl H3Store {
         true
     }
 
-    /// The object `handle` is deleted: a biped, a weapon or a unit that
-    /// held grenades.
+    /// The object `handle` is deleted: a biped, a unit that held grenades
+    /// or a projectile.
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
-        self.weapons.remove(&handle);
-        sim_objects::hud_aux::forget_charge(handle);
         self.grenades.remove(&handle);
         self.projectiles.remove(&handle);
     }
@@ -112,27 +107,6 @@ impl H3Store {
     /// The unit `handle` is deleted: its grenade state goes.
     pub fn remove_grenades(&mut self, handle: u32) {
         self.grenades.remove(&handle);
-    }
-
-    /// The state of `handle`, if it is a Halo 3 weapon the step has run.
-    pub fn weapon(&self, handle: u32) -> Option<&WeaponState> {
-        self.weapons.get(&handle)
-    }
-
-    /// Every Halo 3 weapon, by handle.
-    pub fn weapons(&self) -> impl Iterator<Item = &WeaponState> {
-        self.weapons.values()
-    }
-
-    /// The state of the weapon `handle`, started at rest with `triggers`
-    /// triggers when it has none (or when its definition's trigger count
-    /// changed under it).
-    pub fn weapon_mut(&mut self, handle: u32, triggers: usize) -> &mut WeaponState {
-        let state = self.weapons.entry(handle).or_insert_with(|| WeaponState::new(handle, triggers));
-        if state.triggers.len() != triggers.min(crate::weapon::state::MAX_TRIGGERS) {
-            *state = WeaponState::new(handle, triggers);
-        }
-        state
     }
 
     /// The `biped_stun` task starts on `handle` (`0x82395740`,
@@ -204,10 +178,6 @@ impl Store for H3Store {
         for o in self.objects.values() {
             o.write(&mut w);
         }
-        w.u32(self.weapons.len() as u32);
-        for weapon in self.weapons.values() {
-            weapon.write(&mut w);
-        }
         w.u32(self.grenades.len() as u32);
         for g in self.grenades.values() {
             g.write(&mut w);
@@ -233,15 +203,6 @@ impl Store for H3Store {
             objects.insert(o.handle, o);
         }
         let n = r.u32()?;
-        let mut weapons = BTreeMap::new();
-        for _ in 0..n {
-            let weapon = WeaponState::read(&mut r)?;
-            if weapons.last_key_value().is_some_and(|(k, _)| *k >= weapon.handle) {
-                return Err(RestoreError::Corrupt { kind: KIND, what: "weapons out of handle order" });
-            }
-            weapons.insert(weapon.handle, weapon);
-        }
-        let n = r.u32()?;
         let mut grenades = BTreeMap::new();
         for _ in 0..n {
             let g = GrenadeState::read(&mut r)?;
@@ -260,12 +221,11 @@ impl Store for H3Store {
             projectiles.insert(p.handle, p);
         }
         r.end(KIND)?;
-        Ok(Box::new(Saved { objects, weapons, grenades, projectiles }))
+        Ok(Box::new(Saved { objects, grenades, projectiles }))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(saved) = state.downcast::<Saved>() {
             self.objects = saved.objects;
-            self.weapons = saved.weapons;
             self.grenades = saved.grenades;
             self.projectiles = saved.projectiles;
         }

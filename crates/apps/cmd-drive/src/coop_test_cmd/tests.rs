@@ -122,10 +122,10 @@ fn bad_arguments_say_why() {
     assert!(err(&["test", "--pad", "both"]).contains("host or guest"));
     assert!(err(&["test", "--ip", "nope"]).contains("IPv4"));
     assert!(err(&["test", "--port", "65530"]).contains("65530 to 65546"));
-    assert!(err(&["test", "--bogus"]).contains("unexpected"));
+    assert!(err(&["test", "--bogus"]).contains("unknown option"));
     assert!(err(&["test", "--root"]).contains("needs a value"));
     assert!(err(&["frobnicate"]).contains("unknown `h2 coop frobnicate`"));
-    assert!(err(&[]).contains("usage"));
+    assert!(err(&[]).contains("USAGE"));
     let no_disc = parse(args(&["test"]), Convention::Xdg, |k| {
         (k == "HOME").then(|| "/h".into())
     })

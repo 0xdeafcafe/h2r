@@ -11,6 +11,7 @@
 //! | The field on the GPU, one per device, bound by every arm program | [`registered`], [`SkyMap::publish`] |
 //! | The arm's ambient: the open sky times the share of five taps that see it | `shaders::psh::SKY_VISIBILITY_WGSL` (`xps_sky_ambient`) |
 //! | An object's ambient, the same term at its sample point | [`ambient_at`] (`game_render::relight`) |
+//! | The sky term through the day: the atmosphere's open sky at the live sun over the authored one, to the night's floor | [`day_of`], [`note_day`] (`GpuWorld::sun_frame`, `GpuWorld::sky_frame`) |
 //!
 //! A height field sees only what is straight above: an overhang, a bridge
 //! or a canopy roofs the ground under it whole, a cave mouth or a window
@@ -176,10 +177,45 @@ impl RoofField {
 }
 
 /// The open sky's light now: [`OPEN_SKY`] scaled by `gi.sky` over its
-/// default, the dial the live bounce's sky term takes.
+/// default, the dial the live bounce's sky term takes, and by the sky's
+/// change with the time of day and the clouds ([`day`]): at night it falls
+/// to the night's floor, as the live bounce's sky does.
 pub fn sky_light() -> [f32; 3] {
     let k = crate::live_bounce::sky_strength() / level_packs::live_bounce::Knobs::default().sky;
-    OPEN_SKY.map(|c| c * k)
+    let day = day();
+    std::array::from_fn(|c| OPEN_SKY[c] * k * day[c])
+}
+
+/// The sun a world with no sun of ours stands in for the sky's own
+/// (dynamic-live-gi.md, "Before the bounce exists"): 50 degrees up. The
+/// sky term is [`OPEN_SKY`] when the live sun stands there, which is where
+/// it stands with no time of day set; the time moves the live sun from it
+/// on the map's world (`sun_live::light`), and the sky term with it.
+pub const STAND_IN_SUN: [f32; 3] = [0.642_787_6, 0.0, 0.766_044_4];
+
+/// The open sky's change, a channel, for the live (true) sun towards
+/// `to_sun` over the sun the world was lit for (`authored`): the
+/// atmosphere's open floor (`level_packs::live_bounce::sky_scale` of
+/// `atmosphere::shape`), dimmed by the clouds, never under the night's
+/// floor. 1 where the two suns are one and no cloud dims it.
+pub fn day_of(to_sun: [f32; 3], authored: [f32; 3]) -> [f32; 3] {
+    use level_packs::live_bounce::{sky_scale, sky_word};
+    let shape = crate::atmosphere::shape(to_sun, authored);
+    sky_scale(Some(&shape), sky_word([0.0, 0.0, 1.0], 1.0)).map(|v| if v.is_finite() { v.max(0.0) } else { 1.0 })
+}
+
+/// The sky's change the frames note ([`note_day`]); 1 until one does.
+static DAY: Mutex<[f32; 3]> = Mutex::new([1.0; 3]);
+
+/// Notes the sky's change for this frame ([`day_of`]): the sky term's
+/// block ([`SkyMap::sky_write`]) and the objects' ([`ambient_at`]) take it.
+pub fn note_day(scale: [f32; 3]) {
+    *DAY.lock().unwrap_or_else(|e| e.into_inner()) = scale;
+}
+
+/// The sky's change last noted.
+pub fn day() -> [f32; 3] {
+    *DAY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The block's bytes (`XpsSky`): the field's placement, whether one is
@@ -359,6 +395,28 @@ mod tests {
         assert_eq!(f.roof([0.05, 0.0, 0.0]), 0.0, "the wall's own cell");
         assert_eq!(f.open([2.0, 0.0, 0.0], up), 1.0, "two units out");
         assert!(f.open([0.3, 0.0, 0.0], [1.0, 0.0, 0.0]) < 1.0, "the wall's foot is a little shut");
+    }
+
+    /// The sky term follows the time of day: the open sky at the
+    /// authored sun, dimmer at dusk, and at night no more than the
+    /// night's floor; the stand-in sun is a unit vector 50 degrees up.
+    #[test]
+    fn the_sky_term_falls_to_the_floor_at_night() {
+        let len = STAND_IN_SUN.iter().map(|v| v * v).sum::<f32>().sqrt();
+        assert!((len - 1.0).abs() < 1e-5);
+        assert!((STAND_IN_SUN[2].asin().to_degrees() - 50.0).abs() < 1e-3);
+        let up = |deg: f32| [deg.to_radians().cos(), 0.0, deg.to_radians().sin()];
+        let lum = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        let noon = day_of(STAND_IN_SUN, STAND_IN_SUN);
+        assert!(noon.iter().all(|v| (v - 1.0).abs() < 0.05), "the authored sun keeps the open sky: {noon:?}");
+        let dusk = lum(day_of(up(4.0), STAND_IN_SUN));
+        let night = lum(day_of(up(-30.0), STAND_IN_SUN));
+        assert!(dusk < 1.0 && dusk > night, "dusk {dusk}, night {night}");
+        assert!(night > 0.0 && night < 0.1, "a night is dark but its shade reads: {night}");
+        note_day([0.5; 3]);
+        let k = crate::live_bounce::sky_strength() / level_packs::live_bounce::Knobs::default().sky;
+        assert!((sky_light()[0] - OPEN_SKY[0] * k * 0.5).abs() < 1e-6);
+        note_day([1.0; 3]);
     }
 
     #[test]

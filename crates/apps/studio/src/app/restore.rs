@@ -36,10 +36,16 @@ impl App {
             "split": self.bench_share.json(),
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
+            "widths": self.frame.widths.snapshot(),
+            "tags_home": {
+                "maps": self.frame.tags_home.maps,
+                "shared": self.frame.tags_home.shared,
+                "by_type": self.frame.tags_home.by_type,
+            },
             "home": self.frame.home,
             "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
-            "rush_chat": self.rush_chat,
+            "chat": self.chat_session,
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "game_window": self.game_window.snapshot(),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
@@ -87,10 +93,22 @@ impl App {
             .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
+        self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
+        let home = &snap["tags_home"];
+        self.frame.tags_home = super::frame::TagsHome {
+            maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
+            shared: home["shared"].as_bool().unwrap_or_default(),
+            by_type: home["by_type"].as_bool().unwrap_or_default(),
+        };
+        // A session from before the tool panel had a width of its own kept
+        // the World's share from a divider click: the panel's default stands.
+        if snap["widths"].is_null() {
+            self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
+        }
         self.frame.home = snap["home"].as_bool().unwrap_or_default();
         self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
         self.game_window.restore(&snap["game_window"]);
-        self.rush_chat = snap["rush_chat"].as_str().filter(|id| super::rush_chat::is_uuid(id)).map(str::to_owned);
+        self.chat_session = snap["chat"].as_str().filter(|id| super::chat_session::is_uuid(id)).map(str::to_owned);
         if let Some(id) = snap["cinematic_draft"].as_u64() {
             match super::cinematic_drafts::saved(&self.data_root()) {
                 Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),
@@ -171,6 +189,9 @@ mod tests {
         app.frame.drawer = Some(Drawer::Problems);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
+        app.frame.widths.map_panel = Some(372.0);
+        app.frame.widths.map_panel_collapsed = true;
+        app.frame.widths.links = Some(240.0);
         app.frame.home = true;
         app.save_session_snapshot().unwrap();
 
@@ -182,6 +203,7 @@ mod tests {
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
         assert_eq!(next.frame.panels, app.frame.panels);
+        assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
         assert!(next.frame.home);
     }

@@ -163,6 +163,9 @@ pub enum ScriptAction {
     /// Play the recording `name` on `player`'s unit in the paired game
     /// and keep the path it takes (`recording.play`).
     PlayRecording { name: String, player: u16 },
+    /// Open the Chat and send its session `message` (the script editor's
+    /// Ask AI).
+    AskChat { message: String },
     /// Evaluate an expression in the paired game (`hs.eval`); `ty` names
     /// the result's type where the expression's own is not fixed.
     Eval { expression: String, ty: Option<String> },
@@ -523,7 +526,7 @@ impl super::App {
 
     fn read_scripts(&self) -> Result<Loaded, String> {
         let name = self.session.map_name().unwrap_or("map").to_owned();
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let executable = match self.source() {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
@@ -539,7 +542,7 @@ impl super::App {
 
     /// The scenario payload's address and table header, from the source.
     fn read_script_header(&self) -> Result<(u32, Vec<u8>), String> {
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         hs::Scenario::read_header(&mut map).map_err(|e| e.to_string())
     }
@@ -547,7 +550,7 @@ impl super::App {
     /// The read tables, or why there are none.
     pub fn scripts_loaded(&self) -> Result<&Loaded, String> {
         match &self.scripts.state {
-            None => Err("open a map to see its scripts".to_owned()),
+            None => Err("open a scenario to see its scripts".to_owned()),
             Some(Err(e)) => Err(e.clone()),
             Some(Ok(l)) => Ok(l),
         }
@@ -584,6 +587,7 @@ impl super::App {
                     Err(e) => self.error(format!("script documentation: {e}")),
                 }
             }
+            ScriptAction::AskChat { message } => self.ask_chat(message),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {

@@ -29,11 +29,19 @@ const LAUNCHER: MethodDef = def(
     r#"{"block":"weapons","index":0,"target":[10,0,0],"apex":2,"preview":true}"#,
 );
 
+const SLIDE: MethodDef = def(
+    m::PLACE_SLIDE,
+    "Slide placements along the ground (docs/apps/studio/editor-scenario.md, \"Move along the ground\"), as the move gizmo does in slide mode: the pointer's surface (the level, and other placements' boxes, never the moved ones') takes the primary's x and y, and each placement keeps its height above the ground it stood over. Give the pointer as `to` (a point: the surface straight below it, from half a unit above, is what the pointer meets), `path` (several such points, one drag), or `screen` ([u, v], each 0 to 1 over the viewport's picture, x right, y down). `ids` ([{block, index}]) selects what moves, else the selection moves. `align` (default the `ground_align` tool option) tilts a placement that turns to the surface's normal; `grid` rounds x and y to a step. The whole call, a path included, is one undo step. REFUSED when the pointer meets nothing, or nothing is selected",
+    r#"{"ids?":"[{block:string,index:integer}]","to?":"[x,y,z]","path?":"[[x,y,z]]","screen?":"[u,v]","align?":"boolean","grid?":"number > 0"}"#,
+    r#"{"moved":"integer","steps":"integer","position":"[x,y,z] (the primary's)","ypr":"[yaw,pitch,roll] degrees (the primary's)","ground":"[x,y,z] (the surface the pointer last met)"}"#,
+    r#"{"to":[1,0,1]}"#,
+);
+
 pub struct PlaceApi;
 
 impl Provider for PlaceApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SCATTER, LAUNCHER]
+        vec![SCATTER, LAUNCHER, SLIDE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -41,6 +49,7 @@ impl Provider for PlaceApi {
         match method {
             m::PLACE_SCATTER => Some(scatter_call(app, &p)),
             m::PLACE_LAUNCHER => Some(launcher_call(app, &p)),
+            m::PLACE_SLIDE => Some(slide_call(app, &p)),
             _ => None,
         }
     }
@@ -190,6 +199,9 @@ fn spec_of(p: &P) -> Result<Spec, agent_proto::RpcError> {
 /// `place.scatter`.
 fn scatter_call(app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
+    // `item.tag` names a tag of the open map: its document is read here, not
+    // left to the next frame.
+    app.sync_tags();
     let item = item_of(app, p)?;
     let region = area_of(app, p)?;
     let spec = spec_of(p)?;
@@ -297,4 +309,84 @@ fn launcher_call(app: &mut App, p: &P) -> Reply {
     out["why"] = json!(written.why);
     out["warning"] = json!(written.warning);
     Ok(out)
+}
+
+/// `place.slide`: [`Action::GestureSlide`] for each pointer position, the
+/// drag ended once at the end.
+fn slide_call(app: &mut App, p: &P) -> Reply {
+    use scenario_edit::geometry::Ray;
+    use scenario_edit::session::SlideOpts;
+    super::scenario::open(app)?;
+    if let Some(ids) = p.get("ids") {
+        let list = ids.as_array().ok_or_else(|| invalid("ids: expected [{block, index}]"))?;
+        let mut entries = Vec::new();
+        for v in list {
+            let i = P(v);
+            entries.push(i.entry(app)?);
+        }
+        app.session.select_many(entries);
+    }
+    if app.session.selection().is_empty() {
+        return Err(refused("nothing is selected: give `ids` or scenario.select a placement"));
+    }
+    let down = |at: [f32; 3]| Ray { origin: [at[0], at[1], at[2] + scenario_edit::session::GROUND_LIFT], dir: [0.0, 0.0, -1.0] };
+    let point = |v: &Value| super::params::vec3("path", v);
+    let rays: Vec<Ray> = match (p.opt_vec3("to")?, p.get("path"), p.get("screen")) {
+        (Some(at), None, None) => vec![down(at)],
+        (None, Some(path), None) => path
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| invalid("path: expected [[x, y, z], ...], at least one point"))?
+            .iter()
+            .map(|v| point(v).map(down))
+            .collect::<Result<_, _>>()?,
+        (None, None, Some(s)) => {
+            let uv: Vec<f32> = s.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect()).unwrap_or_default();
+            let [u, v] = uv[..] else {
+                return Err(invalid("screen: [u, v], each 0 to 1 over the viewport's picture"));
+            };
+            if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                return Err(invalid("screen: [u, v], each 0 to 1 over the viewport's picture"));
+            }
+            let aspect = app.frame.picture_aspect.unwrap_or(16.0 / 9.0);
+            vec![app.session.camera().ray(u, v, aspect)]
+        }
+        _ => return Err(invalid("give `to`, `path` or `screen`, one of them")),
+    };
+    let grid = p.opt_f32("grid")?;
+    if grid.is_some_and(|g| g <= 0.0) {
+        return Err(invalid("grid: expected a number above 0"));
+    }
+    let align = match p.get("align") {
+        None => None,
+        Some(v) => Some(v.as_bool().ok_or_else(|| invalid(format!("align: expected true or false, not {v}")))?),
+    };
+    let selection = app.session.selection();
+    // Every stop must meet a surface before anything moves.
+    let mut last = None;
+    for ray in &rays {
+        last = Some(
+            app.session
+                .slide_hit(ray, &selection)
+                .ok_or_else(|| refused("the pointer meets nothing: slide onto the level"))?,
+        );
+    }
+    let opts = SlideOpts { align: align.unwrap_or(app.tool_options.ground_align), grid, angle: None };
+    let offsets = app.session.slide_offsets();
+    for ray in &rays {
+        app.perform(crate::app::Action::GestureSlide { ray: *ray, grab: [0.0; 2], offsets: offsets.clone(), opts }, false)
+            .map_err(super::scenario::refused)?;
+    }
+    app.perform(crate::app::Action::EndGesture, false).map_err(super::scenario::refused)?;
+    let at = app
+        .session
+        .selected_transform()
+        .ok_or_else(|| refused("the selection has no position"))?;
+    Ok(json!({
+        "moved": selection.len(),
+        "steps": rays.len(),
+        "position": at.position,
+        "ypr": degrees(at.ypr()),
+        "ground": last.map(|h| h.point),
+    }))
 }

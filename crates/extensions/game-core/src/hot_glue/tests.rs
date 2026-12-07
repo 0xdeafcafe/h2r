@@ -7,6 +7,7 @@ use map::build::{BspField, Block, FixupKind, TagPayload, TagSet};
 use map::{CacheType, FourCC, Map, TagId};
 
 use super::*;
+use native_render::hot_params::{declare_atmosphere_params, declare_lightmap_params, declare_sun_params};
 
 struct Tiny {
     bytes: Vec<u8>,
@@ -396,6 +397,8 @@ fn the_volume_dials_are_params_at_the_grid_defaults() {
         [d.density, d.g, d.sun, d.lamps, d.sky, d.history, d.height, d.planar]
     );
     assert_eq!(default("gi.attached"), 1.0);
+    // The no-bake path's dials (dynamic-live-gi.md, "No bake").
+    assert_eq!([default("nobake.sun"), default("nobake.sky")], [native_render::nobake::SUN_STRENGTH, native_render::nobake::SKY_GAIN]);
     hub.set_param("vol.g", Some(0.3)).unwrap();
     assert_eq!(dials().g, 0.3);
     hub.set_param("vol.g", None).unwrap();

@@ -180,11 +180,6 @@ impl ScaleHost for Rt {
     async fn difficulty(&mut self) -> f32 {
         low_f32(&self.go("damage scale difficulty 1e9700", GuestCall::new(DIFFICULTY).args([0])).await)
     }
-
-    async fn blend(&mut self, record: u32, block: u32, victim: Datum) -> Option<f32> {
-        let tags = crate::tag_store::CxTags(self.cx.clone());
-        scale::registered_amount(self, &tags, record, block, victim)
-    }
 }
 
 impl ReportHost for Rt {

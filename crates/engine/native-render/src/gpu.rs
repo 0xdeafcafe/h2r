@@ -444,6 +444,9 @@ struct SunState {
     /// The two-eye draw whose cascades and local faces were last drawn
     /// ([`crate::immersive::WalkEyes::draw`]): its other walks reuse them.
     cascades_drawn_for: std::sync::Mutex<Option<u64>>,
+    /// A world with a bounce's fade from the no-bake look
+    /// ([`crate::nobake::Fade`]), decided at its first Dynamic frame.
+    fade: std::sync::Mutex<crate::nobake::Fade>,
 }
 
 /// One view's sun: the writes to run ahead of the world's packets, and the
@@ -810,6 +813,7 @@ impl GpuWorld {
             local: std::sync::Mutex::new(crate::local_shadows::LocalShadowMaps::new(device)),
             device: device.clone(),
             cascades_drawn_for: std::sync::Mutex::new(None),
+            fade: std::sync::Mutex::new(crate::nobake::Fade::default()),
         });
         true
     }
@@ -887,6 +891,29 @@ impl GpuWorld {
         })
     }
 
+    /// Under Lighting Dynamic on a world with no sun at all (no bundle, no
+    /// sun split, no family's sun and none in its sky: [`Self::sun_frame`]
+    /// answers `None`),
+    /// the live sky term still follows the time of day
+    /// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before the
+    /// bounce exists"): the live sun moves from
+    /// [`crate::sky_visibility::STAND_IN_SUN`] on the map's world
+    /// (`sun_live::light`), the sky term's block and the objects' sky take
+    /// the atmosphere's open sky there over the stand-in's (the night's
+    /// floor once it has set), and the painted sky takes its tint. Nothing
+    /// casts: the light is noted for `render.sun` alone. Answers the light.
+    pub fn sky_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> crate::day_cycle::Light {
+        let tag = crate::sun_live::noted_tag().unwrap_or(crate::sky_visibility::STAND_IN_SUN);
+        let light = crate::sun_live::light(tag);
+        crate::sun_live::note_light(Some(light));
+        crate::sky_visibility::note_day(crate::sky_visibility::day_of(light.to_sun, tag));
+        let (buffer, offset, bytes) = crate::sky_visibility::registered(device).sky_write();
+        queue.write_buffer(&buffer, offset, &bytes);
+        let moved = (light.to_sun != tag).then(|| crate::atmosphere::tint(light.to_sun, tag));
+        crate::atmosphere::note_tint(moved);
+        light
+    }
+
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
     /// programs read for `view`, with the meshes `casters` gives (the
@@ -923,13 +950,23 @@ impl GpuWorld {
         let cascades = crate::sun_world::fit(camera, to_light, sun.reach);
         let boost = crate::glamour::sun_boost();
         let scale = crate::sun_live::scale();
-        let strength = scale * light.weight;
+        // The clouds' cover dims the sun's direct light under every lighting
+        // that casts it ([`crate::cloud_shadow::sun_share`]); Retail's own
+        // sun does not come here.
+        let strength = scale * light.weight * crate::cloud_shadow::sun_share();
+        // The no-bake path (a BSP with no bundle of ours: the sky's own sun,
+        // dynamic-live-gi.md, "No bake").
+        let nobake = self.programs.as_ref().and_then(ProgramSet::sky_sun);
         // Bright Dynamic's exposure and shoulder on the bundle arm's light,
         // where the bundle draws with its live light
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").
-        // Dynamic draws the bundle whatever the Lightmaps row says.
+        // Dynamic draws the bundle whatever the Lightmaps row says. The
+        // no-bake path takes the same dials, so the fade to the bounce
+        // changes no tone curve.
         let exposure = if self.programs.as_ref().and_then(ProgramSet::live_bounce).is_some() {
             crate::live_bounce::exposure()
+        } else if nobake.is_some() {
+            crate::live_bounce::exposure_dials()
         } else {
             None
         };
@@ -940,7 +977,10 @@ impl GpuWorld {
         // The moon's light is its own colour, not the atmosphere's sun,
         // with or without the bundle's atmosphere (a family's level reads
         // it too: day-night.md, "Other games").
-        let tint = shape.map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
+        // The no-bake sun takes the atmosphere's colour from the sky's sun
+        // the same way.
+        let nobake_shape = nobake.filter(|_| shape.is_none()).map(|n| crate::atmosphere::shape(to_sun, n.to_sun));
+        let tint = shape.or(nobake_shape).map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
         // The painted sky, the fog and the clouds follow the true sun
         // (atmosphere::SkyTint), under the live light alone, from the sun
         // the world was lit for: the bundle's, else the tag's (a converted
@@ -971,6 +1011,26 @@ impl GpuWorld {
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
+        // The no-bake path's sun and sky gain: the dial at the live sun's
+        // strength (scale, weight, the clouds' share; the arm reads no
+        // strength of its own), in the sky sun's colour.
+        if let (Some(n), Some(programs)) = (nobake, self.programs.as_ref()) {
+            let k = n.k(crate::nobake::sun_strength() * strength);
+            writes.extend(programs.sky_write(k, crate::nobake::sky_gain()));
+            crate::nobake::note_drawn(k);
+        }
+        // A world with a bounce that replaces a no-bake one fades to it
+        // over a second (no pop): the bundle's Dynamic blocks take a
+        // falling share of the no-bake look.
+        if nobake.is_none()
+            && let Some(programs) = self.programs.as_ref().filter(|p| p.live_bounce().is_some())
+        {
+            let step = sun.fade.lock().unwrap_or_else(|e| e.into_inner()).step(std::time::Instant::now(), crate::nobake::drawn_lately);
+            if let Some(share) = step {
+                writes.extend(programs.bundle_fade_writes(share, crate::nobake::sky_gain(), crate::nobake::sun_strength() * strength));
+            }
+            crate::nobake::note_fade(step);
+        }
         // The bundle's live sun's bounce follows the same live sun
         // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
         // bounce"): Dynamic draws the bundle whatever the Lightmaps row says.
@@ -988,7 +1048,10 @@ impl GpuWorld {
         // the atmosphere's LUTs and the view's aerial perspective; the
         // aerial seam's block goes back to no haze outside the live light.
         writes.push(crate::cloud_shadow::registered(&sun.device).write());
-        // The live sky term's light follows `gi.sky` (crate::sky_visibility).
+        // The live sky term's light follows `gi.sky`, and the time of day
+        // and the clouds from the sun the world was lit for
+        // (crate::sky_visibility::day_of): at night the night's floor.
+        crate::sky_visibility::note_day(authored.map_or([1.0; 3], |a| crate::sky_visibility::day_of(to_sun, a)));
         writes.push(crate::sky_visibility::registered(&sun.device).sky_write());
         // The froxel grid reads the same map and the view's aerial volume
         // (volumes.rs's seams).

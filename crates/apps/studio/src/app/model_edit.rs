@@ -70,7 +70,7 @@ impl App {
     /// (`warthog`). A name more than one model matches is refused with the
     /// candidates.
     pub fn find_model(&self, query: &str) -> Result<TagId, String> {
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let map = source.open().map_err(|e| e.to_string())?;
         let models: Vec<(TagId, String)> = map
             .tags()
@@ -86,7 +86,7 @@ impl App {
                 .iter()
                 .find(|(t, _)| t.0 == id)
                 .map(|(t, _)| *t)
-                .ok_or_else(|| format!("{query} is not a render model (mode) of this map"));
+                .ok_or_else(|| format!("{query} is not a render model (mode) of this scenario"));
         }
         let want = path_key(query);
         if let Some((id, _)) = models.iter().find(|(_, n)| path_key(n) == want) {
@@ -95,7 +95,7 @@ impl App {
         let near: Vec<&(TagId, String)> = models.iter().filter(|(_, n)| path_key(n).contains(&want)).collect();
         match near.as_slice() {
             [(id, _)] => Ok(*id),
-            [] => Err(format!("no render model (mode) of this map is named like {query:?}")),
+            [] => Err(format!("no render model (mode) of this scenario is named like {query:?}")),
             many => {
                 let names: Vec<&str> = many.iter().take(6).map(|(_, n)| n.as_str()).collect();
                 Err(format!(
@@ -140,8 +140,8 @@ impl App {
     pub fn save_mesh_edits(&mut self, package: Option<&str>) -> Result<MeshSaved, MeshSaveRefusal> {
         use MeshSaveRefusal::{NoDocument, NoTarget, Refused};
         self.sync_modeling();
-        let source = self.session.source().cloned().ok_or_else(|| NoDocument("no map is open".into()))?;
-        let map = self.session.map_name().ok_or_else(|| NoDocument("no map is open".into()))?.to_owned();
+        let source = self.session.source().cloned().ok_or_else(|| NoDocument("no scenario is open".into()))?;
+        let map = self.session.map_name().ok_or_else(|| NoDocument("no scenario is open".into()))?.to_owned();
         if !self.modeling.session.has_changes() {
             return Err(NoDocument("no geometry is edited: there is nothing to save".into()));
         }
@@ -154,7 +154,7 @@ impl App {
         }
         if let Some(dir) = self.session.package_dir() {
             return Err(Refused(format!(
-                "the open map is the map package {dir}: its edits save as that package's layer (Save), not as a patch of the disc map"
+                "the open scenario is the map package {dir}: its edits save as that package's layer (Save), not as a patch of the disc map"
             )));
         }
         let changes = self.geometry_changes();

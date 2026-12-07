@@ -376,6 +376,9 @@ fn surface(ui: &Ui, fonts: &theme::Fonts, app: &mut App) {
         crate::viewport::surface_label(&s)
     ));
     f.pop();
+    let kind = crate::app::geometry_kind::GeometryKind::Collision;
+    super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+    ui.set_item_tooltip(kind.about());
     ui.text_disabled(match s.class {
         SurfaceClass::Drawn => "Drawn: a render face covers it",
         SurfaceClass::CollisionOnly => "Collision only: nothing drawn covers it",
@@ -844,11 +847,11 @@ fn selected_tag(
     ui.label_text("Path", &t.name);
     ui.label_text("Tag ID", format!("{:#010x}", id.0));
     if let Some(map) = map {
-        ui.label_text("Open map", map);
+        ui.label_text("Open scenario", map);
     }
     ui.label_text("Payload", format!("{} bytes", t.size));
     match &t.access {
-        Access::Edit => ui.text_disabled("Editable in this map."),
+        Access::Edit => ui.text_disabled("Editable in this scenario."),
         Access::Read(why) | Access::None(why) => ui.text_disabled(why),
     }
     if let Some(uses) = used.get(&id) {
@@ -1129,11 +1132,11 @@ pub(super) fn changed_by_rows(
         .iter()
         .any(|r| r.forked && r.maps.eq_ignore_ascii_case(map));
     if forked {
-        if controls::ghost(ui, "Revert for this map", &format!("revert{asset}")) {
+        if controls::ghost(ui, "Revert for this scenario", &format!("revert{asset}")) {
             actions.push(Action::RevertAsset { asset });
         }
     } else if rows.iter().any(|r| !r.forked && r.change == "edit")
-        && controls::ghost(ui, "Fork for this map", &format!("fork{asset}"))
+        && controls::ghost(ui, "Fork for this scenario", &format!("fork{asset}"))
     {
         actions.push(Action::ForkAsset { asset });
     }

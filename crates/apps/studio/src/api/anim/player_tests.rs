@@ -37,7 +37,7 @@ impl Drop for Temp {
 
 fn open(t: &Temp) -> (crate::App, Api) {
     let map = super::tests::anim_map_with(true, true);
-    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tag_tests::registry());
+    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tags::registry::Registry::builtin());
     (app, Api::new())
 }
 
@@ -104,7 +104,8 @@ fn a_pick_swaps_the_regions_permutation_in_the_picture() {
     assert_eq!(first_permutation(&set["setup"]), "base");
     let torso = shot(&mut api, &mut app, "torso.png");
     assert_eq!(torso["triangles"], 2);
-    assert!(torso["covered"].as_u64().unwrap() < base["covered"].as_u64().unwrap());
+    // The camera fits each model's bounds, so the lone body fills more of the picture than both boxes.
+    assert_ne!(torso["covered"], base["covered"], "the picture shows the other permutation");
     assert!(PathBuf::from(torso["png"].as_str().unwrap()).is_file());
     // A permutation the region lacks is refused.
     assert_eq!(

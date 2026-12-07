@@ -6,81 +6,162 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use cli_help::{Help, Row};
 
-#[cfg(not(feature = "desktop"))]
-const USAGE: &str = "usage:
-  h2 serve <disc.iso> --system-link --host-light [--host-bots] [--socket PATH]
-           [--out DIR] [--data DIR] [--fresh-data] [--settings DIR] [--film FILE]
+/// Options of `run` and `serve` (and the host's `serve`).
+const SHARED_OPTIONS: &[Row] = &[
+    ("--out <PATH>", "the build folder: generated C, objects and the game module (default: $TMPDIR/h2boot)"),
+    ("--data <PATH>", "the runtime data folder (default: $H2_DATA, else the app data folder)"),
+    ("--fresh-data", "empty the data folder first, so runs compare frame for frame"),
+    ("--slices <N>", "stop after N slices (default: 100000 for run, none for serve)"),
+    ("--transfers <N>", "transfers per slice (default: 50000000)"),
+    ("--no-stopgaps", "turn the stopgap patches off"),
+    ("--no-d3d", "turn the guest D3D shim off"),
+    ("--no-bink", "turn the Bink shim off"),
+    ("--no-dsound", "turn the DirectSound shim off"),
+    ("--no-xapi", "turn the XAPI shim off"),
+    ("--no-movies", "skip the intro, attract and credits movies"),
+    ("--settings <PATH>", "read our settings from PATH/settings.toml, as `h2 play` does (default: none, menus stay retail)"),
+    ("--film <PATH>", "record a film to PATH"),
+];
 
---out defaults to the temporary directory's h2boot and must contain the
-prebuilt game module. Use the same H2_OPT the module was built with.
---data sets the runtime data directory.
---socket sets the agent API socket (default H2_AGENT or the agent's default).
---host-light skips steady-state world rendering, uses a silent sound clock,
-disables kernel tracing and paces to real time. Requires --system-link.
---host-bots enables bot support on a light host.";
+/// The imports run and serve do before the game boots.
+#[cfg(feature = "desktop")]
+const IMPORT_OPTIONS: &[Row] = &[
+    ("--movies <PATH>", "play the movies `h2 movies` installed there for this disc"),
+    ("--no-import", "skip the import of new or stale disc-folder sources (or set H2_IMPORT=0)"),
+    ("--no-mappack", "skip the Map Pack install (or set H2_MAPPACK=0)"),
+    ("--no-halo1", "skip the Halo 1 import (or set H2_HALO1=0)"),
+    ("--no-halo3", "skip the Halo 3 import (or set H2_HALO3=0)"),
+];
+
+const SERVE_OPTIONS: &[Row] = &[
+    ("--socket <PATH>", "the agent API socket (default: $H2_AGENT, else agent.sock in the cache folder)"),
+    ("--tier <fast|clang>", "the module to run (default: clang)"),
+    ("--system-link", "enable the XNet sockets for a headless LAN game"),
+    ("--host-light", "skip world rendering, use a silent clock, pace to real time (needs --system-link)"),
+    ("--host-bots", "enable bots on a light host (needs --host-light)"),
+];
 
 #[cfg(feature = "desktop")]
-const USAGE: &str = "usage:
-  h2 build <disc.iso|default.xbe> [--out DIR] [--jobs N] [--check] [--tier fast|clang] [--arch TARGET]
-           [--profile host --coverage FILE]
-  h2 run   <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--fresh-data] [--slices N] [--transfers N] [--no-stopgaps] [--no-d3d] [--no-bink] [--no-dsound] [--no-xapi] [--no-mappack] [--no-halo1] [--no-halo3] [--no-ark-prompt] [--ark]
-           [--movies DIR | --no-movies] [--settings DIR] [--film FILE]
-  h2 serve <disc.iso> [--socket PATH] [--system-link [--host-light [--host-bots]]] [run's options]
+static HELP_BUILD: Help = Help {
+    name: "h2 build",
+    usage: &["h2 build <DISC|default.xbe> [OPTIONS]"],
+    summary: "Build the game module from the disc image, and extract the asset store.",
+    commands: &[],
+    options: &[
+        ("--out <PATH>", "the build folder (default: $TMPDIR/h2boot)"),
+        ("--data <PATH>", "the data folder to extract the asset store into (default: the data root)"),
+        ("--jobs <N>", "compile jobs (default: the CPU count)"),
+        ("--tier <fast|clang>", "clang's optimised module, or the Cranelift fast tier in OUT/fast (default: clang)"),
+        ("--arch <TARGET>", "build one target, e.g. x86_64-linux for a Linux dedicated host"),
+        ("--profile <host>", "build the light host's slim module (needs --coverage, a separate --out)"),
+        ("--coverage <PATH>", "the light host audit's address list for --profile host"),
+        ("--background", "build at low priority; do nothing when another build holds --out"),
+        ("--check", "build nothing: exit 0 when the module is current, 3 when not"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[
+            ("H2_DISC", "the disc, when none is given"),
+            ("H2_TIER", "the tier, when --tier is not given"),
+            ("H2_EMIT_TARGET", "the build target, when --arch is not given"),
+            ("H2_OPT", "the optimisation level; use the same for `h2 run`"),
+        ],
+    )],
+    examples: &["h2 build disc/halo2.iso", "h2 build disc/halo2.iso --tier fast", "h2 build disc/halo2.iso --check", "h2 build disc/halo2.iso --arch x86_64-linux --out /tmp/h2linux"],
+    see: &["docs/runtime/boot.md", "docs/recompiler/clif/cranelift-tier.md"],
+};
 
---out defaults to $TMPDIR/h2boot (generated C, objects, and the game module).
---arch selects a single build target and overrides H2_EMIT_TARGET. Use
-  x86_64-linux to cross-build libh2game.so for a Linux dedicated host.
---profile host uses the light host audit's address list (--coverage) to
-  select clang's native owners. Use a separate --out directory.
---tier (or H2_TIER): `build` builds clang's optimised module by default, or
-  with `fast` the Cranelift fast tier in --out/fast/ in seconds
-  (docs/recompiler/clif/cranelift-tier.md). `run` defaults to `auto`: clang's module,
-  built in the foreground when it is not current (after a background build
-  of it already running, if one is). `bridge` runs the fast tier (built
-  first if need be) with clang's build started in the background at low
-  priority (log --out/clang-build.log), used from the next start. `fast`
-  runs the fast tier only; `clang` is `auto` by name. `build --background`
-  is that background build: low priority, and gone at once when another
-  holds --out.
---data defaults to `data` in the app data directory (docs/runtime/vfs/storage.md), or $H2_DATA (host root of the hard-disk partitions).
---fresh-data empties it first: the cache partitions, profiles and saves a
-  run leaves behind change what the next run does, so runs compared frame
-  for frame need it (and must not share a data directory while running).
-  It refuses to when the disc, image or --out lies inside what it would empty.
-`run` installs a mappack.iso found next to the disc into --data (once; a warning
-never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md). On a terminal, a new
-thing in the disc folder is asked about once (`h2 ark`); --no-ark-prompt or
-H2_ARK_PROMPT=0 skips the question; --ark
-installs what is new or changed first, as `h2 ark --yes` does, without asking.
-`run` and `serve` import a halo1.iso found next to the disc into --data's tag
-store (`h2 import halo1`) when it is new or the converter changed (a warning
-never stops the run); --no-halo1 or H2_HALO1=0 skips that import
-(docs/games/h1/asset-store.md). A halo3.iso there is imported likewise
-(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/games/h3/import.md).
-The intro, attract and credits movies are skipped: `run` and `serve` are
-headless, and a level boot (H2_LEVEL) has no intro. --movies DIR plays those
-`h2 movies` installed there for this disc. The run logs which
-(`movies: playback (...)` or `movies: skip (...)`; docs/platform/bink-hle/bink-hle.md).
-`run` builds first when the dylib is missing or was built from another
-image or generator (its .stamp). `build --check` builds nothing: it exits 0
-when --out's dylib is current for this h2 and the image, 3 otherwise.
---settings DIR gives `run` and `serve` our settings store, read from
-  DIR/settings.toml (written when a menu changes a setting), the H2_*
-  variables and the defaults, as `h2 play` builds it from --data. Without it a
-  headless run has no store, and the menus behind one (the campaign's Game
-  Options page, the Video screen's rows, the Halo 1 options) stay retail.
-  `--settings` with the --data directory uses the same file `h2 play` does.
-`serve` runs headless with the agent API listening on --socket (default
-$H2_AGENT, else the cache directory's h2recomp/agent.sock) until the game
-exits, for `h2 agent` and other clients (docs/extensions/agent/agent-api.md). It never
-builds: when --out's dylib isn't current it stops and says so. Use the same
-H2_OPT the image was built with.
---system-link enables the XNet sockets for a headless LAN game. Choose System
-  Link in the normal menus. No Live account or service URL is required.
---host-light skips steady-state world rendering, uses a silent sound clock,
-  disables kernel tracing and paces to real time. Requires --system-link.
---host-bots enables bot support on a light host.";
+#[cfg(feature = "desktop")]
+static HELP_RUN: Help = Help {
+    name: "h2 run",
+    usage: &["h2 run [DISC] [OPTIONS]"],
+    summary: "Run the game headless on the boot tracer, building the module first when it is not current.",
+    commands: &[],
+    options: SHARED_OPTIONS,
+    sections: &[
+        (
+            "TIER OPTIONS",
+            &[
+                ("--tier auto", "clang's module, built first when not current (default)"),
+                ("--tier bridge", "the fast tier now, with clang's build started at low priority for the next start"),
+                ("--tier fast", "the fast tier only"),
+                ("--tier clang", "the same as auto"),
+            ],
+        ),
+        ("IMPORT OPTIONS", IMPORT_OPTIONS),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the disc, when none is given"),
+                ("H2_TIER", "the tier, when --tier is not given"),
+                ("H2_OPT", "the optimisation level; use the same as `h2 build`"),
+                ("H2_LEVEL", "boot straight into this level (no intro)"),
+            ],
+        ),
+    ],
+    examples: &["h2 run disc/halo2.iso", "h2 run disc/halo2.iso --fresh-data --slices 5000", "h2 run disc/halo2.iso --tier bridge"],
+    see: &["docs/runtime/boot.md", "docs/formats/content/map-pack.md", "docs/platform/bink-hle/bink-hle.md"],
+};
+
+#[cfg(feature = "desktop")]
+static HELP_SERVE: Help = Help {
+    name: "h2 serve",
+    usage: &["h2 serve [DISC] [--socket <PATH>] [--system-link [--host-light [--host-bots]]] [RUN OPTIONS]"],
+    summary: "Run the game headless with the agent API listening, never building.",
+    commands: &[],
+    options: SERVE_OPTIONS,
+    sections: &[
+        ("RUN OPTIONS", SHARED_OPTIONS),
+        ("IMPORT OPTIONS", IMPORT_OPTIONS),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the disc, when none is given"),
+                ("H2_AGENT", "the agent socket, when --socket is not given"),
+                ("H2_OPT", "the optimisation level the module was built with"),
+            ],
+        ),
+        ("NOTES", &[("module", "stops and says so when the module is not current; build it with `h2 build`")]),
+    ],
+    examples: &["h2 serve disc/halo2.iso", "h2 serve disc/halo2.iso --socket /tmp/h2.sock", "h2 serve disc/halo2.iso --system-link --host-light --host-bots"],
+    see: &["docs/extensions/agent/agent-api.md"],
+};
+
+#[cfg(not(feature = "desktop"))]
+static HELP_SERVE: Help = Help {
+    name: "h2 serve",
+    usage: &["h2 serve [DISC] --system-link --host-light [--host-bots] [--socket <PATH>] [OPTIONS]"],
+    summary: "Run the prebuilt game module headless with the agent API listening.",
+    commands: &[],
+    options: SERVE_OPTIONS,
+    sections: &[
+        ("RUN OPTIONS", SHARED_OPTIONS),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the disc, when none is given"),
+                ("H2_AGENT", "the agent socket, when --socket is not given"),
+                ("H2_OPT", "the optimisation level the module was built with"),
+            ],
+        ),
+    ],
+    examples: &["h2 serve disc/halo2.iso --system-link --host-light", "h2 serve disc/halo2.iso --system-link --host-light --host-bots --socket /tmp/h2.sock"],
+    see: &["docs/extensions/agent/agent-api.md"],
+};
+
+/// The help of the command `cmd` (`build`, `run` or `serve`).
+fn help_of(cmd: &str) -> &'static Help {
+    #[cfg(feature = "desktop")]
+    match cmd {
+        "build" => return &HELP_BUILD,
+        "run" => return &HELP_RUN,
+        _ => {}
+    }
+    let _ = cmd;
+    &HELP_SERVE
+}
 
 pub(crate) fn start_memory_watch(data: &Path) {
     mem_watch::register_probe("perf.frame_buffer_bytes", timeline::phase::frame_buffer_bytes);
@@ -96,6 +177,7 @@ pub(crate) fn start_memory_watch(data: &Path) {
 }
 
 pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
+    let help = help_of(cmd);
     let tmp = std::env::temp_dir();
     let mut out = tmp.join("h2boot");
     let mut data = content::store::default_data_root();
@@ -133,16 +215,15 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     #[cfg(feature = "desktop")]
     let mut no_halo3 = false;
     #[cfg(feature = "desktop")]
-    let mut no_ark_prompt = false;
+    let mut no_import = false;
     #[cfg(feature = "desktop")]
-    let mut ark = false;
     let mut tier = None;
     #[cfg(feature = "desktop")]
     let mut background = false;
     let mut settings_dir = None;
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
-        let mut val = || it.next().with_context(|| format!("{a} needs a value"));
+        let mut val = || it.next().ok_or_else(|| help.error(format!("{a} needs a value")));
         match a.as_str() {
             "--out" => out = PathBuf::from(val()?),
             "--data" => data = PathBuf::from(val()?),
@@ -190,16 +271,16 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             #[cfg(feature = "desktop")]
             "--no-halo3" => no_halo3 = true,
             #[cfg(feature = "desktop")]
-            "--no-ark-prompt" => no_ark_prompt = true,
+            "--no-import" => no_import = true,
             #[cfg(feature = "desktop")]
-            "--ark" => ark = true,
             #[cfg(not(feature = "desktop"))]
-            "--no-mappack" | "--no-halo1" | "--no-halo3" | "--no-ark-prompt" | "--ark" => {}
+            "--no-mappack" | "--no-halo1" | "--no-halo3" | "--no-import" => {}
             "--slices" => slices = val()?.parse()?,
             "--transfers" => transfers = val()?.parse()?,
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => help.exit(),
+            s if s.starts_with('-') => return Err(help.unknown(s)),
             _ if disc.is_none() => disc = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(help.unknown(&a)),
         }
     }
     let mut live = headless_live_config(serve, system_link)?;
@@ -217,7 +298,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     }
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
-        .context(USAGE)?;
+        .ok_or_else(|| help.error("no disc: give DISC or set H2_DISC"))?;
     let xbe = boot::read_xbe(&disc)?;
     use boot::tier::{Choice, Tier};
     let choice = match tier {
@@ -328,7 +409,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     // The packages' convert items: the Map Pack and Halo 1 discs beside
     // the game disc (docs/apps/studio/studio-redesign.md, "Conversions").
     #[cfg(feature = "desktop")]
-    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_ark_prompt, ark);
+    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import);
     // The built-in Firefight kits build on a worker while the game boots.
     #[cfg(feature = "desktop")]
     crate::firefight_kits::start(&disc, &data);
@@ -570,6 +651,25 @@ fn stop_on_signal(socket: PathBuf, graceful: bool) -> Result<Option<boot::Betwee
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP_BUILD, super::HELP_RUN, super::HELP_SERVE], &[]);
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    #[test]
+    fn help_documents_every_flag() {
+        // The flags only the desktop build reads; the host's serve rejects them.
+        cli_help::assert_help_documented!(
+            super::HELP_SERVE,
+            &[
+                "--jobs", "--check", "--arch", "--profile", "--coverage", "--background", "--movies",
+                "--no-mappack", "--no-halo1", "--no-halo3", "--no-import",
+            ]
+        );
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("h2-boot-cmd-{name}-{}", std::process::id()));

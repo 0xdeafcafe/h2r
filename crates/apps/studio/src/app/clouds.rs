@@ -54,6 +54,10 @@ pub struct CloudTag {
     pub item: Option<Item>,
     /// The item's source's layer, as saved.
     pub saved: Option<SkyClouds>,
+    /// The open map's tag as the map was built (the tag document's source
+    /// bytes, no edit applied): the layer the map's lighting was baked
+    /// under.
+    pub built: Option<SkyClouds>,
     /// Why the package or the source could not be read.
     pub problem: Option<String>,
     key: (String, u64, Option<PathBuf>),
@@ -86,8 +90,20 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     {
         return Ok(t.clone());
     }
-    let doc = sky_tags::doc_tag(app, &map, CLDS);
+    let mut doc = sky_tags::doc_tag(app, &map, CLDS);
     let mut problem = None;
+    // A tag built before the root's last field (`offset`) is not read: the
+    // map is built again.
+    if let Some(id) = doc
+        && app.tags.tag(id).is_some_and(|e| (e.size as usize) < SIZE)
+    {
+        problem = Some(format!("{map}'s clds tag predates the root's last field (offset): build the map again"));
+        doc = None;
+    }
+    let built = doc.and_then(|id| {
+        let e = app.tags.tag(id)?;
+        app.tags.read_source(id, e.address, SIZE as u32).map(layer_of)
+    });
     let item = match &dir {
         Some(d) => sky_tags::item_of(d, &map, CLDS).unwrap_or_else(|why| {
             problem = Some(why);
@@ -108,7 +124,7 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
             }
         }
     });
-    let t = CloudTag { map, doc, item, saved, problem, key };
+    let t = CloudTag { map, doc, item, saved, built, problem, key };
     app.pairing.environment.clouds_tag = Some(t.clone());
     Ok(t)
 }
@@ -150,7 +166,7 @@ pub fn layer_of(root: &[u8]) -> SkyClouds {
 /// else the source's with the draft's fields over it.
 pub fn now(app: &App, t: &CloudTag) -> Option<SkyClouds> {
     if let Some(id) = t.doc {
-        return sky_tags::root_upto(&app.tags, id, SIZE).map(|r| layer_of(&r));
+        return sky_tags::root_upto(&app.tags, id, SIZE).filter(|r| r.len() == SIZE).map(|r| layer_of(&r));
     }
     let mut c = t.saved?;
     for (k, v) in &app.pairing.environment.draft.clouds {
@@ -202,7 +218,7 @@ pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, be
     for (field, value) in fields {
         let target = match value {
             Some(v) => *v,
-            None => t.saved.unwrap_or_default().field(field).ok_or_else(|| format!("no cloud field {field:?}"))?,
+            None => t.saved.or(t.built).unwrap_or_default().field(field).ok_or_else(|| format!("no cloud field {field:?}"))?,
         };
         if !after.set_field(field, target) {
             return Err(format!("no cloud field {field:?} (sky_clouds::FIELDS names them)"));
@@ -212,6 +228,7 @@ pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, be
     after.check().map_err(|e| format!("clouds {}: {e}", named.join(", ")))?;
     if begin {
         app.pairing.environment.cloud_undo.push(before);
+        super::environment_undo::note_clouds(app);
     }
     put(app, &t, after, label, begin)
 }
@@ -223,30 +240,103 @@ pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, 
     let t = find(app)?;
     let before = now(app, &t).ok_or_else(|| none(&t))?;
     app.pairing.environment.cloud_undo.push(before);
+    super::environment_undo::note_clouds(app);
     put(app, &t, layer, label, true)
 }
 
-/// The cloud cover, 0 clear to 1 overcast ([`set_field`] of `coverage`).
+/// The weather a cloud cover `c` (0 clear to 1 overcast) brings, as
+/// factors over a clear sky's (docs/apps/studio/light-lens.md, "The
+/// cover's weather"): the sun's strength, the sun's tint and the sky's
+/// light, each 1 at a clear sky. More cover is a dimmer, greyer sun and a
+/// cooler, dimmer sky light. [`set_cover`] moves the `clds` tag's light
+/// fields by it and `environment::preview` the viewport's light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weather {
+    pub sun: f32,
+    pub tint: [f32; 3],
+    pub ambient: [f32; 3],
+}
+
+/// The sun's tint and the sky's light at full cover, over a clear sky's.
+const OVERCAST_TINT: [f32; 3] = [0.82, 0.86, 0.92];
+const OVERCAST_AMBIENT: [f32; 3] = [0.72, 0.8, 0.95];
+/// The share of the sun's strength full cover takes away.
+const OVERCAST_SUN: f32 = 0.8;
+
+/// [`Weather`] at cover `c`, clamped to 0 to 1.
+pub fn weather(c: f32) -> Weather {
+    let c = c.clamp(0.0, 1.0);
+    let mix = |to: [f32; 3]| to.map(|t| 1.0 + (t - 1.0) * c);
+    Weather { sun: 1.0 - OVERCAST_SUN * c, tint: mix(OVERCAST_TINT), ambient: mix(OVERCAST_AMBIENT) }
+}
+
+impl Weather {
+    /// The factors that take a light under cover `from` to the same light
+    /// under cover `to`: 1 where they are the same.
+    pub fn change(from: f32, to: f32) -> Weather {
+        let (a, b) = (weather(from), weather(to));
+        let ratio = |x: [f32; 3], y: [f32; 3]| -> [f32; 3] { std::array::from_fn(|i| y[i] / x[i]) };
+        Weather { sun: b.sun / a.sun, tint: ratio(a.tint, b.tint), ambient: ratio(a.ambient, b.ambient) }
+    }
+}
+
+/// The `clds` light fields the cover's weather moves.
+pub const WEATHER_FIELDS: [&str; 7] =
+    ["sun_strength", "sun_tint.r", "sun_tint.g", "sun_tint.b", "ambient.r", "ambient.g", "ambient.b"];
+
+/// The cloud cover, 0 clear to 1 overcast: `coverage` and, with it, the
+/// layer's light fields by the cover's [`weather`] ([`WEATHER_FIELDS`]),
+/// as one edit. The weather is taken from an anchor so a drag back to
+/// where it started gives the same light: the source's layer, else the
+/// layer when the drag began. `None` puts the source's coverage and light
+/// back.
 pub fn set_cover(app: &mut App, cover: Option<f32>, begin: bool) -> Result<Wrote, String> {
-    set_field(app, COVERAGE, cover, begin)
+    let Some(c) = cover else {
+        let mut fields: Vec<(&str, Option<f32>)> = vec![(COVERAGE, None)];
+        fields.extend(WEATHER_FIELDS.iter().map(|f| (*f, None)));
+        return set_fields(app, &fields, "cloud cover", begin);
+    };
+    let t = find(app)?;
+    let now_layer = now(app, &t).ok_or_else(|| none(&t))?;
+    let anchor = match t.saved {
+        Some(s) => s,
+        None if begin => now_layer,
+        None => app.pairing.environment.cloud_undo.last().copied().unwrap_or(now_layer),
+    };
+    let w = Weather::change(anchor.coverage, c);
+    let lit = |x: f32, k: f32| Some(x * k);
+    let fields: [(&str, Option<f32>); 8] = [
+        (COVERAGE, Some(c)),
+        ("sun_strength", lit(anchor.sun_strength, w.sun)),
+        ("sun_tint.r", lit(anchor.sun_tint[0], w.tint[0])),
+        ("sun_tint.g", lit(anchor.sun_tint[1], w.tint[1])),
+        ("sun_tint.b", lit(anchor.sun_tint[2], w.tint[2])),
+        ("ambient.r", lit(anchor.ambient[0], w.ambient[0])),
+        ("ambient.g", lit(anchor.ambient[1], w.ambient[1])),
+        ("ambient.b", lit(anchor.ambient[2], w.ambient[2])),
+    ];
+    set_fields(app, &fields, "cloud cover", begin)
+}
+
+/// The cover now and the cover the map's lighting was baked under (the
+/// open map's tag as built, else the source's); `None` with no cloud
+/// layer or nothing to compare with.
+pub fn cover_over_built(app: &mut App) -> Option<(f32, f32)> {
+    let t = find(app).ok()?;
+    let c = now(app, &t)?;
+    let base = t.built.or(t.saved)?;
+    Some((c.coverage, base.coverage))
 }
 
 /// Puts `layer` in the tag (or the draft), keeping the draft as the
 /// fields that differ from the source.
 fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) -> Result<Wrote, String> {
+    let before = now(app, t);
     let wrote = match t.doc {
         Some(id) => {
-            // Every field but the painted block's count and address; the
-            // fields after the block only where the tag has them (a map
-            // built before them takes them at their next build).
+            // Every field but the painted block's count and address.
             let root = sky_clouds::tag::write_root(&layer);
-            let size = app.tags.tag(id).map_or(0, |e| e.size as usize);
-            let mut spans = vec![(0, root[..PAINTED_BLOCK].to_vec())];
-            if size >= SIZE {
-                spans.push((OFFSET, root[OFFSET..SIZE].to_vec()));
-            } else if layer.offset != [0.0, 0.0] {
-                return Err(format!("{}'s clds tag predates offset: build the map again to move the layer", t.map));
-            }
+            let spans = [(0, root[..PAINTED_BLOCK].to_vec()), (OFFSET, root[OFFSET..SIZE].to_vec())];
             sky_tags::write_root_at(app, id, CLDS, &spans, label, begin)?;
             Wrote::Tag
         }
@@ -255,7 +345,95 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) 
     let saved = t.saved.unwrap_or_default();
     app.pairing.environment.draft.clouds =
         changed(&saved, &layer).into_iter().filter_map(|f| Some((f.to_owned(), layer.field(f)?))).collect();
+    let moved = before.map_or_else(|| sky_clouds::FIELDS.iter().map(|f| f.0).collect(), |b| changed(&b, &layer));
+    mirror(app, &moved, &layer, &saved, wrote);
+    publish(Some(layer));
     Ok(wrote)
+}
+
+/// Puts `layer` in the process-global cloud state the renderer reads
+/// (`sky_clouds::set`; the game's frame graph, the Clouds editor's picture
+/// and the World viewport's clouds all take it from `sky_clouds::get`), so
+/// an edit shows the same frame with no engine process
+/// (docs/apps/studio/clouds-editor.md, "In the viewport"). Every edit
+/// ([`put`]) does it.
+pub fn publish(layer: Option<SkyClouds>) {
+    sky_clouds::set(layer);
+    crate::perf::keep_drawing("clouds edit");
+}
+
+/// The layer the viewport must draw, the one the Clouds panels describe:
+/// the open map's tag (or its source with the draft over it), and none
+/// when the map has none, when no level is open, or after a Remove. The
+/// only source of what the picture draws ([`sync`] puts it in force).
+pub fn drawn(app: &mut App) -> Option<SkyClouds> {
+    if app.pairing.environment.cloud_removed {
+        return None;
+    }
+    find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
+}
+
+/// Makes the state the renderer reads exactly [`drawn`]: the open map's
+/// layer, or no clouds. Called every frame the viewport draws, so a layer
+/// a map load, an earlier map or another route left in the process-global
+/// state never outlives what the panels say. Writes only when it differs.
+pub fn sync(app: &mut App) {
+    let layer = drawn(app);
+    if sky_clouds::loaded() != layer {
+        publish(layer);
+    }
+}
+
+/// Puts the fields an edit `moved` in force on a paired game
+/// (docs/apps/studio/light-lens.md, "Clouds and the world as tags", "On
+/// the game"). A tag edit reaches the game by `edit.batch` only when the
+/// open map holds the tag; with none (the game's map has its `clds` tag
+/// from a `content/sky` item Studio's open map was not built with) the
+/// edit is kept in the draft and nothing else would carry it. So:
+///
+/// - **Draft**: each moved field goes to the game as its
+///   `clouds.<field>` `render.param`, over the game's own tag, and is
+///   noted in `EnvState::cloud_live`; a field back at the source's value
+///   is reset instead.
+/// - **Tag**: a `clouds.<field>` override on the game would hide the tag
+///   edit, so each moved field's override (one Studio sent, or one
+///   `clouds.set` set) is reset.
+///
+/// The overrides Studio sent are reset when the environment moves to
+/// another map (`environment::ensure`), as the game keeps them across
+/// map loads. They are the renderer's own state in this process, so a
+/// game is not needed.
+fn mirror(app: &mut App, moved: &[&'static str], layer: &SkyClouds, saved: &SkyClouds, wrote: Wrote) {
+    for field in moved {
+        let name = param_of(field);
+        let value = match wrote {
+            Wrote::Draft => layer.field(field).filter(|v| saved.field(field) != Some(*v)),
+            Wrote::Tag => None,
+        };
+        let ours = app.pairing.environment.cloud_live.contains(&name);
+        let set_on_game = app.pairing.engine.param(&name).is_some_and(|row| row["set"].as_bool() == Some(true));
+        match value {
+            Some(v) => {
+                app.pairing.engine.set_param(&name, Some(f64::from(v)));
+                if !ours {
+                    app.pairing.environment.cloud_live.push(name);
+                }
+            }
+            None if ours || set_on_game => {
+                app.pairing.engine.set_param(&name, None);
+                app.pairing.environment.cloud_live.retain(|n| *n != name);
+            }
+            None => {}
+        }
+    }
+}
+
+/// Resets the `clouds.*` overrides Studio sent for the draft
+/// ([`mirror`]): the environment moved to another map.
+pub fn reset_live(app: &mut App) {
+    for name in std::mem::take(&mut app.pairing.environment.cloud_live) {
+        app.pairing.engine.set_param(&name, None);
+    }
 }
 
 /// Takes back the last cloud edit (a whole drag), in the tag too.
@@ -266,12 +444,13 @@ pub fn undo(app: &mut App) -> bool {
     put(app, &t, before, "undo clouds", true).is_ok()
 }
 
-/// The cloud cover now and whether it differs from the source's; `None`
+/// The cloud cover now and whether it differs from the source's (the
+/// open map's tag as built, with no source); `None`
 /// when the map has no cloud layer.
 pub fn cover(app: &mut App) -> Option<(f32, bool)> {
     let t = find(app).ok()?;
     let c = now(app, &t)?;
-    let saved = t.saved.map(|s| s.coverage);
+    let saved = t.saved.or(t.built).map(|s| s.coverage);
     Some((c.coverage, saved.is_some_and(|s| s != c.coverage)))
 }
 
@@ -430,29 +609,76 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
 }
 
 /// Writes [`plan_add`]'s plan; answers where. The map draws the layer from
-/// its next build.
+/// its next build; on a paired game the cover a Remove hid comes back now.
 pub fn add(app: &mut App) -> Result<String, String> {
     let plan = plan_add(app)?;
     sky_tags::write(&plan)?;
     forget(app);
+    unhide(app);
     Ok(format!("Added {}: {} draws it from its next build", plan.file.display(), plan.map))
 }
 
-/// The `clouds.*` render overrides set on the paired game (`clouds.set`),
-/// which stay over the tag's values until reset.
+/// The plan that takes the map's `clds` tag away (`sky_tags::plan_remove`):
+/// the item that gives it names the map no more. Refused when no item
+/// gives the map one.
+pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
+    let t = find(app)?;
+    let item = t.item.ok_or_else(|| format!("no content/sky item gives {} a clds tag: there is nothing to remove", t.map))?;
+    sky_tags::plan_remove(&t.map, &item, CLDS)
+}
+
+/// Writes [`plan_remove`]'s plan. The viewport draws no clouds from now:
+/// the layer is taken out of the renderer's state at once, every
+/// `clouds.*` render override over it goes (they would be the layer's
+/// edit once Add brings it back), the draft goes, and the open map's tag,
+/// which stays in the map until its next build, is not drawn
+/// (`EnvState::cloud_removed`). The built map follows from its next build.
+pub fn remove(app: &mut App) -> Result<String, String> {
+    let plan = plan_remove(app)?;
+    sky_tags::write(&plan)?;
+    forget(app);
+    app.pairing.environment.draft.clouds.clear();
+    app.pairing.environment.cloud_removed = true;
+    clear_overrides(app);
+    reset_live(app);
+    publish(None);
+    Ok(format!("Removed: {} draws no clouds now, and none in the built map from its next build", plan.map))
+}
+
+/// Takes back a [`remove`]: the layer draws again.
+fn unhide(app: &mut App) {
+    app.pairing.environment.cloud_removed = false;
+}
+
+/// The `clouds.*` render overrides over the layer: those set on the
+/// renderer's parameters (`clouds.set`, Studio's draft) and the cloud
+/// fields the process-global state holds (`sky_clouds::overrides`, which a
+/// saved environment file sets at a map load); they stay over the tag's
+/// values until reset. Each by its `clouds.<field>` name, once.
 pub fn overrides(app: &App) -> Vec<String> {
-    crate::play::look::dials(&app.pairing.engine)
+    let mut names: Vec<String> = crate::play::look::dials(&app.pairing.engine)
         .into_iter()
         .filter(|d| d.group == crate::play::look::Group::Clouds && d.set)
         .map(|d| d.name)
-        .collect()
+        .collect();
+    for (field, _) in sky_clouds::overrides() {
+        let name = param_of(field);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
-/// Resets every `clouds.*` render override on the paired game.
+/// Resets every `clouds.*` render override ([`overrides`]).
 pub fn clear_overrides(app: &mut App) {
     for name in overrides(app) {
         app.pairing.engine.set_param(&name, None);
+        if let Some(field) = name.strip_prefix("clouds.") {
+            let _ = sky_clouds::set_override(field, None);
+        }
     }
+    app.pairing.environment.cloud_live.clear();
 }
 
 /// One row of the Clouds panels (docs/apps/studio/light-lens.md, "Clouds

@@ -230,3 +230,53 @@ fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
     assert_eq!(app2.pixels_doc().unwrap().composite(), composite);
     assert_eq!(app2.pixels_doc().unwrap().png().unwrap(), png);
 }
+
+#[test]
+fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
+    let (t, mut app, mut api) = opened("pixels-preview");
+    // No map is open: no users, so the first subject is the sphere.
+    let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 72]}));
+    assert_eq!(v["subject"], json!({"kind": "shape", "shape": "sphere"}));
+    assert_eq!(v["users"], json!([]));
+    assert_eq!(v["shapes"], json!(["sphere", "cube", "plane"]));
+    assert_eq!((v["width"].as_u64(), v["height"].as_u64()), (Some(96), Some(72)));
+    assert!(v["painted"].as_u64().unwrap() > 0);
+    assert_eq!(v["painted"], v["triangles"], "every face of a shape shows the bitmap");
+    assert!(v["covered"].as_u64().unwrap() > 96 * 72 / 10, "the sphere fills the picture");
+
+    // The cube, written as a PNG.
+    let out = t.path("out/cube.png").display().to_string();
+    let c = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "cube", "size": [96, 72], "out": out}));
+    assert_eq!(c["subject"]["shape"], "cube");
+    assert_eq!(c["triangles"], 12);
+    let png = std::fs::read(&out).unwrap();
+    assert_eq!(&png[1..4], b"PNG");
+    assert_ne!(c["sha"], v["sha"]);
+
+    // The same call draws the same picture; a stroke changes it.
+    let again = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 72]}));
+    assert_eq!(again["sha"], c["sha"], "the pick stays the cube and the picture is the cache's");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "fill", "at": [0, 0], "color": "#ff00ff", "tolerance": 255}));
+    let painted = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 72]}));
+    assert_ne!(painted["sha"], c["sha"], "the edit shows on the cube");
+
+    // A turn of the camera draws it again.
+    let turned = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"yaw": 2.0, "size": [96, 72]}));
+    assert_ne!(turned["sha"], painted["sha"]);
+
+    // `first` with no users is the sphere again; an unknown subject is refused by name.
+    let first = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "first", "size": [96, 72]}));
+    assert_eq!(first["subject"]["shape"], "sphere");
+    for p in [json!({"subject": "weap:objects\\weapons\\nope"}), json!({"size": [4, 4]})] {
+        assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, p.clone())), code::INVALID_PARAMS, "{p}");
+    }
+}
+
+#[test]
+fn the_preview_needs_a_document() {
+    let t = Temp::new("pixels-preview-none");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, json!({}))), code::NO_DOCUMENT);
+}

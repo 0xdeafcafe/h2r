@@ -46,7 +46,8 @@ impl NodeType {
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
     /// A block-out brush: `brush:<package>/<id>` (`app::blockout_bench`).
     pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
-    /// A reference card of the art bible: `reference:<id>` (`app::reference`).
+    /// A reference card of the art bible, `reference:<id>`, or an encyclopedia
+    /// article, `article:<slug>` (`app::reference`).
     pub const REFERENCE: NodeType = nt('V', "Reference card", "Card");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
@@ -94,7 +95,7 @@ impl NodeType {
                 "screen" => Self::SCREEN,
                 // A package's Plan bench is of the block-out too (blockout.md).
                 "brush" | "plan" => Self::BRUSH,
-                "reference" => Self::REFERENCE,
+                "reference" | "article" => Self::REFERENCE,
                 // The Font editor (`font:Fonts`): fonts are text's.
                 "font" => Self::TEXT,
                 _ => Self::GAME,
@@ -175,6 +176,9 @@ pub fn short_name(a: &Address) -> String {
                 }
             }
             "cine" | "hud" | "screen" | "brush" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
+            // A film or a screenshot by its file's name; the browser by its title.
+            "film" | "shot" => rest.rsplit(['/', '\\']).next().unwrap_or(rest).to_owned(),
+            "films" => "Films & Screenshots".to_owned(),
             _ => rest.clone(),
         },
     }
@@ -228,8 +232,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This map",
-            Scope::Everywhere => "All maps",
+            Scope::Level(_) => "This scenario",
+            Scope::Everywhere => "All scenarios",
         }
     }
 
@@ -409,6 +413,73 @@ pub struct Frame {
     pub tab_open: TabOpen,
     /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
     pub tags_column_hidden: bool,
+    /// The widths the user dragged (the Map home's tool panel, the Map
+    /// tags column, the tag sheet's Links), kept by the session.
+    pub widths: Widths,
+    /// The Tags home's Map filter and View by (`ui/library.rs`).
+    pub tags_home: TagsHome,
+    /// The bar's Content > All asked the Tags home to show everything: its
+    /// next draw clears the search, type, origin and map filters (and the
+    /// Art bible mode) once.
+    pub tags_show_all: bool,
+    /// What fills the Tags home beside the tree (`app::tags_side`).
+    pub side: super::tags_side::TagsSide,
+}
+
+/// The Tags home's own filters, shared by its controls and `chain.layout`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TagsHome {
+    /// The maps picked in the Map filter.
+    pub maps: Vec<String>,
+    /// `shared by` (every picked map holds the tag) rather than `only in`
+    /// (the picked maps hold it and no other map does).
+    pub shared: bool,
+    /// View by Type rather than Folders.
+    pub by_type: bool,
+}
+
+/// The dragged widths of the frame's side panels, points; `None` follows
+/// the window (docs/apps/studio/frame.md, "The window").
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Widths {
+    /// The Map home's tool panel, without its rail.
+    pub map_panel: Option<f32>,
+    /// The tool panel is folded to its rail of icons.
+    pub map_panel_collapsed: bool,
+    /// The Map tags column beside a tag on the Bench.
+    pub tags_column: Option<f32>,
+    /// The tag sheet's Links panel.
+    pub links: Option<f32>,
+    /// The Links panel is folded away.
+    pub links_hidden: bool,
+    /// The drawer's height (Jobs, Problems, Console) when it is open; None
+    /// is the default share of the frame.
+    pub drawer: Option<f32>,
+}
+
+impl Widths {
+    pub fn snapshot(self) -> Value {
+        json!({
+            "map_panel": self.map_panel,
+            "map_panel_collapsed": self.map_panel_collapsed,
+            "tags_column": self.tags_column,
+            "links": self.links,
+            "links_hidden": self.links_hidden,
+            "drawer": self.drawer,
+        })
+    }
+
+    pub fn restore(value: &Value) -> Self {
+        let width = |key: &str| value[key].as_f64().map(|w| w as f32).filter(|w| w.is_finite() && *w > 0.0);
+        Self {
+            map_panel: width("map_panel"),
+            map_panel_collapsed: value["map_panel_collapsed"].as_bool().unwrap_or_default(),
+            tags_column: width("tags_column"),
+            links: width("links"),
+            links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
+            drawer: width("drawer"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

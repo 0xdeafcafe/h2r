@@ -27,7 +27,6 @@ use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 #[derive(Clone, Copy)]
 pub(crate) enum MenuCommand {
     Save,
-    SaveVariant,
     SavePlaylist,
     NewPlaylist,
     DefaultPlaylist,
@@ -36,6 +35,7 @@ pub(crate) enum MenuCommand {
     Check,
     Duplicate,
     Delete,
+    SnapToGround,
     AllowGrowth,
     AllowUnverifiedGeometry,
     FrameAll,
@@ -53,7 +53,6 @@ pub(crate) struct MenuItem {
 impl MenuCommand {
     const ALL: [Self; 16] = [
         Self::Save,
-        Self::SaveVariant,
         Self::SavePlaylist,
         Self::NewPlaylist,
         Self::DefaultPlaylist,
@@ -62,6 +61,7 @@ impl MenuCommand {
         Self::Check,
         Self::Duplicate,
         Self::Delete,
+        Self::SnapToGround,
         Self::AllowGrowth,
         Self::AllowUnverifiedGeometry,
         Self::FrameAll,
@@ -83,16 +83,6 @@ impl MenuCommand {
                     action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
                 };
             }
-            Self::SaveVariant => (
-                "Save variant",
-                Some(K::Save),
-                Action::SaveVariant,
-                app.tool == ToolKind::Variants
-                    && app
-                        .variants
-                        .as_ref()
-                        .is_some_and(|e| e.is_dirty() && !e.is_read_only()),
-            ),
             Self::SavePlaylist => (
                 "Save playlist file",
                 Some(K::Save),
@@ -121,6 +111,12 @@ impl MenuCommand {
                 Action::Delete,
                 app.tool == ToolKind::Scenario && selected,
             ),
+            Self::SnapToGround => (
+                "Snap to ground",
+                Some(K::SnapToGround),
+                Action::SnapToGround { align: None },
+                app.tool == ToolKind::Scenario && selected,
+            ),
             Self::AllowGrowth => (
                 "Allow growing full blocks",
                 None,
@@ -133,7 +129,7 @@ impl MenuCommand {
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
                 open,
             ),
-            Self::FrameAll => ("Frame map", Some(K::FrameAll), Action::FrameAll, open),
+            Self::FrameAll => ("Frame scenario", Some(K::FrameAll), Action::FrameAll, open),
             Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
             Self::Overlay => (
                 "Halo 1 overlay",
@@ -736,13 +732,6 @@ impl App {
         self.set_tool(ToolKind::Scenario);
     }
 
-    /// Uses `editor` as the variant tool's (tests and tools with their own
-    /// save storage).
-    pub fn set_variant_editor(&mut self, editor: variants::VariantEditor) {
-        self.variants = Some(editor);
-        self.variants_for = Some(self.source.as_ref().map(|s| s.path().to_owned()));
-    }
-
     /// Runs `action` for a caller that wants the outcome: the info lines
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
@@ -812,8 +801,9 @@ impl App {
     }
 
     /// [`Action::SnapToGround`].
-    pub(super) fn snap_to_ground(&mut self) {
-        match self.session.snap_to_ground() {
+    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
+        let align = align.unwrap_or(self.tool_options.ground_align);
+        match self.session.snap_to_ground(align) {
             Ok(moved) => self.info(format!(
                 "snapped {} placement{} to the ground",
                 moved.len(),

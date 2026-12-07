@@ -22,9 +22,11 @@ key preset and the overlays past wire, selection and normals are
 designs. A structure's
 level collision is not a `geometry-edit` target, so the mesh session does
 not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision edit is a box:
-**Add collision box** in the section (two corners) and
-`geometry.collision.add_box` add a closed box solid to the picked
-target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
+the section's collision box tool (an icon: the box that wraps the
+selected vertices, each side at least 0.1 world units, drawn in the
+World in collision's colour while the tool is pointed at) and
+`geometry.collision.add_box` (two corners) add a closed box solid to the
+picked target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
 before; `geometry.collision.clear` drops them. `Modeling::level_collision`
 holds the edit (`App::set_level_collision`), the save writes it, and Play
 sends it to a paired game (realtime-edits.md, "The editor"). Converted
@@ -201,6 +203,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |
 | `Remesh` | the selected faces remeshed into near-equilateral triangles of `edge_length`, or about `faces` of them, keeping features ("Retopology, unwrap and LODs"); the new faces are selected (`ops/remesh.rs`) | F to the budget, within 3% where the features allow |
 | `Simplify` | the selected faces as triangles, collapsed cheapest first by quadric error to `ratio` of their count or to `faces` (`ops/simplify.rs`) | F to the target, within 2 |
+| `Snip` | BSP surgery ([bsp-surgery.md](../../apps/studio/bsp-surgery.md)): the selected faces as a piece; `to` `remove` deletes it and caps each loop of the hole it leaves, `move` splits it off (corners it shares copied), caps the hole and its foot and moves it by `matrix` about `pivot` (default the foot's centre), `copy` does the same to a copy and leaves the piece. A moved foot flat on a face facing it is welded to that face's corners or joined to its edges by a ring of triangles; else its cap stays. Refuses a rim that is not closed loops (`ops/snip.rs`) | remove: F −\|S\| + holes |
 | `UvUnwrap` | seams, charts, a conformal flatten and a packing of the selected faces' coordinates into 0 to 1; edges between charts flagged seams (`ops/unwrap.rs`) | none |
 | `Inset` | the selected faces as one region (or with `individual`, each alone) are rewired to copies of their border verts, as `ExtrudeFaces` does, and a quad joins each border edge to its copy; the copies then move into the face by `thickness` (measured across the plane from each border edge, so a corner runs along its bisector, at most four times as far) and the region's verts move along its normal by `depth`. Coordinates stay on the faces: the inset face keeps its own, a side takes the border's. Refuses a region with no border (`ops/inset.rs`) | V +\|Vb\|, E +\|B\|+\|Vb\|, F +\|B\| per region |
 | `Bevel` | each selected edge with two faces that run it in opposite directions is replaced by one strip face. At each end the two faces' other edges are cut `width` from the end (at most half the edge, new verts interpolating position, coordinates and skin); a face round the end between the cuts takes them in place of the end, an end no face is left on goes, and any other end stays with the strip passing through it. The strip takes material and group from the first face and a flat normal. The bevelled edges may not share an end, and no edge may be cut by two of them (`ops/bevel.rs`) | edge whose ends each have three edges: V +2, E +3, F +1 |
@@ -824,15 +827,19 @@ pages open read-only.
   shaped like its first sequence, with one sprite per image copied from
   its first sprite when that one has sprites. Both are one undo step
   each, with the pixels' steps, on the `bitmaps` document.
-- **The sprite editor.** The inspector's **Sequences** tree opens each
-  sequence (the tag's own or an added one): its label, first image and
-  count, and a row per sprite with its image, its left, right, top and
-  bottom (fractions of the image, `left <= right`, `top <= bottom`) and
-  its registration point, with **Add a sprite** and **Remove**. A field
-  is committed, as one undo step, when it is left (`BitmapAction::SetSequence`,
+- **The sprite editor.** The inspector's **Sequences** tab folds each
+  sequence (the tag's own or an added one): its label, its first image
+  and count as bars, and its sprites as tiles. A picked sprite's box
+  (left, right, top and bottom, fractions of the image, `left <= right`,
+  `top <= bottom`) is dragged on the canvas, moved whole or by a corner,
+  on whole pixels; its image and registration point are bars in its
+  card, with **Remove**, and a plus adds a sprite. A change is
+  committed, as one undo step, when it is let go (`BitmapAction::SetSequence`,
   `SetSprite`, `RemoveSprite`; `bitmap.sequence.set`, `bitmap.sprites`,
   `bitmap.sprite.add`, `.set`, `.remove`). The canvas outlines every sprite
-  cut from the image on show. The fields are the sprite record's image
+  cut from the image on show
+  ([texture-editor.md](../../apps/studio/texture-editor.md#sequences-and-sprites)).
+  The fields are the sprite record's image
   index (`+0x0`), bounds (`+0x8` to `+0x14`) and registration (`+0x18`,
   `+0x1c`; `tags::bitmap_grow::SpriteView`). A stored sequence that is
   edited makes the bitmap grown: the save moves the tag as an added
@@ -876,11 +883,36 @@ pages open read-only.
 
 ## The tools in the window
 
-Open an editable BSP area to show **Vertices**, **Edges**, **Faces**,
-**Loop cut**, **Extrude**, **Inset**, and **Bevel** above the viewport.
-Choose components in the scene and apply the operation with the current
-settings. The Modeling inspector holds distances, widths, cut counts, and
-the rest of the mesh tools.
+The tools are icons; a tool's name and key are its tooltip. No tool has a
+settings form: an operation is applied, then adjusted by dragging
+([design-standards.md](../../apps/studio/design-standards.md#visual-tools)).
+
+```
+ Viewport strip        [•|/|▣] [👁 Visual + collision] │ (┃)(↥)(◰)(◣)
+ Modeling inspector    [•|/|▣] [👁 Visual + collision]
+ (ui/modeling/tools.rs) (●)(○)(◐) │ (∞)(+)(−)                 select
+                       (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)
+                       (◇)(△)(⇅)(↑) │ (▦)(◁)(✚)(≡)            faces, clean up
+                       (▧)(↑)                                   overlays
+                       ┌ ↥ Extrude ───────────────┐
+                       │ Also rebuilds collision  │  last operation
+                       │ [Distance ▓▓▓▓░░░░░]     │
+                       └──────────────────────────┘
+```
+
+| Part | What it is | Code |
+|---|---|---|
+| Mode | Vertex, edge, face as one icon switch (1, 2, 3) | `tools::mode_switch` |
+| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `App::geometry_kind` |
+| Toolbars | Every key of the keymap as an icon, grouped: select, reach, build, join, remove, faces, clean up. A tool that needs a selection is greyed with the reason | `tools::edit_groups`, `tools::item`, `tools::run` |
+| Overlays | Wire and normals as icon toggles; the normals' length as a bar while they show | `MeshTool::overlays` |
+| Last operation | A card with the operation's glyph and name and its values as bars, dials, toggles and segments. A change applies the operation again in its place (`ModelAction::RedoLast`): at once, or when the drag ends for Retopo, Simplify and Unwrap (`mesh_tool::applies_on_release`). It shows only while the mesh is as the operation left it | `tools::last_op_body` |
+| Next time | An adjusted operation's values are where its tool starts the next time | `ToolParams::learn` |
+| Sculpt | A switch; on, the brush as segments, radius, strength and detail as bars, the falloff as tiles of its curve | `ui::modeling::sculpt` |
+
+In the level viewport an extrude or a copy hands the new geometry to the
+move gizmo. In the model editor the operation follows the pointer
+([model-editor.md](../../apps/studio/model-editor.md)).
 
 ### Picking an area
 
@@ -894,7 +926,7 @@ the list, the hover pick and the outline are
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
 | Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
-| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP with face counts. **Switch BSP** frames another section. A row frames the area and a double-click opens it for editing. The Inspector's Modeling section offers the same area list. |
+| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP as a grid of cells (`ui/areas.rs`, `controls::size_cell`): the area's number over a bar of its face count against the BSP's biggest. **Switch BSP** frames another section. A click on a cell flies the camera to the area, a double-click opens it for editing, and the cell under the pointer is outlined in the World (`BspAreas::list_hover`). The Inspector's Modeling section and the Geometry tool show the same grid. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
 The cluster triangles that hover picks are read once a map, the first time
@@ -910,8 +942,10 @@ level collision rebuilt with every edit
 
 The agent API answers `area.list` (the picker's rows, mode, selection,
 hover and chip), `area.select {target?}` (none clears), `area.mode
-{mode?}` (`objects`, `geometry`) and `area.hover {origin, dir}` (the
-hover a ray makes, with its chip and distance), in `api/areas.rs`; select
+{mode?, collision_view?}` (`objects`, `geometry`; `off`, `over`, `alone`)
+and `area.hover {origin, dir}` (the hover a ray makes, with its chip,
+label and distance), in `api/areas.rs`. Each answer names the geometry's
+kind in `geometry` (`render`, `collision`, `both`); select
 and mode are `Action::Area` (`app/bsp_areas.rs`), as the window's clicks
 are. Tests: `api/tests/areas_tests.rs`, and the naming, grouping, hover and
 outline in `geometry-edit/src/areas.rs`.
@@ -986,19 +1020,19 @@ outline in `geometry-edit/src/areas.rs`.
   out-of-cluster tints, texel density and the status bar's budget line
   are design.
 - **Textures** (`ToolKind::Textures`). The outliner lists the map's
-  bitmaps, filtered by a substring, an edited one marked `*` (listing
-  them by shader use of the selected object is design). The centre is
-  the 2D canvas at mip 0: the tool buttons, zoom (the slider or
-  Ctrl+wheel), the scrollbars and a drag with the middle button to pan,
-  and image, face and slice pickers. The inspector has the tool's
-  settings with the channels it writes and the clone tool's source, the
-  selection, **Adjust** (invert, levels, hue, saturation and value,
-  **Copy channel** and a button each for the flip and the quarter turns,
-  over the selection or the whole layer), the image's format and budget,
-  a **Resize** control for the image's size and format, **Add image**
-  and **New image, generated...** after it, and the bitmap's sequences
-  with **Add a sequence** for the selected image ("Adding images and
-  sequences" above).
+  bitmaps, filtered by a substring, an edited one marked with an accent
+  dot (listing them by shader use of the selected object is design). The
+  centre is the 2D canvas at mip 0 under one strip of icon groups: the
+  paint tools, the two colours, the channels written, the channel view,
+  tiling, the grid and the mip, zoom (or Ctrl+wheel), and undo; the
+  scrollbars and a drag with the middle button pan, and the image, face
+  and slice are picked above the strip. The inspector shows one tab at a
+  time: the tool's options, **Adjust** (the adjustments as tiles, invert,
+  the flips and quarter turns and **Copy channel**, over the selection or
+  the whole layer), the image's size and format with their save cost,
+  **Add image** and a generated one, the sequences with their sprites,
+  and PNG in and out ("Adding images and sequences" above;
+  [texture-editor.md](../../apps/studio/texture-editor.md#layout)).
 - **Keys.** The Blender preset, `mesh_tool::KEYMAP`, has the keyboard
   while a target is in edit mode and no text field has it (Ctrl is Cmd
   on a Mac); the scenario's W, E, R, X, F and Delete stand down.

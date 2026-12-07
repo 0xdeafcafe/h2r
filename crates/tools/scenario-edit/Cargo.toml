@@ -42,6 +42,8 @@ shaders = { path = "../../formats/shaders", optional = true }
 # The textured level fixture's compiled room and its MOPP (fixture.rs).
 collision-build = { path = "../collision-build" }
 mopp = { path = "../../formats/mopp" }
+# The sun's one angles-to-direction conversion (scene.rs).
+sky-light = { path = "../../platform/sky-light" }
 
 [dev-dependencies]
 pollster = "1"

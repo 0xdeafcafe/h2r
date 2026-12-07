@@ -22,11 +22,19 @@ const CLICK_SLACK: f32 = 0.008;
 
 const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
 const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
-const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
-const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
 const NORMAL: [f32; 4] = [0.2, 0.85, 0.95, 0.9];
 const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
+
+/// What the edit-mode label names: the area's chip for a BSP area, else
+/// the target's name.
+fn target_name(app: &App, target: Target) -> String {
+    app.areas
+        .chip(target)
+        .or_else(|| app.modeling.session.name(target).map(str::to_owned))
+        .unwrap_or_else(|| target.id())
+}
 
 /// What edit mode keeps between frames.
 #[derive(Debug, Default)]
@@ -41,8 +49,36 @@ pub struct MeshInput {
     pub(super) gizmo: [Option<[f32; 16]>; 2],
     /// A gizmo drag has applied a step that is not sealed yet.
     pub(super) dragging: bool,
+    /// An Alt-drag in the Geometry tool (BSP surgery's copy): the gizmo's
+    /// matrix where the drag began and where it is. Nothing changes until
+    /// the release, which places the copy (`SurgeryAction::Snip`).
+    pub(super) copy_drag: Option<([f32; 16], [f32; 16])>,
     /// Why the last command did nothing, drawn on the picture.
     hint: Option<String>,
+}
+
+/// The structure's open edges (Show open edges).
+const OPEN_EDGE: [f32; 4] = [1.0, 0.75, 0.15, 1.0];
+/// Its non-manifold edges.
+const NON_MANIFOLD: [f32; 4] = [0.85, 0.35, 1.0, 1.0];
+/// The edges a refused surgery would have opened.
+const REFUSED_EDGE: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
+/// A snipped instance's wire, and the picked one's.
+const INSTANCE: [f32; 4] = [0.35, 0.85, 1.0, 0.7];
+const INSTANCE_PICKED: [f32; 4] = [0.35, 0.85, 1.0, 1.0];
+/// The copy an Alt-drag would place.
+const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
+
+/// The world map from gizmo matrix `from` to `to` as BSP surgery takes
+/// it: a move and turn about the piece's foot centre `pivot`.
+pub(crate) fn about_pivot(from: &[f32; 16], to: &[f32; 16], pivot: [f32; 3]) -> Option<[[f32; 4]; 3]> {
+    let mut m = mesh_tool::gizmo_delta(from, to)?;
+    // p' = L p + t = L (p - c) + c + (t + L c - c).
+    for (i, row) in m.iter_mut().enumerate() {
+        let lc: f32 = (0..3).map(|j| row[j] * pivot[j]).sum();
+        row[3] += lc - pivot[i];
+    }
+    Some(m)
 }
 
 /// The target in edit mode, when its mesh is open.
@@ -229,6 +265,9 @@ impl ViewportView {
             return;
         };
         let aspect = size[0] / size[1].max(1.0);
+        // The selection wears its geometry kind's look (`app::geometry_kind`).
+        let kind = app.geometry_kind(target);
+        let (outline, face_fill) = (kind.outline(), kind.face());
         let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
         let px = |p: [f32; 3]| {
             camera
@@ -251,18 +290,32 @@ impl ViewportView {
             let corners: Option<Vec<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
             if let Some(c) = corners {
                 for k in 1..c.len().saturating_sub(1) {
-                    list.add_triangle(c[0], c[k], c[k + 1], SELECTED_FACE).filled(true).build();
+                    list.add_triangle(c[0], c[k], c[k + 1], face_fill).filled(true).build();
+                }
+            }
+        }
+        // An edit that touches both kinds: collision's line under the
+        // visual one.
+        if let Some(second) = kind.second_outline() {
+            for [a, b] in &o.edges {
+                if let (Some(a), Some(b)) = (px(*a), px(*b)) {
+                    list.add_line(a, b, second).thickness(5.0).build();
+                }
+            }
+            for p in &o.verts {
+                if let Some(p) = px(*p) {
+                    list.add_circle(p, 5.5, second).filled(true).build();
                 }
             }
         }
         for [a, b] in &o.edges {
             if let (Some(a), Some(b)) = (px(*a), px(*b)) {
-                list.add_line(a, b, SELECTED).thickness(2.0).build();
+                list.add_line(a, b, outline).thickness(2.0).build();
             }
         }
         for p in &o.verts {
             if let Some(p) = px(*p) {
-                list.add_circle(p, 3.5, SELECTED).filled(true).build();
+                list.add_circle(p, 3.5, outline).filled(true).build();
             }
         }
         for [a, b] in &o.normals {
@@ -281,8 +334,64 @@ impl ViewportView {
                 list.add_rect(lo, hi, BOX).thickness(1.0).build();
             }
         }
+        // BSP surgery (docs/apps/studio/bsp-surgery.md): the open and
+        // non-manifold edges when shown, a refusal's edges always, the
+        // snipped instances' wires and the copy an Alt-drag would place.
+        let line = |a: [f32; 3], b: [f32; 3], colour: [f32; 4], width: f32| {
+            if let (Some(a), Some(b)) = (px(a), px(b)) {
+                list.add_line(a, b, colour).thickness(width).build();
+            }
+        };
+        if let Some(seal) = app.seal_status() {
+            if app.surgery.show_open_edges {
+                seal.seal.open.iter().for_each(|[a, b]| line(*a, *b, OPEN_EDGE, 2.0));
+                seal.seal.non_manifold.iter().for_each(|[a, b]| line(*a, *b, NON_MANIFOLD, 2.0));
+            }
+            if let Some(r) = &seal.refused {
+                r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
+            }
+        }
+        for (d, snipped) in app.modeling.session.snipped().iter().enumerate() {
+            let wire: Vec<[[f32; 3]; 2]> = snipped
+                .mesh
+                .edge_ids()
+                .map(|e| snipped.mesh.edge_verts(e).map(|v| snipped.mesh.position(v)))
+                .take(mesh_tool::OVERLAY_LIMIT)
+                .collect();
+            for (p, at) in snipped.placements.iter().enumerate() {
+                let colour = if app.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
+                wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
+            }
+        }
+        if let Some((from, to)) = &self.mesh.copy_drag
+            && let Some(m) = mesh_tool::gizmo_delta(from, to)
+        {
+            let xf = geometry_edit::mesh_edit::Affine { rows: m };
+            for face in &o.faces {
+                for k in 0..face.len() {
+                    line(xf.apply(face[k]), xf.apply(face[(k + 1) % face.len()]), GHOST, 1.5);
+                }
+            }
+        }
         if let Some(hint) = &self.mesh.hint {
             list.add_text([origin[0] + 8.0, origin[1] + 8.0], HINT, hint);
         }
+        // Which geometry is being edited, under the hint: the kind's dot
+        // (two for both) and its name with the target's.
+        let text = kind.hover_label(&target_name(app, target));
+        let [w, h] = ui.calc_text_size(&text);
+        let dots = if kind.second_outline().is_some() { 2.0 } else { 1.0 };
+        let lead = 6.0 + dots * 10.0;
+        let at = [origin[0] + 8.0, origin[1] + if self.mesh.hint.is_some() { 30.0 } else { 8.0 }];
+        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + lead + w + 5.0, at[1] + h + 3.0], LABEL_FILL)
+            .filled(true)
+            .rounding(4.0)
+            .build();
+        list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, outline).filled(true).build();
+        if let Some(second) = kind.second_outline() {
+            list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
+        }
+        list.add_text([at[0] + lead, at[1]], LABEL_TEXT, &text);
+        crate::ui::controls::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
     }
 }

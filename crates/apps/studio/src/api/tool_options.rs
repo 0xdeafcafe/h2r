@@ -22,9 +22,9 @@ pub struct Tools;
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::TOOL_OPTIONS,
-        summary: "Read the viewport's tool options, or set any of them: the translate nudge (world units) and angular nudge (degrees) one key press makes, the max nudge slope (degrees from flat; with gravity a nudge onto a steeper surface is refused), gravity (new and nudged entries rest on the surface below), snap to markers (a new entry within a unit of a placement's marker goes onto it), snap to normal (a new entry tilts to the surface's normal), random yaw/pitch/roll on create (yaw a full turn, pitch and roll within 15 degrees), the footer readout, and `seed` for the random turns. Defaults: nudge 0.1, angular 5, slope 45, everything else off, readout on",
-        params: r#"{"nudge?":"number > 0","angle_nudge?":"number > 0","max_slope?":"number (0 to 90)","gravity?":"boolean","snap_markers?":"boolean","snap_normal?":"boolean","random?":"{yaw?,pitch?,roll?: boolean}","readout?":"boolean","seed?":"integer"}"#,
-        result: r#"{"nudge":"number","angle_nudge":"number","max_slope":"number","gravity":"boolean","snap_markers":"boolean","snap_normal":"boolean","random":"{yaw,pitch,roll}","readout":"boolean"}"#,
+        summary: "Read the viewport's tool options, or set any of them: the translate nudge (world units) and angular nudge (degrees) one key press makes, the max nudge slope (degrees from flat; with gravity a nudge onto a steeper surface is refused), gravity (new and nudged entries rest on the surface below), snap to markers (a new entry within a unit of a placement's marker goes onto it), snap to normal (a new entry tilts to the surface's normal), ground_align (snap to ground and a slide tilt a placement that turns to the surface's normal), slide (the move gizmo slides the selection over the surface under the pointer), random yaw/pitch/roll on create (yaw a full turn, pitch and roll within 15 degrees), the footer readout, and `seed` for the random turns. Defaults: nudge 0.1, angular 5, slope 45, everything else off, readout on",
+        params: r#"{"nudge?":"number > 0","angle_nudge?":"number > 0","max_slope?":"number (0 to 90)","gravity?":"boolean","snap_markers?":"boolean","snap_normal?":"boolean","ground_align?":"boolean","slide?":"boolean","random?":"{yaw?,pitch?,roll?: boolean}","readout?":"boolean","seed?":"integer"}"#,
+        result: r#"{"nudge":"number","angle_nudge":"number","max_slope":"number","gravity":"boolean","snap_markers":"boolean","snap_normal":"boolean","ground_align":"boolean","slide":"boolean","random":"{yaw,pitch,roll}","readout":"boolean"}"#,
         example: r#"{"gravity":true,"nudge":0.5}"#,
         planned: None,
     },
@@ -38,8 +38,8 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::TOOL_DROP,
-        summary: "Rest every selected placement on the first surface straight below it (gravity, once; the Properties panel's Snap to ground), as one undo step. Answers the primary's new position and the surface's slope in degrees from flat (null with no surface under it), and how many placements came to rest. REFUSED when nothing selected has a surface below it",
-        params: r#"{}"#,
+        summary: "Rest every selected placement on the first surface straight below it (gravity, once; the Properties panel's Snap to ground), as one undo step. With `align` (default the `ground_align` option) a placement that turns also tilts to the surface's normal, upright on a wall or ceiling. Answers the primary's new position and the surface's slope in degrees from flat (null with no surface under it), and how many placements came to rest. REFUSED when nothing selected has a surface below it",
+        params: r#"{"align?":"boolean"}"#,
         result: r#"{"block":"string","index":"integer","position":"[x,y,z]","slope":"number|null","moved":"integer"}"#,
         example: r#"{}"#,
         planned: None,
@@ -80,7 +80,7 @@ impl Provider for Tools {
         match method {
             m::TOOL_OPTIONS => Some(options(app, &p)),
             m::TOOL_NUDGE => Some(nudge(app, &p)),
-            m::TOOL_DROP => Some(drop_selection(app)),
+            m::TOOL_DROP => Some(drop_selection(app, &p)),
             m::TOOL_FACE => Some(face(app, &p)),
             m::TOOL_PLACE => Some(place(app, &p)),
             m::TOOL_READOUT => Some(Ok(readout(app))),
@@ -101,6 +101,8 @@ fn options_json(o: &ToolOptions) -> Value {
         "gravity": o.gravity,
         "snap_markers": o.snap_markers,
         "snap_normal": o.snap_normal,
+        "ground_align": o.ground_align,
+        "slide": o.slide,
         "random": {"yaw": o.random[0], "pitch": o.random[1], "roll": o.random[2]},
         "readout": o.readout,
     })
@@ -137,6 +139,8 @@ fn options(app: &mut App, p: &P) -> Reply {
     let gravity = flag(p, "gravity")?;
     let snap_markers = flag(p, "snap_markers")?;
     let snap_normal = flag(p, "snap_normal")?;
+    let ground_align = flag(p, "ground_align")?;
+    let slide = flag(p, "slide")?;
     let readout = flag(p, "readout")?;
     let random = match p.get("random") {
         None => None,
@@ -154,6 +158,8 @@ fn options(app: &mut App, p: &P) -> Reply {
     o.gravity = gravity.unwrap_or(o.gravity);
     o.snap_markers = snap_markers.unwrap_or(o.snap_markers);
     o.snap_normal = snap_normal.unwrap_or(o.snap_normal);
+    o.ground_align = ground_align.unwrap_or(o.ground_align);
+    o.slide = slide.unwrap_or(o.slide);
     o.readout = readout.unwrap_or(o.readout);
     if let Some(random) = random {
         for (axis, on) in random.into_iter().enumerate() {
@@ -202,9 +208,10 @@ fn nudge(app: &mut App, p: &P) -> Reply {
 
 /// `tool.drop`: every selected placement, each onto the surface below it
 /// ([`Action::SnapToGround`]).
-fn drop_selection(app: &mut App) -> Reply {
+fn drop_selection(app: &mut App, p: &P) -> Reply {
+    let align = flag(p, "align")?;
     let (block, index) = selected(app)?;
-    apply(app, vec![Action::SnapToGround])?;
+    apply(app, vec![Action::SnapToGround { align }])?;
     let at = app
         .session
         .selected_transform()

@@ -14,9 +14,12 @@
 //! - [`measure`]: the one door into `measures.json` (`reference.measure`).
 //! - [`brief`]: a brief cut from the cards (`reference.brief`).
 //! - [`sources`]: the citation catalogue, `content/reference/sources.md`.
+//! - [`encyclopedia`]: the articles of `content/reference/encyclopedia/`:
+//!   parse, index, resolve `[[links]]`, backlinks and their check.
 
 pub mod card;
 pub mod check;
+pub mod encyclopedia;
 pub mod index;
 pub mod join;
 pub mod measure;

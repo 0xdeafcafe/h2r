@@ -1017,13 +1017,12 @@ pub fn register_late_for_profile(
     }
     // The local player's appearance kept as settings, and
     // `player.appearance` (appearance.rs,
-    // docs/extensions/game/player-appearance.md). Not under Theater
-    // playback, whose players are the film's; headless runs (no settings
-    // store) keep the profile's.
-    if !i.playback {
-        crate::appearance::install(features, agent.as_ref().map(|a| &a.agent), i.rt, i.settings.clone())
-            .context("installing the appearance")?;
-    }
+    // docs/extensions/game/player-appearance.md). Under Theater playback,
+    // whose players are the film's, it is planned (the film's hook digest
+    // names it) but inert; headless runs (no settings store) keep the
+    // profile's.
+    crate::appearance::install(features, agent.as_ref().map(|a| &a.agent), i.rt, i.settings.clone(), i.playback)
+        .context("installing the appearance")?;
     // The VR head-look offset's render side (head_look_glue.rs,
     // docs/extensions/game/vr-head-look.md): turns only the drawn camera
     // of the offset's own view. Off unless H2_FEATURES has head-look=off;

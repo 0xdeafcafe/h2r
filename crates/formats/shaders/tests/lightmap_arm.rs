@@ -124,6 +124,30 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_sky_ambient(true).to_bytes();
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(20), f(21), f(22), f(23)], [1.0, 0.0, 0.0, 0.0]);
+    // The no-bake path's sky gain (`a.z`) and the fade's share and sun
+    // (`a.y`, `a.w`).
+    let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_sky_ambient(true).with_sky_gain(1.25).to_bytes();
+    let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!([f(20), f(21), f(22), f(23)], [1.0, 0.0, 1.25, 0.0]);
+    let fade = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(0.25, 1.5, 0.8);
+    assert_eq!(fade.a, [0.0, 0.25, 1.5, 0.8]);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(0.0, 1.5, 0.8).a, [0.0; 4], "a finished fade is the bundle's own block");
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(f32::NAN, 1.5, 0.8).a, [0.0; 4]);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_nobake_fade(3.0, 1.5, 0.8).a[1], 1.0);
+}
+
+/// The no-bake look the arm fades out of when the live bounce arrives
+/// (dynamic-live-gi.md, "No bake"): under Dynamic with `a.y` above 0 the
+/// arm's light is mixed with the sky term and the live sun at the no-bake
+/// strength; Retail and Evolved never read it.
+#[test]
+fn dynamic_fades_from_the_nobake_look() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("fn xps_lm_nobake("));
+    assert!(ps.body.contains("if live && xps_lm.a.y > 0.0 {"), "only Dynamic fades");
+    assert!(ps.body.contains("lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, "));
 }
 
 /// Under Dynamic with the block's `a.x`, the ambient is the live sky term
@@ -137,9 +161,12 @@ fn dynamic_takes_the_sky_term_in_the_ambients_place() {
     assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
     common::check(&ps.module());
     assert!(ps.body.contains("fn xps_sky_ambient("));
-    assert!(ps.body.contains(
-        "let lm_am = select(lm_a, vec4f(xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), 1.0), live && xps_lm.a.x > 0.5);"
-    ));
+    assert!(ps.body.contains("let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);"));
+    assert!(ps.body.contains("let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);"), "the no-bake dial's gain, 1 where none is set");
+    assert!(
+        ps.body.contains("let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);"),
+        "the sky groups' ambient takes the gain; a fading bundle page's own sky term does not"
+    );
     assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, "), "the sum lights the chosen ambient");
     assert!(!ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, "));
     assert!(ps.body.contains("return 0.0;\n    }\n    let q = p + n * xps_sky.info.w;"), "no field bound: the sky is shut");
@@ -583,6 +610,32 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail_off_the_e
             let want = f32::from(w.page[x][c]) / 255.0;
             assert!(common::close(page[x][c], want, 1e-4), "texel {x} channel {c}: {} {want}", page[x][c]);
         }
+    }
+}
+
+/// The fade's share mixes the arm's light with the no-bake look: with no
+/// sky field (the sky shut) and no no-bake sun that look is black, so a
+/// share of 1 draws black, a half draws half the arm's light, and 0 draws
+/// it unchanged.
+#[test]
+fn gpu_the_nobake_share_mixes_the_arms_light() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let w = wall();
+    let block = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, true);
+    let own = draw(&gpu, &w, block, true);
+    let none = draw(&gpu, &w, block.with_nobake_fade(0.0, 1.0, 0.0), true);
+    let half = draw(&gpu, &w, block.with_nobake_fade(0.5, 1.0, 0.0), true);
+    let all = draw(&gpu, &w, block.with_nobake_fade(1.0, 1.0, 0.0), true);
+    assert_eq!(none, own);
+    for x in 0..TEXELS {
+        for c in 0..3 {
+            assert!(common::close(half[x][c], 0.5 * own[x][c], 1e-4), "texel {x} channel {c}: {} {}", half[x][c], own[x][c]);
+            assert!(common::close(all[x][c], 0.0, 1e-5), "texel {x} channel {c}: {}", all[x][c]);
+        }
+        assert!(common::close(all[x][3], own[x][3], 1e-5), "the page's alpha stays");
     }
 }
 

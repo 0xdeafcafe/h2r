@@ -19,9 +19,14 @@ fn the_world_source_follows_where_the_game_is() {
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
-    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("game"), Some("draft")));
-    assert!(v["why"].as_str().unwrap().contains("No game"), "{v}");
+    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("draft"), Some("draft")));
+    assert!(v["why"].is_null(), "{v}");
     assert!(v["game"].is_null());
+    assert!(app.pairing.requests.is_empty(), "opening a map starts nothing");
+
+    // The live view asked for with no game shows the Draft and says nothing.
+    let v = call(&mut api, &mut app, m::WORLD_SOURCE, json!({"source": "game"}));
+    assert_eq!((v["source"].as_str(), v["why"].is_null()), (Some("draft"), true), "{v}");
 
     game_on(&mut app, "example");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
@@ -31,7 +36,7 @@ fn the_world_source_follows_where_the_game_is() {
     game_on(&mut app, "other");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
     assert_eq!(v["source"], "draft");
-    assert_eq!(v["why"], "Game is on other");
+    assert_eq!(v["why"], "The live view is on other");
     // The game here was not started by this editor, so it is not brought.
     assert_eq!(v["bring"], false);
 
@@ -135,62 +140,33 @@ fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
 }
 
-/// G5's proof (docs/apps/studio/benches.md): on a fake game the clouds
-/// panel has the game's cloud parameters and no others, and a set is left
-/// for the game as one `render.param`.
+/// The clouds panel lists the renderer's own cloud parameters, with no
+/// game, and a set writes the renderer's state.
 #[test]
-fn the_clouds_panel_has_the_games_parameters_and_no_others() {
+fn the_clouds_panel_has_the_renderers_cloud_parameters_and_no_others() {
     let t = Temp::new("world-clouds");
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::CLOUDS_PARAMS, json!({}));
-    assert_eq!((v["paired"].as_bool(), v["params"].as_array().map(Vec::len)), (Some(false), Some(0)));
-    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}))), code::REFUSED);
-
-    game_on(&mut app, "example");
-    app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
-    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
-    let v = call(&mut api, &mut app, m::CLOUDS_PARAMS, json!({}));
     let names: Vec<&str> = v["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["clouds.coverage", "clouds.wind.x", "clouds.sun_tint.g"], "{v}");
-    assert_eq!(v["params"][1]["value"], 4.0);
-    assert!(app.pairing.engine.params_wanted, "a read asks the game again");
+    assert!(names.contains(&"clouds.coverage") && names.iter().all(|n| n.starts_with("clouds.")), "{v}");
 
-    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}));
-    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "clouds.wind.x", "value": null}));
-    assert_eq!(
-        app.pairing.engine.asks,
-        [
-            Ask::Param { name: "clouds.coverage".into(), value: json!(0.7) },
-            Ask::Param { name: "clouds.wind.x".into(), value: Value::Null },
-        ]
-    );
+    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.75}));
+    assert_eq!(hot_render::global().param("clouds.coverage"), Some(0.75), "the renderer's state has it");
+    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "clouds.coverage", "value": null}));
+    assert!(hot_render::global().param("clouds.coverage").is_some_and(f32::is_nan), "null is the map's again");
     for bad in [json!({"name": "sun.yaw", "value": 1.0}), json!({"name": "tint", "value": 1.0}), json!({"name": "coverage"})] {
         assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
 }
 
-/// The Environment tool on a fake game: its dials are the game's parameters and
-/// no others, each in its group; a dial dragged before the next frame is
-/// one `render.param`, the last value.
+/// The Environment tool's dials are the renderer's parameters and no
+/// others, each in its group; a dial moved is the state at once.
 #[test]
-fn the_light_lens_has_exactly_the_games_parameters_and_a_move_is_one_set() {
+fn the_light_lens_has_exactly_the_renderers_parameters_and_a_move_is_the_state() {
     let t = Temp::new("world-light");
     let (mut app, mut api) = ready(&t);
 
-    let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
-    assert_eq!(v["paired"], false);
-    assert!(v["groups"].as_array().unwrap().iter().all(|g| g["params"].as_array().unwrap().is_empty()), "{v}");
-    assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": 1.2}))), code::REFUSED);
-
-    game_on(&mut app, "example");
-    let mut list = tests_stub::params();
-    list["params"].as_array_mut().unwrap().extend([
-        json!({"name": "lightmap.scale", "value": 1.0, "default": 1.0, "about": "the page's multiplier", "set": false}),
-        json!({"name": "gi.bounce", "value": 1.0, "default": 1.0, "about": "the live bounce", "set": false}),
-    ]);
-    app.pairing.engine.params = Some(engine::params_of(&list));
-    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
     let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
     let mut listed: Vec<String> = v["groups"]
         .as_array()
@@ -198,22 +174,23 @@ fn the_light_lens_has_exactly_the_games_parameters_and_a_move_is_one_set() {
         .iter()
         .flat_map(|g| g["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()))
         .collect();
-    let mut game: Vec<String> = list["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    let mut state: Vec<String> = hot_render::global().params().iter().map(|p| p.name.clone()).collect();
     listed.sort();
-    game.sort();
-    assert_eq!(listed, game, "{v}");
+    state.sort();
+    assert_eq!(listed, state, "{v}");
     let group = |id: &str| v["groups"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap()["params"].clone();
     assert_eq!(group("lightmaps")[0]["name"], "lightmap.scale");
-    assert_eq!(group("bounce")[0]["control"]["kind"], "switch");
-    assert_eq!(group("clouds")[1]["value"], 4.0, "an unset cloud field reads the layer in force");
+    let bounce = group("bounce");
+    let switch = bounce.as_array().unwrap().iter().find(|p| p["name"] == "gi.bounce").unwrap();
+    assert_eq!(switch["control"]["kind"], "switch");
 
-    for x in [1.1, 1.2, 1.3] {
+    for x in [1.25, 1.5, 1.75] {
         call(&mut api, &mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": x}));
     }
-    assert_eq!(app.pairing.engine.asks, [Ask::Param { name: "lightmap.scale".into(), value: json!(1.3) }]);
+    assert_eq!(hot_render::global().param("lightmap.scale"), Some(1.75), "the last write is the state");
     let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
     let lm = &v["groups"].as_array().unwrap().iter().find(|g| g["id"] == "lightmaps").unwrap()["params"][0];
-    assert_eq!((lm["value"].as_f64(), lm["set"].as_bool()), (Some(1.3), Some(true)), "the dial shows the value at once");
+    assert_eq!((lm["value"].as_f64(), lm["set"].as_bool()), (Some(1.75), Some(true)), "the dial shows the value at once");
     assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "glow.nope", "value": 1.0}))), code::INVALID_PARAMS);
 }
 
@@ -241,6 +218,43 @@ fn clouds_save_plans_the_maps_clds_source() {
     assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "nothing changed");
 }
 
+/// `clouds.save {remove}` takes the map out of the item that gives it its
+/// `clds` tag (a plan first, written with `write`); `add` then takes the
+/// source the remove left back as it was. `env.set {world_tag}` does the
+/// same for the `wrld` tag.
+#[test]
+fn clouds_and_world_are_removed_and_added_back() {
+    let t = Temp::new("world-clouds-remove");
+    let (mut app, mut api) = ready(&t);
+    let sky = t.0.join("sky");
+    std::fs::create_dir_all(&sky).unwrap();
+    std::fs::write(sky.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
+    app.pairing.engine.sky_package = Some(sky.clone());
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"remove": true}))), code::REFUSED, "no item to remove");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let source = std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap();
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"add": true, "remove": true}))), code::REFUSED);
+    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"remove": true}));
+    assert_eq!(plan["written"].as_bool(), Some(false));
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("example"), "a plan writes nothing");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"remove": true, "write": true}));
+    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    assert!(!manifest.contains("example.clds"), "{manifest}");
+    assert!(sky.join("tags/example.clds.yaml").is_file(), "the source stays for Add");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("source = \"tags/example.clds.yaml\""));
+    assert_eq!(std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap(), source, "taken back as it was");
+
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"world_tag": "add"}));
+    assert!(v["world_tag_said"].as_str().unwrap().contains("Added"), "{v}");
+    assert!(std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("tags/example.wrld.yaml"));
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"world_tag": "remove"}));
+    assert!(v["world_tag_said"].as_str().unwrap().starts_with("Removed"), "{v}");
+    assert!(!std::fs::read_to_string(sky.join("package.toml")).unwrap().contains("wrld"));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world_tag": "remove"}))), code::REFUSED, "nothing left to remove");
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world_tag": "drop"}))), code::INVALID_PARAMS);
+}
+
 /// Save to map for the sky light: the plan names the map's `sky-light`
 /// item; written, the set atmosphere dials are in its file; a dial sent
 /// and not yet answered holds the save back; a map with no item gets one.
@@ -257,11 +271,9 @@ fn sky_light_save_writes_the_tuned_atmosphere_into_the_maps_item() {
     .unwrap();
     std::fs::write(sky.join("delta.light.yaml"), "# Delta air\nformat: 1\nmie: 1.0 # haze\n").unwrap();
 
-    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({}))), code::REFUSED, "no game");
     game_on(&mut app, "05a_deltaapproach");
     app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
     let mut layer = tests_stub::clouds();
-    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({}))), code::REFUSED, "no layer yet");
     layer["sky_light"] = json!({
         "map": "05a_deltaapproach",
         "package": sky,
@@ -277,11 +289,6 @@ fn sky_light_save_writes_the_tuned_atmosphere_into_the_maps_item() {
     assert_eq!(std::fs::read_to_string(sky.join("delta.light.yaml")).unwrap(), "# Delta air\nformat: 1\nmie: 1.0 # haze\n", "a plan writes nothing");
     call(&mut api, &mut app, m::SKY_LIGHT_SAVE, json!({"write": true}));
     assert_eq!(std::fs::read_to_string(sky.join("delta.light.yaml")).unwrap(), "# Delta air\nformat: 1\nmie: 2.5 # haze\n");
-
-    // A dial sent and not answered yet: refused until the layer has it.
-    app.pairing.engine.param_sent("atmo.mie");
-    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({"write": true}))), code::REFUSED);
-    app.pairing.engine.forget_calls();
 
     // A map no item takes gets its own file from the item in force.
     layer["sky_light"]["map"] = json!("headlong");
@@ -323,6 +330,8 @@ fn world_sun_keeps_the_values_and_leaves_them_for_the_game() {
     use crate::play::engine::Lighting;
     let t = Temp::new("world-sun");
     let (mut app, mut api) = ready(&t);
+    // Studio starts under Dynamic; the strip's rule is shown from a session on another lighting.
+    app.pairing.engine.lighting = Some(Lighting::Retail);
 
     let v = call(&mut api, &mut app, m::WORLD_SUN, json!({}));
     assert_eq!((v["shown"].as_bool(), v["scale"].as_f64(), v["sweeping"].as_bool()), (Some(false), Some(1.0), Some(false)));
@@ -366,7 +375,7 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({}));
-    assert!(v["mode"].is_null(), "no choice yet: {v}");
+    assert_eq!(v["mode"], "dynamic", "Studio's game starts under Dynamic: {v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["retail", "evolved", "dynamic"]);
 

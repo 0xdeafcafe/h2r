@@ -173,3 +173,55 @@ fn a_click_picks_the_area_under_it_in_the_geometry_mode_and_a_placement_in_the_o
     view.tool_input(&mut app, GizmoSurface::Viewport, &outside, Press::default(), &linked, &mut actions);
     assert_eq!(app.areas.hover, None);
 }
+
+#[test]
+fn every_area_answer_says_which_geometry_it_is() {
+    use crate::app::bsp_edit::BspAction;
+    let t = Temp::new("area-geometry");
+    let (mut api, mut app) = plain(&t);
+    // Nothing picked: no kind.
+    let list = call(&mut api, &mut app, m::AREA_LIST, json!({}));
+    assert_eq!((list["geometry"].clone(), list["hover_geometry"].clone()), (Value::Null, Value::Null));
+    // Keep collision in step is on: a cluster's edits rebuild collision too.
+    assert_eq!(list["bsps"][0]["clusters"][0]["geometry"], "both");
+    let over = call(&mut api, &mut app, m::AREA_HOVER, json!({"origin": [2, 1, 5], "dir": [0, 0, -1]}));
+    assert_eq!(over["geometry"], "both");
+    let label = over["label"].as_str().unwrap();
+    assert!(label.starts_with("Visual + collision \u{b7} Cluster 0"), "{label}");
+    let r = call(&mut api, &mut app, m::AREA_SELECT, json!({"target": FLOOR}));
+    assert_eq!((r["geometry"].clone(), r["hover_geometry"].clone()), (json!("both"), Value::Null));
+
+    // With collision left alone the same cluster is visual geometry only.
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let list = call(&mut api, &mut app, m::AREA_LIST, json!({}));
+    assert_eq!(list["geometry"], "render");
+    assert_eq!(list["bsps"][0]["clusters"][0]["geometry"], "render");
+
+    // A ray that meets nothing names no kind.
+    let off = call(&mut api, &mut app, m::AREA_HOVER, json!({"origin": [9, 9, 5], "dir": [0, 0, -1]}));
+    assert_eq!((off["geometry"].clone(), off["label"].clone()), (Value::Null, Value::Null));
+}
+
+#[test]
+fn the_collision_view_is_set_and_read_through_area_mode() {
+    use scenario_edit::layers::LayerId;
+    let t = Temp::new("area-collision-view");
+    let (mut api, mut app) = plain(&t);
+    for (view, structure, collision) in [("over", true, true), ("alone", false, true), ("off", true, false)] {
+        let r = call(&mut api, &mut app, m::AREA_MODE, json!({"collision_view": view}));
+        assert_eq!(r["collision_view"], view);
+        assert_eq!(app.layers.visible(LayerId::Structure), structure, "{view}");
+        assert_eq!(app.layers.visible(LayerId::LevelCollision), collision, "{view}");
+        assert_eq!(app.layers.visible(LayerId::InstanceCollision), collision, "{view}");
+        // A read alone changes nothing.
+        assert_eq!(call(&mut api, &mut app, m::AREA_MODE, json!({}))["collision_view"], view);
+        assert_eq!(call(&mut api, &mut app, m::AREA_LIST, json!({}))["collision_view"], view);
+    }
+    assert_eq!(r_mode(&mut api, &mut app), "objects", "the click mode is not touched");
+    let bad = api.call(&mut app, m::AREA_MODE, json!({"collision_view": "under"}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+fn r_mode(api: &mut Api, app: &mut App) -> String {
+    call(api, app, m::AREA_MODE, json!({}))["mode"].as_str().unwrap().to_owned()
+}

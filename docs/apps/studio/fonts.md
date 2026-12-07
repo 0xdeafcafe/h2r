@@ -31,12 +31,53 @@ flowchart LR
 | The open font | `OpenFont`: the bytes as read and as edited, 64 undo steps, `rev` bumped per edit |
 | Glyph grid | `font_edit::rows`: units whose record is neither record 0 nor U+FFFF's stand-in, and the space; 256 a page, drawn from one sheet picture (`OpenFont::sheet`) |
 | Painting | `EditBox::of` lays the glyph in a box the line's height (ascent above the baseline, descent below) and the pen step's width; `bitmap_edit::Stroke` paints it (left paints white, right erases); `EditBox::replacement` trims to the ink, snaps alpha to the eight run levels and keeps the pen step |
-| Metrics | `font::edit::set_metrics`: advance, bearing X (`x_offset`), bearing Y (`y_offset`, rows above the baseline) |
+| Metrics | `font::edit::set_metrics`: advance, bearing X (`x_offset`), bearing Y (`y_offset`, rows above the baseline), set by dragging the glyph canvas's guide lines |
 | Kerning | `font::edit::set_kerning`: the whole table, 96 pairs, units 1 to 255 |
 | Sample | `font::render`: the game's layout (offsets, kerning, line height), at 1x or 2x |
 | Import | `font_edit::rasterise`: `ab_glyph` outlines at a pixel size, coverage as alpha, the face's baseline on the font's |
 | Italic | `font::edit::shear` per glyph, about its baseline |
 | Save | `OpenFont::save`: refused over the disc image and inside a Git checkout |
+
+## The bench
+
+```text
+ [conduit-13 v]  (undo)(redo)   ascent 12  descent 4  leading 2  ...   [Edited]
+ Glyphs  (<)(>) page 1 of 2        U+0041  A
+ +--------------------------------+  +-------------------------------------+
+ | a grid of glyph cells, 16 wide |  |  the glyph, 10x up                  |
+ | (the selected one outlined)    |  |  |  ....##....                      |
+ |                                |  |  |  ...#..#...   <- drag the blue    |
+ |                                |  |  |  ..######..      baseline         |
+ +--------------------------------+  |  :  ..#....#..   <- drag a grey      |
+                                     |  origin line   pen line: bearing,    |
+                                     |  advance                             |
+                                     |  [Brush ####..  3.0 px]  Left paints |
+                                     +-------------------------------------+
+ Sample  [text .......................]  (1x|2x)   the text as the game lays it out
+ > Kerning        ab [### 0 px] (x)   bc [## -1 px] (x)   ...   [Add pair]
+ > Import and italic   TTF [path]  [Size ###]  Units [..]  [Slant ##]  [Import] [Slant these units]
+ Save  [path .........................]  [Save font]
+```
+
+The grid and the glyph stand side by side when the pane is wide enough
+(`GRID_W` plus 276 points), one over the other when it is not. The glyph is
+the subject: its three metrics are guide lines on its canvas, dragged
+there and written as one undo step when the drag ends
+(`moved_metrics`).
+
+| Guide | Dragging it | Sets |
+|---|---|---|
+| baseline (blue, horizontal) | down one pixel | bearing Y, one row more above the baseline |
+| origin (grey, vertical, left) | right one pixel | bearing X, one pixel less |
+| pen (grey, vertical, right) | right one pixel | advance, one pixel more |
+
+| Value | Control |
+|---|---|
+| Brush size | one bar, 0.5 to 32 px |
+| A kerning pair | a bar, -16 to 16 pixels, and a remove tool; Add pair stays a verb |
+| Import size, italic slant | bars, 4 to 64 px and 0 to 1 |
+| Undo, Redo, page steps | icon tools |
+| Picture paths, sample text | text fields |
 
 ## Italic
 

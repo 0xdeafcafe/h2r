@@ -14,7 +14,7 @@ write goes through the Tags tool's document as an ordinary edit with
 undo, or through a package as an animation item.
 
 ```
- Parameters | Model
+ Show  All fields | Model editor
  Camera ▾  View ▾                         3,912 vertices · 6,024 triangles
 ┌──────────────────────────────────────────────────────────────────────┐
 │                       the posed model (well)                         │

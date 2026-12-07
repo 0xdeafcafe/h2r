@@ -12,10 +12,13 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite, its arms and its HUD, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
+//! | `damage` | (optionally) the globals sheet (`matg`) whose damage table a build merges into its globals' damage table ([`crate::sandbox_globals::merge_damage_table`]) |
+//! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
+//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/games/h1/asset-store.md, "Mixed sandboxes").
@@ -46,6 +49,17 @@ pub enum Game {
     Halo1,
     Halo2,
     Halo3,
+}
+
+impl Game {
+    /// The model word a sandbox file writes for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Game::Halo1 => "halo1",
+            Game::Halo2 => "halo2",
+            Game::Halo3 => "halo3",
+        }
+    }
 }
 
 /// A refusal, naming the file and the row.
@@ -101,6 +115,12 @@ struct Doc {
     #[serde(default)]
     materials: Option<PickDoc>,
     #[serde(default)]
+    damage: Option<PickDoc>,
+    #[serde(default)]
+    homes: BTreeMap<String, Vec<Game>>,
+    #[serde(default)]
+    donors: BTreeMap<String, String>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
@@ -132,8 +152,6 @@ struct EliteDoc {
     vitality: Option<Vitality>,
     unit: PickDoc,
     arms: PickDoc,
-    #[serde(default)]
-    hud: Option<PickDoc>,
 }
 
 #[derive(Deserialize)]
@@ -264,11 +282,6 @@ pub struct Elite {
     pub vitality: Option<Vitality>,
     pub unit: TagKey,
     pub arms: TagKey,
-    /// The unit HUD (`nhdt`) every HUD interface of the Elite names in a
-    /// multiplayer build (`player.elite.hud`): a game whose Elite is
-    /// another game's unit (Halo 1's, Halo 2's `elite_mp`) draws its own
-    /// player HUD on it. `None` keeps the unit's own HUD.
-    pub hud: Option<TagKey>,
 }
 
 /// One sandbox file, parsed.
@@ -318,19 +331,30 @@ pub struct Sandbox {
     /// own values (Halo 3's, ported). `None`: a build of a level whose tags
     /// index past Halo 2's materials appends each element's Halo 2 alias.
     pub materials: Option<TagKey>,
+    /// The globals sheet (`matg`, `h3_convert::player_globals`) whose
+    /// damage table a build merges into its globals' damage table, so
+    /// Halo 2's own damage reads this game's armour modifiers. `None`
+    /// leaves the level's own table.
+    pub damage: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
-    /// A mix's weapon HUDs: each weapon (`weap`) of the `weapons` sandbox,
-    /// its precision variant included, to the `hud` sandbox's weapon of the
-    /// same role (its row, else its alias's), whose HUD reference
-    /// (`weap +0x2b0`) the build gives it ([`crate::sandbox_source`]). So
-    /// Halo 1's weapons under Halo 2's HUD draw the Halo 2 counterpart's
-    /// panel, not Halo 1's over Halo 2's grenades. Empty for one sandbox,
-    /// and for a mix whose two axes are one sandbox.
-    pub weapon_huds: BTreeMap<TagKey, TagKey>,
+    /// Per facet of the catalogue (`unit.hud`), the models (`hud` words)
+    /// this sandbox's objects carry it for. A facet not here is carried for
+    /// the sandbox's own model only. Halo 1's units carry Halo 1's and
+    /// Halo 2's HUD (the pair `game_core::hud_swap` picks from at game
+    /// start), so they keep their own under either.
+    pub homes: BTreeMap<String, Vec<Game>>,
+    /// Per kind (`unit`, `weapon`), the role whose object fills a portable
+    /// facet the ladder finds no row or alias for (rung 4,
+    /// [`crate::facets`]): `player.multiplayer` gives a borrowed Elite this
+    /// sandbox's player's HUD.
+    pub donors: BTreeMap<String, String>,
+    /// A mixed sandbox's axes, each the id of a sandbox of the set
+    /// ([`Resolved::compose`]); `None` for a sandbox file.
+    pub axes: Option<Mix>,
 }
 
 /// `weap +0x2b0`: the weapon's HUD reference (`tag-defs-data/defs/item.txt`,
@@ -425,19 +449,11 @@ impl Sandbox {
                 if e.vitality.is_some_and(|v| v.body == 0) {
                     return Err(row_err("player.elite.vitality", "body must be positive".into()));
                 }
-                let hud = match &e.hud {
-                    Some(h) if h.group != "nhdt" => {
-                        return Err(row_err("player.elite.hud", format!("group {:?}: the HUD is a unit HUD, `nhdt`", h.group)));
-                    }
-                    Some(h) => Some(plain("player.elite.hud", h)?.key),
-                    None => None,
-                };
                 Some(Elite {
                     camera: e.camera,
                     vitality: e.vitality,
                     unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
                     arms: plain("player.elite.arms", &e.arms)?.key,
-                    hud,
                 })
             }
             None => None,
@@ -465,6 +481,10 @@ impl Sandbox {
         };
         let materials = match &doc.materials {
             Some(p) => Some(sheet("materials", p, "matg", "the materials sheet is a globals tag")?),
+            None => None,
+        };
+        let damage = match &doc.damage {
+            Some(p) => Some(sheet("damage", p, "matg", "the damage table sheet is a globals tag")?),
             None => None,
         };
         let mut roles = IndexMap::new();
@@ -522,6 +542,25 @@ impl Sandbox {
                 return Err(row_err("keep", format!("{k:?} is not one of {}", KEEP.join(", "))));
             }
         }
+        for facet in doc.homes.keys() {
+            if crate::facets::facet(facet).is_none() {
+                return Err(row_err(&format!("homes.{facet}"), "not a facet of the catalogue".into()));
+            }
+        }
+        for (kind, role) in &doc.donors {
+            let row = format!("donors.{kind}");
+            if !crate::facets::catalogue().kinds.contains(kind) {
+                return Err(row_err(&row, "not a kind of the catalogue".into()));
+            }
+            let named = match role.as_str() {
+                "player.multiplayer" | "player.campaign" => true,
+                "player.elite" => doc.player.elite.is_some(),
+                r => matches!(roles.get(r), Some(Row::Tag(_))),
+            };
+            if !named {
+                return Err(row_err(&row, format!("{role:?} is not a role with a tag in this file")));
+            }
+        }
         Ok(Sandbox {
             file: file.into(),
             id: doc.sandbox,
@@ -538,12 +577,15 @@ impl Sandbox {
             globals,
             scoreboard,
             materials,
+            damage,
             roles,
             characters,
             aliases: doc.aliases,
             starting: doc.starting,
             keep: doc.keep,
-            weapon_huds: BTreeMap::new(),
+            homes: doc.homes,
+            donors: doc.donors,
+            axes: None,
         })
     }
 
@@ -559,9 +601,6 @@ impl Sandbox {
         if let Some(e) = &self.player_elite {
             out.push(("player.elite.unit".into(), e.unit.clone()));
             out.push(("player.elite.arms".into(), e.arms.clone()));
-            if let Some(h) = &e.hud {
-                out.push(("player.elite.hud".into(), h.clone()));
-            }
         }
         for (row, k) in self.sheets() {
             out.push((row.into(), k.clone()));
@@ -593,6 +632,7 @@ impl Sandbox {
             [
                 ("scoreboard", self.scoreboard.as_ref()),
                 ("materials", self.materials.as_ref()),
+                ("damage", self.damage.as_ref()),
                 ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
                 ("player.alarms.campaign", self.player_alarms[1].as_ref()),
             ]
@@ -708,8 +748,7 @@ pub struct Resolved {
 /// the other sandboxes of the set resolve as before. An Elite (unit and
 /// arms, `player.elite`) the store lacks either half of is dropped whole,
 /// each missing row listed: element 3 then takes the multiplayer unit and
-/// arms, and the sandbox is still offered. An Elite HUD
-/// (`player.elite.hud`) the store lacks drops only that row.
+/// arms, and the sandbox is still offered.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -772,14 +811,6 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 s.player_elite = None;
             }
         }
-        // The Elite's HUD alone: a store without it keeps the Elite, which
-        // then draws its unit's own HUD; the row is dropped and named.
-        if let Some(e) = s.player_elite.as_mut()
-            && let Some(h) = e.hud.as_ref().filter(|h| !store.has(h)).cloned()
-        {
-            gone("player.elite.hud".into(), &h);
-            e.hud = None;
-        }
         // A sheet the store lacks (a store imported before the sheets
         // were) leaves the level's own globals: dropped and named, and
         // the build logs it once.
@@ -795,6 +826,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 "globals" => s.globals = GlobalSheets::default(),
                 "scoreboard" => s.scoreboard = None,
                 "materials" => s.materials = None,
+                "damage" => s.damage = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }
@@ -857,38 +889,6 @@ fn axis_of(name: &str) -> &'static str {
     } else {
         "bipeds"
     }
-}
-
-/// [`Sandbox::weapon_huds`] of a mix whose composed `roles` take their
-/// weapons from `weapons` and whose HUD is `hud`'s. A role `hud` has no tag
-/// for (no row, or `none`) leaves its weapon's own HUD.
-fn weapon_huds(
-    roles: &IndexMap<String, Row>,
-    weapons: &Sandbox,
-    hud: &Sandbox,
-) -> BTreeMap<TagKey, TagKey> {
-    let mut out = BTreeMap::new();
-    if weapons.id == hud.id {
-        return out;
-    }
-    let weap = FourCC(*b"weap");
-    for (name, row) in roles {
-        if !name.starts_with("weapon.") {
-            continue;
-        }
-        let (Row::Tag(w), Some(Row::Tag(h))) = (row, hud.role_row(name)) else {
-            continue;
-        };
-        if w.key.group != weap || h.key.group != weap {
-            continue;
-        }
-        for k in std::iter::once(&w.key).chain(&w.precision) {
-            if *k != h.key {
-                out.entry(k.clone()).or_insert_with(|| h.key.clone());
-            }
-        }
-    }
-    out
 }
 
 impl Resolved {
@@ -957,7 +957,6 @@ impl Resolved {
                 }
             }
         }
-        let weapon_huds = weapon_huds(&roles, weapons, hud);
         let id = mix.id();
         Ok(Sandbox {
             file: id.clone(),
@@ -972,6 +971,9 @@ impl Resolved {
             // Halo 3's ported global materials: surface physics, as the
             // health model, follow the gameplay axis.
             materials: gameplay.materials.clone(),
+            // Halo 3's damage table: how damage reads armour, as the
+            // health model, follows the gameplay axis.
+            damage: gameplay.damage.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),
@@ -989,7 +991,10 @@ impl Resolved {
             aliases,
             starting,
             keep,
-            weapon_huds,
+            // The ladder reads each axis's own sandbox (`crate::facets`).
+            homes: BTreeMap::new(),
+            donors: BTreeMap::new(),
+            axes: Some(mix.clone()),
         })
     }
 
@@ -1244,7 +1249,7 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
 }
 
 /// The tag keys of the store at `store`, one `<group>\t<path>` line each:
-/// the index `h2 ark` writes (docs/apps/cli/ark.md, "Finishing") so the
+/// the index `h2 import` writes (docs/apps/cli/import.md, "Finishing") so the
 /// game's launch does not scan the store.
 pub fn key_lines(store: &std::path::Path) -> Result<Vec<String>, String> {
     let keys = tags::repo::TagRepo::open(store)

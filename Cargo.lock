@@ -413,10 +413,10 @@ name = "ark-install"
 version = "0.1.0"
 dependencies = [
  "boot",
- "cmd-ark",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
+ "cmd-import",
  "cmd-live",
  "content",
  "workspace",
@@ -1330,19 +1330,19 @@ dependencies = [
  "analyze",
  "anyhow",
  "app",
- "ark-install",
  "assets",
  "audio",
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cloud-saves",
  "cmd",
- "cmd-ark",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
  "cmd-host",
+ "cmd-import",
  "cmd-live",
  "content",
  "content-kit",
@@ -1439,6 +1439,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cli-help"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "clif"
 version = "0.1.0"
 dependencies = [
@@ -1494,6 +1501,7 @@ dependencies = [
  "app",
  "assets",
  "cli-common",
+ "cli-help",
  "host-dirs",
  "libc",
  "live-proto",
@@ -1509,18 +1517,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cmd-ark"
-version = "0.1.0"
-dependencies = [
- "h1-map",
- "map",
- "ratatui",
- "tempfile",
- "xbe",
- "xiso",
-]
-
-[[package]]
 name = "cmd-dev"
 version = "0.1.0"
 dependencies = [
@@ -1531,6 +1527,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-drive",
  "cmd-h1",
@@ -1576,6 +1573,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "cmd-live",
@@ -1606,6 +1604,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "content",
  "content-hash",
@@ -1646,6 +1645,7 @@ dependencies = [
  "anyhow",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "film",
  "firefight-kit",
@@ -1666,6 +1666,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-import"
+version = "0.1.0"
+dependencies = [
+ "cli-help",
+ "h1-map",
+ "map",
+ "ratatui",
+ "tempfile",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "cmd-live"
 version = "0.1.0"
 dependencies = [
@@ -1675,6 +1688,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "content",
@@ -3685,6 +3699,7 @@ dependencies = [
  "input",
  "input-hands",
  "kernel",
+ "level-light",
  "level-packs",
  "libc",
  "live-hle",
@@ -3820,6 +3835,7 @@ dependencies = [
  "hud-kit-core",
  "input",
  "kernel",
+ "level-light",
  "level-packs",
  "live-proto",
  "logging",
@@ -4523,6 +4539,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "level-sources",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -4587,6 +4604,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-dev",
  "cmd-drive",
@@ -4618,6 +4636,7 @@ dependencies = [
  "asf",
  "audio",
  "cli-common",
+ "cli-help",
  "content",
  "content-hash",
  "content-kit",
@@ -4740,6 +4759,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
@@ -5825,6 +5845,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "level-frame"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "map",
+ "native-render",
+ "scenario-edit",
+ "sky-clouds",
+ "wgpu",
+]
+
+[[package]]
+name = "level-light"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "content",
+ "content-hash",
+ "level-packs",
+ "logging",
+ "map",
+ "material-look",
+ "native-render",
+ "png",
+ "serde_json",
+ "shaders",
+ "sky-clouds",
+ "sky-light",
+ "tags",
+]
+
+[[package]]
 name = "level-packs"
 version = "0.1.0"
 dependencies = [
@@ -5834,6 +5890,16 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "level-sources"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tempfile",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]
@@ -6610,6 +6676,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "hot-render",
  "ir",
  "level-packs",
  "lift",
@@ -6624,6 +6691,7 @@ dependencies = [
  "serde_yaml_ng",
  "shaders",
  "sky-clouds",
+ "sky-light",
  "tags",
  "tags-material",
  "timeline",
@@ -9096,6 +9164,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shaders",
+ "sky-light",
  "tags",
  "tags-material",
  "thiserror 2.0.21",
@@ -10377,7 +10446,7 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
- "cmd-ark",
+ "cmd-import",
  "content",
  "content-hash",
  "content-kit",
@@ -10387,6 +10456,7 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "film",
  "firefight-kit",
  "font",
  "forge",
@@ -10402,16 +10472,22 @@ dependencies = [
  "h1-map",
  "h1-objects",
  "h1-render",
+ "h1-store",
  "h1-view",
  "h2-web",
+ "h3-map",
  "hopper-edit",
+ "hot-render",
  "hs",
  "hud-edit",
  "hud-kit",
  "image",
  "input",
  "js-sys",
+ "level-frame",
+ "level-light",
  "level-packs",
+ "level-sources",
  "libc",
  "live-mirror",
  "live-proto",
@@ -10470,6 +10546,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "cli-help",
  "serde_json",
 ]
 

@@ -1,65 +1,37 @@
-//! A list's bar on the form (docs/apps/studio/editor-tags.md, "The form"): a
-//! framed line that folds, `Parts  [0  kit]  1 of 2`, where the button is
-//! the element drop-down (a popup of the list's element rows, with a
-//! filter past [`FILTER_AFTER`] elements). Open, the bar has its commands
-//! under it (**Add**, **Insert**, **Duplicate**, **Delete**), followed by
-//! reorder, clipboard, byte inspection and bulk deletion on the form.
-//! The selected element's fields share the page's scroll. An empty
-//! list is one line with **Add**.
+//! A list on the form (docs/apps/studio/editor-tags.md, "The form"): one
+//! line that folds, `Parts  2 items  < 1 of 2 >`, where the button is the
+//! element drop-down (a popup of the list's element rows, with a filter
+//! past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
+//! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
+//! the rest), and, open, the strip of its elements, on the line itself
+//! when they all fit, else under it: a chip each, which a click shows, a
+//! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
+//! of (insert, copy, cut, paste before, after and over, move, delete) and
+//! a drag reorders. The element's fields follow inside a thin outline and
+//! share the page's scroll. An empty list is one quiet line with **Add**
+//! and **Paste**.
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken, Ui};
+use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
+use crate::ui::interact::{self as pick, Pick};
 
 /// Width of the element drop-down's list, in points.
 const PICKER_WIDTH: f32 = 320.0;
 /// Rows the element drop-down shows before it scrolls.
 const PICKER_ROWS: usize = 14;
-
-/// Lays a run of small buttons out left to right, starting a new line
-/// when the next one does not fit.
-struct Flow {
-    width: f32,
-    room: f32,
-    gap: f32,
-    pad: f32,
-    first: bool,
-}
-
-impl Flow {
-    fn new(ui: &Ui) -> Self {
-        let style = ui.clone_style();
-        let width = ui.content_region_avail()[0];
-        Self {
-            width,
-            room: width,
-            gap: style.item_spacing()[0],
-            pad: 2.0 * theme::space().bar_control_pad,
-            first: true,
-        }
-    }
-
-    /// Place the button labelled `label` (its `##id` not counted).
-    fn place(&mut self, ui: &Ui, label: &str) {
-        let text = label.split("##").next().unwrap_or(label);
-        let w = ui.calc_text_size(text)[0] + self.pad;
-        if !self.first && w + self.gap <= self.room {
-            ui.same_line();
-            self.room -= w + self.gap;
-        } else {
-            self.room = self.width - w;
-        }
-        self.first = false;
-    }
-}
+/// Characters of an element's row text a strip chip shows.
+const CHIP_CHARS: usize = 22;
+/// Space between the strip's chips, in points.
+const CHIP_GAP: f32 = 4.0;
 
 impl<'a> Cx<'a, '_> {
     /// The bar's framed line: the list's name, folding on a click. Other
@@ -122,12 +94,9 @@ impl Cx<'_, '_> {
         let top = ui.cursor_screen_pos();
         let right = top[0] + ui.content_region_avail()[0];
         let group = ui.begin_group();
-        ui.get_window_draw_list()
-            .add_rect(top, [right, top[1] + theme::control_h()], theme::RAISED)
-            .filled(true)
-            .build();
+        let mut inline_strip = false;
         self.dot(r);
-        let count = if n == 0 { form::position(0, 0) } else if n == 1 { "1 item".into() } else { format!("{n} items") };
+        let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
         let count_width = ui.calc_text_size(&count)[0];
         let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
             .max(crate::fields::label_col(ui))
@@ -230,18 +199,40 @@ impl Cx<'_, '_> {
                     self.st.settings.form.set_open(tag, &r.path, true);
                     self.st.settings_changed = true;
                 }
+                // A short list's chips follow the stepper on the line; a
+                // longer one's go under it.
+                if self.form {
+                    let gap = ui.clone_style().item_spacing()[0];
+                    let dots = ui.frame_height() + gap;
+                    let room = right - self.tail_width(r) - dots - ui.item_rect_max()[0] - 2.0 * gap;
+                    if self.strip_fits(&list, child, room) {
+                        ui.same_line();
+                        self.element_strip(r, &list, child, shown, self.tail_width(r) + dots);
+                        inline_strip = true;
+                    }
+                }
             }
         }
         self.scene_button(at, r, shown);
         self.tail(r);
+        if n > 0 {
+            self.bar_menu(r, &list, child, shown, (x0, top, right), open);
+        }
+        let opened = node.is_some();
         if let Some(_node) = node {
-            self.bar_commands(r, &list, child, shown);
+            if self.form && n > 1 && !inline_strip {
+                self.element_strip(r, &list, child, shown, 0.0);
+            }
             self.open_element(r, &list, child, shown);
         }
         drop(group);
-        ui.get_window_draw_list()
-            .add_rect(top, [right, ui.item_rect_max()[1]], theme::RULE_STRONG)
-            .build();
+        // An open list's element sits in a thin outline; a folded or an
+        // empty one is its line alone.
+        if opened {
+            ui.get_window_draw_list()
+                .add_rect(top, [right, ui.item_rect_max()[1]], theme::RULE)
+                .build();
+        }
     }
 
     /// The element drop-down: a button with the shown element's row text
@@ -344,169 +335,323 @@ impl Cx<'_, '_> {
         picked
     }
 
-    /// The open bar's commands, wrapping when the inspector is narrow.
-    fn bar_commands(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+    /// The list's one menu, an ellipsis button at the right end of its line
+    /// while the line is hovered or the list is open: Add, Insert, Duplicate,
+    /// Delete, Paste and the rest of [`Cx::element_menu`], for the element
+    /// shown. `line` is the line's start (window x, screen position) and
+    /// its right edge.
+    fn bar_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, line: (f32, [f32; 2], f32), open: bool) {
         let ui = self.ui;
-        let n = list.count;
-        let b = form::buttons(self.doc, self.tag, r.address, child, shown, r.read_only);
-        let ops = [
-            (
-                "Add##add".to_owned(),
-                "Add a blank element at the end",
-                b.add,
-                BlockOp::Add,
-            ),
-            (
-                "Insert##insert".to_owned(),
-                "Put a blank element before this one",
-                b.insert,
-                BlockOp::Insert(shown),
-            ),
-            (
-                format!("Duplicate##dup{shown}"),
-                "Copy this element after itself",
-                b.duplicate,
-                BlockOp::Duplicate(shown),
-            ),
-            (
-                format!("Delete##delete{shown}"),
-                "Remove this element",
-                b.delete,
-                BlockOp::Remove(shown),
-            ),
-        ];
-        let mut flow = Flow::new(ui);
-        let remaining = ui.cursor_screen_pos()[0] + flow.width - ui.item_rect_max()[0];
-        let primary_width: f32 = ["Add", "Insert", "Duplicate", "Delete"].iter()
-            .map(|label| ui.calc_text_size(*label)[0] + flow.pad + flow.gap)
-            .sum();
-        if remaining >= primary_width {
-            flow.first = false;
-            flow.room = remaining;
+        let (x0, top, right) = line;
+        let menu = "##block-actions-menu";
+        let height = ui.frame_height();
+        let hovered = open || ui.is_mouse_hovering_rect(top, [right, top[1] + height]) || ui.is_popup_open(menu);
+        if hovered {
+            let at = right - height;
+            if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] <= at {
+                ui.same_line_with_pos(x0 + at - top[0]);
+            } else {
+                ui.same_line();
+            }
+            if crate::ui::controls::ghost(ui, theme::ELLIPSIS, "block-more") {
+                ui.open_popup(menu);
+            }
+            ui.set_item_tooltip("Add, insert, duplicate, delete, paste and move elements");
         }
-        for (label, tip, why, op) in ops {
-            flow.place(ui, &label);
-            if command(ui, &label, why, tip) {
-                self.bar_op(r, child, n, shown, op);
+        if let Some(_menu) = ui.begin_popup(menu) {
+            if self.form {
+                self.element_menu(r, list, child, shown);
+            } else if ui.menu_item("Show bytes") {
+                self.show_bytes(list, child, shown);
+            }
+        }
+    }
+
+    /// Whether every chip of the list's strip fits in `room` points.
+    fn strip_fits(&self, list: &row::List, child: &Arc<Layout>, room: f32) -> bool {
+        let ui = self.ui;
+        let mut used = 0.0;
+        for i in 0..list.count {
+            let title = row::element_title(self.doc, self.tag, list.address + i * child.size, child);
+            let text = row::element_text(i, title.as_deref());
+            let text = if text.chars().count() > CHIP_CHARS {
+                format!("{}{}", text.chars().take(CHIP_CHARS).collect::<String>(), theme::ELLIPSIS)
+            } else {
+                text
+            };
+            used += theme::caption_width(ui, &text) + 2.0 * theme::BADGE_PAD + CHIP_GAP;
+            if used > room {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The strip of the open list's elements, one chip each (`0  kit`),
+    /// as many as fit on a line about the element shown. A click shows the
+    /// element; Shift- and Cmd/Ctrl-click pick a chunk for its copy, cut
+    /// and delete; a right-click opens the element's menu
+    /// ([`Cx::element_menu`]); a chip dragged onto another takes its place.
+    /// `reserve` is the room kept at the right of its line, and `0` for a
+    /// strip on a line of its own; on the list's line the first chip
+    /// follows the count.
+    fn element_strip(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, reserve: f32) {
+        let ui = self.ui;
+        let (doc, tag) = (self.doc, self.tag);
+        let n = list.count;
+        let picked = pick::picked_elements(tag, &r.path);
+        let text_of = |i: u32| {
+            let title = row::element_title(doc, tag, list.address + i * child.size, child);
+            row::element_text(i, title.as_deref())
+        };
+        let chip_text = |i: u32| {
+            let text = text_of(i);
+            if text.chars().count() > CHIP_CHARS {
+                format!("{}{}", text.chars().take(CHIP_CHARS).collect::<String>(), theme::ELLIPSIS)
+            } else {
+                text
+            }
+        };
+        let chip_width = |text: &str| theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
+        // The room the chips have, less the count of those that do not fit.
+        let inline = reserve > 0.0;
+        let room = ui.content_region_avail()[0] - reserve - ui.calc_text_size("+0000")[0] - CHIP_GAP;
+        let right = ui.cursor_screen_pos()[0] + room;
+        // The chips that fit from the first element; past them, the strip
+        // starts so that the element shown is about its middle.
+        let mut fit = 0u32;
+        let mut used = 0.0;
+        while fit < n {
+            used += chip_width(&chip_text(fit)) + CHIP_GAP;
+            if used > room {
+                break;
+            }
+            fit += 1;
+        }
+        let start = if shown < fit.max(1) { 0 } else { shown - fit / 2 };
+        if start > 0 {
+            ui.text_disabled(theme::ELLIPSIS);
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(format!("{start} before these: the count's button lists them all"));
+            }
+        }
+        let mut clicked = None;
+        // A chip dragged onto another takes its place.
+        let mut moved: Option<(Action, u32)> = None;
+        let mut i = start;
+        while i < n {
+            let text = chip_text(i);
+            if i > start || start > 0 || inline {
+                // Stop before a chip that would cross the right edge.
+                if ui.item_rect_max()[0] + CHIP_GAP + chip_width(&text) > right {
+                    break;
+                }
+                ui.same_line_with_spacing(0.0, CHIP_GAP);
+            }
+            let on = i == shown || picked.contains(&i);
+            if theme::filter_chip(ui, None, &text, &format!("strip{i}"), on) {
+                clicked = Some(i);
+            }
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(format!(
+                    "{} \u{b7} Click to show, Shift-click for a chunk, right-click for commands, drag to move",
+                    text_of(i)
+                ));
+            }
+            let element = |k: u32| format!("{}[{k}]", r.path);
+            crate::ui::interact::drag_source(ui, &text, || Payload::Element { tag, path: element(i) });
+            if let Some(action) = crate::ui::interact::drop_target(
+                ui,
+                |p| {
+                    matches!(p, Payload::Element { .. })
+                        .then(|| Target::Element { tag, path: element(i) })
+                },
+                |p, t| doc_drop_check(doc, p, t),
+            ) {
+                moved = Some((action, i));
+            }
+            if let Some(_menu) = ui.begin_popup_context_item() {
+                self.element_menu(r, list, child, i);
+            }
+            i += 1;
+        }
+        if i < n {
+            ui.same_line_with_spacing(0.0, CHIP_GAP);
+            ui.text_disabled(format!("+{}", n - i));
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(format!("{} after these: the count's button lists them all", n - i));
+            }
+        }
+        if let Some(i) = clicked {
+            let io = ui.io();
+            if io.key_shift() {
+                pick::pick_element(tag, &r.path, i, Pick::Range, shown);
+            } else if io.key_ctrl() || io.key_super() {
+                pick::pick_element(tag, &r.path, i, Pick::Toggle, shown);
+            } else {
+                pick::clear_elements();
+                self.st.settings.form.set_element(tag, &r.path, i);
+                self.st.settings_changed = true;
+            }
+            // What Cmd+C and Cmd+X act on: this list, and its picked chunk.
+            pick::pick_field(tag, &r.path, true);
+        }
+        // The list shows the element where it landed.
+        if let Some((action, to)) = moved {
+            pick::clear_elements();
+            self.st.settings.form.set_element(tag, &r.path, to);
+            self.st.settings_changed = true;
+            self.actions.push(action);
+        }
+    }
+
+    /// The menu of element `i` of an open list: a chip's right-click and
+    /// the line's **More**. Insert before and after, Duplicate; Copy, Cut
+    /// and Delete of the element, or of the picked chunk when it is one of
+    /// it; Paste before, after and over; the four moves; then the list's
+    /// own commands and the element's bytes.
+    fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        let ui = self.ui;
+        let tag = self.tag;
+        let n = list.count;
+        let b = form::buttons(self.doc, tag, r.address, child, i, r.read_only);
+        let writable = r.read_only.or_else(|| self.doc.refusal(tag)).is_none();
+        let element = |k: u32| format!("{}[{k}]", r.path);
+        let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
+            .into_iter()
+            .filter(|&k| k < n)
+            .collect();
+        let chunk = if picked.len() > 1 && picked.contains(&i) { picked } else { vec![i] };
+        let many = chunk.len() > 1;
+        let words = if many { format!("{} elements", chunk.len()) } else { "element".to_owned() };
+        let source = || {
+            if many {
+                Source::Elements { tag, path: r.path.clone(), indices: chunk.clone() }
+            } else {
+                Source::Element { tag, path: element(i) }
+            }
+        };
+        let item = |label: &str, on: bool| ui.menu_item_enabled_selected_no_shortcut(label, false, on);
+
+        if item("Add at end", b.add.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Add);
+        }
+        if item("Insert before", b.insert.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Insert(i));
+        }
+        if item("Insert after", b.insert.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Insert(i + 1));
+        }
+        if item("Duplicate", b.duplicate.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Duplicate(i));
+        }
+        ui.separator();
+        if item(&format!("Copy {words}"), true) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(source())));
+        }
+        if item(&format!("Cut {words}"), b.delete.is_none()) {
+            self.actions.push(Action::Clipboard(ClipAction::Cut(source())));
+            pick::clear_elements();
+        }
+        // What the clipboard holds for this list: elements of its layout,
+        // from this tag or another.
+        let held = pick::elements_clip().filter(|c| c.layout == child.name && c.size == child.size);
+        if item("Paste before", b.insert.is_none()) {
+            self.paste(PasteTo::Element { tag, path: element(i) });
+        }
+        if item("Paste after", b.insert.is_none()) {
+            self.paste(PasteTo::Element { tag, path: element(i + 1) });
+        }
+        let over = held.as_ref().is_none_or(|c| i as usize + c.count <= n as usize);
+        if item("Paste over", writable && over) {
+            self.paste(PasteTo::Over { tag, path: element(i) });
+        }
+        match &held {
+            Some(c) => ui.text_disabled(format!(
+                "The clipboard holds {} element{} of this list",
+                c.count,
+                if c.count == 1 { "" } else { "s" }
+            )),
+            None => ui.text_disabled("Copy elements of this list, here or in another tag, to paste"),
+        }
+        ui.separator();
+        for (label, to) in [
+            ("Move up", i.checked_sub(1)),
+            ("Move down", (i + 1 < n).then_some(i + 1)),
+            ("Move to first", (i > 0).then_some(0)),
+            ("Move to last", (i + 1 < n).then_some(n - 1)),
+        ] {
+            if item(label, writable && to.is_some())
+                && let Some(to) = to
+            {
+                self.move_to(r, i, to);
             }
         }
         ui.separator();
-        let mut flow = Flow::new(ui);
-        if !self.form {
-            flow.place(ui, "Show bytes");
-            if command(ui, "Show bytes##show-bytes", None, "Show this element in the Bytes lens") {
-                self.st.bytes = Some(Element {
-                    tag: self.tag,
-                    at: list.address + shown * child.size,
-                    layout: child.clone(),
-                });
-                self.st.open_bytes.set(true);
+        if item(&format!("Delete {words}"), b.delete.is_none()) {
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Delete(source())));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, i, BlockOp::Remove(i));
             }
-            return;
         }
-        // Use the same validated operation as dragging an element in the picker.
+        ui.separator();
+        if item("Copy list", true) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
+                tag,
+                path: r.path.clone(),
+            })));
+        }
+        if item("Paste at end", b.add.is_none()) {
+            self.paste(PasteTo::Field { tag, path: r.path.clone() });
+        }
+        if item("Delete all##clear", b.delete_all.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Clear);
+        }
+        if child.fields.iter().any(|field| {
+            matches!(
+                field.kind,
+                tags::registry::Kind::Block(_) | tags::registry::Kind::Data
+            )
+        }) {
+            ui.text_disabled("Pasted elements start with empty nested lists and data");
+        }
+        ui.separator();
+        if item("Show bytes", true) {
+            self.show_bytes(list, child, i);
+        }
+        if self.st.open_alone && item("Open alone", true) {
+            self.actions.push(Action::Navigate(NavAction::Go {
+                tag,
+                path: None,
+                element: Some(format!("{}{}[{i}]", self.prefix, r.field.name)),
+            }));
+        }
+    }
+
+    /// Element `from` of the list in row `r` takes slot `to`, and stays
+    /// the element shown: the drop a drag on the strip makes.
+    fn move_to(&mut self, r: &Row, from: u32, to: u32) {
         let tag = self.tag;
-        let element_path = |i| format!("{}[{i}]", r.path);
-        let payload = Payload::Element {
-            tag,
-            path: element_path(shown),
-        };
-        let writable = r.read_only.or_else(|| self.doc.refusal(tag));
-        for (label, to) in [
-            ("Move up", shown.checked_sub(1)),
-            ("Move down", (shown + 1 < n).then_some(shown + 1)),
-        ] {
-            flow.place(ui, label);
-            let why = writable.or(to.is_none().then_some("Already at this end of the list"));
-            if command(ui, label, why, "Move the selected element one position")
-                && let Some(to) = to
-            {
-                let target = Target::Element {
-                    tag,
-                    path: element_path(to),
-                };
-                if doc_drop_check(self.doc, &payload, &target).is_ok() {
-                    self.st.settings.form.set_element(tag, &r.path, to);
-                    self.st.settings_changed = true;
-                    self.actions.push(Action::Drop {
-                        payload: payload.clone(),
-                        target,
-                    });
-                }
-            }
+        let payload = Payload::Element { tag, path: format!("{}[{from}]", r.path) };
+        let target = Target::Element { tag, path: format!("{}[{to}]", r.path) };
+        if doc_drop_check(self.doc, &payload, &target).is_ok() {
+            pick::clear_elements();
+            self.st.settings.form.set_element(tag, &r.path, to);
+            self.st.settings_changed = true;
+            self.actions.push(Action::Drop { payload, target });
         }
-        let clipboard = "Copy / Paste##block-clipboard";
-        flow.place(ui, clipboard);
-        if command(ui, clipboard, None, "Copy elements or paste into the list") {
-            ui.open_popup("##block-clipboard-menu");
-        }
-        if let Some(_menu) = ui.begin_popup("##block-clipboard-menu") {
-            if ui.menu_item("Copy element") {
-                self.actions
-                    .push(Action::Clipboard(ClipAction::Copy(Source::Element {
-                        tag,
-                        path: element_path(shown),
-                    })));
-            }
-            if ui.menu_item("Copy block") {
-                self.actions
-                    .push(Action::Clipboard(ClipAction::Copy(Source::Field {
-                        tag,
-                        path: r.path.clone(),
-                    })));
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Paste before", false, b.insert.is_none())
-            {
-                self.paste(PasteTo::Element {
-                    tag,
-                    path: element_path(shown),
-                });
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Paste at end", false, b.add.is_none()) {
-                self.paste(PasteTo::Field {
-                    tag,
-                    path: r.path.clone(),
-                });
-            }
-            if child.fields.iter().any(|field| {
-                matches!(
-                    field.kind,
-                    tags::registry::Kind::Block(_) | tags::registry::Kind::Data
-                )
-            }) {
-                ui.text_disabled("Pasted elements start with empty nested lists and data");
-            }
-        }
-        if self.st.open_alone {
-            let alone = format!("Open alone##alone{shown}");
-            flow.place(ui, &alone);
-            if command(ui, &alone, None, "Show this element as the whole panel") {
-                self.actions.push(Action::Navigate(NavAction::Go {
-                    tag: self.tag,
-                    path: None,
-                    element: Some(format!("{}{}[{shown}]", self.prefix, r.field.name)),
-                }));
-            }
-        }
-        let more = "More##block-actions";
-        flow.place(ui, more);
-        if command(ui, more, None, "Inspect bytes or delete elements") {
-            ui.open_popup("##block-actions-menu");
-        }
-        if let Some(_menu) = ui.begin_popup("##block-actions-menu") {
-            if ui.menu_item("Show bytes") {
-                self.st.bytes = Some(Element {
-                    tag,
-                    at: list.address + shown * child.size,
-                    layout: child.clone(),
-                });
-                self.st.open_bytes.set(true);
-            }
-            ui.separator();
-            if ui.menu_item_enabled_selected_no_shortcut("Delete all##clear", false, b.delete_all.is_none()) {
-                self.bar_op(r, child, n, shown, BlockOp::Clear);
-            }
-        }
+    }
+
+    /// Show element `i`'s bytes in the Bytes lens.
+    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
+        self.st.bytes = Some(Element {
+            tag: self.tag,
+            at: list.address + i * child.size,
+            layout: child.clone(),
+        });
+        self.st.open_bytes.set(true);
     }
 
     fn paste(&mut self, to: PasteTo) {
@@ -519,6 +664,8 @@ impl Cx<'_, '_> {
     /// Run a block command from the bar of a list that has `n` elements
     /// and shows `shown`: the element shown follows it ([`form::Shown::after`]).
     fn bar_op(&mut self, r: &Row, child: &Arc<Layout>, n: u32, shown: u32, op: BlockOp) {
+        // The picked chunk's indices are the list's before the command.
+        pick::clear_elements();
         self.st
             .settings
             .form

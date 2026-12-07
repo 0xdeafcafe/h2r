@@ -13,8 +13,9 @@
 //! (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night").
 //!
 //! Angles are radians here (the sky light record's `+0x0c`, `+0x10`), z up,
-//! yaw about z from +x: [`sun_direction`] is the viewport's conversion
-//! (`scenario-edit`'s `scene::sun_direction`) and [`yaw_pitch`] its inverse.
+//! yaw about z from +x, and every direction is towards the sun
+//! ([`sky_light::sun`] is the one conversion and says so): [`sun_direction`]
+//! is its held form and [`yaw_pitch`] its inverse.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -29,24 +30,13 @@ pub const TICKS_PER_SECOND: f32 = 30.0;
 /// to pi/2): a sun below the horizon goes on down, and [`light`] fades its
 /// light out over its disc.
 pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    let pitch = pitch.clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
-    let d = [
-        pitch.cos() * yaw.cos(),
-        pitch.cos() * yaw.sin(),
-        pitch.sin(),
-    ];
-    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-    if len > 1e-6 {
-        d.map(|c| c / len)
-    } else {
-        [0.0, 0.0, 1.0]
-    }
+    sky_light::sun::to_sun_held(yaw, pitch)
 }
 
 /// The yaw and pitch (radians) of a direction toward the sun: the inverse
 /// of [`sun_direction`], pitch -pi/2 to pi/2.
 pub fn yaw_pitch(to_sun: [f32; 3]) -> (f32, f32) {
-    crate::day_cycle::angles(to_sun)
+    sky_light::sun::yaw_pitch(to_sun)
 }
 
 /// A running clock: `base` clock hours at game tick `start`, moving
@@ -315,12 +305,15 @@ impl Live {
         &self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World, night: &crate::day_cycle::Night,
     ) -> crate::day_cycle::Light {
         let (sun, visible) = self.sun_on(tag_to_sun, now, world);
+        // Under the 3D sky the level's ring, planet and moon hide the sun
+        // as it passes behind them (the eclipse dims its light).
+        let visible = crate::sky_bodies::eclipse(sun, visible);
         let by_time = self.yaw_now(now).is_none() && self.pitch.is_none();
         let moon = match self.hours_at(now).filter(|_| by_time) {
             Some(h) => world.moon_at(tag_to_sun, h, night.offset),
             None => Some(sun.map(|c| -c)),
         };
-        crate::day_cycle::light_of(sun, visible, moon, night, night.strength_on(world))
+        crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world))
     }
 
     pub fn snapshot_at(&self, now: u32) -> Snapshot {
@@ -721,6 +714,28 @@ mod tests {
         assert!(sun_direction(0.0, -0.5)[2] < -0.47, "a sun below the horizon goes below it");
         assert!(near(sun_direction(0.0, 3.0), [0.0, 0.0, 1.0]), "past the zenith holds there");
         assert!(near(sun_direction(0.0, -3.0), [0.0, 0.0, -1.0]), "past the nadir holds there");
+    }
+
+    #[test]
+    fn the_live_sun_is_the_shared_conversion_and_its_clock_the_worlds_sun() {
+        use crate::day_cycle::{Night, World};
+        // The one conversion (`sky_light::sun`), through the live sun's own
+        // entry point, the yaw and pitch params and the clock.
+        for (yaw, pitch) in [(0.3f32, 0.9f32), (-0.87, 0.61), (3.0, 0.2)] {
+            assert_eq!(sun_direction(yaw, pitch), sky_light::sun::to_sun_held(yaw, pitch));
+            let mut l = Live::new();
+            l.set_yaw(Some(yaw));
+            l.set_pitch(Some(pitch));
+            let tag = sky_light::sun::to_sun(1.0, 0.5);
+            assert!(near(l.direction_at(tag, 0), sky_light::sun::to_sun(yaw, pitch)), "{yaw} {pitch}");
+        }
+        let tag = sky_light::sun::to_sun((-50.0f32).to_radians(), 35.0f32.to_radians());
+        let world = World::default();
+        let mut l = Live::new();
+        l.set_time_at(Some(8.0), 0);
+        let light = l.light_at(tag, 0, &world, &Night::default());
+        assert_eq!(light.to_sun, world.sun_at(tag, 8.0).0);
+        assert_eq!(yaw_pitch(light.to_sun), sky_light::sun::yaw_pitch(light.to_sun));
     }
 
     #[test]

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::{map_list::MapListUi, tags::preview};
-use crate::app::frame::NodeType;
+use crate::app::frame::{NodeType, TagsHome};
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::theme;
@@ -77,6 +77,22 @@ impl LibraryUi {
         }
     }
 
+    /// The tags under the folder at `path` as the tree last read them (its
+    /// filters applied): `(name, group, address)`.
+    pub fn tags_under(&self, path: &str) -> Vec<(String, String, String)> {
+        match &self.read {
+            Some((_, Ok(View::Tree(tree)))) => {
+                tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Select a tag (a click on its gallery card).
+    pub(super) fn set_selected(&mut self, address: &str) {
+        self.selected = Some(address.to_owned());
+    }
+
     /// The tag selected in the tree.
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
@@ -87,11 +103,23 @@ impl LibraryUi {
         self.open.contains(path)
     }
 
-    fn query(&self) -> Value {
+    fn query(&self, home: &TagsHome) -> Value {
         let mut q = json!({});
-        if !self.text.trim().is_empty() {
-            q["text"] = json!(self.text.trim());
+        let tk = tokens(&self.text);
+        if !tk.text.is_empty() {
+            q["text"] = json!(tk.text);
         }
+        if let Some(group) = &tk.group {
+            q["group"] = json!(group);
+        }
+        if !tk.maps.is_empty() {
+            q["token_maps"] = json!(tk.maps);
+        }
+        if !home.maps.is_empty() {
+            q["maps"] = json!(home.maps);
+            q["shared"] = json!(home.shared);
+        }
+        q["by_type"] = json!(home.by_type);
         if self.ty > 0 {
             q["type"] = json!(TYPES[self.ty].0);
         }
@@ -121,6 +149,67 @@ impl LibraryUi {
         self.reveal = Some(address.clone());
         self.selected = Some(address);
     }
+}
+
+/// The query box read for its tokens: `bipd:` keeps one tag group,
+/// `map:name` keeps the tags a map holds (it may repeat), the rest is the
+/// name search.
+#[derive(Debug, Default, PartialEq)]
+struct Tokens {
+    text: String,
+    group: Option<String>,
+    maps: Vec<String>,
+}
+
+fn tokens(query: &str) -> Tokens {
+    let mut out = Tokens::default();
+    let mut words = Vec::new();
+    for word in query.split_whitespace() {
+        match word.split_once(':') {
+            Some((key, value)) if key.eq_ignore_ascii_case("map") => {
+                if !value.is_empty() {
+                    out.maps.push(value.to_owned());
+                }
+            }
+            Some((key, value)) if (3..=4).contains(&key.chars().count()) && !value.contains(':') => {
+                out.group = Some(key.to_ascii_lowercase());
+                if !value.is_empty() {
+                    words.push(value);
+                }
+            }
+            _ => words.push(word),
+        }
+    }
+    out.text = words.join(" ");
+    out
+}
+
+/// Whether a tag's group is the one a `bipd:` token names.
+fn has_group(tag_group: &str, wanted: &str) -> bool {
+    tag_group.trim().eq_ignore_ascii_case(wanted.trim())
+}
+
+/// The Map filter: `shared` keeps a tag every picked map holds, otherwise
+/// only a tag the picked maps hold and no other map does.
+fn map_filter(held: &[String], picked: &[String], shared: bool) -> bool {
+    if shared {
+        picked.iter().all(|m| held.iter().any(|h| h.eq_ignore_ascii_case(m)))
+    } else {
+        !held.is_empty() && held.iter().all(|h| picked.iter().any(|m| m.eq_ignore_ascii_case(h)))
+    }
+}
+
+/// The tags re-rooted under their type's word, flat beneath it: View by Type.
+fn by_type(tags: &[Tag]) -> Vec<Tag> {
+    tags.iter()
+        .map(|t| {
+            let kind = crate::app::kinds::group_word(group_code(&t.group))
+                .map_or_else(|| t.group.clone(), |k| k.to_owned())
+                .replace(['\\', '/'], " ");
+            let name = t.path.rsplit(['\\', '/']).next().unwrap_or(&t.path);
+            Tag { path: format!("{kind}\\{name}"), group: t.group.clone(), address: t.address.clone() }
+        })
+        .collect()
 }
 
 /// Exact names lead, then name prefixes, then words that appear in more
@@ -177,9 +266,16 @@ pub fn draw(
     _actions: &mut Vec<Action>,
 ) {
     st.follow(app);
+    if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
+        st.text.clear();
+        st.ty = 0;
+        st.origin = 0;
+        st.bible = false;
+        app.frame.tags_home.maps.clear();
+    }
     let map = if id == "map-tags" {
         let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
-            ui.text_disabled("Open a map to browse its tags.");
+            ui.text_disabled("Open a scenario to browse its tags.");
             return;
         };
         app.sync_tags();
@@ -203,7 +299,14 @@ pub fn draw(
     }
     let marks = st.package_marks.as_ref().filter(|_| map.is_none()).map(|(_, marks)| marks);
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
-    let mut query = st.query();
+    let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
+    let tk = tokens(&st.text);
+    let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
+    let index = app.index_now();
+    let mut query = st.query(&home);
+    if by_maps {
+        query["index"] = json!(index.is_some());
+    }
     query["map"] = json!(map);
     if map.is_some() {
         query["world"] = json!(app.session.world_rev());
@@ -228,9 +331,28 @@ pub fn draw(
             crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
                 .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect())
         };
+        let tags = tags.map(|tags| {
+            tags.into_iter()
+                .filter(|t| {
+                    if tk.group.as_deref().is_some_and(|g| !has_group(&t.group, g)) {
+                        return false;
+                    }
+                    if !by_maps {
+                        return true;
+                    }
+                    let held = Address::parse(&t.address)
+                        .ok()
+                        .and_then(|a| index.as_ref()?.reach(&a))
+                        .unwrap_or_default();
+                    tk.maps.iter().all(|m| held.iter().any(|h| h.eq_ignore_ascii_case(m)))
+                        && (home.maps.is_empty() || map_filter(&held, &home.maps, home.shared))
+                })
+                .collect::<Vec<_>>()
+        });
         let answer = tags.map(|tags| {
             match query["text"].as_str() {
                 Some(text) => View::Search(ranked(tags, text)),
+                None if home.by_type => View::Tree(Tree::build(&by_type(&tags))),
                 None => View::Tree(Tree::build(&tags)),
             }
         });
@@ -240,7 +362,7 @@ pub fn draw(
     // One row: the heading, the tag count, and New tag at the right.
     let (title, new_id) = match &map {
         Some(map) => (format!("Tags in {map}"), "new-map-tag"),
-        None => ("Tag Repository".to_owned(), "new-repository-tag"),
+        None => ("Tags".to_owned(), "new-repository-tag"),
     };
     ui.align_text_to_frame_padding();
     theme::section(ui, &title);
@@ -313,6 +435,58 @@ pub fn draw(
             }
         }
     }
+    if map.is_none() {
+        let names: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
+        let home = &mut app.frame.tags_home;
+        ui.align_text_to_frame_padding();
+        ui.text_disabled("View by");
+        ui.same_line();
+        if let Some(i) =
+            super::controls::segmented(ui, &["Folders", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
+        {
+            home.by_type = i == 1;
+        }
+        // The picked maps as chips; a click drops one.
+        let spacing = ui.clone_style().item_spacing()[0];
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        let mut dropped = None;
+        for (i, name) in home.maps.iter().enumerate() {
+            let w = super::controls::filter_chip_width(ui, None, name);
+            if i > 0 && ui.item_rect_max()[0] + spacing + w <= right {
+                ui.same_line();
+            }
+            if super::controls::filter_chip(ui, None, name, &format!("library-map-{id}-{name}"), true) {
+                dropped = Some(i);
+            }
+        }
+        if let Some(i) = dropped {
+            home.maps.remove(i);
+        }
+        let mut added = None;
+        if names.iter().any(|n| !home.maps.contains(n))
+            && let Some(_c) = theme::combo(ui, &format!("##library-addmap-{id}"), "Filter by map", 160.0)
+        {
+            for n in names.iter().filter(|n| !home.maps.contains(*n)) {
+                if ui.selectable_config(n.as_str()).selected(false).build() {
+                    added = Some(n.clone());
+                }
+            }
+        }
+        if let Some(n) = added {
+            home.maps.push(n);
+        }
+        if !home.maps.is_empty() {
+            ui.same_line();
+            if let Some(i) = super::controls::segmented(
+                ui,
+                &["Only in", "Shared by"],
+                &format!("library-mode-map-{id}"),
+                usize::from(home.shared),
+            ) {
+                home.shared = i == 1;
+            }
+        }
+    }
     let Some((_, answer)) = &st.read else {
         return;
     };
@@ -329,7 +503,9 @@ pub fn draw(
             };
             // Nothing counted yet: the disc is still being read.
             let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
-            theme::empty_state(ui, theme::icon::DRIVE, title, hint);
+            // From the top left, as the tree is, not a block in the middle.
+            theme::section(ui, title);
+            ui.text_wrapped(hint);
             return;
         }
     };
@@ -401,6 +577,9 @@ pub fn draw(
         if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
+        if open_tag.is_some() || picked.is_some() {
+            app.frame.side.clear_folder();
+        }
         if let Some(address) = open_tag {
             st.selected = Some(address.clone());
             open_fields(app, &address, map.as_deref());
@@ -418,6 +597,10 @@ pub fn draw(
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
+    // The folder the Tags home's side shows the gallery of (a click on it).
+    let front = app.side_front();
+    let folder_on = if repo { app.frame.side.settle(front.as_deref()).map(str::to_owned) } else { None };
+    let mut folder_picked = None;
     // The tag tree is data: the compact density.
     let dense = theme::density(ui, theme::Density::Compact);
     theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::row_h(), || {
@@ -440,7 +623,7 @@ pub fn draw(
                         theme::TreeRow {
                             depth: row.depth,
                             open: Some(st.open.contains(path)),
-                            selected: false,
+                            selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
                             label: name,
                             note: None,
@@ -449,6 +632,7 @@ pub fn draw(
                     );
                     if hit {
                         toggle = Some(path.clone());
+                        folder_picked = Some(path.clone());
                     }
                 }
                 Node::Tag { name, group, address } => {
@@ -491,15 +675,21 @@ pub fn draw(
     {
         st.open.insert(path);
     }
+    if repo && let Some(path) = folder_picked {
+        app.frame.side.pick_folder(&path, front.as_deref());
+    }
     if let Some(address) = picked {
         st.selected = Some(address.clone());
+        if repo {
+            app.frame.side.clear_folder();
+        }
         // On the Repository a click shows the tag in the columns at once.
         if repo && open_tag.is_none() {
             open_fields(app, &address, map.as_deref());
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to read it \u{b7} drag one onto the Map tab to use it in the open map"
+        "Click a tag to read it \u{b7} drag one onto the Scenario tab to use it in the open scenario"
     } else {
         "Click a tag to read it"
     });
@@ -520,7 +710,7 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
 }
 
 /// Catalogues encode groups containing spaces (including sky) as eight hex digits.
-pub(super) fn group_code(group: &str) -> map::FourCC {
+pub(crate) fn group_code(group: &str) -> map::FourCC {
     tags::defs::parse_fourcc(group).unwrap_or_else(|| {
         let mut code = [b' '; 4];
         if group.len() < 4 && group.is_ascii() {
@@ -604,6 +794,43 @@ mod tests {
         app.tags.undo().unwrap();
         assert_eq!(edit_mark(&app, Some(id), None), (theme::TEXT, None));
         assert_eq!(edit_mark(&app, None, Some("Edited")), (theme::TEXT, Some("Edited")));
+    }
+
+    #[test]
+    fn query_tokens_split_group_maps_and_name() {
+        assert_eq!(tokens("  warthog "), Tokens { text: "warthog".into(), ..Tokens::default() });
+        let t = tokens("bipd: elite map:ascension map:Zanzibar");
+        assert_eq!(
+            t,
+            Tokens { text: "elite".into(), group: Some("bipd".into()), maps: vec!["ascension".into(), "Zanzibar".into()] }
+        );
+        // The name may follow the colon; a path with a colon, and a bare `map:`, are not tokens.
+        assert_eq!(tokens("BIPD:elite").group.as_deref(), Some("bipd"));
+        assert_eq!(tokens("BIPD:elite").text, "elite");
+        assert_eq!(tokens("c:\\a map:"), Tokens { text: "c:\\a".into(), ..Tokens::default() });
+        assert_eq!(tokens("a:b:c").text, "a:b:c");
+    }
+
+    #[test]
+    fn map_filter_only_in_and_shared_by() {
+        let held = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let picked = held(&["a", "b"]);
+        // Only in: the picked maps hold it and no other does.
+        assert!(map_filter(&held(&["a"]), &picked, false));
+        assert!(map_filter(&held(&["a", "b"]), &picked, false));
+        assert!(!map_filter(&held(&["a", "c"]), &picked, false));
+        assert!(!map_filter(&held(&[]), &picked, false));
+        // Shared by: every picked map holds it.
+        assert!(map_filter(&held(&["a", "b", "c"]), &picked, true));
+        assert!(!map_filter(&held(&["a"]), &picked, true));
+    }
+
+    #[test]
+    fn view_by_type_roots_each_tag_under_its_type() {
+        let rows = by_type(&[bitmap("smoke/warthog/icon"), bitmap("fx\\smoke")]);
+        assert!(rows[0].path.ends_with("\\icon") && rows[1].path.ends_with("\\smoke"));
+        assert_eq!(rows[0].path.split('\\').next(), rows[1].path.split('\\').next());
+        assert_eq!(rows[0].address, bitmap("smoke/warthog/icon").address);
     }
 
     #[test]

@@ -15,7 +15,9 @@
 //! under `<data>/reference/briefs/<sha256>.brief.json`; [`find_brief`] is
 //! how `image.generate` and `ai.generate` take one by its digest.
 //! `reference.sources` searches the citation catalogue,
-//! `content/reference/sources.md`.
+//! `content/reference/sources.md`. The encyclopedia (`reference.articles`,
+//! `.article`, `.articles.check`, and `reference.brief`'s `articles`) is in
+//! `encyclopedia.rs`.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -35,11 +37,28 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 
 mod briefs;
+mod encyclopedia;
 mod measure;
 pub(crate) mod page;
 
 use briefs::{cut_brief, sources};
 pub(crate) use briefs::{find_brief, is_reference_data};
+
+/// An image brief for an asset: the cards named, or the approved ones for
+/// an image. `None` when no card went in.
+pub(crate) fn image_brief(
+    app: &mut crate::App,
+    cards: Option<Vec<String>>,
+) -> Result<Option<reference_kit::brief::Brief>, agent_proto::RpcError> {
+    let mut ask = serde_json::json!({"for": "image"});
+    if let Some(c) = cards {
+        ask["cards"] = serde_json::json!(c);
+    }
+    let cut = briefs::cut_brief(app, &P(&ask))?;
+    let sha = cut["sha256"].as_str().unwrap_or_default().to_owned();
+    let brief = find_brief(app, &sha)?;
+    Ok((!brief.cards.is_empty()).then_some(brief))
+}
 use measure::{measure, sample, survey};
 
 const LIST: MethodDef = def(
@@ -100,9 +119,9 @@ const MEASURE: MethodDef = def(
 
 const BRIEF: MethodDef = def(
     m::REFERENCE_BRIEF,
-    "Cut a brief: the words, numbers and material ids a generator receives, from at most 4 cards and 1,600 characters (each card's feels, rules with this machine's measures joined in, an estimate with `~`, and avoid). Approved cards only; `allow_proposed` takes proposed ones too, each marked so in the text. Ordered space, assembly, material, palette, the most `use` matches first. The cards are `cards`, else the plan's `references.cards`, else retrieved by the plan's tips and `faction`. A card left out is in `dropped` with why (state, not measured here, over 4 cards, over the budget, would carry a path or a picture). `index_revision` is pinned: REFUSED when `index` or the plan's `references.index` is not the cards' revision now. Never holds a retail picture, a path under <data>/reference or a tag's bytes. Kept as <data>/reference/briefs/<sha256>.brief.json, the digest image.generate and ai.generate take as `brief`; `freeze` also writes <dir>/briefs/<name>.brief.json to commit. The same cards and measures give the same bytes",
-    r#"{"for":"plan|image|material|model","cards?":"[string]","plan?":"any (a plan: an object, or its YAML text)","budget?":"integer (1 to 1600)","allow_proposed?":"boolean","faction?":"human|covenant|forerunner|shared","index?":"string (the index revision to pin)","freeze?":"string (a name for the committed copy)","dir?":"string (the cards' directory, default the checkout's content/reference)"}"#,
-    r#"{"for":"string","index_revision":"string","allow_proposed":"boolean","budget":"integer","cards":"[string]","proposed":"[string]","text":"string","bindings":"{card: {role: material id}}","params":"{card: {knob: value}}","dropped":"[{id, why}]","sha256":"string","path":"string","frozen":"string|null"}"#,
+    "Cut a brief: the words, numbers and material ids a generator receives, from at most 4 cards and 1,600 characters (each card's feels, rules with this machine's measures joined in, an estimate with `~`, and avoid). Approved cards only; `allow_proposed` takes proposed ones too, each marked so in the text. Ordered space, assembly, material, palette, the most `use` matches first. The cards are `cards`, else the plan's `references.cards`, else retrieved by the plan's tips and `faction`. A card left out is in `dropped` with why (state, not measured here, over 4 cards, over the budget, would carry a path or a picture). `index_revision` is pinned: REFUSED when `index` or the plan's `references.index` is not the cards' revision now. `articles` adds the `## Look` rules of encyclopedia articles after the cards (own words, under the same budget; one with no Look section or no room is in `dropped` as article:<slug>) and lists those carried in `articles`. Never holds a retail picture, a path under <data>/reference or a tag's bytes. Kept as <data>/reference/briefs/<sha256>.brief.json, the digest image.generate and ai.generate take as `brief`; `freeze` also writes <dir>/briefs/<name>.brief.json to commit. The same cards and measures give the same bytes",
+    r#"{"for":"plan|image|material|model","cards?":"[string]","articles?":"[string] (encyclopedia slugs: their ## Look rules follow the cards)","plan?":"any (a plan: an object, or its YAML text)","budget?":"integer (1 to 1600)","allow_proposed?":"boolean","faction?":"human|covenant|forerunner|shared","index?":"string (the index revision to pin)","freeze?":"string (a name for the committed copy)","dir?":"string (the cards' directory, default the checkout's content/reference)"}"#,
+    r#"{"for":"string","index_revision":"string","allow_proposed":"boolean","budget":"integer","cards":"[string]","articles?":"[string]","proposed":"[string]","text":"string","bindings":"{card: {role: material id}}","params":"{card: {knob: value}}","dropped":"[{id, why}]","sha256":"string","path":"string","frozen":"string|null"}"#,
     r#"{"for":"image","cards":["steel-gate"],"allow_proposed":true,"dir":"$OUT/cards"}"#,
 );
 
@@ -508,7 +527,20 @@ impl Reference {
 
 impl Provider for Reference {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, CHECK, CAPTURE, SAMPLE, SURVEY, MEASURE, BRIEF, SOURCES]
+        vec![
+            LIST,
+            READ,
+            CHECK,
+            CAPTURE,
+            SAMPLE,
+            SURVEY,
+            MEASURE,
+            BRIEF,
+            SOURCES,
+            encyclopedia::ARTICLES,
+            encyclopedia::ARTICLE,
+            encyclopedia::CHECK,
+        ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -523,6 +555,9 @@ impl Provider for Reference {
             m::REFERENCE_MEASURE => measure(app, &p),
             m::REFERENCE_BRIEF => cut_brief(app, &p),
             m::REFERENCE_SOURCES => sources(&p),
+            m::REFERENCE_ARTICLES => encyclopedia::articles(&p),
+            m::REFERENCE_ARTICLE => encyclopedia::article(&p),
+            m::REFERENCE_ARTICLES_CHECK => encyclopedia::check(&p),
             _ => return None,
         })
     }

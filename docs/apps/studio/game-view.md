@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
 Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
-Code: built in `crates/extensions/agent/src/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
+Code: built in `crates/extensions/agent/src/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -58,28 +58,75 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 
 ### Enable VR
 
-**Engine → VR** opens the VR tools directly. Choose the content stage or
-a Halo 2 scenario in **Test scene**, then start the test. Studio remembers
-the selected scene in the active data root and leaves the editor's open
-scenario in place.
+**Engine → VR** opens the VR workspace (`ui::play::vr_editor`, the tabs in
+`ui::play::vr_inspector` and `ui::play::vr_perf`; the calls in
+`play::vr_editor` and `play::vr`, [vr-editor.md](vr-editor.md)). It is one
+header, one picture and one inspector, on the one game session.
 
-
-The Game panel's **VR** section turns the one game's headset service on and
-off without a restart (`play::vr`, `game.vr`).
+```text
+ VR  Content stage ▾  [Start VR test]     (● Headset · USB · 72 Hz · 72 fps · 38 ms ▾)  ● Rec ▾  Screenshot ▾
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────
+ View  Headset | Left eye | Body | Wide      1832 × 1920 each eye │ Performance  Hold  Body  Controls  Settings
+ ┌──────────────────────────────────────────────────────────────┐ │ ─────────────
+ │                                                              │ │ Frame rate   Latency   Bitrate
+ │            one picture, fitted to the canvas                 │ │ 71.8 fps     38.2 ms   46.0 Mbit/s
+ │                                                              │ │ ~~~~~~~~     ~~~~~~~   ~~~~~~~~
+ └──────────────────────────────────────────────────────────────┘ │ Where a frame's time goes …
+ one muted line: what the picture is, or what is wrong            │ ▸ Test pose
+```
 
 | Part | Contract |
 |---|---|
-| Enable / Disable | `vr.stream.start` / `vr.stream.stop` through the one session. The process, map and session stay; the section shows the game's pid, port and whether a pose is held. Disable also releases the headset's input |
-| First USB pairing | After Enable, `adb reverse tcp:8771 tcp:8771` runs off the UI thread. No `adb` on the PATH, no device, an unauthorised headset or a mapped port is a named line and the service stays open (`lan: true` skips adb) |
-| Rig controls | Head yaw, pitch and height and a hands toggle post one `vr.pose.set` (head, derived eyes, both hands). The game holds a pose for a second, so a rig is re-sent to keep it. A recordings picker (`vr.recordings`) and **Replay** / **Stop replay** feed one of the owner's recorded headset sessions through the game's pose path (`vr.replay`, `vr.replay.stop`); after Stop the section shows the hand ray's aim error against the reticle ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)) |
-| Eyes | Capture eyes, left or right runs `vr.capture` and shows the PNG in the section |
-| Cable loss | The section polls `vr.stream.status` once a second. A headset pose that was held and goes away is named released; the game side releases it when the last posting connection closes. The service stays open for the headset to return |
+| Scene ▾ | the content stage, the open scenario or a Halo 2 map. Studio remembers the choice in the data root (`studio/vr-scene.json`) and leaves the editor's open scenario in place |
+| Start VR test / Stop | the header's one primary verb: starts the chosen scene and turns VR on in it (`Request::StartVrScene`); while Studio's own game runs it is **Stop**. Greyed with its reason while the link connects, a playtest runs or the map is not on any source |
+| Status pill | `Headset · USB · 72 Hz · 72 fps · 38 ms` with a green dot while a headset is connected; `No headset`, `VR off` or `No game` with a hollow dot otherwise, amber after a failed call. Its list holds the connection (route, display rate, picture, pose, port, the game's process, the cable's line) and **Turn VR on**, **Over LAN** or **Turn VR off** (`vr.stream.start` / `vr.stream.stop`; the process, map and session stay, and Disable releases the headset's input). After a USB enable, `adb reverse tcp:8771 tcp:8771` runs off the UI thread; no `adb`, no device or an unauthorised headset is the cable's line and the service stays open |
+| ● Rec ▾ | what the game holds of the headset's motion (`vr.record.status`), **Save the last minutes** (`vr.record.save`), the recordings (`vr.recordings`), the speed and **Replay** / **Stop replay** through the game's pose path; after a replay, the hand ray's aim error ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)) |
+| Screenshot ▾ | a wide shot from the head's centre eye (fisheye by default; F12 takes one), both eyes, the left or the right (`vr.capture`); the file's name is the list's last line, and the wide shot's field of view, projection, size, level horizon and HUD are kept below it |
+| View | **Headset**: the left eye cut to the lens's centre (the middle 72 %); **Left eye**: the whole eye; **Body**: the third-person orbit; **Wide**: the game's own flat picture. One picture, fitted, never the two eyes side by side. The eye views turn the headset stream on (`vr.capture {view: "eyes"}` at the Studio preview rate) and the others turn it off; **Body** turns the body camera on and the others turn it off |
+| Orbit | on **Body**, a drag walks round the player and the wheel comes closer (`vr.bench` orbit, `render.view`) |
+| State line | one muted line under the picture: what it shows and how (`The left eye at the lens's centre…`, `Drag to walk round, scroll to come closer · 35° round, 2.5 m away, 1.5 m up`), or the last failure in the editor's words with an amber dot (`play::vr_editor::plain_words`: no method names, no `VR frame:` prefixes). The stream's frames and polls never reach the status bar |
+| Inspector | 372 pt at the right, worded tabs: **Performance** (the default), **Hold**, **Body**, **Controls**, **Settings** |
+| Hold | the weapon in the hands (a menu of `content/vr/grips`), the hold for its class with sets **A** and **B**, **Copy to** the other set, the support hand, shoulder and steadying as labelled rows, **Better** / **Same** / **Worse**, **Save the hold**; with a grip open, the right hand's contact in centimetres, **Undo** and **Save the grip** ([VR bench](#vr-bench), [the grip edit](#the-grip-edit)) |
+| Body | **Follow the body** (the body camera), **Round**, **Away** and **Eye height** as labelled rows, **Reset camera**; what moves the body: **Live headset**, **Recording** or **Nothing** |
+| Controls | a table of Action and Binding. A click on a binding listens (**Press a button…** in the accent) for the first controller input (`vr.hands`); a click again stops. A changed action is bright with an accent dot. **Reset all** and **Save** (`content/vr/bindings.yaml`) |
+| Settings | the VR rows only, grouped **Picture** (VR resolution, the Studio preview rate), **Comfort** (world scale) and **Input** (what a plugged-in headset does), from `settings.list {screen: "video"}` (`play::vr_editor::SettingGroup`). Skulls, the HUD and the flat picture's rows are not shown |
+| Test pose | a fold at the inspector's foot, closed at first: **Head turn**, **Head tilt** and **Head height** as labelled rows, **Hands**, **Send pose** (one `vr.pose.set` of head, derived eyes and hands). The game holds a pose for a second, so a pose is sent again to keep it |
+| Cable loss | Studio polls `vr.stream.status` once a second. A headset pose that was held and goes away is named released on the state line; the service stays open for the headset to return |
+
+Every value is a labelled row with its number beside the bar
+(`controls::value_row`), a switch, a segmented control or a menu
+([design-standards.md](design-standards.md#rule-1-no-number-boxes)). The
+frame shots draw the workspace at 1600 x 1000, one shot per view and tab
+(`headless::frame_shots::the_vr_workspace_shots`, `vr-*.png` in
+`<temp>/studio-frame-shots/`).
 
 `game.vr {op}` drives it for agents: `enable {lan?}`, `disable`, `pose
-{yaw_deg?, pitch_deg?, head?, hands?}`, `capture {view?}`, `recordings`, `replay {file}`, `replay_stop` and `status`
-([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The section is part
-of the Game panel, so it is drawn under the panel's four gate fixtures
-([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
+{yaw_deg?, pitch_deg?, head?, hands?}`, `capture {view?, fov_deg?, projection?, size?, level?, hud?}` (`view` is `eyes`, `left`, `right` or `wide`; a wide setting left out is the default, not the menu's), `recordings`, `replay {file}`, `replay_stop`, `perf` and `status`
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
+#### Performance
+
+The **Performance** tab (`ui::play::vr_perf`, data in `play::vr_perf`)
+charts the game's `vr.stream.status` `perf` block and `timing`
+([vr-head-look.md, "Performance profile"](../../extensions/game/vr-head-look.md#performance-profile)).
+
+| Part | Contract |
+|---|---|
+| Headline | **Frame rate**, **Latency** (pose to photon when the headset reports its times, else the game's pose-to-socket median) and **Bitrate**, large, each over a sparkline of the last 60 s; under them **Drops**, **Jitter** and the **Headset**'s fps the same way, smaller. A cell's tooltip has now, mean and max |
+| Stages | one stacked bar of the six stage medians (Draw, GPU, Read back, Copy, Encode, Send), then a row per stage with its median bar, a tick at its p95 and both numbers |
+| Slowest | the stage with the largest median, named with it |
+| Details | a fold: the picture's codec and size, target bitrate, keyframes, frame gaps, ack round trip, backlog and stalls, encoder queue, skips and drops, headset decode and display, CPU by part, the GPU stage |
+| Foot | CPU, memory and the USB or LAN rate; **Record numbers** writes each sample as one JSON line `{t_ms, status}` to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop recording numbers**; **Copy summary** puts per-metric now/mean/min/max/p95, the stage table and the bottleneck on the clipboard |
+
+The poll is once a second. While the tab is drawn, or a record runs, or an
+agent read `perf` in the last 30 s, it is twice a second and each reply is
+kept in a 60 s window; with none of those nothing is kept.
+`game.vr {op: "perf"}` answers the window: `series` (a value per sample,
+`null` where not reported, per metric key: `fps`, `headset_fps`,
+`latency_ms`, `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`,
+`cpu_percent`, `backlog_kb`), `stats` (latest, mean, min, max, p95), `t_ms`,
+`latest` (the newest `perf`, `timing`, `stream`), `bottleneck` and `recording`.
+The first read arms the window, so ask twice.
 
 ### VR bench
 
@@ -93,7 +140,7 @@ one session and never builds anything.
 | Weapon | A picker of the weapons in `content/vr/grips` (the item's file name, with its class: one hand, two hands, or shoulder when its grip has a shoulder contact). A pick is `sim.give` to `player.0`; the pick's class is the class every hold below applies to |
 | Mirror camera | A switch. On, a `render.view` follows the player's unit, 2.5 m away and 35 degrees left of where the player faces, 1.5 m up, looking at the chest, so the picture shows the body and both hands on the gun. It is re-sent at most every 50 ms and only when the player moved. While it is on the panel's own camera sends nothing. Off sends `render.view {reset: true}` |
 | Motion | Live headset, Recording (`replay` on the wire) or None. A recording is picked from `vr.recordings`, with a speed (0.1 to 8) and **Play recording** and **Stop recording** (`vr.replay {file, speed}`, `vr.replay.stop`). Leaving Replay stops a running one |
-| Hold | Sliders for the support hand's reach (`hand_aim.fore_grip_in_m`, `fore_grip_out_m`), the shoulder (`arm_ik.shoulder_in_head`) and the aim filter (`hand_aim.min_cutoff`, `beta`). Each change is `vr.tuning.set` of the whole tuning: the one the game held when the bench first read it (`vr.tuning`) with these five fields replaced. A value the game cannot run on (`in` above `out`, a cutoff of 0) is refused in the section before it is sent |
+| Hold | Labelled rows, each number beside its bar, for the support hand's reach (`hand_aim.fore_grip_in_m`, `fore_grip_out_m`), the shoulder (`arm_ik.shoulder_in_head`) and the aim filter (`hand_aim.min_cutoff`, `beta`). Each change is `vr.tuning.set` of the whole tuning: the one the game held when the bench first read it (`vr.tuning`) with these five fields replaced. A value the game cannot run on (`in` above `out`, a cutoff of 0) is refused in the section before it is sent |
 | Save | Writes the set in force into `content/vr/tuning.vr.yaml` (`workspace::vr_tuning::set_fields`): the five values change, every other line and comment stays, and the result must still read as a `vr-tuning`. The item holds one set, so saving another class replaces these values |
 | A/B | Each class keeps two sets, **A** and **B**, both starting as the game's tuning, and one is in force. The A/B control puts one in force and sends it; **Copy to the other set** makes B a copy of A or the reverse. The sliders edit the set in force |
 | Verdict | **Better**, **Same** and **Worse** judge the set in force against the other. Each appends one line to `content/vr/bench/verdicts.jsonl`: `{weapon, class, a, b, active, choice, note?, recording, t}`, `a` and `b` the two sets, `recording` the replayed file or null, `t` milliseconds since the epoch |
@@ -169,7 +216,7 @@ sealed scene at a tick, not whatever was last presented.
 |---|---|
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
-| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`) |
+| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2-editor` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
 | Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
@@ -177,7 +224,7 @@ sealed scene at a tick, not whatever was last presented.
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
-| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads `Loading <level>… (<stage>, <n>%)`. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
+| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
@@ -185,12 +232,40 @@ sealed scene at a tick, not whatever was last presented.
 
 #### Held until Full
 
-The scenario viewport starts the game held with `--editor-hold`.
-`App::world_live_wanted` queues that launch and the host records whether it is
-held. The viewport draws the open map while a matching game frame is prepared.
-**Run mission** or **Start round** calls `App::world_release` to resume the
-held simulation. View and lighting changes leave it held. Active tests keep
-running while a script or another editor is in front.
+Studio starts no game to show the open map: the World draws it with Studio's
+own render (Draft) from the moment a map opens, and opening a map or changing
+tabs queues no start. A game starts only on an explicit action: **Run
+mission**, **Start round**, **Run scenario**, bots, a package preview, `game.start`,
+or the **Live view (starts a game)** toggle in the World's bar (`world.source`
+`game` asks the same). **Run mission** and **Start round** start the game
+unheld (`Request::StartOwn`) and the level plays at once.
+
+The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
+queues that launch once per level, and the host records whether it is held.
+The viewport keeps drawing Studio's own picture while a matching game frame is
+prepared. **Run mission** or **Start round** on a held game calls
+`App::world_release` to resume it; nothing else does. The launch's own finish
+(`Play::finish_playtest`) resumes only a launch that is not held: a held
+multiplayer level resumed there played its round to the end, and the engine
+went to its main menu. View and lighting changes leave it held. Active
+tests keep running while a script or another editor is in front.
+
+#### Follow the open map
+
+The live view shows the open map, and only it. Studio's own engine on its
+main menu (`phase` `menu`) is handled at the status poll that shows it
+(`Play::follow_open_map`):
+
+| Before the menu | What Studio does |
+|---|---|
+| It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
+| It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)), and **Start again**. A level that comes up after all clears it |
+| A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
+
+No failure starts the live view again on its own; **Start again** is the
+owner's ([design-standards.md](design-standards.md#editor-words)). A start
+that dies before its link says `The live view closed before it showed
+<level> (<exit>)`; the command line and the log path are in the Log.
 
 `play::launch::Launch::editor` adds `--editor`; `game.start` sets it, and so does F5 (`Play::launch_copy` is `start_own`). The header's **In game** on a variant uses the same launch with its current record. On a script it reloads the own game, starting it if needed. The map is the open project's last
 build ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"): a package by its
@@ -206,7 +281,7 @@ play copy, unsaved edits included, is written under the document's own name
 in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
 store by its manifest). No package is made and no build step is asked for;
-the panel shows "Starting <level>..." while the level loads. The level boots
+the panel shows "Preparing the live view of <level>…" while the level loads. The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
@@ -257,13 +332,13 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the held start (fly cam), Player, **Run
+game's render, in every mode: the toggle's held start (fly cam), Player, **Run
 mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
 a package preview and a map reload. No Halo 2 menu, movie or loading
 screen is drawn in the World.
 
 ```text
-World:  Studio's frame + "Loading <level>…" pill ──► the game's render
+World:  Studio's frame + "Preparing the live view of <level>…" ──► the game's render
 Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
                                                            ▲ the cut
 ```
@@ -292,7 +367,7 @@ frame only once that frame's present count is higher
 (`PlayUi::show_engine_picture`). A load, the main menu, a lobby or a
 reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas draws Studio's own frame
-with a pill at its bottom left, a spinner and `Loading <level>…`
+with a pill at its bottom left, a spinner and `Preparing the live view of <level>…`
 (`PlayUi::world_loading`, `toasts::loading`).
 
 ### Bots
@@ -435,17 +510,34 @@ picture's presses through the viewport's own code.
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
 
+### In the viewport
+
+Run mission and Start round show the game in the World's own surface, where
+the map is: Studio owns the game process and embeds its picture, so there
+is no game window, Dock icon, menu bar, loading screen or Game panel to go
+to. Until the game's first frame in the level the World keeps Studio's frame
+and a quiet line (`Preparing the live view of <level>…`, "No loading screens").
+
+| Rule | Where |
+|---|---|
+| The game is Studio's: it ends when Studio is dropped, quits or crashes. A game that sees its editor gone closes itself, and is ended outright 5 s later if the close never comes | `launch::OwnedChild`, `play_cmd/editor.rs` (`watch_parent`, `PARENT_GRACE`) |
+| It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
+| No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
+| Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
+| **End test** and Stop return the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
+
+The World's bar has no **Pop out**. The Game window below is reached only
+by `game.placement`, for agents.
+
 ### Pop out
 
-**Pop out** on the Game view's row (or View > Game in its own window,
-or `game.placement {to: "window"}`) moves the picture into Studio's
-**Game window**, an OS window of its own. **Snap back** in its bar, Snap
-game back on the dock's run row, the menu item again,
-`game.placement {to: "docked"}` or the window's close button bring it
-back.
+`game.placement {to: "window"}` moves the picture into Studio's
+**Game window**, an OS window of its own, and `{to: "docked"}` or the window's
+close button bring it back. No Studio control opens it: the View menu has no entry for it.
 
 ```text
- Pop out / View menu / game.placement ─> app.game_window.request
+ game.placement ─> app.game_window.request
         │
         ▼  main.rs, about_to_wait: take_request
  GameWin::open (winit window + wgpu surface + own Dear ImGui context)
@@ -461,12 +553,12 @@ back.
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
 | The window | `ui::game_window::GameWindowUi`: a bar (Snap back; Player, Free, Editor; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
-| Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`), and its run row offers **Snap game back** |
+| Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`) |
 | Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |
 | Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
 | F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
 | Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
-| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and Pop out is greyed with the reason |
+| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
 
 ### Render passes
 
@@ -523,26 +615,34 @@ lighting is not live: <why>" (`Engine::dynamic_line`). The game starts the
 bake itself; nothing is pressed.
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
-(`ui::play::sun_strip`), the one place the sun's yaw and pitch are set by
-number; the map's time of day is the viewport's time bar and the
-**Environment** tool ([light-lens.md](light-lens.md)).
+(`ui::play::sun_strip`); the map's time of day is the viewport's time bar
+and the **Environment** tool ([light-lens.md](light-lens.md)).
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
-The settings apply to the current editor session.
+The settings apply to the current editor session. Each value is dragged
+([design-standards.md](design-standards.md), "Visual tools"):
+
+```text
+ ┌ night ░▒▓ day ──☀── day ▓▒░ night ┐   sky bar: drag the sun for the time
+ └────────────────────────────────────┘
+  ◉ ball    [Strength ▓▓▓░░]
+            (⟳) [30 s|2 min|10 min]
+            ↺
+```
 
 | Control | Kind | Does |
 |---|---|---|
-| Time | slider, 0 to 1 | the time of day, midnight to midnight with noon in the middle; sends `time` in clock hours (`sun::time_to_hours`), and the game puts the sun, and the moon at night, where the map's world has it ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"). Yaw and Pitch then show the game's answer |
-| Sweep | switch | advances the time each frame, wrapping at midnight; the yaw or pitch slider stops it |
-| A day ▾ | menu | how long a sweep's day takes: 30 s, 2 min or 10 min |
-| Yaw, Pitch | sliders, degrees | the sun's direction by hand (pitch -90 to 90; below the horizon the sun sets and the moon takes over); sends `yaw` or `pitch`, which stops the time |
-| Strength | slider, 0 to 2 | the direct light's multiplier; sends `scale` |
-| Reset | action | the sky tag's sun at strength 1 (`render.sun` `reset`) |
+| Time | sky bar | the time of day, midnight to midnight with noon in the middle; sends `time` in clock hours (`sun::time_to_hours`), and the game puts the sun, and the moon at night, where the map's world has it ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"). The ball then shows the game's answer |
+| Ball | drag the sun round the sky seen from above | the sun's direction by hand (pitch -90 to 90; past the rim the sun is below the horizon, where it sets and the moon takes over); sends `yaw` and `pitch`, which stops the time |
+| Strength | bar, 0 to 2 | the direct light's multiplier; sends `scale` |
+| Sweep | icon switch | advances the time each frame, wrapping at midnight; a drag on the ball stops it |
+| A day | segments | how long a sweep's day takes: 30 s, 2 min or 10 min |
+| Reset | icon | the sky tag's sun at strength 1 (`render.sun` `reset`) |
 
-The sliders start from the tag's sun: each new game is asked `render.sun`
-once, and its `tag` fills Yaw and Pitch until one is set here. A frame's
+The ball starts from the tag's sun: each new game is asked `render.sun`
+once, and its `tag` fills the yaw and pitch until one is set here. A frame's
 changes go as one `render.sun` call (`Play::sun_pump`, `engine::sun_params`),
-however many sliders moved. What was set here is sent again to each game
+however many controls moved. What was set here is sent again to each game
 Studio starts. It is a private render override: no package, tag or sim state
 changes. `world.sun {time?, yaw?, pitch?, scale?, sweep?, reset?}` does the same for
 agents ([agent API](agent-api/agent-api-workspace.md), "One World").

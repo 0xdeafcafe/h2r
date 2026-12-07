@@ -3,6 +3,9 @@
 //! address (`reference:<id>`), the picks a card makes for a plan or an asset
 //! tool, and the verdicts that move a card between states.
 //!
+//! The encyclopedia's articles (`content/reference/encyclopedia/`) open as
+//! `article:<slug>` ([`App::article_open`]).
+//!
 //! The cards are the committed files of `content/reference/`
 //! (`reference_kit`), read again when three seconds old or after a change.
 //! A review item of kind `reference` names a card; its verdict moves the
@@ -14,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use reference_kit::Card;
+use reference_kit::encyclopedia::Encyclopedia;
 use reference_kit::card::{Evidence, Faction, Kind, State};
 use reference_kit::index::load;
 
@@ -210,6 +214,8 @@ struct Read {
     entries: Vec<Entry>,
     notes: Notes,
     unreadable: usize,
+    /// The encyclopedia under `<dir>/encyclopedia`.
+    articles: Encyclopedia,
 }
 
 /// The art bible's state in the app.
@@ -247,12 +253,14 @@ impl Reference {
             let cards: Vec<Card> = loaded.cards.iter().map(|c| c.card.clone()).collect();
             let mut notes = std::fs::read_to_string(dir.join("sources.md")).map(|t| parse_notes(&t)).unwrap_or_default();
             merge_published(&mut notes, &cards);
+            let articles = Encyclopedia::load(&dir.join("encyclopedia"));
             self.read = Some(Read {
                 at: Instant::now(),
                 dir,
                 entries: loaded.cards.iter().map(|c| Entry::of(&c.path, &c.card)).collect(),
                 notes,
                 unreadable: loaded.errors.len(),
+                articles,
             });
         }
         self.read.as_ref().expect("read above")
@@ -265,6 +273,12 @@ impl Reference {
 
     pub fn notes(&mut self) -> &Notes {
         &self.fresh().notes
+    }
+
+    /// The encyclopedia's articles (`content/reference/encyclopedia/`),
+    /// read again with the cards.
+    pub fn articles(&mut self) -> &Encyclopedia {
+        &self.fresh().articles
     }
 
     /// How many card files did not read as cards.
@@ -342,6 +356,18 @@ impl App {
         std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
         self.reference.invalidate();
         Ok(())
+    }
+
+    /// Opens an encyclopedia article's page (`article:<slug>`) through the
+    /// frame chain, as a card opens.
+    pub fn article_open(&mut self, slug: &str) {
+        use super::frame::{Link, Scope};
+        self.frame.chain.open(Link {
+            address: super::graph::Address::Other { kind: "article".into(), rest: slug.to_owned() },
+            lens: "primary".into(),
+            selection: None,
+            scope: Scope::Everywhere,
+        });
     }
 
     /// Opens a card's page through the frame chain, as a tag opens.

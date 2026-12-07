@@ -69,7 +69,10 @@ impl PartialEq for PackageMap {
 
 /// Where the `h2` binary is: the one given, else `$H2_BIN`, else the `h2`
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
-/// after `cargo build -p cli --bin h2`), else cargo's install directory
+/// after `cargo build -p cli --bin h2`), first beside the file a symlinked
+/// editor resolves to (`~/.cargo/bin/h2-editor` pointing into a checkout's
+/// `target/release`), so a stale or dangling `h2` beside the link never
+/// wins over the engine built with this editor, else cargo's install directory
 /// (`~/.cargo/bin/h2`, where `cargo install` puts it), else `h2` on the
 /// `PATH`, else the copy the lab host keeps (`docs/apps/cli/lab.md`).
 pub fn find_h2(given: Option<&Path>) -> Option<PathBuf> {
@@ -85,10 +88,15 @@ pub fn find_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<PathBuf>
         return Some(PathBuf::from(p));
     }
     let binary = format!("h2{}", std::env::consts::EXE_SUFFIX);
-    if let Some(p) = exe
-        .and_then(Path::parent)
+    // `current_exe` on macOS is the path the editor was run as: a symlink's
+    // own folder, not its target's.
+    let resolved = exe.and_then(|e| std::fs::canonicalize(e).ok());
+    if let Some(p) = [resolved.as_deref(), exe]
+        .into_iter()
+        .flatten()
+        .filter_map(Path::parent)
         .map(|d| d.join(&binary))
-        .filter(|p| p.is_file())
+        .find(|p| p.is_file())
     {
         return Some(p);
     }
@@ -149,7 +157,7 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
-    let document = session.map_name().ok_or("open a map first")?;
+    let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     let mut level = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
@@ -275,7 +283,7 @@ pub(super) fn write_copy(
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     scenario_edit::save::save_as(
         session.source().ok_or("no map source")?,
-        session.scenario().ok_or("open a map first")?,
+        session.scenario().ok_or("open a scenario first")?,
         &file,
     )
     .map_err(|e| format!("writing {}: {e}", file.display()))?;
@@ -316,11 +324,18 @@ pub struct Launch {
     pub hold: bool,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
+    /// A film to replay in place of the level: `h2 theater play <film>
+    /// --editor`, the film's game on its own map
+    /// (docs/apps/studio/films.md, "The film player").
+    pub film: Option<PathBuf>,
 }
 
 impl Launch {
     /// The program, its arguments and the environment it adds.
     pub fn command(&self) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+        if let Some(film) = &self.film {
+            return self.film_command(film);
+        }
         let mut args = vec![
             "play".to_owned(),
             self.disc.display().to_string(),
@@ -374,6 +389,34 @@ impl Launch {
         if self.editor {
             // The game is Studio's: it ends when this process goes
             // (docs/apps/studio/game-view.md, "Own mode").
+            env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
+        }
+        (self.h2.clone(), args, env)
+    }
+
+    /// `h2 theater play`: the film player in a window Studio holds. It plays
+    /// the film from its game start (the film names its map) and answers
+    /// `theater.*` and `render.picture.*` on the socket.
+    fn film_command(&self, film: &Path) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+        let mut args = vec![
+            "theater".to_owned(),
+            "play".to_owned(),
+            film.display().to_string(),
+            "--disc".to_owned(),
+            self.disc.display().to_string(),
+            "--data".to_owned(),
+            self.data.display().to_string(),
+            "--socket".to_owned(),
+            self.socket.display().to_string(),
+        ];
+        if self.editor {
+            args.push("--editor".to_owned());
+            if let Some([w, h]) = self.size {
+                args.extend(["--editor-size".to_owned(), format!("{w}x{h}")]);
+            }
+        }
+        let mut env = vec![(agent_proto::ENV.to_owned(), self.socket.display().to_string())];
+        if self.editor {
             env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
         }
         (self.h2.clone(), args, env)
@@ -456,6 +499,25 @@ pub fn write_variant(dir: &Path, text: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Why a launched engine went to its main menu in place of its level, in
+/// the editor's words, from the engine's log: the level boot's line
+/// (`level boot: <map> activated (mode N), not the requested level`,
+/// docs/apps/app/level-boot.md, "What a run says"). `None` when the log
+/// has no such line.
+pub fn menu_reason(log: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(log).ok()?;
+    menu_reason_in(&text)
+}
+
+pub(super) fn menu_reason_in(log: &str) -> Option<String> {
+    let line = log.lines().rev().find(|l| l.contains("not the requested level"))?;
+    Some(if line.contains("host data write") {
+        "the engine could not write its data, most likely because the disk is full, so the level did not load".to_owned()
+    } else {
+        "the engine could not load the level and went to its main menu".to_owned()
+    })
+}
+
 /// The editor's scratch for a launch: `$TMPDIR/h2-editor-play-<pid>`.
 pub fn scratch() -> PathBuf {
     std::env::temp_dir().join(format!("h2-editor-play-{}", std::process::id()))
@@ -522,6 +584,39 @@ mod tests {
         let given = dir.join("named-h2");
         assert_eq!(super::find_h2_from(Some(&given), Some(&exe)), Some(given));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A symlinked editor (`~/.cargo/bin/h2-editor` into a checkout's
+    /// `target/release`) runs the `h2` built beside the file it points to,
+    /// not a dangling or stale `h2` beside the link.
+    #[cfg(unix)]
+    #[test]
+    fn find_h2_follows_a_symlinked_editor_to_its_build() {
+        if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
+            return; // $H2_BIN wins over the editor's directory
+        }
+        let dir = std::env::temp_dir().join(format!("h2-find-link-{}", std::process::id()));
+        let (build, bin) = (dir.join("target/release"), dir.join("bin"));
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(build.join("h2-editor"), b"").unwrap();
+        std::fs::write(build.join("h2"), b"").unwrap();
+        std::os::unix::fs::symlink(build.join("h2-editor"), bin.join("h2-editor")).unwrap();
+        std::os::unix::fs::symlink(dir.join("gone/h2"), bin.join("h2")).unwrap();
+        let found = super::find_h2_from(None, Some(&bin.join("h2-editor")));
+        assert_eq!(found, Some(std::fs::canonicalize(build.join("h2")).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words() {
+        let log = "INFO level_boot: requesting coagulation slayer\n\
+                   level boot: mainmenu activated (mode 3), not the requested level\n";
+        let why = menu_reason_in(log).unwrap();
+        assert!(why.contains("could not load the level") && !why.contains("mode 3"), "{why}");
+        let full = "level boot: mainmenu activated (mode 3), not the requested level; 2 host data write(s) failed (a full disk?), so the level's load most likely failed";
+        assert!(menu_reason_in(full).unwrap().contains("disk is full"));
+        assert_eq!(menu_reason_in("INFO level_boot: coagulation loaded at present 5"), None);
     }
 
     use super::*;
@@ -671,6 +766,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -717,6 +813,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -743,6 +840,35 @@ mod tests {
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the game outlived its owner");
     }
 
+    /// The game is embedded in the World: no window of its own, no menu
+    /// bar or Dock entry (`--window` is the only way to either), the level
+    /// straight away, and the editor's pid so it ends with Studio.
+    #[test]
+    fn an_embedded_launch_has_no_window_and_boots_the_level() {
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-4.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+            hold: false,
+            walkthrough: false,
+            film: None,
+        };
+        let (_, args, env) = l.command();
+        assert!(!args.iter().any(|a| a == "--window"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--editor") && args.iter().any(|a| a == "--level"));
+        assert!(args.iter().all(|a| !a.starts_with("--movies") && !a.starts_with("--live")), "{args:?}");
+        assert!(env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV));
+    }
+
     #[test]
     fn an_editor_launch_is_light() {
         let l = Launch {
@@ -760,6 +886,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -794,6 +921,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -829,6 +957,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: true,
             walkthrough: false,
+            film: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -856,6 +985,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");
@@ -900,6 +1030,41 @@ mod tests {
         )));
         req.kind = Kind::Campaign;
         assert!(req.set_variant(&text).is_err());
+    }
+
+    /// A film launch is the theater player in the window Studio holds, on
+    /// the film's socket: no level, no map override, no edits.
+    #[test]
+    fn a_film_launch_is_the_theater_player_held_by_studio() {
+        let l = Launch {
+            h2: "/b/h2".into(),
+            disc: "/discs/halo2.iso".into(),
+            data: "/tmp/data".into(),
+            level: "lockout".into(),
+            socket: "/c/film.sock".into(),
+            map_dir: Some("/tmp/never".into()),
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+            hold: false,
+            walkthrough: false,
+            film: Some("/d/films/auto-1.h2film".into()),
+        };
+        let (prog, args, env) = l.command();
+        assert_eq!(prog, PathBuf::from("/b/h2"));
+        assert_eq!(
+            args,
+            [
+                "theater", "play", "/d/films/auto-1.h2film", "--disc", "/discs/halo2.iso", "--data", "/tmp/data",
+                "--socket", "/c/film.sock", "--editor", "--editor-size", "1280x720",
+            ]
+        );
+        assert!(env.iter().any(|(k, v)| k == agent_proto::ENV && v == "/c/film.sock"));
+        assert!(env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV));
+        assert!(!env.iter().any(|(k, _)| k == "H2_MAP_DIR"), "a film plays its own map");
     }
 
     #[test]

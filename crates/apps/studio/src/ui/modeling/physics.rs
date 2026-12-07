@@ -3,8 +3,9 @@ use map::TagId;
 use tags::collision::{PHMO, PhysicsModel, ShapeType, shape_edit::ShapeEdit};
 
 use crate::App;
-use crate::theme;
+use crate::theme::{self, Paint, ValueBar, icon};
 use crate::app::{Action, TagAction};
+use crate::ui::controls::{self, Mark, Thumb, ToolItem};
 
 type Revision = (u64, u64);
 
@@ -37,13 +38,11 @@ impl Panel {
             .find(|t| Some(t.id) == self.tag)
             .or_else(|| tags.clone().next())
         else {
-            crate::ui::states::empty(ui, "This map has no physics models of its own");
+            crate::ui::states::empty(ui, "This scenario has no physics models of its own");
             return;
         };
         let mut picked = tag.id;
-        ui.text("Physics model");
-        ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##phmo-model", &&tag.name, 160.0) {
+        if let Some(_combo) = theme::combo(ui, "##phmo-model", &&tag.name, 200.0) {
             for tag in tags {
                 if ui
                     .selectable_config(format!("{}##phmo-{}", tag.name, tag.id.0))
@@ -93,21 +92,18 @@ impl Panel {
             return;
         }
         self.shape = self.shape.min(shapes.len() - 1);
-        let label = |&(kind, i): &(ShapeType, usize)| format!("{kind:?} {i}");
-        ui.text("Shape");
-        ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##phmo-shape", &label(&shapes[self.shape]), 160.0) {
-            for (i, shape) in shapes.iter().enumerate() {
-                if ui
-                    .selectable_config(label(shape))
-                    .selected(i == self.shape)
-                    .build()
-                {
-                    self.shape = i;
-                    self.field = 0;
-                    self.draft = None;
-                }
-            }
+        // The shapes are tiles that draw themselves.
+        let tiles: Vec<Thumb> = shapes
+            .iter()
+            .enumerate()
+            .map(|(i, (kind, index))| Thumb::new(format!("phmo-shape-{i}"), format!("{kind:?} {index}"), format!("{kind:?} {index}")))
+            .collect();
+        if let Some(i) = controls::thumbnail_grid(ui, &tiles, Some(self.shape), [56.0, 32.0], |dl, i, a, b| {
+            shape_picture(dl, shapes[i].0, a, b);
+        }) {
+            self.shape = i;
+            self.field = 0;
+            self.draft = None;
         }
         let (kind, index) = shapes[self.shape];
         let fields: Vec<(String, ShapeEdit)> = match kind {
@@ -169,14 +165,18 @@ impl Panel {
             return;
         }
         self.field = self.field.min(fields.len() - 1);
-        ui.text("Field");
-        ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##phmo-field", &&fields[self.field].0, 160.0) {
-            for (i, (name, _)) in fields.iter().enumerate() {
-                if ui.selectable_config(name).selected(i == self.field).build() {
-                    self.field = i;
-                    self.draft = None;
-                }
+        if fields.len() > 6 {
+            // A hull's corners: one bar over their count.
+            let mut v = self.field as u32;
+            if controls::count_bar(ui, "phmo-field", "Vertex", &mut v, 0, (fields.len() - 1) as u32, 160.0) && v as usize != self.field {
+                self.field = v as usize;
+                self.draft = None;
+            }
+        } else {
+            let names: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
+            if let Some(i) = controls::segmented(ui, &names, "phmo-field", self.field) {
+                self.field = i;
+                self.draft = None;
             }
         }
         let source = &fields[self.field].1;
@@ -188,23 +188,14 @@ impl Panel {
         let Some((_, edit)) = self.draft.as_mut() else {
             return;
         };
-        let xyz = |row: usize, point: &mut [f32; 3]| {
-            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(point) {
-                let label = if matches!(source, ShapeEdit::Rotation(_)) {
-                    format!("{axis} (row {})##phmo-{row}-{axis}", row + 1)
-                } else {
-                    format!("{axis}##phmo-{axis}")
-                };
-                ui.input_float(label, value);
-            }
-        };
         match edit {
             ShapeEdit::Radius(value) => {
-                ui.input_float("Radius##phmo-value", value);
+                let bar = ValueBar { label: "Radius", lo: 0.0, hi: super::super::props::window(*value, 0.5), decimals: 3, unit: "wu" };
+                controls::value_bar(ui, "phmo-value", value, 160.0, bar);
             }
             ShapeEdit::Rotation(rows) => {
                 for (row, values) in rows.iter_mut().enumerate() {
-                    xyz(row, values);
+                    row_bars(ui, &format!("phmo-r{row}"), &format!("Row {}", row + 1), values, Some(1.0));
                 }
             }
             ShapeEdit::Translation(point)
@@ -213,15 +204,80 @@ impl Panel {
             | ShapeEdit::Top(point)
             | ShapeEdit::Vertex {
                 position: point, ..
-            } => xyz(0, point),
+            } => row_bars(ui, "phmo", "", point, None),
         }
-        if ui.button("Apply shape edit") && *edit != *source {
-            actions.push(Action::Tag(TagAction::SetPhysicsShape {
+        let changed = *edit != *source;
+        let items = [
+            ToolItem::new(Mark::Font(icon::CHECK), "phmo-apply", "Apply shape edit").off((!changed).then_some("Nothing changed")),
+            ToolItem::new(Mark::Font(icon::UNDO), "phmo-revert", "Put the tag's values back").off((!changed).then_some("Nothing changed")),
+        ];
+        let mut revert = false;
+        match controls::icon_toolbar(ui, &[items.as_slice()]) {
+            Some((_, 0)) => actions.push(Action::Tag(TagAction::SetPhysicsShape {
                 tag: picked,
                 kind,
                 index,
                 edit: edit.clone(),
-            }));
+            })),
+            Some((_, _)) => revert = true,
+            None => {}
+        }
+        if revert {
+            self.draft = None;
+        }
+    }
+}
+
+/// A point as three short bars, X, Y and Z, under a caption ("" for none).
+/// `half` is the span each side of zero; `None` takes one that holds the
+/// largest value, in steps of a world unit.
+fn row_bars(ui: &Ui, id: &str, caption: &str, point: &mut [f32; 3], half: Option<f32>) {
+    if !caption.is_empty() {
+        ui.text_colored(theme::DIM, caption);
+    }
+    let half = half.unwrap_or_else(|| point.iter().map(|v| super::super::props::window(*v, 1.0)).fold(0.0, f32::max));
+    let width = ((ui.content_region_avail()[0] - 8.0) / 3.0).clamp(48.0, 96.0);
+    for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+        if i > 0 {
+            ui.same_line_with_spacing(0.0, 4.0);
+        }
+        let bar = ValueBar { label: axis, lo: -half, hi: half, decimals: 3, unit: "" };
+        controls::value_bar(ui, &format!("{id}-{axis}"), &mut point[i], width, bar);
+    }
+}
+
+/// A shape's silhouette on its tile.
+fn shape_picture(dl: &Paint, kind: ShapeType, a: [f32; 2], b: [f32; 2]) {
+    let (w, h) = (b[0] - a[0], b[1] - a[1]);
+    let c = [a[0] + w * 0.5, a[1] + h * 0.5];
+    dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    let body = theme::PHYSICS_BODY;
+    let lit = theme::PHYSICS_LIT;
+    match kind {
+        ShapeType::Sphere => {
+            let r = h * 0.34;
+            dl.add_circle(c, r, body).build();
+            dl.add_circle([c[0] - r * 0.3, c[1] - r * 0.3], r * 0.4, lit).build();
+        }
+        ShapeType::Pill => {
+            dl.add_rect([c[0] - w * 0.3, c[1] - h * 0.22], [c[0] + w * 0.3, c[1] + h * 0.22], body)
+                .rounding(h * 0.22)
+                .filled(true)
+                .build();
+        }
+        ShapeType::Box => {
+            dl.add_rect([c[0] - w * 0.2, c[1] - h * 0.3], [c[0] + w * 0.2, c[1] + h * 0.3], body).filled(true).build();
+            dl.add_rect([c[0] - w * 0.2, c[1] - h * 0.3], [c[0] + w * 0.2, c[1] - h * 0.18], lit).filled(true).build();
+        }
+        _ => {
+            let r = h * 0.36;
+            let hull: Vec<[f32; 2]> = (0..=6)
+                .map(|i| {
+                    let t = std::f32::consts::TAU * i as f32 / 6.0;
+                    [c[0] + t.cos() * r, c[1] + t.sin() * r]
+                })
+                .collect();
+            dl.add_polyline(hull, body).thickness(2.0).build();
         }
     }
 }

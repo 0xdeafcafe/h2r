@@ -855,7 +855,10 @@ impl hooks::Feature for CheatsFeature {
             // and the held unit is never the parked one.
             .last()
             .after_feature(crate::editor_bots::host::FEATURE)
-            .after_feature(crate::feature_ids::FORGE);
+            .after_feature(crate::feature_ids::FORGE)
+            // Inside sim-metrics too, which seeds the match and sets the
+            // drills' words before any gameplay hook moves something.
+            .after_feature(crate::sim_glue::FEATURE);
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
         b.tick()

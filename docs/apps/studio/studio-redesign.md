@@ -72,8 +72,8 @@ the calls before it):
 ## Two homes
 
 Built. Code: `crates/apps/studio/src/ui/document_tabs.rs` (the homes'
-tabs), `ui/frame/level_panel.rs` (the Map home's tool row),
-`app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Map tags),
+tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
+`app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
 `ui/library.rs` (the Tags home), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`, the footer), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
@@ -87,13 +87,13 @@ footer drawer or a second library.
 
 ```text
  +----------------------------------------------------------------------------+
- | Go to…  Workspace ▾  Content ▾  Game types ▾  Engine ▾            Game ▾   |
- | [▣ ascension  Map] [≡ Tags] | warthog  This map | grunt  All maps | Open ▾ |
+ | Go to…  Workspace ▾  Content ▾  Engine ▾  Package ▾              Game ▾   |
+ | [▣ ascension  Scenario] [≡ Tags] | warthog  This scenario | grunt  All »   |
  |  ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾  the home shown carries its rule                        |
  +--------------------------------------+-------------------------------------+
- | MAP HOME                             | Outliner  Map tags  Environment     |
+ | SCENARIO HOME                        | Outliner  Scenario tags  Environ »  |
  |                                      | Geometry  Playtest  Scripts  Cine » |
- |        the map's viewport            +-------------------------------------+
+ |        the scenario's viewport       +-------------------------------------+
  |                                      |  the tool picked: one of the seven  |
  | [▶] |▒▒▒░░░☀░░░▒▒▒| 14:20  …  ☁ 40%  |                                     |
  +--------------------------------------+-------------------------------------+
@@ -106,50 +106,51 @@ footer drawer or a second library.
 
 | Thing | Its one home | Reached by |
 |---|---|---|
-| What the map places | Map > **Outliner**: the placements by kind, Properties for the selection, the placement tool | the Map tab; picking in the viewport |
-| The map's tags | Map > **Map tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L; **Content > Map tags** |
+| What the map places | Scenario > **Outliner**: the placements by kind, Properties for the selection, the placement tool | the Scenario tab; picking in the viewport |
+| The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L; **Content > Scenario tags** |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
-| The environment | Map > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
-| The map's structure | Map > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
-| Running it | Map > **Playtest**, **Scripts**, **Cinematics** | the tool row |
+| The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
+| The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
+| Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tags** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
 **One editor per tag.** A tag opens the same editor from either home, in
-a document tab. No editor lives only under the scenario: the Map home's
+a document tab. No editor lives only under the scenario: the Scenario home's
 tools are the map's own (its placements, its tags, its environment, its
 structure, its runs), and none of them is a list of one tag type with a
-second editor inside it. The scenario's primary view is the Map home;
+second editor inside it. The scenario's primary view is the Scenario home;
 its **Fields**, **Bytes**, **Live** and **Patches** lenses are the tag
-editor's, as for any tag, and going back to the Map tab leaves them.
+editor's, as for any tag, and going back to the Scenario tab leaves them.
 
-**Scope is shown on the tag.** The scope chip in the Bench head and on
-the tag's tab reads **This map** for a tag opened from a Map and **All
+**Scope is shown on the tag.** The sheet's edit line reads **Editing
+inside <map>** or **Editing in n maps**; the scope chip after it and on
+the tag's tab reads **This scenario** for a tag opened from a scenario and **All
 maps** for one opened from Tags; a click switches it
 ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag that one map
-alone holds says so beside the chip (**This map only**, or **Only in
+alone holds says so beside the chip (**This scenario only**, or **Only in
 ascension** from Tags): an edit reaches that map alone whatever the
 scope.
 
-**The homes look different.** The Map tab carries the scenario's glyph,
-the map's name and a **Map** chip, and a green rule under it while the
-Map home shows; the home is the viewport with the map's tools beside it.
-The Tags tab carries the library glyph and a neutral rule; the home is a
-tree with filters and previews and no viewport.
+**The homes look different.** The strip's switch reads **Map** (the
+scenario's glyph, while a map is open) and **Tags** (the library glyph);
+the one shown is raised with an accent rule, and the bar's level menu
+names the map. The Scenario home is the viewport with the map's tools beside
+it; the Tags home is a tree with filters and previews and no viewport.
 
 | From | To | How |
 |---|---|---|
 | A tag in Tags | A map that holds it, with the tag in its editor | a **Maps** row under the tag's Links (`ui::tags::open_link`) |
 | A tag in a Map | The global view of the same tag | **Open in Tags** on its row's menu (`ui::frame::open_in_tags`) |
-| A tag dragged in Tags | The open map, to drop it there | hold the drag over the Map tab: the Map home opens |
+| A tag dragged in Tags | The open map, to drop it there | hold the drag over the Scenario tab: the Scenario home opens |
 
 ### What relates to what
 
 | Shown | Where | From |
 |---|---|---|
-| What uses the tag, and what it uses | Map tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
+| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
-| Only this map holds it | Map tags: **This map only** on the row; the Bench head beside the scope chip | `Index::reach` (`App::sharing_text`) |
+| Only this map holds it | Scenario tags: **This scenario only** on the row; the sheet's edit line beside the scope chip | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
 | Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
@@ -234,13 +235,15 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the first-edit picker) and **Manage packages...**, which
   is off until that document exists. View lists Home with its shortcut,
-  **Review** and **Chat** (floating windows, off until shown), the Preview
+  **Review** (a floating window, off until shown), **Chat** (the
+  Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
-- **The bar** (`ui/bar.rs`) is one row: **Go to…**
-  and **Writes to ▾**, then the chain breadcrumbs. At the right end, the
-  game session menu holds Play, Pause and Step. The document strip below
-  the global bar switches among open documents and ends with **Open level**.
+- **The bar** (`ui/bar.rs`) is one row: **Go to…**,
+  the **Workspace**, **Content**, **Engine** and **Package** menus, then the
+  chain breadcrumbs. At the right end, the active game's menu holds End,
+  Pause, Resume and Step. The document strip below the global bar leads with the
+  **Scenario** | **Tags** switch and switches among open documents.
   [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
@@ -317,8 +320,9 @@ have no right column and no Game):
   The **Console**, **Log** and **Problems** are the bottom dock of every
   layout and nothing else. **Review** (`ui/review.rs`), the work agents
   left for the owner's verdict (`review.*`,
-  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), and **Chat** float,
-  off till View, `shell.panel` or a new item shows them. **Playtest**
+  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), floats,
+  off till View, `shell.panel` or a new item shows it. The Chat is a tab
+  of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
   (`ui/playtest.rs`), the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
   (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
@@ -383,7 +387,6 @@ query's words are drawn in the accent colour wherever they match.
 | `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
 | `@` | Objects in the open level. Enter selects the placement. |
 | `:` | Home and the panels. Enter brings the destination forward. |
-| `?` | Send the question to `ai.ask`. The method reports that Studio chat is planned. |
 
 ### The browser
 
@@ -425,7 +428,7 @@ tag whose maps differ is followed by one line per variant, named by its
 maps as words (`07a_highcharity` is Gravemind); the variant's hash is in
 the tooltip. The list is read again when a filter changes, on **Read the
 tree and the packages again** and when the first-start page comes or
-goes. The **...** menu holds **Open disc or map...**, **Open folder of
+goes. The **...** menu holds **Open disc or scenario...**, **Open folder of
 maps...**, **Import sound...**, **Add model...** and the reload; its
 tooltip shows the source the maps are read from. While no map is open the
 viewport shows the source's map grid (`ui/map_list.rs`), which also
@@ -628,7 +631,7 @@ Every row above is a method. The shell's own, in
 | `package.*` | below, "Studio's side" |
 
 `doc.open` loses its per-tool forms and takes an asset. `tag.*`,
-`scenario.*`, `variant.*`, `playlist.*`, `ui.*`, `hud.*`, `game.*` and
+`scenario.*`, `playlist.*`, `ui.*`, `hud.*`, `game.*` and
 `mirror.*` keep their params; where they took `doc: "map"` they take a
 document id.
 
@@ -731,7 +734,7 @@ maps = "multiplayer"
 | `sky-light` | one map's sky light and atmosphere YAML (`content/sky/*.light.yaml`, `sky_light::SkyLight`), checked by `workspace::sky_light`; `maps` names the levels it covers | no tag: the game hands the renderer the item of the map it loads ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
-| `strings` | YAML by name and language | `unic` rows | client |
+| `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record | the boot list reads script-based entries in manifest order | sim |
 | `map-variant` | a `.h2mapvariant` file, a Forge document of the variant tier ([forge-map-variants.md](../../extensions/forge/forge-map-variants.md), "A map variant in a package") | no tag: the game lists it with the map variants saved on the machine (`workspace::map_variants`, `forge::files::variants::install_packaged`) and builds its map when a lobby picks it | sim |
@@ -1181,9 +1184,10 @@ describes.
   that failed is stamped failed under its key (converter version, input,
   settings) and is not tried again until one changes or `--force`.
   `h2 play`, `h2 run` and `h2 serve` call `package_prepare::before_boot`
-  before they boot, which only looks (`workspace::pending`): maps not
-  converted are one line naming `h2 package prepare`, and nothing converts
-  while the game draws; it never stops the boot. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
+  before they boot, which runs `import_cmd::at_start` ([h2 import](../cli/import.md#at-start)):
+  each source the disc folder holds that `workspace::pending` finds stale
+  (a converter version bump included) converts, one line per source, and
+  nothing converts while the game draws; it never stops the boot. `--no-import` or `H2_IMPORT=0` skips it. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
   `H2_MAPPACK` leave that converter out of the run, and its stamp as it
   was. `h2 package prepare [--disc] [--data] [--force] [--no-halo1]
   [--no-mappack]` runs it alone and prints what is off and what failed;
@@ -1573,7 +1577,7 @@ as a tab, and each writes through
 | **Level geometry and collision** | the Modeling tools in the map editor's viewport | [modeling.md](../../tools/mesh-edit/modeling.md), [realtime-edits.md](realtime-edits.md) | their own slices |
 | **Scripts (HaloScript)** | read-only from the scenario's **Scripts** tab, edited outside | rich-editors H1 to H4 | H2 |
 | **Recordings** | a document on the shared Timeline | rich-editors K1 to K4 | K1 |
-| **Strings** | a table by name and language; a `strings` item for ours | `tags::localization` | N1 |
+| **Strings** | a table by name and language, editable: an edit is a line of the write target's `strings` item | `tags::localization` | N1, built |
 | **Sky and fog** | a tag view with the dome | `tags::lighting` | LE8 |
 
 ## Interaction
@@ -1602,7 +1606,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 |---|---|---|---|
 | A tag's row in the Browser | A reference field (its text) | Sets the reference | The field does not take the tag's kind (the kinds are named); the tag is read only; the tag is not in the open map |
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
-| A tag's row in the Tags home or in Map tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This map only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
+| A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | `.obj`: Studio has no mesh importer. `.glb`, `.gltf`: read for animation only (`anim.transfer`). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
@@ -1704,9 +1708,9 @@ a section per context. The menus take their key text from the table
 | Method | Does |
 |---|---|
 | `clipboard.get` | the clip: kind, summary, its text and its JSON |
-| `clipboard.copy {what, placements?, tag?, path?, text?}` | copy the selection, named placements, a field, a list element, a tag's path or text |
-| `clipboard.cut {what, ...}` | copy and remove placements or a list element |
-| `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field or before an element; `text` is the system clipboard's |
+| `clipboard.copy {what, placements?, tag?, path?, indices?, from?, to?, text?}` | copy the selection, named placements, a field, a list element, a chunk of a list (`what: elements`), a tag's path or text |
+| `clipboard.cut {what, ...}` | copy and remove placements, a list element or a chunk of a list |
+| `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
 | `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
 | `clipboard.clear` | empty it |
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal |

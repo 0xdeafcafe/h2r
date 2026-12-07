@@ -9,137 +9,192 @@ use std::time::Duration;
 
 use agent_proto::{CallError, Client, method};
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage:
-  h2 agent <call> [args] [--socket PATH|tcp://HOST:PORT] [--xbox [HOST]] [--timeout SECONDS]
-  h2 agent - [--socket PATH]          calls from stdin, one per line, on one connection
-  h2 agent watch [phase map bsp pause] print events until the game exits
-  h2 agent run <script|-> [--socket PATH]  a `-` script with `expect <pointer> <op>
-                                      [JSON]` and `keep` lines, answered as one
-                                      JSON verdict; exits 1 unless it passed
-
-A call is a method and JSON params (`session.wait '{\"until\":{\"phase\":\"gameplay\"}}'`)
-or a short form:
-  games                  the games listening in the agents directory (no call)
-  status                 session.status
-  methods                session.methods
-  count [kind|team]      world.count, grouped
-  query [JSON]           world.query, e.g. '{\"kind\":[\"actor\"],\"near\":{\"player\":0,\"radius\":20}}'
-                         (a unit's forward is where it aims, with yaw and
-                         pitch in degrees; body_forward is its body's).
-                         Kinds: player actor vehicle machine body scenery
-                         weapon equipment control crate creature. \"tag\"
-                         keeps one tag, by datum or part of its name, e.g.
-                         '{\"kind\":[\"scenery\"],\"tag\":\"teleporter_base\"}'
-  object <id>            world.object, e.g. actor.e1230045
-  counters               profile.counters (frame-stats window)
-  capture <N|Nms> [sample]  profile.capture over N game ticks or N ms: frame
-                         percentiles, phase totals, spikes over 33.3 ms, a CSV
-                         of every frame; `sample` also runs the sampler
-                         (profile.sample.*) over it
-  features               features.list
-  claim | release        take or give up control
-  pause [max_ms]         session.pause (needs claim, so use it in a `-` script)
-  resume                 session.resume
-  step <ticks>           session.step
-  wait <JSON until> [timeout_ms]
-  record <name> [replace]  input.record: log every controller read to the
-                         agent output directory's inputs/<name>.input
-  replay <name>          input.replay: answer controller reads from that log
-  stop                   input.stop: end the recording (writing it) or replay
-  sleep <ms>             (scripts only) wait before the next line
-  press <b[+b...]> [ms]  input.pad: hold buttons (a b x y black white lt rt up
-                         down left right start back ls rs) for ms (default 150)
-  stick <left|right> <x> <y> [ms]  input.pad: a stick, -1..1, +y up (no ms: until changed)
-  pad <JSON>             input.pad, e.g. '{\"steps\":[{\"buttons\":[\"start\"],\"ms\":100},{\"left\":[0,1],\"ms\":2000}]}'
-                         or '{\"player\":1,\"at_tick\":900,\"steps\":[{\"buttons\":[\"rt\"],\"ticks\":30}]}'
-  route <JSON legs>      input.route, e.g. '[{\"move_to\":[1,2,3],\"crouch\":false}]'
-  route-status [player]  input.route.status for a controller port (default 0)
-  unpress                input.release: let go of everything
-  padstate               input.state: every player's pad, recording or replay
-  hostpads               input.host: the host controllers (profile, touchpad, buttons)
-                         as their backend and the debug menu see them
-  sample-start [hz]      profile.sample.start (the game thread; the Xbox app)
-  sample-stop            profile.sample.stop: writes LocalState\\profile.h2prof
-  sample-status          profile.sample.status
-  hostperf               host.perf: the newest host perf line
-  hostmemory [report]    host.memory: footprint, peak, queue sizes and reports
-  postmortem [--pid N | FILE]  explain memory growth offline in a saved recording
-  hostmetrics            host.metrics: tick cost, CPU and RSS
-  hostaudit              host.audit: coverage and attribution so far
-  ui                     ui.screen: the menu screen player one's input goes to (H2_UI_WATCH=1)
-  ui-crawl [--depth N] [--budget-ms N] [--require-clanker] [--from-current]
-                         audit menu navigation and report findings as JSON; defaults to
-                         six levels and 120 seconds; exits 1 on findings or interruption
-  frame [draws] [max N] [constants R[..S][,...]] [snap N[,M...]]
-                         render.frame: record the next frame the native
-                         frame graph draws and print it: passes (target,
-                         clears, draws, primitive, stages, slots) and
-                         copies; `draws` lists each draw (at most `max`,
-                         2000) with its shader, primitive, counts and
-                         blend and depth state; `constants` lists those
-                         view constant registers (c0..c17, at most 32) on
-                         each draw, and implies `draws`; `snap` reads passes
-                         N... back as PNGs under the cache directory's
-                         frames/ (waits up to 10 s for the frame)
-  frame compare <a.png> <b.png> [--diff D]
-                         render.compare, run here with no game: size,
-                         differing pixels (any channel off by more than 2),
-                         max_channel, mean, first, within_bar (max_channel
-                         <= 8 and at most 0.01% differing); --diff writes the
-                         difference image; exits 1 when outside the bar
-  picture [--stream] [--width N] [--fps N] [--frames N]
-                         render.picture: show the game's picture in a window,
-                         from a shared-memory ring (--stream, or a tcp://
-                         socket: JPEG frames on the connection); --frames N
-                         reads N frames with no window and prints their sizes,
-                         rate and ticks
-  loads [N]              load.timeline: the last N (8) level loads, BSP
-                         switches and stalls: stall and settle times, and the
-                         bytes read, uploads and compiles in each; a stall
-                         going on now as `current`
-  fallbacks [N]          profile.fallbacks: the N (20) fallback interpreter
-                         entry addresses that interpreted most, with their
-                         function, hits and instructions
-  flatmem                profile.memory: the flat RAM window's fixups,
-                         pages outside it and bytes skipped for congruence
-  slowpages [on|off|N]   profile.memory.pages: the pages outside the window
-                         by reason and owner, and the slow-access census
-                         (on starts it, off stops it), N (20) of each
-  faults [N]             profile.faults: the fault census, every guest memory
-                         fault and whether execution went on from it, with
-                         the N (20) most frequent fault PCs
-  stores [reset|N]       profile.stores: what each store seam cost (crossings,
-                         time, vouched reads, pages written, items read and
-                         kept), the N (20) costliest; reset starts from zero
-  render                 render.stats: in-between frames and why they held,
-                         the frame-stats counters
-  state save <name> [replace]  state.save: the whole machine at the next tick
-                         boundary where nothing is live, under the cache
-                         directory's snapshots/ (retries for 90 ticks, then
-                         answers BUSY with what stayed live)
-  state load <name>      state.load: back to that moment; says whether guest
-                         RAM hashes as it did at the save
-  state list             state.list: this build's snapshots
-  state drop <name>      state.drop
-  state fork <from> <name> [replace]  state.fork: load <from>, save it as <name>
-{HOT}
-{SIM}
-{MAPS}
-{FLIGHT}
-{RAW}
-
-Input calls need no claim while nobody holds control; once a connection
-does, only it may send them. Queued steps outlive the connection and play out.
-
-The socket is --socket (a path, or tcp://HOST:PORT), else --xbox HOST
-(tcp://HOST:4720, the Xbox app; HOST defaults to $H2_XBOX), else $H2_AGENT,
-else agent.sock in the h2recomp cache directory, where `h2 serve` listens
-by default; with nothing there, the one game in its agents/ directory, where
-`h2 play` listens unless H2_AGENT is set (`h2 agent games` lists them). Results print as
-JSON, one per line in scripts; an error prints to stderr and exits 1 (a
-script stops at its first error).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 agent",
+    usage: &[
+        "h2 agent <CALL> [ARGS] [OPTIONS]",
+        "h2 agent - [OPTIONS]",
+        "h2 agent run <SCRIPT|-> [OPTIONS]",
+        "h2 agent watch [EVENT...] [OPTIONS]",
+    ],
+    summary: "Call a running game's agent API: one call per run, or a script of calls on one connection.",
+    commands: &[
+        ("games", "list the games listening (needs no game)"),
+        ("status", "session.status"),
+        ("methods", "session.methods: every call this game offers"),
+        ("count [kind|team]", "world.count, grouped"),
+        ("query [JSON]", "world.query: find objects (see QUERY)"),
+        ("object <ID>", "world.object, e.g. actor.e1230045"),
+        ("ui", "ui.screen: the menu screen player one's input goes to"),
+        ("features", "features.list"),
+        ("loads [N]", "load.timeline: the last N (8) level loads and stalls"),
+        ("watch [EVENT...]", "print events until the game exits (default: phase map bsp pause)"),
+        ("<METHOD> [JSON]", "any method by name, e.g. session.wait '{\"until\":{\"phase\":\"gameplay\"}}'"),
+    ],
+    options: &[
+        ("--socket <PATH>", "the game's socket, a path or tcp://HOST:PORT"),
+        ("--xbox [HOST]", "the Xbox app at tcp://HOST:4720 (default HOST: $H2_XBOX)"),
+        ("--timeout <SECONDS>", "give up on a call after this long"),
+    ],
+    sections: &[
+        ("QUERY", &[
+            ("kinds", "player actor vehicle machine body scenery weapon equipment control crate creature"),
+            ("near", "'{\"kind\":[\"actor\"],\"near\":{\"player\":0,\"radius\":20}}'"),
+            ("tag", "'{\"kind\":[\"scenery\"],\"tag\":\"teleporter_base\"}': a datum or part of a name"),
+            ("forward", "a unit's aim, yaw and pitch in degrees (body_forward is its body's)"),
+        ]),
+        ("CONTROL", &[
+            ("claim | release", "take or give up control (only the holder may send input)"),
+            ("pause [MAX_MS]", "session.pause; needs a claim, so use it in a script"),
+            ("resume", "session.resume"),
+            ("step <TICKS>", "session.step"),
+            ("wait <JSON> [TIMEOUT_MS]", "session.wait until the condition holds"),
+            ("when <JSON> <TIMEOUT_MS>", "session.when: wait with the timeout required"),
+            ("sleep <MS>", "scripts only: wait before the next line"),
+        ]),
+        ("INPUT", &[
+            ("press <B[+B...]> [MS]", "input.pad: hold buttons (default 150 ms)"),
+            ("stick <left|right> X Y [MS]", "input.pad: a stick, -1 to 1, +y up (no MS: until changed)"),
+            ("pad <JSON>", "input.pad steps, e.g. '{\"steps\":[{\"buttons\":[\"start\"],\"ms\":100}]}'"),
+            ("route <JSON>", "input.route legs, e.g. '[{\"move_to\":[1,2,3],\"crouch\":false}]'"),
+            ("route-status [PLAYER]", "input.route.status for a controller port (default 0)"),
+            ("unpress", "input.release: let go of everything"),
+            ("padstate", "input.state: every player's pad, recording or replay"),
+            ("hostpads", "input.host: the host controllers"),
+            ("record <NAME> [replace]", "input.record: log controller reads to inputs/NAME.input"),
+            ("replay <NAME>", "input.replay: answer controller reads from that log"),
+            ("stop", "input.stop: end the recording or replay"),
+            ("buttons", "a b x y black white lt rt up down left right start back ls rs"),
+        ]),
+        ("PICTURE AND FRAMES", &[
+            ("picture", "render.picture: show the game's picture in a window"),
+            ("picture --stream", "read JPEG frames on the connection (always for tcp://)"),
+            ("picture --width <N>", "the picture's width in pixels"),
+            ("picture --fps <N>", "the frame rate"),
+            ("picture --frames <N>", "no window: read N frames, print sizes, rate and ticks"),
+            ("render", "render.stats: in-between frames and why they held"),
+            ("frame", "render.frame: the next frame's passes and copies"),
+            ("frame draws", "list each draw: shader, primitive, counts, state"),
+            ("frame max <N>", "most draws listed (default 2000)"),
+            ("frame constants <R[..S],...>", "view constants c0..c17 per draw (max 32); implies draws"),
+            ("frame snap <N[,M...]>", "read passes back as PNGs under frames/ (waits up to 10 s)"),
+            ("frame compare <A> <B>", "compare two PNGs, no game; exit 1 outside the parity bar"),
+            ("frame compare --diff <PATH>", "also write the difference image"),
+        ]),
+        ("PROFILE", &[
+            ("capture <N|Nms> [sample]", "profile.capture: frame percentiles, spikes, CSV; sample runs the sampler"),
+            ("counters", "profile.counters: the frame-stats window"),
+            ("fallbacks [N]", "profile.fallbacks: the N (20) entries that interpreted most"),
+            ("flatmem", "profile.memory: the flat RAM window's fixups and pages outside it"),
+            ("slowpages [on|off|N]", "profile.memory.pages: pages outside the window (on/off: census)"),
+            ("faults [N]", "profile.faults: the fault census, N (20) most frequent PCs"),
+            ("stores [reset|N]", "profile.stores: what each store seam cost, N (20) costliest"),
+            ("sample-start [HZ]", "profile.sample.start (the game thread; the Xbox app)"),
+            ("sample-stop", "profile.sample.stop: writes LocalState\\profile.h2prof"),
+            ("sample-status", "profile.sample.status"),
+            ("hostperf", "host.perf: the newest host perf line"),
+            ("hostmemory [report]", "host.memory: footprint, peak, queue sizes, reports"),
+            ("hostmetrics", "host.metrics: tick cost, CPU and RSS"),
+            ("hostaudit", "host.audit: coverage and attribution so far"),
+            ("postmortem --pid <N>", "explain memory growth offline, from a process's recording"),
+            ("postmortem [FILE]", "the same, from a saved recording (see h2 mem)"),
+        ]),
+        ("STATE", &[
+            ("state save <NAME> [replace]", "state.save: the whole machine, at the next quiet tick"),
+            ("state load <NAME>", "state.load: back to that moment"),
+            ("state list", "state.list: this build's snapshots"),
+            ("state drop <NAME>", "state.drop"),
+            ("state fork <FROM> <NAME>", "state.fork: load FROM, save it as NAME (add replace)"),
+        ]),
+        ("OBJECTS AND TRACES", &[
+            ("raw <ID> [PARTS] [LEN]", "world.raw: body, physics, entity, motion, shape as hex"),
+            ("raw-diff <A> <B>", "the words that differ between two raw answers; no game"),
+            ("poke <ID> <PART> <OFFSET> <HEX>", "world.poke: write 1 to 64 bytes at a tick boundary"),
+            ("trace start <IDS> [FIELDS] [PATH]", "trace.start: one JSONL row per tick, under traces/"),
+            ("trace stop | status", "trace.stop (flushes) or trace.status"),
+            ("flight start <IDS> [FIELDS] [SECONDS]", "flight.start: keep the last SECONDS (30) in memory"),
+            ("flight dump [PATH]", "flight.dump: write the ring to flights/ (or PATH)"),
+            ("flight stop | status", "flight.stop or flight.status"),
+            ("flight show <FILE>", "print a trace or flight file's rows"),
+            ("flight show --remote", "read FILE (a bare name) from the game's socket"),
+            ("flight show --kind <trace|flight>", "which kind to read (selects the game's socket)"),
+            ("flight show --from <TICK>", "first tick to print"),
+            ("flight show --to <TICK>", "last tick to print"),
+            ("flight show --field <PATH>", "print this dotted path per object, or `input` (repeats)"),
+        ]),
+        ("EDIT AND RENDER", &[
+            ("edit tags [GROUP] [NAME]", "edit.tags: the loaded map's tags"),
+            ("edit get <TAG> [PATH]", "edit.get: a field; TAG is a datum or a name"),
+            ("edit set <TAG> <PATH> <VALUE>", "edit.set: write it now, journalled (JSON or text)"),
+            ("edit changes", "edit.changes: what was changed, live or not"),
+            ("edit revert [ID]", "edit.revert: put one change (or all) back"),
+            ("render overrides", "render.overrides: the WGSL override directory and states"),
+            ("render reload [DIR]", "render.reload: read the directory again (DIR moves it)"),
+            ("render programs [microcode|pretransformed]", "render.programs: translated program ids"),
+            ("render dump [ID|all] [DIR]", "render.dump: write translated WGSL to start an override"),
+            ("render param [NAME [VALUE|reset]]", "render.param: list, read, set or reset"),
+            ("render toggle [NAME [on|off|reset]]", "render.toggle: list, read, set or reset"),
+        ]),
+        ("SIMULATED PLAYERS", &[
+            ("sim add phantom [KIND] xuid=X gamertag=G", "sim.player.add; KIND script|recording|brain (default brain); also team=N steps=JSON recording=NAME"),
+            ("sim remove <sim.N|all>", "sim.player.remove"),
+            ("sim list", "sim.player.list"),
+            ("sim pad <sim.N> <JSON> [append]", "sim.player.pad steps"),
+            ("sim set <PLAYER> key=JSON...", "sim.state.set: pos, yaw, pitch, facing, team, health, shield, grenades, ammo (host only, not co-op)"),
+            ("sim give <PLAYER> <WEAP> [loaded=N] [reserve=N] [keep]", "sim.give: make the weapon and hold it (keep: add beside the others)"),
+            ("sim spawn <TAG> pos=[x,y,z] [yaw=DEG]", "sim.spawn: make an object (vehi, weap, eqip, scen, bipd)"),
+            ("sim view [ROOT...]", "sim.view: session ui player object count sim input"),
+            ("sim expect <POINTER> <OP> [JSON]", "sim.expect, judged in the game at one tick"),
+            ("sim until <TICKS> <POINTER> <OP> [JSON]", "sim.expect every 5 ticks until it passes"),
+            ("sim session", "sim.session: the session kind and whether writes are allowed"),
+            ("sim lobby mode <MODE>", "MODE: campaign xbox_live split_screen system_link"),
+            ("sim lobby host|invite|start|press ...", "menu steps on player one's pad (host live_coop; invite [ROW]; press <B[+B...]>)"),
+            ("sim run <SCRIPT|->", "run, then sim.player.remove for what it added"),
+        ]),
+        ("TEST MAPS", &[
+            ("maps [list [NAME]]", "maps.test.list: the built-in recipes and test maps built"),
+            ("maps create <RECIPE|FILE> [base=MAP] [replace] [nowait]", "maps.test.create: build a recipe (.toml or .json); waits up to 5 min"),
+            ("maps load <NAME> [nowait]", "maps.test.load: queue it as the next game; waits up to 2 min"),
+            ("maps remove <NAME>", "maps.test.remove: delete its package"),
+        ]),
+        ("SCRIPTS", &[
+            ("-", "calls from stdin, one per line, on one connection"),
+            ("run <SCRIPT|->", "run a script; its `expect <POINTER> <OP> [JSON]` and `keep` lines give one JSON verdict"),
+        ]),
+        ("UI AUDIT", &[
+            ("ui-crawl", "audit menu navigation; findings as JSON; exit 1 on findings or interruption"),
+            ("ui-crawl --depth <N>", "menu levels to follow (default 6, at most 32)"),
+            ("ui-crawl --budget-ms <N>", "time to spend (default 120000, 1 to 600000)"),
+            ("ui-crawl --from-current", "start at the open screen, not the main menu"),
+            ("ui-crawl --require-clanker", "fail unless a Recent Players entry opened a Clanker card"),
+        ]),
+        ("WHICH GAME", &[
+            ("1", "--socket, else --xbox"),
+            ("2", "$H2_AGENT"),
+            ("3", "agent.sock in the h2recomp cache directory (where `h2 serve` listens)"),
+            ("4", "the one game in the agents/ directory (where `h2 play` listens)"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_AGENT", "the game's socket"),
+            ("H2_XBOX", "the console's address for --xbox"),
+            ("H2_UI_WATCH", "1 in the game, for ui and sim lobby"),
+        ]),
+        ("EXIT STATUS", &[
+            ("0", "the call or script finished"),
+            ("1", "an error (a script stops at its first), a failed run or ui-crawl, or frame compare outside the bar"),
+        ]),
+    ],
+    examples: &[
+        "h2 agent status",
+        "h2 agent query '{\"kind\":[\"actor\"],\"near\":{\"player\":0,\"radius\":20}}'",
+        "h2 agent capture 300",
+        "h2 agent frame draws max 20",
+    ],
+    see: &["docs/extensions/agent/agent-api.md"],
+};
 
 /// The one game running in the agents directory, when no socket is named
 /// (`$H2_AGENT` unset, nothing at the default socket) and there is exactly
@@ -185,16 +240,6 @@ fn games() -> Result<()> {
     Ok(())
 }
 
-/// [`USAGE`] with the hot-iteration forms (`agent_hot_cmd`) in place.
-fn usage() -> String {
-    USAGE
-        .replace("{HOT}", crate::agent_hot_cmd::USAGE)
-        .replace("{SIM}", crate::agent_sim::USAGE)
-        .replace("{MAPS}", crate::agent_maps::USAGE)
-        .replace("{FLIGHT}", crate::agent_flight::USAGE)
-        .replace("{RAW}", crate::agent_raw::USAGE)
-}
-
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut socket = None;
     let mut timeout = None;
@@ -225,12 +270,15 @@ pub fn run(args: Vec<String>) -> Result<()> {
                         .context("--timeout needs a positive number of seconds")?,
                 );
             }
-            "-h" | "--help" => bail!("{}", usage()),
+            "-h" | "--help" => HELP.exit(),
+            flag if rest.is_empty() && flag.starts_with('-') && flag != "-" => {
+                return Err(HELP.unknown(flag));
+            }
             _ => rest.push(a),
         }
     }
     let Some(first) = rest.first().cloned() else {
-        bail!("{}", usage())
+        return Err(HELP.error("expected a call"));
     };
     if first == "postmortem" {
         return crate::mem_cmd::run(&rest);
@@ -920,7 +968,7 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
             extra(2)?;
             return Ok((m.into(), json_arg(arg)?));
         }
-        other => bail!("{other}: not a method or short form\n\n{}", usage()),
+        other => return Err(HELP.error(format!("{other}: not a method or short form"))),
     };
     extra(2)?;
     Ok((m.into(), p))
@@ -929,6 +977,32 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // The flags of picture, ui-crawl, flight show and postmortem are read
+        // in agent_picture.rs, agent_ui_crawl.rs, agent_flight.rs and mem_cmd.rs;
+        // `--diff` is read below a `#[cfg(test)]` helper, where the scan stops.
+        cli_help::assert_help_documented!(
+            super::HELP,
+            &[
+                "--stream", "--width", "--fps", "--frames", "--depth", "--budget-ms",
+                "--from-current", "--require-clanker", "--remote", "--kind", "--from",
+                "--to", "--field", "--pid", "--diff",
+            ]
+        );
+        // Every flag those files read is in the one `h2 agent` help.
+        let all: Vec<String> = HELP.flags().into_iter().collect();
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        for file in ["agent_picture", "agent_ui_crawl", "agent_flight", "agent_run", "agent_sim", "agent_maps", "agent_raw", "agent_hot_cmd"] {
+            cli_help::check_source(
+                &[&HELP],
+                &format!("crates/apps/cmd-dev/src/{file}.rs"),
+                env!("CARGO_MANIFEST_DIR"),
+                &all,
+            );
+        }
+    }
 
     fn words(s: &str) -> Vec<String> {
         split(s).unwrap()

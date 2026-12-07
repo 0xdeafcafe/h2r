@@ -1,6 +1,6 @@
 //! A mix's weapons draw the HUD of the `hud` sandbox's weapon of their
-//! role (`Sandbox::weapon_huds`, the build's `weap +0x2b0`), on invented
-//! tags. No game data.
+//! role (`weapon.hud` on the role ladder, `crate::facets`; the build's
+//! `weap +0x2b0`), on invented tags. No game data.
 
 use std::collections::BTreeSet;
 
@@ -10,6 +10,7 @@ use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
 use vfs::level_map::Mix;
 
 use crate::edit::def_of;
+use crate::facets::Rung;
 use crate::sandbox::{Sandbox, resolve};
 use crate::sandbox_source::SandboxSource;
 
@@ -51,9 +52,10 @@ fn hud_of(tag: &LooseTag) -> Option<Val> {
     decode(def_of(tag.key.group).unwrap(), tag).unwrap().get("hud").cloned()
 }
 
-fn sandbox(id: &str, prefix: &str, rifle: &str) -> Sandbox {
+/// A sandbox whose HUD model is `hud` and whose automatic rifle is `rifle`.
+fn sandbox(id: &str, prefix: &str, hud: &str, rifle: &str) -> Sandbox {
     let text = format!(
-        "sandbox: {id}\nname: {id}\nprefix: '{prefix}'\nhealth: halo2\nhud: halo2\nplayer:\n  \
+        "sandbox: {id}\nname: {id}\nprefix: '{prefix}'\nhealth: halo2\nhud: {hud}\nplayer:\n  \
          multiplayer: {{ group: bipd, path: '{prefix}unit' }}\n  campaign: {{ group: bipd, path: '{prefix}unit' }}\n\
          roles:\n  weapon.rifle.automatic: {{ group: weap, path: '{rifle}' }}\n"
     );
@@ -82,7 +84,7 @@ fn a_mixed_weapon_takes_the_hud_sandboxs_weapon_hud() {
         LooseTag { key: k(b"bipd", r"b\unit"), body: Body::Tree(Default::default()) },
     ];
     let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
-    let set = vec![sandbox("aa", "", &smg.path), sandbox("bb", r"b\", &ar.path)];
+    let set = vec![sandbox("aa", "", "halo2", &smg.path), sandbox("bb", r"b\", "halo1", &ar.path)];
     let scnr = k(b"scnr", r"levels\test\test");
     let matg = k(b"matg", r"globals\globals");
 
@@ -92,14 +94,30 @@ fn a_mixed_weapon_takes_the_hud_sandboxs_weapon_hud() {
     r.add_mix(&m).unwrap();
     let mut src = SandboxSource::new(Mem(tags.clone()), r, &m.id(), scnr.clone(), matg.clone()).unwrap();
     assert_eq!(hud_of(&src.read(&ar).unwrap().unwrap()), Some(as_ref(&smg_hud)));
-    assert_eq!(src.applied().weapon_huds, 1);
+    assert_eq!(filled(&src), 1);
+    let fill = &src.applied().fills[0];
+    assert_eq!((fill.object.clone(), fill.rung, fill.donor.clone()), (ar.clone(), Rung::Role, Some(smg.clone())));
     // The HUD sandbox's own weapon is as stored.
     assert_eq!(hud_of(&src.read(&smg).unwrap().unwrap()), Some(as_ref(&smg_hud)));
-    assert_eq!(src.applied().weapon_huds, 1);
+    assert_eq!(filled(&src), 1);
 
     // One sandbox: every weapon keeps its own HUD.
     let r = resolve(set, &held).unwrap();
-    let mut src = SandboxSource::new(Mem(tags), r, "bb", scnr, matg).unwrap();
+    let mut src = SandboxSource::new(Mem(tags.clone()), r, "bb", scnr.clone(), matg.clone()).unwrap();
     assert_eq!(hud_of(&src.read(&ar).unwrap().unwrap()), Some(as_ref(&ar_hud)));
-    assert_eq!(src.applied().weapon_huds, 0);
+    assert_eq!(filled(&src), 0);
+
+    // Two sandboxes of one HUD model: the weapon is at home under either
+    // (rung 1) and keeps its own.
+    let same = vec![sandbox("aa", "", "halo2", &smg.path), sandbox("bb", r"b\", "halo2", &ar.path)];
+    let mut r = resolve(same, &held).unwrap();
+    r.add_mix(&m).unwrap();
+    let mut src = SandboxSource::new(Mem(tags), r, &m.id(), scnr, matg).unwrap();
+    assert_eq!(hud_of(&src.read(&ar).unwrap().unwrap()), Some(as_ref(&ar_hud)));
+    assert_eq!(filled(&src), 0);
+}
+
+/// The `weapon.hud` fills the build wrote.
+fn filled(src: &SandboxSource<Mem>) -> usize {
+    src.applied().fills.iter().filter(|f| f.facet == "weapon.hud").count()
 }
