@@ -3,6 +3,23 @@
 Supports [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "Units" (the
 fill row). The owner: "coag lightmap was not bright enough in the light".
 
+## 2026-12-07, with the fill (bake version 10)
+
+The lab's `coagulation-fill-v10-lightmaps.jpg` sheet (same spot and yaws,
+Retail against Rebaked, after `0701c3387b` put the fill in the pages).
+Patches 80 by 48 at 2560-wide, sRGB to linear, luminance ours over
+retail. Patch places are not the first entry's, so compare ranges.
+
+| Patch | Ours over retail |
+|---|---|
+| sunlit grass, yaw 3pi/2 (two) / pi/2 / pi | 1.01, 0.96 / 0.87 / 0.99 |
+| shaded grass, yaw pi/2 / 3pi/2 | 0.99 / 1.02 |
+| sunlit cliff, yaw pi / 3pi/2 / pi/2 | 0.86 / 0.79 / 0.85 |
+
+Sunlit grass is at retail; cliffs the sun crosses are still 15 to 20%
+under. Reproduce: `ffmpeg -i <sheet> -f rawvideo -pix_fmt rgb24`, then the
+mean linear luminance of each patch in Python.
+
 ## 2026-12-07
 
 Bake: lab job 0085 (`d9b7171cd5`, Standard), drawn on master

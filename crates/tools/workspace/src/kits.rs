@@ -178,6 +178,27 @@ pub fn cards_key(base: &Sha256, cards: &[Card]) -> Sha256 {
     h.finish()
 }
 
+/// [`cards_key`] for a mainmenu whose multiplayer list also grows to
+/// `slots` slots (0 for no growth, which is [`cards_key`] itself): a map
+/// built for another length is another key.
+pub fn mainmenu_key(base: &Sha256, cards: &[Card], slots: usize) -> Sha256 {
+    let key = cards_key(base, cards);
+    if slots == 0 {
+        return key;
+    }
+    let mut h = Hasher::default();
+    h.update(b"map-list");
+    h.update(&key.0);
+    h.update(&(slots as u64).to_le_bytes());
+    h.finish()
+}
+
+/// Whether `mainmenu`'s multiplayer list has `slots` slots or more (any
+/// list holds the 0 asked for).
+pub(crate) fn list_held(mainmenu: &[u8], slots: usize) -> bool {
+    slots == 0 || campaign_cards::map_list::slot_count(mainmenu).is_some_and(|n| n >= slots)
+}
+
 /// The datums of the cards `mainmenu` holds already, by level map name:
 /// `Some` when every card's tag is a `bitm` in it, so the map is served as
 /// it is.
@@ -199,12 +220,16 @@ pub(crate) fn cards_held(mainmenu: &[u8], cards: &[Card]) -> Option<BTreeMap<Str
         .collect()
 }
 
-/// `mainmenu` with the cards in it ([`campaign_cards::add_cards`]), or
-/// `None`, named on stderr, when they cannot go in.
-pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Option<Added> {
+/// `mainmenu` with the cards in it and its multiplayer list grown to
+/// `slots` ([`campaign_cards::rewrite_mainmenu`]), or `None`, named on
+/// stderr, when they cannot go in.
+pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card], slots: usize) -> Option<Added> {
     let started = std::time::Instant::now();
-    match campaign_cards::add_cards(mainmenu, cards) {
+    match campaign_cards::rewrite_mainmenu(mainmenu, cards, slots) {
         Ok(added) => {
+            if added.slots != 0 {
+                eprintln!("map list: {} slots in mainmenu", added.slots);
+            }
             eprintln!(
                 "campaigns: {} level pictures added to mainmenu{} ({} ms)",
                 added.table.len(),
@@ -218,7 +243,7 @@ pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Option<Added> {
             Some(added)
         }
         Err(e) => {
-            eprintln!("campaigns: mainmenu left as it is, no level pictures: {e:#}");
+            eprintln!("campaigns: mainmenu left as it is, no level pictures or map list slots: {e:#}");
             None
         }
     }

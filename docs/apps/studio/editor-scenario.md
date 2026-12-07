@@ -802,9 +802,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Dynamic's sky groups with the sun the level's sky names, the cascades)
   and drawn by the game's world draw under the frame's Lighting
   (`level_world::GameWorldDraw`). A material whose pass does not
-  compile, a part its program does not take and a batch that cannot take
-  the sky term are left out, and `view.stats` counts each by cause (the
-  BSP's `parts_refused`, `layer 3: ...`). What is picked and counted is
+  compile, a part its program does not take, a batch that cannot take
+  the sky term and a material that cannot draw on the view's attachments
+  (`layer 3: material M draws nothing (why)`, its parts alone) are left
+  out, and `view.stats` counts each by cause (the BSP's `parts_refused`,
+  `layer 3: ...`). What is picked and counted is
   what the mode shows (`NativeLoad::triangles`, `NativeLoad::stats`: the
   game's world in the Game mode). Flat, Lightmap only and Collision draw
   the base look alone (`native_view::base_parts`), and so does the Game

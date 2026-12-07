@@ -444,6 +444,21 @@ mod tests {
         assert!(p.hit([-0.9, 1.6, 0.0], [0.0, 0.0, -1.0]).is_none(), "outside");
     }
 
+    /// The headset's laser maths (`xm_panel_ray`, ship/platform/quest
+    /// `xrmath_test.c`) is tested on this same fixture: the dot it draws and
+    /// the position the game hits are one place.
+    #[test]
+    fn the_headsets_laser_fixture_hits_where_the_dot_is_drawn() {
+        let p = Panel { pos: [0.0, 1.6, -2.0], quat: [0.0, 0.0, 0.0, 1.0], width: 1.6, height: 0.9 };
+        let h = p.hit([0.4, 1.8, 0.0], [0.0, 0.0, -1.0]).unwrap();
+        assert!((h[0] - 0.75).abs() < 1e-5 && (h[1] - (0.5 - 0.2 / 0.9)).abs() < 1e-5, "{h:?}");
+        assert!(p.hit([0.9, 1.6, 0.0], [0.0, 0.0, -1.0]).is_none(), "off the right edge");
+        assert!(p.hit([0.0, 1.6, 0.0], rotate([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0])).is_none(), "aimed away");
+        let turned = Panel { pos: [-2.0, 1.6, 0.0], quat: yaw(std::f32::consts::FRAC_PI_2), ..p };
+        let h = turned.hit([0.0, 1.6, 0.0], rotate(yaw(std::f32::consts::FRAC_PI_2), [0.0, 0.0, -1.0])).unwrap();
+        assert!((h[0] - 0.5).abs() < 1e-4, "{h:?}");
+    }
+
     #[test]
     fn a_ray_that_points_away_or_along_the_panel_hits_nothing() {
         let p = Panel::place([0.0, 1.6, 0.0], FORWARD, WIDE, &Menu::default());

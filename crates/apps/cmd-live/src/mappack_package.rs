@@ -80,6 +80,7 @@ impl Converter for MapPack {
         input: &Input,
         _: &ConvertSpec,
         todo: &[Unit],
+        say: &mut dyn FnMut(String),
         done: &mut dyn FnMut(&str, Result<(), String>),
     ) {
         if todo.is_empty() {
@@ -88,7 +89,7 @@ impl Converter for MapPack {
         let r = self.base().and_then(|base| {
             let line = install_disc(&input.path, &self.game_disc, &base, &self.data)
                 .map_err(|e| format!("{e:#}"))?;
-            println!("map pack: {line}");
+            say(format!("map pack: {line}"));
             Ok(())
         });
         for unit in todo {

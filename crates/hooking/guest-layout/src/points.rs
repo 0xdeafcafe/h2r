@@ -2005,6 +2005,15 @@ points! { ALL;
     /// packages' `patch.lvl` (`0x19c120`, main menu only), the level select's
     /// list (`0x19c6d0`), then the multiplayer array (`0x19c7e0`).
     MP_LEVEL_REFRESH @ 0x0019_c190: [fn() ret 0]; "docs/extensions/game/map-select.md";
+    /// Creates the two UI level arrays, the level select's (`[0x4ee4e8]`,
+    /// 20 elements) and the multiplayer list's (`[0x4ee4e4]`, 50 in retail),
+    /// 8-byte elements each (lifecycle slot 13, run once at start).
+    MP_LEVEL_LISTS_INIT @ 0x0019_bcd0: [fn() ret 0]; "docs/extensions/game/map-select.md";
+    /// Fills the multiplayer array from the slots (stdcall `(array)`): the
+    /// used slots' map ids by sort order, the lock byte at `+2` for the
+    /// slots flagged at `+0xc50` bit 0. Retail keeps the ids in two 46 and
+    /// 50 dword stack buffers.
+    MP_LEVEL_BUILD @ 0x0019_c7e0: [fn(array: stack 0) ret 4]; "docs/extensions/game/map-select.md";
     /// A multiplayer list slot's name in the current language (stdcall:
     /// `slot + 0xc + 0x40 * language`). The Select Map row text calls it at
     /// `0x2c9afc`.

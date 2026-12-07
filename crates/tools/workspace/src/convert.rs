@@ -23,6 +23,7 @@
 //!
 //! A `convert` item changes no map: [`crate::builders`] checks its recipe
 //! and its `apply` does nothing.
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -131,12 +132,15 @@ pub trait Converter {
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String>;
     /// Convert `todo`, calling `done` with each unit's name and outcome as
     /// it finishes. A unit it never calls `done` for is left for the next
-    /// run.
+    /// run. Every line the converter has for the person goes through `say`
+    /// (one line per call, no newline), never to stdout or stderr: the
+    /// caller may own the terminal (`h2 import`'s screen).
     fn convert(
         &self,
         input: &Input,
         spec: &ConvertSpec,
         todo: &[Unit],
+        say: &mut dyn FnMut(String),
         done: &mut dyn FnMut(&str, Result<(), String>),
     );
 }
@@ -515,7 +519,10 @@ fn convert_item(
     ));
     let wanted: BTreeSet<String> = todo.iter().map(|u| u.name.clone()).collect();
     let mut told: BTreeSet<String> = BTreeSet::new();
-    conv.convert(&input, &spec, &todo, &mut |name, r| {
+    // The converter's own lines and the per-unit lines share `say`.
+    let said = RefCell::new(&mut *say);
+    let say = |line: String| (&mut **said.borrow_mut())(line);
+    conv.convert(&input, &spec, &todo, &mut |line| say(line), &mut |name, r| {
         if !wanted.contains(name) || !told.insert(name.to_owned()) {
             return;
         }

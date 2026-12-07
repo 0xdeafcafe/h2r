@@ -153,13 +153,14 @@ impl Converter for Halo3 {
         input: &Input,
         _: &ConvertSpec,
         todo: &[Unit],
+        say: &mut dyn FnMut(String),
         done: &mut dyn FnMut(&str, Result<(), String>),
     ) {
         if todo.is_empty() {
             return;
         }
         let maps: Vec<String> = todo.iter().map(|u| u.name.clone()).collect();
-        let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &maps)))
+        let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &maps, &mut *say)))
             .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))));
         // An import that could not start (no Halo 2 in the store, a map the
         // disc lacks) is not done: it runs at the next prepare. Tags that
@@ -171,13 +172,13 @@ impl Converter for Halo3 {
                     done(&u.name, failed.map_or(Ok(()), Err));
                 }
             }
-            Err(e) => eprintln!("halo3: not imported: {e:#}"),
+            Err(e) => say(format!("halo3: not imported: {e:#}")),
         }
     }
 }
 
 impl Halo3 {
-    fn run(&self, h3: &Path, maps: &[String]) -> Result<Summary> {
+    fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
         crate::safe_out::protect(h3);
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");
@@ -191,7 +192,7 @@ impl Halo3 {
                 force: self.force,
                 dry_run: false,
             },
-            &mut |s| eprintln!("halo3: {s}"),
+            &mut |s| say(format!("halo3: {s}")),
         )
     }
 }

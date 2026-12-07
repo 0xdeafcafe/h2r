@@ -39,9 +39,9 @@ const TRAVERSE: f32 = 1.0;
 /// A median split halves the triangles, so what is left is at most
 /// `log2(2^31 / LEAF)` = 28 levels deeper: no tree is over `MAX_DEPTH`.
 const SAH_DEPTH: usize = 24;
-/// The walk's stack: one node a level and one more. The CPU walks
-/// ([`Bvh::closest`], `flat::Scene::closest`) and `trace.wgsl`'s `STACK`
-/// agree on it.
+/// The binary walks' stack: one node a level and one more
+/// ([`Bvh::closest`], `flat::Scene::closest`). The wide walk's is sized by
+/// `wide::build`.
 pub(crate) const STACK: usize = 64;
 /// The deepest a leaf gets (levels below the root).
 pub(crate) const MAX_DEPTH: usize = SAH_DEPTH + 28;

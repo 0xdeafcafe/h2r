@@ -24,6 +24,7 @@ use agent_proto_render::ViewParams;
 
 use crate::app::game_window::Placement;
 use crate::play::camera::{self, Mode, Pose};
+use crate::play::launch;
 use crate::play::mode::Mode as StartMode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
@@ -37,7 +38,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events,stream}|null"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events,stream}|null"}"#,
         "null",
     ),
     (
@@ -172,6 +173,10 @@ fn status(app: &mut App) -> Value {
     out["camera"] = json!(app.pairing.view.mode().name());
     out["placement"] = json!(app.game_window.placement().name());
     out["launched"] = launched(app);
+    out["h2"] = match launch::locate_h2_from(None, std::env::current_exe().ok().as_deref()) {
+        Some(f) => json!({"path": f.path, "skipped": f.skipped}),
+        None => Value::Null,
+    };
     out["picture"] = json!(picture);
     out
 }
