@@ -1231,7 +1231,14 @@ fn the_elephant_steers_by_its_halo_3_differentials() {
     ]);
     src.gears = Vec::new();
     src.friction = Vec::new();
-    let (tag, _) = vehicle_tag(&ghost(), &src, &names(&["default_material"])).unwrap();
+    // Halo 2's Scorpion, the tank template the Elephant is written over.
+    let scorpion = {
+        let d = vehi_def();
+        let mut r = defs::default_record(d);
+        r.set("vehicle_type", Val::Enum(0)).unwrap();
+        defs::encode(d, k(b"vehi", "objects\\vehicles\\scorpion\\scorpion"), &r, Region::Metadata).unwrap()
+    };
+    let (tag, _) = vehicle_tag(&scorpion, &src, &names(&["default_material"])).unwrap();
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert!((float(&r, "maximum_left_slide") - 0.4).abs() < 1e-6, "{}", float(&r, "maximum_left_slide"));
     assert!((float(&r, "maximum_right_slide") - 0.4).abs() < 1e-6);
