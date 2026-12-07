@@ -136,6 +136,40 @@ pub struct SkyClouds {
     /// How many times longer the cirrus's streaks are along the wind than
     /// across it, 1 to 16.
     pub cirrus_stretch: f32,
+    /// The edge's softness, 0.1 to 1: the share of the eroded cloud over
+    /// which the density rises to full. Low is a solid body with a crisp
+    /// rim; high (0.8 to 1) a soft shell that thins into the sky, Halo
+    /// 2's painted veils.
+    pub softness: f32,
+    /// The contrast, 0 to 1: the volumetric light's luma pulled towards
+    /// [`Self::mid_tone`]'s (`L' = m + contrast (L - m)`); 1 leaves it, a
+    /// painted veil's spread is about 0.4.
+    pub contrast: f32,
+    /// The opacity a full column of the layer reaches, 0 to 0.95: the
+    /// march's density is set from it and the thickness
+    /// (`native_render::clouds::light::density_of`). 0 leaves
+    /// [`Self::density`] in force.
+    pub opacity: f32,
+    /// The paint grade, 0 to 1: the volumetric light (0) blended to the
+    /// painted tones (1), [`Self::shadow_tone`] through
+    /// [`Self::mid_tone`] to [`Self::lit_tone`] by how lit each part is.
+    pub paint: f32,
+    /// How far the sky tints the painted tones, 0 to 1: the lit tone
+    /// warmed by the sky's glow on the sun's side, the shadow tone cooled
+    /// by the sky opposite the sun on the far side.
+    pub side: f32,
+    /// The painted layer's tones as display colours: the mean of its
+    /// darkest, middle and brightest thirds of texels
+    /// (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md).
+    pub shadow_tone: [f32; 3],
+    pub mid_tone: [f32; 3],
+    pub lit_tone: [f32; 3],
+    /// The crossfade with the sky's painted cloud layers ([`PAINTED_KEY`]),
+    /// degrees of elevation: below `blend_low_deg` the painted layer alone,
+    /// above `blend_high_deg` the volumetric layer alone, a blend between.
+    /// Read only for an item that lists painted layers.
+    pub blend_low_deg: f32,
+    pub blend_high_deg: f32,
 }
 
 impl Default for SkyClouds {
@@ -180,6 +214,16 @@ impl Default for SkyClouds {
             cirrus_altitude: 4000.0,
             cirrus_size: 12000.0,
             cirrus_stretch: 6.0,
+            softness: 0.3,
+            contrast: 1.0,
+            opacity: 0.0,
+            paint: 0.0,
+            side: 0.0,
+            shadow_tone: [0.6, 0.62, 0.66],
+            mid_tone: [0.76, 0.78, 0.8],
+            lit_tone: [0.88, 0.9, 0.91],
+            blend_low_deg: 15.0,
+            blend_high_deg: 30.0,
         }
     }
 }
@@ -231,6 +275,9 @@ impl SkyClouds {
             ("powder", self.powder),
             ("silver", self.silver),
             ("cirrus", self.cirrus),
+            ("contrast", self.contrast),
+            ("paint", self.paint),
+            ("side", self.side),
         ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
@@ -248,6 +295,10 @@ impl SkyClouds {
             ("multi", self.multi, 0.0, 0.95),
             ("bounce", self.bounce, 0.0, 2.0),
             ("sky_strength", self.sky_strength, 0.0, 8.0),
+            ("softness", self.softness, 0.1, 1.0),
+            ("opacity", self.opacity, 0.0, 0.95),
+            ("blend_low_deg", self.blend_low_deg, 0.0, 90.0),
+            ("blend_high_deg", self.blend_high_deg, 0.0, 90.0),
         ];
         for (name, v, lo, hi) in ranged {
             if !(lo..=hi).contains(&v) {
@@ -272,6 +323,16 @@ impl SkyClouds {
         let light = self.sun_tint.iter().chain(&self.ambient).chain([&self.sun_strength]);
         if light.copied().any(|v| !(v.is_finite() && v >= 0.0)) {
             return Err("sun_tint, sun_strength and ambient must be finite and not below 0".into());
+        }
+        let tones = self.shadow_tone.iter().chain(&self.mid_tone).chain(&self.lit_tone);
+        if tones.copied().any(|v| !(0.0..=1.0).contains(&v)) {
+            return Err("shadow_tone, mid_tone and lit_tone must be in 0..=1".into());
+        }
+        if self.blend_low_deg >= self.blend_high_deg {
+            return Err(format!(
+                "blend_low_deg {} must be below blend_high_deg {}",
+                self.blend_low_deg, self.blend_high_deg
+            ));
         }
         Ok(())
     }
@@ -347,6 +408,22 @@ impl SkyClouds {
             "cirrus_altitude" => &mut self.cirrus_altitude,
             "cirrus_size" => &mut self.cirrus_size,
             "cirrus_stretch" => &mut self.cirrus_stretch,
+            "softness" => &mut self.softness,
+            "contrast" => &mut self.contrast,
+            "opacity" => &mut self.opacity,
+            "paint" => &mut self.paint,
+            "side" => &mut self.side,
+            "shadow_tone.r" => &mut self.shadow_tone[0],
+            "shadow_tone.g" => &mut self.shadow_tone[1],
+            "shadow_tone.b" => &mut self.shadow_tone[2],
+            "mid_tone.r" => &mut self.mid_tone[0],
+            "mid_tone.g" => &mut self.mid_tone[1],
+            "mid_tone.b" => &mut self.mid_tone[2],
+            "lit_tone.r" => &mut self.lit_tone[0],
+            "lit_tone.g" => &mut self.lit_tone[1],
+            "lit_tone.b" => &mut self.lit_tone[2],
+            "blend_low_deg" => &mut self.blend_low_deg,
+            "blend_high_deg" => &mut self.blend_high_deg,
             _ => return None,
         })
     }
@@ -412,6 +489,22 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("cirrus_altitude", "the cirrus's world z"),
     ("cirrus_size", "world units a tile of the cirrus's streaks"),
     ("cirrus_stretch", "the cirrus drawn out along the wind, 1 to 16"),
+    ("softness", "the edge's soft shell, 0.1 crisp to 1 a veil"),
+    ("contrast", "the light's luma pulled towards the mid tone's, 0 to 1 (1: none)"),
+    ("opacity", "a full column's opacity, 0 to 0.95 (0: density rules)"),
+    ("paint", "the light blended to the painted tones, 0 to 1"),
+    ("side", "the sky's warm sun side and cool far side on the tones, 0 to 1"),
+    ("shadow_tone.r", "the painted shadow tone, red"),
+    ("shadow_tone.g", "the painted shadow tone, green"),
+    ("shadow_tone.b", "the painted shadow tone, blue"),
+    ("mid_tone.r", "the painted middle tone, red"),
+    ("mid_tone.g", "the painted middle tone, green"),
+    ("mid_tone.b", "the painted middle tone, blue"),
+    ("lit_tone.r", "the painted lit tone, red"),
+    ("lit_tone.g", "the painted lit tone, green"),
+    ("lit_tone.b", "the painted lit tone, blue"),
+    ("blend_low_deg", "the painted layer alone below this elevation, degrees"),
+    ("blend_high_deg", "the volumetric layer alone above this elevation, degrees"),
 ];
 
 /// The layer of the map loaded now; `None`: the map has no clouds.
@@ -478,8 +571,8 @@ pub fn set(clouds: Option<SkyClouds>) {
 }
 
 /// The item's key for the sky model's painted cloud layers the volumetric
-/// layer replaces: a list of `shad` tag names (docs/engine/native-render/
-/// post/clouds.md, "The painted clouds").
+/// layer crossfades with: a list of `shad` tag names
+/// (docs/engine/native-render/post/clouds.md, "The painted clouds").
 pub const PAINTED_KEY: &str = "painted_clouds";
 
 /// `text` as a YAML value without its [`PAINTED_KEY`], when it has one.
@@ -521,13 +614,16 @@ static PAINTED: RwLock<Vec<String>> = RwLock::new(Vec::new());
 /// a layer in force); the frame graph notes it each frame.
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
-/// The `clouds.hide_painted` toggle: on (the default), the painted cloud
-/// layers draw nothing while the volumetric layer draws; off, both draw.
-static HIDE_PAINTED: AtomicBool = AtomicBool::new(true);
+/// The `clouds.crossfade` toggle: on (the default), the painted cloud
+/// layers fade out over the blend band as the volumetric layer fades in;
+/// off, both draw whole.
+static CROSSFADE: AtomicBool = AtomicBool::new(true);
 
-/// Makes `painted` the map's painted cloud layers.
+/// Makes `painted` the map's painted cloud layers; none is faded until the
+/// sky next draws ([`note_fading`]).
 pub fn set_painted(painted: Vec<String>) {
     *PAINTED.write().unwrap_or_else(|e| e.into_inner()) = painted;
+    note_fading(false);
 }
 
 /// The map's painted cloud layers.
@@ -545,27 +641,73 @@ pub fn drawn() -> bool {
     DRAWN.load(Ordering::Relaxed)
 }
 
-/// Sets the `clouds.hide_painted` toggle.
-pub fn set_hide_painted(on: bool) {
-    HIDE_PAINTED.store(on, Ordering::Relaxed);
+/// Sets the `clouds.crossfade` toggle.
+pub fn set_crossfade(on: bool) {
+    CROSSFADE.store(on, Ordering::Relaxed);
 }
 
-/// The `clouds.hide_painted` toggle.
-pub fn hide_painted() -> bool {
-    HIDE_PAINTED.load(Ordering::Relaxed)
+/// The `clouds.crossfade` toggle.
+pub fn crossfade() -> bool {
+    CROSSFADE.load(Ordering::Relaxed)
 }
 
-/// Whether a sky part drawn with the shader tag `name` is left out: the
-/// volumetric layer draws ([`drawn`]), the toggle is on and the map's item
-/// lists the shader as a painted cloud layer.
-pub fn hides(drawn: bool, toggle: bool, painted: &[String], name: &str) -> bool {
-    drawn && toggle && names_painted(painted, name)
+/// The blend band of `layer` as the sines of its two elevations
+/// ([`SkyClouds::blend_low_deg`], [`SkyClouds::blend_high_deg`]): what the
+/// painted layer's fade and the volumetric layer's cover read.
+pub fn band_sines(layer: &SkyClouds) -> [f32; 2] {
+    [layer.blend_low_deg.to_radians().sin(), layer.blend_high_deg.to_radians().sin()]
 }
 
-/// [`hides`] for this frame: the last frame's [`drawn`], the toggle and
-/// the map's [`painted`] list.
-pub fn hides_now(name: &str) -> bool {
-    drawn() && hide_painted() && names_painted(&PAINTED.read().unwrap_or_else(|e| e.into_inner()), name)
+/// The share of a painted cloud layer kept at elevation sine `up` under
+/// the band `band` ([`band_sines`]): all of it below the band, none
+/// above, a smoothstep between (`xps_sky_fade` in the sky pass). The
+/// volumetric layer's cover takes the rest (`1 -` this), so the two meet
+/// without a seam.
+pub fn painted_share(band: [f32; 2], up: f32) -> f32 {
+    let t = ((up - band[0]) / (band[1] - band[0]).max(1e-4)).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Whether the volumetric layer crossfades with the painted layers: it
+/// draws (`drawn`), the toggle is on and the map's item lists painted
+/// layers. Otherwise the volumetric layer covers every elevation and the
+/// painted layers draw whole.
+pub fn crossfades(drawn: bool, toggle: bool, painted: &[String]) -> bool {
+    drawn && toggle && !painted.is_empty()
+}
+
+/// The band a sky part drawn with the shader tag `name` fades over
+/// ([`band_sines`] of `layer`), or `None` for a part drawn whole: the
+/// layers crossfade ([`crossfades`]) and the item lists the shader as a
+/// painted cloud layer.
+pub fn fade_band(drawn: bool, toggle: bool, painted: &[String], layer: Option<&SkyClouds>, name: &str) -> Option<[f32; 2]> {
+    let layer = layer?;
+    (crossfades(drawn, toggle, painted) && names_painted(painted, name)).then(|| band_sines(layer))
+}
+
+/// Whether the sky drew a painted cloud layer faded this frame: the sky
+/// notes it where it records its parts, before the clouds draw.
+static FADING: AtomicBool = AtomicBool::new(false);
+
+/// Notes whether the sky faded a painted cloud layer this frame (a part of
+/// its model took a [`fade_band_now`]).
+pub fn note_fading(fading: bool) {
+    FADING.store(fading, Ordering::Relaxed);
+}
+
+/// Whether the sky faded a painted cloud layer this frame: the volumetric
+/// layer's cover then fades in over the band (`1 -` [`painted_share`]).
+/// An item whose painted list names no part of this map's sky leaves the
+/// cover at every elevation.
+pub fn fading() -> bool {
+    FADING.load(Ordering::Relaxed)
+}
+
+/// [`fade_band`] for this frame: the last frame's [`drawn`], the toggle,
+/// the map's [`painted`] list and the layer in force ([`get`]).
+pub fn fade_band_now(name: &str) -> Option<[f32; 2]> {
+    let layer = get();
+    fade_band(drawn(), crossfade(), &PAINTED.read().unwrap_or_else(|e| e.into_inner()), layer.as_ref(), name)
 }
 
 #[cfg(test)]
@@ -654,20 +796,50 @@ mod tests {
         assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 1.5\n").unwrap_err().contains("coverage"));
     }
 
-    /// A painted layer is left out only while the volumetric layer draws
-    /// and the toggle is on, matched by its whole tag name in any case and
-    /// with either slash.
+    /// A painted layer fades over the band only while the volumetric layer
+    /// draws and the toggle is on, matched by its whole tag name in any
+    /// case and with either slash; the painted share runs from whole below
+    /// the band to none above it.
     #[test]
-    fn a_painted_layer_hides_only_under_the_volumetric_layer_with_the_toggle_on() {
+    fn a_painted_layer_fades_only_under_the_volumetric_layer_with_the_toggle_on() {
         let painted = vec![r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover".to_owned()];
         let cover = r"Scenarios\Skies\multi\halo\coagulation\shaders\COAG_cloudcover";
-        assert!(hides(true, true, &painted, cover));
-        assert!(hides(true, true, &painted, "scenarios/skies/multi/halo/coagulation/shaders/coag_cloudcover"));
-        assert!(!hides(false, true, &painted, cover), "no volumetric layer: the painted one draws");
-        assert!(!hides(true, false, &painted, cover), "toggle off: both draw");
-        assert!(!hides(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_stars"));
-        assert!(!hides(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover2"), "the whole name");
-        assert!(!hides(true, true, &[], cover));
+        let layer = SkyClouds::default();
+        let band = band_sines(&layer);
+        let at = |drawn, toggle, painted: &[String], name| fade_band(drawn, toggle, painted, Some(&layer), name);
+        assert_eq!(at(true, true, &painted, cover), Some(band));
+        assert_eq!(at(true, true, &painted, "scenarios/skies/multi/halo/coagulation/shaders/coag_cloudcover"), Some(band));
+        assert_eq!(at(false, true, &painted, cover), None, "no volumetric layer: the painted one draws whole");
+        assert_eq!(at(true, false, &painted, cover), None, "toggle off: both draw whole");
+        assert_eq!(at(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_stars"), None);
+        assert_eq!(at(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover2"), None, "the whole name");
+        assert_eq!(at(true, true, &[], cover), None);
+        assert_eq!(fade_band(true, true, &painted, None, cover), None, "no layer in force");
+        assert!(!crossfades(true, true, &[]), "an item with no painted layers covers every elevation");
+        // 15 and 30 degrees: the painted layer whole below, gone above.
+        assert_eq!(painted_share(band, 0.0), 1.0);
+        assert_eq!(painted_share(band, band[0]), 1.0);
+        assert_eq!(painted_share(band, band[1]), 0.0);
+        assert_eq!(painted_share(band, 1.0), 0.0);
+        let mid = painted_share(band, 0.5 * (band[0] + band[1]));
+        assert!((mid - 0.5).abs() < 1e-5, "{mid}");
+        assert!(painted_share(band, 0.3) > painted_share(band, 0.4));
+    }
+
+    /// The veil and grade fields' bounds: the tones are display colours,
+    /// the band's low edge below its high one.
+    #[test]
+    fn the_veil_and_grade_fields_are_checked() {
+        assert_eq!(SkyClouds::default().check(), Ok(()));
+        assert!(SkyClouds::parse("softness: 0.05\n").unwrap_err().contains("softness"));
+        assert!(SkyClouds::parse("opacity: 0.99\n").unwrap_err().contains("opacity"));
+        assert!(SkyClouds::parse("paint: 1.5\n").unwrap_err().contains("paint"));
+        assert!(SkyClouds::parse("contrast: -0.1\n").unwrap_err().contains("contrast"));
+        assert!(SkyClouds::parse("side: 2\n").unwrap_err().contains("side"));
+        assert!(SkyClouds::parse("lit_tone: [1.2, 0.9, 0.9]\n").unwrap_err().contains("lit_tone"));
+        assert!(SkyClouds::parse("blend_low_deg: 40\n").unwrap_err().contains("blend_low_deg"));
+        let c = SkyClouds::parse("softness: 0.9\nopacity: 0.3\npaint: 1\nblend_low_deg: 10\nblend_high_deg: 25\n").unwrap();
+        assert_eq!((c.softness, c.opacity, c.paint, c.blend_low_deg, c.blend_high_deg), (0.9, 0.3, 1.0, 10.0, 25.0));
     }
 
     #[test]

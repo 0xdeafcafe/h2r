@@ -241,13 +241,13 @@ fn declare_cloud_params(hub: &hot_render::Hub) {
         });
     }
     // The painted cloud layers the map's item lists (clouds.md, "The
-    // painted clouds"): on, they draw nothing while the volumetric layer
-    // draws; off, both sets draw, for an A/B.
+    // painted clouds"): on, they fade out over the item's blend band as
+    // the volumetric layer fades in; off, both draw whole, for an A/B.
     hub.declare_toggle_with(
-        "clouds.hide_painted",
+        "clouds.crossfade",
         true,
-        "the sky's painted cloud layers under the volumetric clouds (off: both draw)",
-        sky_clouds::set_hide_painted,
+        "the sky's painted cloud layers below the blend band, the volumetric clouds above (off: both draw whole)",
+        sky_clouds::set_crossfade,
     );
 }
 

@@ -117,7 +117,12 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("lightmap.scale", _) => (0.0, 4.0),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
-            | "silver" | "cirrus" => (0.0, 1.0),
+            | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
+            "shadow_tone.r" | "shadow_tone.g" | "shadow_tone.b" | "mid_tone.r" | "mid_tone.g" | "mid_tone.b" | "lit_tone.r"
+            | "lit_tone.g" | "lit_tone.b" => (0.0, 1.0),
+            "softness" => (0.1, 1.0),
+            "opacity" => (0.0, 0.95),
+            "blend_low_deg" | "blend_high_deg" => (0.0, 60.0),
             "altitude" => (-1000.0, 6000.0),
             "thickness" => (10.0, 3000.0),
             "density" => (0.001, 0.5),
@@ -587,6 +592,23 @@ mod tests {
         assert_eq!(control_of("glow.scale", &own, None), Control::Slider { min: 2.0, max: 3.0 });
         let free = json!({"default": 1.0});
         assert_eq!(control_of("glow.scale", &free, None), Control::Slider { min: 0.0, max: 4.0 });
+        // The veil and grade dials drag over the ranges the layer's check
+        // takes.
+        for (field, lo, hi) in [
+            ("softness", 0.1, 1.0),
+            ("contrast", 0.0, 1.0),
+            ("opacity", 0.0, 0.95),
+            ("paint", 0.0, 1.0),
+            ("side", 0.0, 1.0),
+            ("shadow_tone.r", 0.0, 1.0),
+            ("mid_tone.g", 0.0, 1.0),
+            ("lit_tone.b", 0.0, 1.0),
+            ("blend_low_deg", 0.0, 60.0),
+            ("blend_high_deg", 0.0, 60.0),
+        ] {
+            let name = format!("{CLOUDS_PREFIX}{field}");
+            assert_eq!(control_of(&name, &json!({"name": name}), None), Control::Slider { min: lo, max: hi }, "{field}");
+        }
     }
 
     #[test]

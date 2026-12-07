@@ -36,8 +36,8 @@ pub(super) struct Section {
     parts: Vec<(u8, u32, u8)>,
     /// Each of [`Self::parts`]' shader tag's name, in its order: a part
     /// whose shader the map's cloud item lists as a painted cloud layer
-    /// draws nothing while the volumetric layer draws
-    /// (`sky_clouds::hides_now`; docs/engine/native-render/
+    /// fades out over the item's blend band while the volumetric layer
+    /// draws (`sky_clouds::fade_band_now`; docs/engine/native-render/
     /// post/clouds.md, "The painted clouds").
     shader_names: Vec<String>,
     /// The section's parts whose material is a stored Halo 3 shader: they
@@ -110,10 +110,17 @@ fn tag_name(map: &NativeMap, id: TagId) -> String {
     map.tags().iter().find(|t| t.id.0 & 0xffff == id.0 & 0xffff).and_then(|t| t.name.clone()).unwrap_or_default()
 }
 
-/// The parts of `section` the sky draws this frame: each but those whose
-/// shader `hidden` names (a painted cloud layer under the volumetric one).
-fn drawn_parts<'s>(section: &'s Section, hidden: impl Fn(&str) -> bool) -> impl Iterator<Item = &'s (u8, u32, u8)> {
-    section.parts.iter().zip(&section.shader_names).filter(move |(_, name)| !hidden(name.as_str())).map(|(part, _)| part)
+/// The parts of `section` that fade by elevation this frame, by their
+/// section and part (`PlannedDraw::key`), each with its band: those whose
+/// shader `band` gives one for (a painted cloud layer crossfading with
+/// the volumetric one, `sky_clouds::fade_band_now`).
+fn faded_parts(section: &Section, band: impl Fn(&str) -> Option<[f32; 2]>) -> Vec<((u16, u8), [f32; 2])> {
+    section
+        .parts
+        .iter()
+        .zip(&section.shader_names)
+        .filter_map(|(part, name)| band(name.as_str()).map(|b| ((section.index, part.0), b)))
+        .collect()
 }
 
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
@@ -267,6 +274,9 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
     }).expect("one_frame: sky material pass");
     let mut slot = 0;
+    // The painted cloud layers that crossfade with the volumetric clouds:
+    // drawn with their alpha faded by elevation.
+    let mut faded = Vec::new();
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
             Ok(rows) => rows,
@@ -275,7 +285,8 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
                 return;
             }
         };
-        for &(part, shader, passes) in drawn_parts(section, sky_clouds::hides_now) {
+        faded.extend(faded_parts(section, sky_clouds::fade_band_now));
+        for &(part, shader, passes) in &section.parts {
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
                     slot, owner: LayerOwner::Object(InstanceKey(mode.0)),
@@ -287,6 +298,9 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             }
         }
     }
+    // The volumetric layer's cover fades in over the band only where a
+    // painted layer of this sky fades out.
+    sky_clouds::note_fading(!faded.is_empty());
     let (scene, view) = builder.open().expect("one_frame: sky view");
     let pass = &scene.layer_passes[index as usize];
     // Layer fifteen never binds the layer-one/bloom material constant.
@@ -306,7 +320,10 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
                     return;
                 }
             };
-            draws.extend(planned.into_iter().map(|draw| (mode.0, draw)));
+            draws.extend(planned.into_iter().map(|mut draw| {
+                draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
+                (mode.0, draw)
+            }));
         }
         let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
         let ready = match lit.frame_pipelines_ready(&gpu, colour, depth, &draws) {
@@ -435,28 +452,29 @@ mod tests {
         assert!(!halo1_sky(None));
     }
 
-    /// A part whose shader is hidden draws nothing; the others draw in
-    /// their order. Coagulation's sky (`h2 tags coagulation`): the cloud
+    /// A part whose shader is a painted cloud layer fades over the band
+    /// while the volumetric layer draws and the toggle is on; the others
+    /// draw whole. Coagulation's sky (`h2 tags coagulation`): the cloud
     /// cover is its own `two_alpha_clouds` shader beside the stars dome,
     /// the ring, the fog band, the glow and the moons.
     #[test]
-    fn a_hidden_painted_cloud_part_is_left_out_of_the_skys_draws() {
+    fn a_painted_cloud_part_fades_and_the_others_draw_whole() {
         let root = r"scenarios\skies\multi\halo\coagulation\shaders\";
         let names = ["coag_ring", "coag_fogband", "coag_stars", "coag_cloudcover", "coag_moon"];
         let section = Section {
-            index: 0,
+            index: 2,
             node_map: Vec::new(),
             parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
             shader_names: names.iter().map(|n| format!("{root}{n}")).collect(),
             h3: Vec::new(),
         };
         let painted = vec![format!("{root}coag_cloudcover")];
-        let drawn: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(true, true, &painted, n)).map(|p| p.0).collect();
-        assert_eq!(drawn, [0, 1, 2, 4], "the cloud cover alone is left out");
-        let both: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(true, false, &painted, n)).map(|p| p.0).collect();
-        assert_eq!(both, [0, 1, 2, 3, 4], "toggle off: both sets draw");
-        let none: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(false, true, &painted, n)).map(|p| p.0).collect();
-        assert_eq!(none, [0, 1, 2, 3, 4], "no volumetric layer: the painted clouds draw");
+        let layer = sky_clouds::SkyClouds::default();
+        let band = sky_clouds::band_sines(&layer);
+        let faded = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&layer), n));
+        assert_eq!(faded, [((2, 3), band)], "the cloud cover alone fades");
+        assert!(faded_parts(&section, |n| sky_clouds::fade_band(true, false, &painted, Some(&layer), n)).is_empty(), "toggle off: both draw whole");
+        assert!(faded_parts(&section, |n| sky_clouds::fade_band(false, true, &painted, Some(&layer), n)).is_empty(), "no volumetric layer: the painted clouds draw whole");
     }
 
     /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and

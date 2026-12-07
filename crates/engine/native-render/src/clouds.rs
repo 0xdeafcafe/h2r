@@ -20,6 +20,14 @@
 //! it, then upsampled over the scene with the W-buffer's depth hiding what
 //! a surface stands in front of.
 //!
+//! The look is art-directed per map: the edge's soft shell (`softness`),
+//! a full column's opacity (`opacity`, [`light::density_of`]), a contrast
+//! squeeze and a grade to the painted layer's three tones (`paint`,
+//! [`light::ramp`]) make Halo 2's thin, soft, sky-tinted veils; the
+//! defaults are the crisp, physically lit bodies of Delta Halo. Over a sky
+//! with painted cloud layers the cover fades in over the item's blend band
+//! as the painted layer fades out (`sky_clouds::painted_share`).
+//!
 //! The clouds sit in the map's painted sky rather than replace it: the
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
 //! drawn by the frame graph's `Walk::sky_cube`), whose numbers
@@ -305,10 +313,19 @@ pub mod light {
     /// The sky cube's level the haze, the cap and the numbers read
     /// (`SKY_LEVEL`, in `clouds.wgsl` and `clouds_sky.wgsl`).
     pub const SKY_LEVEL: f32 = 2.0;
-    /// The eroded cloud at which the density is full (`EDGE`), and how far
-    /// in the detail can cut at the item's `detail` 1 (`DETAIL_GAIN`).
-    pub const EDGE: f32 = 0.3;
+    /// How far in the detail can cut at the item's `detail` 1
+    /// (`DETAIL_GAIN`); the eroded cloud at which the density is full is
+    /// the item's `softness`.
     pub const DETAIL_GAIN: f32 = 1.5;
+    /// The lit share (a point's light over the light it would get with no
+    /// cloud round it) at which the painted ramp starts up from its shadow
+    /// tone (`RAMP_LOW`); a share of 1 is the lit tone.
+    pub const RAMP_LOW: f32 = 0.35;
+    /// The profile's integral up a full deck column the whole layer deep
+    /// (`height_gradient(h, 1, _, 1)` over `h` 0 to 1): a full column's
+    /// optical depth is `density * thickness * FULL_COLUMN`
+    /// ([`density_of`]).
+    pub const FULL_COLUMN: f32 = 0.567;
     /// How far into a thin cloud the edge noise reaches, `(1 - c)^EDGE_REACH`
     /// (`EDGE_REACH`), and its offset in tiles from the detail's
     /// (`EDGE_OFFSET`).
@@ -647,11 +664,78 @@ pub mod light {
         mix(1.0, smoothstep(0.0, 0.9, kept), thin)
     }
 
-    /// The density over an eroded cloud `c`: full from `EDGE` in
-    /// (`smoothstep(0, EDGE, c)`), so a body is solid to its eroded edge
-    /// and the strands stand out crisp rather than a soft shell.
-    pub fn soften(c: f32) -> f32 {
-        smoothstep(0.0, EDGE, c)
+    /// The density over an eroded cloud `c`: full from the item's
+    /// `softness` in (`smoothstep(0, softness, c)`). Low (0.3) is a body
+    /// solid to its eroded edge whose strands stand out crisp; high (0.8 to
+    /// 1) a soft shell whose optical depth rises over the whole cloud, the
+    /// blurred rim of a painted veil.
+    pub fn soften(c: f32, softness: f32) -> f32 {
+        smoothstep(0.0, softness.max(1e-3), c)
+    }
+
+    /// The extinction per world unit the march runs `look` at: the item's
+    /// `density`, or, with an `opacity` set, the density at which a full
+    /// deck column the layer deep hides that share of the sky
+    /// (`τ = -ln(1 - opacity)` over `thickness * FULL_COLUMN`).
+    pub fn density_of(look: &SkyClouds) -> f32 {
+        if look.opacity > 0.0 {
+            -(1.0 - look.opacity.min(0.95)).ln() / (look.thickness * FULL_COLUMN).max(1e-3)
+        } else {
+            look.density
+        }
+    }
+
+    /// A display colour's luma.
+    pub fn luma3(c: [f32; 3]) -> f32 {
+        luma(c)
+    }
+
+    /// Where along the painted ramp (0 shadow, 0.5 middle, 1 lit) a cloud
+    /// whose light is `lit` of what it would get with no cloud round it
+    /// sits (`ramp_at`).
+    pub fn ramp_at(lit: f32) -> f32 {
+        smoothstep(RAMP_LOW, 1.0, lit)
+    }
+
+    /// The painted ramp at `u` (`ramp`): the shadow tone at 0, the middle
+    /// at 0.5, the lit at 1, linear between, as a gradient map.
+    pub fn ramp(u: f32, shadow: [f32; 3], mid: [f32; 3], lit: [f32; 3]) -> [f32; 3] {
+        let u = u.clamp(0.0, 1.0);
+        if u < 0.5 {
+            std::array::from_fn(|k| mix(shadow[k], mid[k], 2.0 * u))
+        } else {
+            std::array::from_fn(|k| mix(mid[k], lit[k], 2.0 * u - 1.0))
+        }
+    }
+
+    /// `c` with its luma pulled towards `mid` by `contrast` (`squeeze`):
+    /// `L' = mid + contrast (L - mid)`, the hue kept; 1 leaves it.
+    pub fn squeeze(c: [f32; 3], mid: f32, contrast: f32) -> [f32; 3] {
+        let l = luma(c);
+        if l <= 1e-5 {
+            return c;
+        }
+        let to = (mid + contrast * (l - mid)).max(0.0);
+        c.map(|v| v * to / l)
+    }
+
+    /// A hue at luma 1 (`hue_of`), white for black.
+    pub fn hue_of(c: [f32; 3]) -> [f32; 3] {
+        let l = luma(c);
+        if l <= 1e-4 { [1.0; 3] } else { c.map(|v| v / l) }
+    }
+
+    /// A tone tinted by the sky's `hue` (luma 1) by `amount` (`tinted`),
+    /// held to display colours.
+    pub fn tinted(tone: [f32; 3], hue: [f32; 3], amount: f32) -> [f32; 3] {
+        std::array::from_fn(|k| (tone[k] * mix(1.0, hue[k], amount)).clamp(0.0, 1.0))
+    }
+
+    /// How far a view at cosine `cos_sun` to the sun faces it, 0 (away) to
+    /// 1 (into it): the weight of the warm sun side on the lit tone, and
+    /// its rest of the cool far side on the shadow tone (`sun_side`).
+    pub fn sun_side(cos_sun: f32) -> f32 {
+        0.5 + 0.5 * cos_sun.clamp(-1.0, 1.0)
     }
 
     /// The wind's unit direction; +x with no wind.
@@ -697,9 +781,9 @@ pub mod light {
     }
 
     /// The layer's numbers `cloud` reads: `coverage`, `cloud_type`,
-    /// `detail`, `style`, `deck` and `thin`.
-    pub fn layer_of(look: &SkyClouds) -> [f32; 6] {
-        [look.coverage, look.cloud_type, look.detail, look.style, look.deck, look.thin]
+    /// `detail`, `style`, `deck`, `thin` and `softness`.
+    pub fn layer_of(look: &SkyClouds) -> [f32; 7] {
+        [look.coverage, look.cloud_type, look.detail, look.style, look.deck, look.thin, look.softness]
     }
 
     /// The twin of `cloud_in`: the cloud at layer height `h` (0 base, 1 top;
@@ -710,8 +794,8 @@ pub mod light {
     /// ([`layer_of`]); with the height in its own cloud. The edge noise
     /// (`edge_erode`, the view's samples only) is left out: it only eats
     /// cloud.
-    pub fn cloud(w: [f32; 4], s: [f32; 4], large: f32, d: Option<[f32; 4]>, layer: [f32; 6], h: f32) -> (f32, f32) {
-        let [layer_coverage, cloud_type, detail, style, deck, thin] = layer;
+    pub fn cloud(w: [f32; 4], s: [f32; 4], large: f32, d: Option<[f32; 4]>, layer: [f32; 7], h: f32) -> (f32, f32) {
+        let [layer_coverage, cloud_type, detail, style, deck, thin, softness] = layer;
         if h <= 0.0 || h >= 1.0 {
             return (0.0, 0.0);
         }
@@ -727,7 +811,7 @@ pub mod light {
         {
             c = erode(c, d, hn, detail, style);
         }
-        (soften(c) * share, hn)
+        (soften(c, softness) * share, hn)
     }
 
     /// The column at world `xy` (wind at rest), from `heights` samples
@@ -735,7 +819,7 @@ pub mod light {
     /// textures' texels at a tile position (0..1 a side): `weather`, `shape`
     /// (also the larger sample's) and `detail`, the detail at full
     /// strength. The densest cloud in it (0: clear sky over that point) and
-    /// its optical depth.
+    /// its optical depth at the march's density ([`density_of`]).
     pub fn column(
         look: &SkyClouds,
         xy: [f32; 2],
@@ -753,6 +837,7 @@ pub mod light {
             return (0.0, 0.0);
         }
         let (mut peak, mut depth) = (0.0f32, 0.0f32);
+        let density = density_of(look);
         for i in 0..heights {
             let h = (i as f32 + 0.5) / heights as f32;
             let z = look.altitude + h * look.thickness;
@@ -767,7 +852,7 @@ pub mod light {
                 let d = detail(std::array::from_fn(|k| (p[k] / look.detail_size + curl[k]).rem_euclid(1.0)));
                 let c = cloud(w, s, large, Some(d), layer, h).0;
                 peak = peak.max(c);
-                depth += c * look.density * look.thickness / heights as f32;
+                depth += c * density * look.thickness / heights as f32;
             }
         }
         (peak, depth)
@@ -847,9 +932,10 @@ pub fn march_scale(look: &SkyClouds) -> u32 {
 
 /// The march's shortest fine step, world units: `FINE_STEPS_ACROSS` across
 /// the layer's thickness, and no longer than `STEP_OD` of optical depth
-/// through a full cloud. Far off the march lengthens it with distance.
+/// through a full cloud at the march's density ([`light::density_of`]).
+/// Far off the march lengthens it with distance.
 pub fn fine_step(look: &SkyClouds) -> f32 {
-    (look.thickness / FINE_STEPS_ACROSS).min(STEP_OD / look.density.max(1e-6))
+    (look.thickness / FINE_STEPS_ACROSS).min(STEP_OD / light::density_of(look).max(1e-6))
 }
 
 /// The march's transmittance floor, where a ray stops: 0.01 for cumulus up
@@ -882,7 +968,7 @@ pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
 }
 
-/// The block the shader reads (`clouds.wgsl`, `Params`): 19 vectors and a
+/// The block the shader reads (`clouds.wgsl`, `Params`): 23 vectors and a
 /// matrix.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -906,6 +992,10 @@ pub struct Params {
     pub light2: [f32; 4],
     pub light3: [f32; 4],
     pub cirrus: [f32; 4],
+    pub blend: [f32; 4],
+    pub shadow_tone: [f32; 4],
+    pub mid_tone: [f32; 4],
+    pub lit_tone: [f32; 4],
     pub prev: [[f32; 4]; 4],
 }
 
@@ -918,7 +1008,8 @@ impl Params {
     /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`
     /// (`Sun::Fixed`: the Dynamic lighting's; `Sun::Fallback`: the
     /// item's); `history` is this eye's last world-to-clip when its history
-    /// holds.
+    /// holds; `crossfade`: the cover fades in over the item's blend band, as
+    /// the sky's painted cloud layers fade out (`sky_clouds::fading`).
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -929,6 +1020,7 @@ impl Params {
         sun: Sun,
         clock: Clock,
         history: Option<Mat4>,
+        crossfade: bool,
     ) -> Self {
         let (to_sun, fixed) = match sun {
             Sun::Fixed(d) => (d, 1.0),
@@ -938,6 +1030,7 @@ impl Params {
         let t = f64::from(clock.seconds);
         let tint = look.sun_tint.map(|c| c * look.sun_strength);
         let wind = light::wind_dir(look.wind);
+        let band = sky_clouds::band_sines(look);
         Self {
             eye: v4(camera.position, look.curl),
             ray0: v4(r0, look.stretch),
@@ -946,7 +1039,7 @@ impl Params {
             rect,
             sizes: [march.0 as f32, march.1 as f32, scene.0 as f32, scene.1 as f32],
             depth: [camera.far, look.sky_depth, look.max_distance, (clock.frame % 4096) as f32],
-            layer: [look.altitude, look.altitude + look.thickness, look.coverage, look.density],
+            layer: [look.altitude, look.altitude + look.thickness, look.coverage, light::density_of(look)],
             scale: [1.0 / look.shape_size, 1.0 / look.detail_size, 1.0 / look.weather_size, look.detail],
             wind: [
                 (f64::from(look.wind[0]) * t) as f32,
@@ -963,11 +1056,15 @@ impl Params {
                 fine_step(look),
                 look.deck,
             ],
-            extra: [look.shafts, 0.0, fixed, look.sun_strength],
+            extra: [look.shafts, look.side, fixed, look.sun_strength],
             shape2: [look.edge, look.streak, look.thin, look.edge_size],
             light2: [look.powder, look.multi, look.bounce, look.silver],
-            light3: [look.sky_strength, 0.0, 0.0, 0.0],
+            light3: [look.sky_strength, look.softness, look.contrast, look.paint],
             cirrus: [look.cirrus, look.cirrus_altitude, 1.0 / look.cirrus_size, look.cirrus_stretch],
+            blend: [band[0], band[1], if crossfade { 1.0 } else { 0.0 }, 0.0],
+            shadow_tone: v4(look.shadow_tone, 0.0),
+            mid_tone: v4(look.mid_tone, 0.0),
+            lit_tone: v4(look.lit_tone, 0.0),
             prev: history.unwrap_or(IDENTITY),
         }
     }
@@ -1697,7 +1794,10 @@ impl Clouds {
             sized.prev = None;
             sized.view = Some(view);
         }
-        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev);
+        // Where the sky faded a painted cloud layer this frame, the cover
+        // fades in over the blend band as it fades out.
+        let crossfade = sky_clouds::fading();
+        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
         let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Clouds params"),
             contents: bytemuck::bytes_of(&params),
@@ -1863,7 +1963,7 @@ mod tests {
             ("COVER_FADE_START", COVER_FADE_START),
             ("COVER_FADE_END", COVER_FADE_END),
             ("SKY_LEVEL", SKY_LEVEL),
-            ("EDGE", EDGE),
+            ("RAMP_LOW", RAMP_LOW),
             ("LIGHT_REACH", LIGHT_REACH),
             ("LARGE", LARGE),
             ("LARGE_LOW", LARGE_LOW),
@@ -1892,8 +1992,8 @@ mod tests {
     }
 
     #[test]
-    fn the_block_is_the_shaders_twenty_three_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 23 * 16);
+    fn the_block_is_the_shaders_twenty_seven_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 27 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -1906,10 +2006,15 @@ mod tests {
             include_str!("../../../../content/sky/ascension.clouds.yaml"),
             include_str!("../../../../content/sky/multiplayer.clouds.yaml"),
             include_str!("../../../../content/sky/earth.clouds.yaml"),
+            include_str!("../../../../content/sky/zanzibar.clouds.yaml"),
+            include_str!("../../../../content/sky/headlong.clouds.yaml"),
+            include_str!("../../../../content/sky/burial_mounds.clouds.yaml"),
+            include_str!("../../../../content/sky/containment.clouds.yaml"),
         ] {
             let look = SkyClouds::parse(text).unwrap();
             let dt = fine_step(&look);
-            assert!(dt * look.density <= STEP_OD + 1e-6, "{dt} at density {}", look.density);
+            let density = density_of(&look);
+            assert!(dt * density <= STEP_OD + 1e-6, "{dt} at density {density}");
             assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6);
         }
         let thin = SkyClouds { thickness: 28.0, density: 0.01, ..Default::default() };
@@ -2147,10 +2252,15 @@ mod tests {
         // Cumulus erodes by the detail's billows, a wisp by its fibres.
         let billows = [1.0, 1.0, 1.0, 0.0];
         assert!(erode(0.8, billows, 0.0, 0.6, 0.0) < erode(0.8, billows, 0.0, 0.6, 1.0));
-        // The density: solid from EDGE in, so the eroded edge is crisp;
-        // nothing where there is no cloud.
-        assert_eq!((soften(0.0), soften(EDGE), soften(1.0)), (0.0, 1.0, 1.0));
-        assert!(soften(0.05) < 0.25 && soften(0.05) < soften(0.1), "{}", soften(0.05));
+        // The density: solid from the softness in, so at 0.3 the eroded
+        // edge is crisp and at 0.9 a soft shell; nothing where there is no
+        // cloud.
+        assert_eq!((soften(0.0, 0.3), soften(0.3, 0.3), soften(1.0, 0.3)), (0.0, 1.0, 1.0));
+        assert!(soften(0.05, 0.3) < 0.25 && soften(0.05, 0.3) < soften(0.1, 0.3), "{}", soften(0.05, 0.3));
+        assert!(soften(0.3, 0.9) < 0.5 && soften(0.9, 0.9) == 1.0, "a veil's shell thins over the whole cloud");
+        for c in [0.1, 0.3, 0.6] {
+            assert!(soften(c, 0.9) < soften(c, 0.3), "{c}: softer is thinner at the rim");
+        }
         // The edge noise eats thin parts first, a base more than a top, and
         // leaves a core.
         let strands = [0.0, 0.0, 0.0, 1.0];
@@ -2172,7 +2282,7 @@ mod tests {
     #[test]
     fn the_cloud_is_zero_outside_the_layer_and_dark_at_its_base() {
         let (w, s, d) = ([1.0, 0.5, 1.0, 1.0], [0.8, 0.6, 0.5, 0.4], [0.5, 0.5, 0.5, 1.0]);
-        let layer = [0.6, 0.5, 0.4, 0.0, 0.0, 0.5];
+        let layer = [0.6, 0.5, 0.4, 0.0, 0.0, 0.5, 0.3];
         for h in [-0.5, -1e-3, 0.0, 1.0, 1.5] {
             assert_eq!(cloud(w, s, 1.0, Some(d), layer, h), (0.0, 0.0), "{h}");
         }
@@ -2183,7 +2293,7 @@ mod tests {
         // A deck's weather: its broad field (a) is cloud though the cells
         // (r) are clear; with no deck the same weather is clear sky.
         let sheet_only = [0.0, 0.5, 1.0, 1.0];
-        let decked = [0.6, 0.5, 0.4, 0.0, 1.0, 0.5];
+        let decked = [0.6, 0.5, 0.4, 0.0, 1.0, 0.5, 0.3];
         assert!(cloud(sheet_only, s, 1.0, Some(d), decked, 0.15).0 > 0.0);
         // The sky's light: dimmer low in the layer and at a cloud's base.
         assert!(ambient_share(0.05, 0.05, 0.4) < 0.5 * ambient_share(0.9, 0.9, 0.4), "a base is dark");
@@ -2226,24 +2336,118 @@ mod tests {
         (clear as f32 / all, depth / all)
     }
 
-    /// Delta Halo's broken deck item and the multiplayer maps' thin high
-    /// sheet both leave gaps: over 30% of the columns have no cloud (the
-    /// GPU test holds the same on the GPU's textures). A deck layer covers
-    /// more of the sky and is thicker than the same layer as towers.
+    /// The items over skies with painted cloud layers (Halo 2's veils):
+    /// Coagulation's, Zanzibar's, Headlong's, Burial Mounds' and
+    /// Containment's.
+    fn veils() -> [(&'static str, SkyClouds); 5] {
+        let parse = |text: &str| SkyClouds::parse(text).unwrap();
+        [
+            ("multiplayer", parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml"))),
+            ("zanzibar", parse(include_str!("../../../../content/sky/zanzibar.clouds.yaml"))),
+            ("headlong", parse(include_str!("../../../../content/sky/headlong.clouds.yaml"))),
+            ("burial_mounds", parse(include_str!("../../../../content/sky/burial_mounds.clouds.yaml"))),
+            ("containment", parse(include_str!("../../../../content/sky/containment.clouds.yaml"))),
+        ]
+    }
+
+    /// Delta Halo's broken deck item and every veil item leave gaps: over
+    /// 30% of the columns have no cloud (the GPU test holds the same on the
+    /// GPU's textures). A veil is see-through: its mean optical depth over
+    /// its cloudy columns is under a full column's at its opacity and far
+    /// under Delta's bodies. A deck layer covers more of the sky and is
+    /// thicker than the same layer as towers.
     #[test]
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
         let decks = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
-        let sheet = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
-        assert!(decks.deck > 0.0 && sheet.deck > 0.0);
-        for look in [&decks, &sheet] {
-            let (clear, depth) = sky(look, 24);
-            assert!(clear > 0.3 && clear < 0.97, "clear share {clear} at deck {}", look.deck);
-            assert!(depth > 0.0);
+        let (delta_clear, delta_depth) = sky(&decks, 24);
+        assert!(delta_clear > 0.3 && delta_clear < 0.97, "Delta's clear share {delta_clear}");
+        assert!(delta_depth > 0.0);
+        for (name, look) in veils() {
+            assert!(look.deck > 0.0 && look.opacity > 0.0, "{name}");
+            let (clear, depth) = sky(&look, 24);
+            assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
+            assert!(depth > 0.0, "{name}");
+            let cloudy = depth / (1.0 - clear);
+            let full = -(1.0 - look.opacity).ln();
+            assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
+            assert!(cloudy < 0.25 * delta_depth / (1.0 - delta_clear), "{name}: a veil, not a body ({cloudy})");
         }
         let deck = SkyClouds { coverage: 0.65, deck: 0.5, ..decks };
         let (as_deck, as_towers) = (sky(&deck, 24), sky(&SkyClouds { deck: 0.0, ..deck }, 24));
         assert!(as_deck.0 + 0.04 < as_towers.0, "decks {as_deck:?} against towers {as_towers:?}");
         assert!(as_deck.1 > as_towers.1);
+    }
+
+    /// A full deck column's profile integrates to `FULL_COLUMN`, so an item's
+    /// `opacity` is the opacity of its fullest column; with none, the
+    /// `density` is the march's.
+    #[test]
+    fn the_opacity_sets_a_full_columns_depth() {
+        let n = 4000;
+        let integral: f32 = (0..n).map(|i| height_gradient((i as f32 + 0.5) / n as f32, 1.0, 0.5, 1.0)).sum::<f32>() / n as f32;
+        assert!((integral - FULL_COLUMN).abs() < 0.005, "{integral}");
+        let look = SkyClouds { opacity: 0.6, thickness: 400.0, ..Default::default() };
+        let tau = density_of(&look) * look.thickness * FULL_COLUMN;
+        assert!((1.0 - (-tau).exp() - 0.6).abs() < 1e-4, "{tau}");
+        assert_eq!(density_of(&SkyClouds::default()), SkyClouds::default().density, "no opacity: the density");
+        let p = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fallback([0.0, 0.0, 1.0]), Clock::default(), None, false);
+        assert_eq!(p.layer[3], density_of(&look), "the march runs at it");
+    }
+
+    /// The paint grade: the ramp runs shadow, middle, lit; the squeeze
+    /// pulls a luma towards the middle and keeps the hue; the sun side
+    /// warms the lit tone and the far side cools the shadow tone.
+    #[test]
+    fn the_grade_ramps_the_painted_tones_and_squeezes_the_light() {
+        let coag = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
+        let (shadow, mid, lit) = (coag.shadow_tone, coag.mid_tone, coag.lit_tone);
+        assert_eq!(ramp(0.0, shadow, mid, lit), shadow);
+        assert_eq!(ramp(0.5, shadow, mid, lit), mid);
+        assert_eq!(ramp(1.0, shadow, mid, lit), lit);
+        assert!(luma3(ramp(0.25, shadow, mid, lit)) < luma3(ramp(0.75, shadow, mid, lit)));
+        assert_eq!((ramp_at(0.0), ramp_at(RAMP_LOW), ramp_at(1.0)), (0.0, 0.0, 1.0));
+        assert!(ramp_at(0.6) > ramp_at(0.5));
+        // The squeeze: 1 leaves the colour, 0 is the middle's luma, the
+        // hue kept.
+        let c = [0.9, 0.6, 0.3];
+        assert_eq!(squeeze(c, 0.5, 1.0).map(|v| (v * 1e4).round()), c.map(|v| (v * 1e4).round()));
+        assert!((luma3(squeeze(c, 0.5, 0.0)) - 0.5).abs() < 1e-5);
+        let half = squeeze(c, 0.5, 0.4);
+        assert!((half[0] / half[2] - 3.0).abs() < 1e-4, "the hue kept: {half:?}");
+        assert!((luma3(half) - 0.5).abs() < (luma3(c) - 0.5).abs());
+        // The sides: a warm glow on the lit tone towards the sun, a cool
+        // sky on the shadow tone away from it.
+        assert_eq!((sun_side(1.0), sun_side(-1.0), sun_side(0.0)), (1.0, 0.0, 0.5));
+        let warm = hue_of([1.0, 0.7, 0.4]);
+        assert!((luma3(warm) - 1.0).abs() < 1e-5);
+        let warmed = tinted(lit, warm, 0.6);
+        assert!(warmed[0] > lit[0] && warmed[2] < lit[2], "{warmed:?}");
+        assert_eq!(tinted(lit, warm, 0.0), lit);
+        assert_eq!(hue_of([0.0; 3]), [1.0; 3]);
+        for v in tinted([0.95; 3], [3.0, 0.2, 0.2], 1.0) {
+            assert!((0.0..=1.0).contains(&v));
+        }
+    }
+
+    /// The veil items match the note's measured paintings: soft (softness
+    /// 0.8 and over), squeezed, painted, thin, flattened light (multi 0.9,
+    /// no powder, a weak sun and a strong sky, bellies near their tops),
+    /// half-size march; their tones are the measured thirds, darkest to
+    /// brightest; and they crossfade with the painted layer between 15 and
+    /// 30 degrees or about.
+    #[test]
+    fn the_veil_items_are_soft_thin_and_painted() {
+        for (name, look) in veils() {
+            assert!(look.softness >= 0.8, "{name}");
+            assert!(look.contrast <= 0.6 && look.paint >= 0.5, "{name}");
+            assert!((0.2..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
+            assert!(look.multi >= 0.85 && look.powder == 0.0, "{name}");
+            assert!(look.sun_strength <= 0.5 && look.sky_strength >= 3.5, "{name}");
+            assert!(look.ambient_bottom >= 0.85, "{name}");
+            assert!(!look.full_res, "{name}: a soft veil marches at half size");
+            assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
+            assert!(look.blend_low_deg >= 10.0 && look.blend_high_deg <= 40.0, "{name}");
+        }
     }
 
     /// A dusk sky: a dark indigo dome, a warm glow round azimuth `glow`
@@ -2424,7 +2628,7 @@ mod tests {
     fn the_block_carries_the_layer_and_the_history() {
         let look = SkyClouds::default();
         let clock = Clock { seconds: 10.0, frame: 5 };
-        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), Sun::Fallback([0.0, 0.0, 2.0]), clock, None);
+        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), Sun::Fallback([0.0, 0.0, 2.0]), clock, None, true);
         assert_eq!(p.layer, [look.altitude, look.altitude + look.thickness, look.coverage, look.density]);
         assert_eq!(p.wind, [look.wind[0] * 10.0, look.wind[1] * 10.0, HISTORY_WEIGHT, 0.0]);
         assert_eq!(p.sun, [0.0, 0.0, 1.0, look.horizon_fade_deg.to_radians().sin()], "the sun is a unit vector");
@@ -2438,13 +2642,17 @@ mod tests {
         assert_eq!(p.depth, [1000.0, look.sky_depth, look.max_distance, 5.0]);
         assert_eq!(p.prev, IDENTITY);
         assert_eq!(p.march, [2.0, transmittance_floor(look.style), fine_step(&look), look.deck]);
-        assert_eq!(p.extra, [look.shafts, 0.0, 0.0, look.sun_strength], "the item's sun, marked not the Dynamic lighting's");
+        assert_eq!(p.extra, [look.shafts, look.side, 0.0, look.sun_strength], "the item's sun, marked not the Dynamic lighting's");
         assert_eq!(p.shape2, [look.edge, look.streak, look.thin, look.edge_size]);
         assert_eq!(p.light2, [look.powder, look.multi, look.bounce, look.silver]);
-        assert_eq!(p.light3, [look.sky_strength, 0.0, 0.0, 0.0]);
+        assert_eq!(p.light3, [look.sky_strength, look.softness, look.contrast, look.paint]);
         assert_eq!(p.cirrus, [look.cirrus, look.cirrus_altitude, 1.0 / look.cirrus_size, look.cirrus_stretch]);
+        let band = sky_clouds::band_sines(&look);
+        assert_eq!(p.blend, [band[0], band[1], 1.0, 0.0], "the crossfade's band, on");
+        assert_eq!((p.shadow_tone, p.mid_tone, p.lit_tone), (v4(look.shadow_tone, 0.0), v4(look.mid_tone, 0.0), v4(look.lit_tone, 0.0)));
         let vp = camera().view_projection();
-        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp));
+        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), Sun::Fixed([1.0, 0.0, 0.0]), clock, Some(vp), false);
+        assert_eq!(held.blend[2], 0.0, "no crossfade: the cover at every elevation");
         assert_eq!((held.wind[3], held.prev), (1.0, vp));
         assert_eq!((held.sun, held.extra[2]), ([1.0, 0.0, 0.0, look.horizon_fade_deg.to_radians().sin()], 1.0), "the Dynamic sun is kept");
     }
