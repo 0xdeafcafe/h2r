@@ -2788,6 +2788,135 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
 }
 
+// ---- Rich menus (docs/apps/studio/design-standards.md, "Menus") ----
+
+/// A rich menu row's height with its explainer line, and without one.
+pub(crate) const MENU_ROW_H: f32 = 44.0;
+pub(crate) const MENU_ROW_H_BARE: f32 = 30.0;
+/// The inset of a rich row's icon and of its right edge.
+pub(crate) const MENU_PAD_X: f32 = 10.0;
+/// The icon column: the glyph at [`MENU_ICON_SIZE`] and the gap after it.
+pub(crate) const MENU_ICON_COL: f32 = 28.0;
+pub(crate) const MENU_ICON_SIZE: f32 = 16.0;
+/// The room between a row's title and its shortcut or check.
+pub(crate) const MENU_GAP: f32 = 24.0;
+/// The widest a rich menu grows, popup padding included.
+pub(crate) const MENU_MAX_W: f32 = 420.0;
+/// The narrowest rich menu row.
+pub(crate) const MENU_MIN_ROW_W: f32 = 240.0;
+
+/// What one rich menu row shows (`ui::controls::rich_rows`).
+pub(crate) struct MenuRowLook<'a> {
+    pub icon: &'a str,
+    pub title: &'a str,
+    /// One muted line under the title ("" for none).
+    pub explain: &'a str,
+    /// The key chord at the right ("" for none).
+    pub shortcut: &'a str,
+    /// The place or choice in effect: the selected fill and the accent rule.
+    pub current: bool,
+    /// A toggle that is on: the check at the right.
+    pub checked: bool,
+}
+
+/// The line height of the caption font.
+fn caption_line(ui: &Ui) -> f32 {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    ui.text_line_height()
+}
+
+/// `text` cut to `max` points of the caption font.
+pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    fit(ui, text, max)
+}
+
+/// The room a rich row's right side takes: its shortcut and its check,
+/// with the gap before them.
+pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool) -> f32 {
+    let mut w = 0.0;
+    if !shortcut.is_empty() {
+        w += caption_width(ui, shortcut);
+    }
+    if checked {
+        w += ui.calc_text_size(icon::CHECK)[0] + if shortcut.is_empty() { 0.0 } else { 8.0 };
+    }
+    if w > 0.0 { w + MENU_GAP } else { 0.0 }
+}
+
+/// A rich menu row `width` wide at the cursor: the icon, the title, the
+/// explainer under it, the shortcut and check at the right, the hover and
+/// selected fills. `label` is its ID (and what the probe reads). A
+/// disabled block fades all of it. Whether it was clicked, and whether
+/// the title or explainer was cut to fit.
+pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
+    let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
+    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: row.current, hovered, held });
+    if row.current {
+        dl.add_rect([x, y + 8.0], [x + 2.0, y + h - 8.0], ink(ACCENT)).rounding(1.0).filled(true).build();
+    }
+    let strong = row.current || hovered;
+    {
+        let _icon = icon_size(ui, MENU_ICON_SIZE);
+        let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
+        dl.add_text([x + MENU_PAD_X, top], ink(if strong { TEXT } else { DIM }), row.icon);
+    }
+    let left = x + MENU_PAD_X + MENU_ICON_COL;
+    let trail = menu_row_trail(ui, row.shortcut, row.checked);
+    let room = (x + width - MENU_PAD_X - left).max(0.0);
+    let line = ui.text_line_height();
+    let cap = caption_line(ui);
+    let title_y = if row.explain.is_empty() {
+        text_top(ui, y, h)
+    } else {
+        y + ((h - line - 2.0 - cap) * 0.5).round()
+    };
+    let title = fit(ui, row.title, (room - trail).max(0.0));
+    dl.add_text([left, title_y], ink(TEXT), &title);
+    let mut cut = title != row.title;
+    if !row.explain.is_empty() {
+        let explain = fit_caption(ui, row.explain, room);
+        cut |= explain != row.explain;
+        caption_text(ui, &dl, [left, title_y + line + 2.0], ink(DIM), &explain);
+    }
+    let mut right = x + width - MENU_PAD_X;
+    if row.checked {
+        let w = ui.calc_text_size(icon::CHECK)[0];
+        right -= w;
+        dl.add_text([right, title_y], ink(ACCENT), icon::CHECK);
+        right -= 8.0;
+    }
+    if !row.shortcut.is_empty() {
+        let w = caption_width(ui, row.shortcut);
+        caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
+    }
+    drop(dl);
+    nav_ring(ui);
+    (clicked, cut)
+}
+
+/// A rich menu's group label: small caps in the caption font, faint, with
+/// room above it unless it opens the menu.
+pub(crate) fn menu_group(ui: &Ui, label: &str, width: f32) {
+    let first = ui.cursor_pos()[1] <= ui.clone_style().window_padding()[1] + 1.0;
+    let above = if first { 2.0 } else { 8.0 };
+    let cap = caption_line(ui);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([width, above + cap + 4.0]);
+    caption_text(ui, &paint(), [x + MENU_PAD_X, y + above], ink(FAINT), &label.to_uppercase());
+}
+
+/// A rich menu's separator: a 1 pt rule with room on each side.
+pub(crate) fn menu_rule(ui: &Ui, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([width, 9.0]);
+    let mid = y + 4.5;
+    paint().add_line([x + MENU_PAD_X, mid], [x + width - MENU_PAD_X, mid], ink(RULE)).build();
+}
+
 /// A title: SemiBold 16.
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);

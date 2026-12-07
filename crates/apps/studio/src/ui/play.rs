@@ -142,39 +142,87 @@ impl PlayUi {
         let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
             return;
         };
-        if view.paired && ui.menu_item("Open the Engine bench") {
-            super::frame::hop(app, crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() });
-            ui.close_current_popup();
+        use super::controls::{MenuItem, MenuRow};
+        #[derive(Clone, Copy)]
+        enum Session {
+            Bench,
+            Patches,
+            Stop,
+            Pause,
+            Resume,
+            Step,
+            Aim,
         }
-        if let Some(summary) = view.issue_summary()
-            && ui.menu_item(format!("Show patches: {summary}"))
-        {
-            app.pairing.open_pending = true;
-            super::open_panel(app, "patches");
-            ui.close_current_popup();
+        let held = app.pairing.held;
+        let mut rows: Vec<MenuRow<Session>> = Vec::new();
+        if view.paired {
+            rows.push(
+                MenuItem::new(Session::Bench, "session-bench", icon::COG, "Open the Engine bench", "The game's render passes and frame timing")
+                    .row(),
+            );
         }
-        if view.can_stop && ui.menu_item(if app.pairing.held { "Stop preview" } else { "End test" }) {
-            app.pairing.input.request_release();
-            self.play.request(Request::Stop);
+        if let Some(summary) = view.issue_summary() {
+            rows.push(
+                MenuItem::new(Session::Patches, "session-patches", icon::ALERT, format!("Show patches: {summary}"), "The edits the game has not taken yet")
+                    .row(),
+            );
         }
-        if !app.pairing.held && view.controls.can_toggle_pause(view.paused) {
-            let (label, request) = if view.paused { ("Resume test", Request::Resume) } else { ("Pause test", Request::Pause) };
-            if ui.menu_item(label) {
-                self.play.request(request);
-            }
+        if view.can_stop {
+            let (title, explain) = if held {
+                ("Stop preview", "Let go of the held preview and stop the game")
+            } else {
+                ("End test", "Stop the game and go back to editing")
+            };
+            rows.push(MenuItem::new(Session::Stop, "session-stop", icon::STOP, title, explain).row());
         }
-        if !app.pairing.held && view.paused && view.controls.step.is_none() && ui.menu_item("Step simulation") {
-            self.step_by(app.pairing.inspect.step_ticks());
+        if !held && view.controls.can_toggle_pause(view.paused) {
+            rows.push(if view.paused {
+                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume test", "Let the game run on from here").row()
+            } else {
+                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause test", "Freeze the game to look around and edit").row()
+            });
+        }
+        if !held && view.paused && view.controls.step.is_none() {
+            rows.push(
+                MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
+            );
         }
         if view.paired {
-            ui.separator();
-            let enabled = app.pairing.selection.enabled;
-            let can_aim = crate::play::Play::can_aim_select(app);
-            if ui.menu_item_enabled_selected_no_shortcut("Select what the player aims at", enabled, can_aim)
-                && let Err(why) = crate::play::Play::set_aim_select(app, !enabled)
-            {
-                app.error(why);
+            if !rows.is_empty() {
+                rows.push(MenuRow::Rule);
             }
+            let can_aim = crate::play::Play::can_aim_select(app);
+            rows.push(
+                MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the game picks what the crosshair is on")
+                    .checked(app.pairing.selection.enabled)
+                    .off((!can_aim).then_some("Needs a live sample of the open map"))
+                    .row(),
+            );
+        }
+        match super::controls::rich_rows(ui, &rows, false) {
+            Some(Session::Bench) => {
+                super::frame::hop(app, crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() });
+            }
+            Some(Session::Patches) => {
+                app.pairing.open_pending = true;
+                super::open_panel(app, "patches");
+            }
+            Some(Session::Stop) => {
+                app.pairing.input.request_release();
+                self.play.request(Request::Stop);
+            }
+            Some(Session::Pause) => self.play.request(Request::Pause),
+            Some(Session::Resume) => self.play.request(Request::Resume),
+            Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
+            Some(Session::Aim) => {
+                let enabled = app.pairing.selection.enabled;
+                if let Err(why) = crate::play::Play::set_aim_select(app, !enabled) {
+                    app.error(why);
+                }
+            }
+            None => {}
+        }
+        if view.paired {
             self.edit_switch(ui, view);
         }
 

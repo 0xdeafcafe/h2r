@@ -65,6 +65,43 @@ impl WindowItem {
     }
 }
 
+/// A command of the global bar's workspace menus (`ui::bar`): what it is
+/// called, which menu holds it, its icon and what it does in one line.
+/// The bar's rich menus and the command bar ([`entries`]) read the same
+/// rows, so a title is never spelled two ways.
+pub(crate) struct BarItem {
+    pub id: &'static str,
+    pub menu: &'static str,
+    pub icon: &'static str,
+    pub title: &'static str,
+    pub explain: &'static str,
+}
+
+const fn bar(id: &'static str, menu: &'static str, icon: &'static str, title: &'static str, explain: &'static str) -> BarItem {
+    BarItem { id, menu, icon, title, explain }
+}
+
+pub(crate) const BAR_ITEMS: &[BarItem] = {
+    use crate::theme::icon as i;
+    &[
+        bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
+        bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
+        bar("text", "Content", i::SCROLL, "Text", "Search and edit the maps' strings and labels"),
+        bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
+        bar("variants", "Game types", i::FLAG, "Variants", "Game variants: score, time, weapons and teams"),
+        bar("rules-script", "Game types", i::TERMINAL, "Rules script", "Write a .rules game type script and check it"),
+        bar("playlists", "Game types", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
+        bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
+        bar("engine-ui", "Engine", i::MAXIMIZE, "UI screens", "The game's menus and screens, laid out and checked"),
+        bar("engine-hud", "Engine", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text"),
+    ]
+};
+
+/// The bar command `id` ([`BAR_ITEMS`]).
+pub(crate) fn bar_item(id: &str) -> &'static BarItem {
+    BAR_ITEMS.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("no bar item {id:?}"))
+}
+
 #[derive(Default)]
 pub(crate) struct WindowMenus {
     pub enabled: Vec<WindowItem>,
@@ -118,15 +155,16 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         };
         add(id, label, menu, item.shortcut(app), target);
     }
-    for (id, title, action) in [
-        ("engine-vr", "VR", Action::OpenEngineVr),
-        ("engine-ui", "UI screens", Action::SetTool(crate::app::ToolKind::UiScreens)),
-        ("engine-hud", "HUD", Action::SetTool(crate::app::ToolKind::Hud)),
+    for (id, action) in [
+        ("engine-vr", Action::OpenEngineVr),
+        ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
+        ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
+        ("text", Action::OpenText),
+        ("fonts", Action::OpenFonts),
     ] {
-        add(id, title, "Engine", "", BarTarget::Action(action));
+        let item = bar_item(id);
+        add(id, item.title, item.menu, "", BarTarget::Action(action));
     }
-    add("text", "Text", "Content", "", BarTarget::Action(Action::OpenText));
-    add("fonts", "Fonts", "Content", "", BarTarget::Action(Action::OpenFonts));
     add("new-cinematic", "New cinematic", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: true }));
     add("cinematic-drafts", "Cinematic drafts", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: false }));
     let front = app.front_doc();
@@ -147,6 +185,25 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    /// Every bar command has a unique id, an icon and a one-line
+    /// explainer of 60 characters or fewer.
+    #[test]
+    fn bar_items_explain_themselves_in_one_short_line() {
+        let ids: HashSet<_> = BAR_ITEMS.iter().map(|item| item.id).collect();
+        assert_eq!(ids.len(), BAR_ITEMS.len());
+        for item in BAR_ITEMS {
+            assert!(!item.icon.is_empty() && !item.title.is_empty(), "{}", item.id);
+            let n = item.explain.chars().count();
+            assert!((1..=60).contains(&n) && !item.explain.contains('\n'), "{}: {n} characters", item.id);
+        }
+        // The command bar lists them under the bar's titles.
+        let rows = entries(&App::new());
+        let vr = rows.iter().find(|row| row.id == "menu:engine-vr").unwrap();
+        assert_eq!((vr.label.as_str(), vr.detail.as_str()), ("VR", "Engine"));
+        let fonts = rows.iter().find(|row| row.id == "menu:fonts").unwrap();
+        assert_eq!((fonts.label.as_str(), fonts.detail.as_str()), ("Fonts", "Content"));
+    }
 
     #[test]
     fn listed_menu_alias_queues_the_same_window_item() {

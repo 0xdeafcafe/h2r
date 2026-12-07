@@ -2,14 +2,14 @@
 //! Following a link restores its bench, and hovering it offers a peek.
 //! The document strip's level menu also returns to the scenario or Content.
 
-use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{Condition, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
 
 use crate::app::App;
 use crate::app::crumbs::{self, Crumb};
 use crate::app::frame;
 use crate::app::map_cards::MapEntry;
-use super::controls;
+use super::controls::{self, MenuItem, MenuRow};
 use crate::theme;
 
 /// The chain links shown beside the global controls.
@@ -43,15 +43,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
         }
         match crumb {
             Crumb::Hidden(hidden) => {
-                if let Some(_p) = controls::menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links") {
-                    for &i in hidden {
-                        let name = crumbs::own_name(&links[i], here.as_deref())
-                            .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
-                        let word = crumbs::kind_word(&links[i].address);
-                        if ui.selectable_config(format!("{name}  {word}###chain-hidden-{i}")).build() {
-                            app.frame.chain.restore(Some(i));
-                        }
-                    }
+                let picked = controls::rich_menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links", || {
+                    hidden
+                        .iter()
+                        .map(|&i| {
+                            let name = crumbs::own_name(&links[i], here.as_deref())
+                                .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
+                            let word = crumbs::kind_word(&links[i].address);
+                            let (glyph, _) = theme::type_glyph::address(&links[i].address);
+                            MenuItem::new(i, format!("chain-hidden-{i}"), glyph, name, format!("{word} \u{b7} earlier in the chain")).row()
+                        })
+                        .collect()
+                });
+                if let Some(i) = picked {
+                    app.frame.chain.restore(Some(i));
                 }
             }
             Crumb::Link { index: i, kind_word } => {
@@ -72,7 +77,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                     app.frame.hovered = Some(link.address.clone());
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
-                    ui.set_item_tooltip(if name == full { peek } else { format!("{full} \u{b7} {peek}") });
+                    ui.set_item_tooltip(controls::tooltip(&if name == full { peek } else { format!("{full} \u{b7} {peek}") }));
                 }
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);
@@ -116,6 +121,23 @@ impl Section {
             Self::Shared => "Shared / UI",
         }
     }
+
+    /// A level's kind, on its row's second line.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Halo2Campaign | Self::Halo1Campaign => "Campaign mission",
+            Self::Halo2Multiplayer | Self::Halo1Multiplayer => "Multiplayer",
+            Self::Shared => "Shared cache or menu",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Halo2Campaign | Self::Halo1Campaign => theme::icon::MAP,
+            Self::Halo2Multiplayer | Self::Halo1Multiplayer => theme::icon::SWORDS,
+            Self::Shared => theme::icon::LAYERS,
+        }
+    }
 }
 
 /// The picker's width, points.
@@ -153,77 +175,84 @@ pub(super) const OPEN_LEVEL: &str = "Open level";
 pub(super) fn level_picker(ui: &Ui, app: &mut App) {
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
-    if let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or stand in Content") {
+    let picked = {
+        let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or stand in Content") else {
+            return;
+        };
         let here = app.loaded_map().map(str::to_owned);
-        here_menu(ui, app, here.as_deref());
+        controls::rich_rows(ui, &here_rows(app, here.as_deref()), true)
+    };
+    match picked {
+        Some(Pick::Content) => {
+            app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
+            app.frame.chain.restore(None);
+        }
+        // The open level again: back to its scenario.
+        Some(Pick::Back) => {
+            let first = app.scenario_link();
+            app.frame.chain.restore(first);
+        }
+        Some(Pick::Level(stem, halo1)) => {
+            app.frame.chain.restore(None);
+            app.dispatch(if halo1 {
+                crate::app::Action::SelectHalo1Map(stem)
+            } else {
+                crate::app::Action::SelectMap(stem)
+            });
+        }
+        Some(Pick::Stay) | None => {}
     }
 }
 
-/// Content, then every level of the source under its section, with the
-/// title as the text and the file name dimmed.
-fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
-    if ui.menu_item_enabled_selected_no_shortcut("Content###here-repository", here.is_none(), true)
-        && here.is_some()
-    {
-        app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
-        app.frame.chain.restore(None);
+/// What a row of the level menu asks for.
+#[derive(Clone)]
+enum Pick {
+    Content,
+    Back,
+    Level(String, bool),
+    Stay,
+}
+
+/// Content, then every level of the source under its section: each with
+/// its kind's icon, its title, and its kind and file name under it.
+fn here_rows(app: &App, here: Option<&str>) -> Vec<MenuRow<Pick>> {
+    let mut out = vec![
+        MenuItem::new(
+            if here.is_some() { Pick::Content } else { Pick::Stay },
+            "here-repository",
+            theme::icon::TREE,
+            "Content",
+            "Close the level and work on tags and packages",
+        )
+        .current(here.is_none())
+        .row(),
+    ];
+    let rows = level_rows(app);
+    if rows.is_empty() {
+        out.push(MenuRow::Rule);
+        out.push(
+            MenuItem::new(Pick::Stay, "here-none", theme::icon::DISC, "No levels yet", "")
+                .off(Some("Open a disc or a map to stand in a level"))
+                .row(),
+        );
     }
-    let mut pick = None;
-    let mut back = false;
-    {
-        let rows = level_rows(app);
-        if rows.is_empty() {
-            ui.separator();
-            ui.text_disabled("Open a disc or a map to stand in a level");
+    let h1 = app.loaded_halo1();
+    let mut last = None;
+    for (section, m) in &rows {
+        if last != Some(*section) {
+            last = Some(*section);
+            out.push(MenuRow::group(section.label()));
         }
-        let h1 = app.loaded_halo1();
-        let style = ui.clone_style();
-        let row_h = ui.text_line_height() + style.frame_padding()[1] * 2.0 + 4.0;
-        let width = ui.content_region_avail()[0].max(PICKER_WIDTH - 2.0 * style.window_padding()[0]);
-        let mut last = None;
-        for (section, m) in &rows {
-            if last != Some(*section) {
-                last = Some(*section);
-                theme::section(ui, section.label());
-            }
-            let on = if m.halo1 {
-                h1 == Some(m.stem)
-            } else {
-                here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
-            };
-            let clicked = {
-                let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-                ui.selectable_config(format!("{}###{}", m.label, level_id(m)))
-                    .selected(on)
-                    .size([width, row_h])
-                    .build()
-            };
-            // The file name, dimmed, at the row's right edge.
-            let file = format!("{}.map", m.stem);
-            let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-            let w = ui.calc_text_size(&file)[0];
-            let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
-            ui.get_window_draw_list().add_text([max[0] - w - style.frame_padding()[0], y], theme::DIM, &file);
-            if clicked && !on {
-                pick = Some((m.stem.to_owned(), m.halo1));
-            } else if clicked {
-                // The open level again: back to its scenario.
-                back = true;
-            }
-        }
-    }
-    if back {
-        let first = app.scenario_link();
-        app.frame.chain.restore(first);
-    }
-    if let Some((stem, halo1)) = pick {
-        app.frame.chain.restore(None);
-        app.dispatch(if halo1 {
-            crate::app::Action::SelectHalo1Map(stem)
+        let on = if m.halo1 {
+            h1 == Some(m.stem)
         } else {
-            crate::app::Action::SelectMap(stem)
-        });
+            here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
+        };
+        let key = if on { Pick::Back } else { Pick::Level(m.stem.to_owned(), m.halo1) };
+        let line = format!("{} \u{b7} {}.map", section.kind(), m.stem);
+        out.push(MenuItem::new(key, level_id(m), section.icon(), m.label, line).current(on).row());
     }
+    out
 }
 
 /// The card of Space on a chip (`frame::peek_text`), under the bar. It
