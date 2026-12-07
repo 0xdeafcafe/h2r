@@ -332,12 +332,16 @@ pub struct Light {
     pub weight: f32,
     /// The moon's colour while the moon casts; `None` for the sun.
     pub moon: Option<[f32; 3]>,
+    /// How much of the sun's disc the world itself leaves (a ring's far
+    /// side; 1 elsewhere), whichever light casts: the clouds' twilight
+    /// reads it ([`crate::atmosphere::cloud_sun`]).
+    pub seen: f32,
 }
 
 impl Light {
     /// The sun as the tag has it, at full strength.
     pub fn sun(to_sun: [f32; 3]) -> Self {
-        Self { to_light: to_sun, to_sun, weight: 1.0, moon: None }
+        Self { to_light: to_sun, to_sun, weight: 1.0, moon: None, seen: 1.0 }
     }
 
     /// Whether a cascade would show anything.
@@ -353,20 +357,21 @@ impl Light {
 /// over, so a crossing is never a pop.
 pub fn light_of(to_sun: [f32; 3], visible: f32, moon: Option<[f32; 3]>, night: &Night, strength: f32) -> Light {
     let elevation = angles(to_sun).1.to_degrees();
+    let seen = visible.clamp(0.0, 1.0);
     if elevation > -DISC_DEGREES {
         let fade = disc_fade(to_sun);
         // Above the disc and unhidden: exactly 1, so the tag's own sun
         // draws as it always has.
-        let weight = if fade >= 1.0 && visible >= 1.0 { 1.0 } else { fade * visible.clamp(0.0, 1.0) };
-        return Light { to_light: to_sun, to_sun, weight, moon: None };
+        let weight = if fade >= 1.0 && visible >= 1.0 { 1.0 } else { fade * seen };
+        return Light { to_light: to_sun, to_sun, weight, moon: None, seen };
     }
     match moon.filter(|_| night.moon) {
         Some(m) => {
             let rise = smoothstep(DISC_DEGREES, DISC_DEGREES + MOON_RISE_DEGREES, -elevation);
             let weight = strength.max(0.0) * rise * disc_fade(m);
-            Light { to_light: m, to_sun, weight, moon: Some(night.colour) }
+            Light { to_light: m, to_sun, weight, moon: Some(night.colour), seen }
         }
-        None => Light { to_light: to_sun, to_sun, weight: 0.0, moon: None },
+        None => Light { to_light: to_sun, to_sun, weight: 0.0, moon: None, seen },
     }
 }
 
