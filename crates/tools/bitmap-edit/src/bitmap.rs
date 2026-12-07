@@ -12,6 +12,7 @@ use crate::error::Error;
 use crate::fill;
 use crate::rect::Rect;
 use crate::resample::resample;
+use crate::select;
 use crate::transform::{self, Channel, Turn};
 
 /// Undo steps kept (the oldest drop first). A step is a tile table, so
@@ -139,6 +140,18 @@ pub enum BitmapOp {
         #[serde(default)]
         rect: Option<Rect>,
     },
+    /// The pixels of `rect` moved by `by` (whole pixels), `fill` left where
+    /// they were; with `copy` they stay too. What lands off the layer is
+    /// dropped. A move by nothing is no step.
+    Move {
+        layer: LayerId,
+        rect: Rect,
+        by: [i32; 2],
+        #[serde(default)]
+        copy: bool,
+        #[serde(default)]
+        fill: [u8; 4],
+    },
 }
 
 impl BitmapOp {
@@ -150,7 +163,8 @@ impl BitmapOp {
             | BitmapOp::Adjust { layer, .. }
             | BitmapOp::Import { layer, .. }
             | BitmapOp::CopyChannel { layer, .. }
-            | BitmapOp::Turn { layer, .. } => *layer,
+            | BitmapOp::Turn { layer, .. }
+            | BitmapOp::Move { layer, .. } => *layer,
         }
     }
 }
@@ -701,6 +715,18 @@ impl Bitmap {
         })
     }
 
+    /// What `op` would make of its layer, without changing it or the
+    /// undo history: the layer's canvas with the op performed (its
+    /// untouched tiles shared with the layer's) and the pixels it changed.
+    /// The window's live preview of an adjustment; applying the same op
+    /// gives the same bytes. A stroke is refused (it is no one-shot op).
+    pub fn preview(&self, op: &BitmapOp) -> Result<(Canvas, Rect), Error> {
+        let i = self.writable(op.layer())?;
+        let mut canvas = self.layers[i].canvas.clone();
+        let dirty = run(&mut canvas, op)?;
+        Ok((canvas, dirty))
+    }
+
     /// Undoes the last edit; what changed, or `None` with nothing to undo.
     pub fn undo(&mut self) -> Option<Applied> {
         self.swap(true)
@@ -727,6 +753,13 @@ fn run(canvas: &mut Canvas, op: &BitmapOp) -> Result<Rect, Error> {
             let r = inside(canvas, *rect)?;
             transform::turn(canvas, *t, r)
         }
+        BitmapOp::Move {
+            rect,
+            by,
+            copy,
+            fill,
+            ..
+        } => select::move_pixels(canvas, *rect, *by, *copy, *fill),
         BitmapOp::Fill {
             at,
             rect,
