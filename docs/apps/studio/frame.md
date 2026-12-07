@@ -806,6 +806,22 @@ for the frame by `level_frame::Look::debug`):
 | **Lightmap only** | the same world, lightmap alone | `lightmap` |
 | **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
 
+The choice also reaches the running game (`play::shading`), each time it
+changes and again to each game Studio pairs: Game is `render.mode lit`, Flat
+`flat`, Lightmap only `lightmap`. A new game starts lit and is sent nothing
+for Game. The game has no mode that draws the collision BSP's surfaces, so
+Collision there is `lit` with every structure layer hidden
+(`render.toggle structure.layer<N>`) and the Collision geometry overlay on
+(`debug.view`), the BSP's edges as world lines; leaving it shows the layers and
+turns off an overlay Collision turned on.
+
+Shading is the only source of the
+game's `render.mode`. The Light/Sky panel's 3D sky (with its bodies) and edited
+clouds reach it as `render.environment` (`play::env_sync`): the whole cloud
+layer, not only the moved fields, since a map with no `clds` tag has no layer
+for a `clouds.<field>` param. Choosing the 3D sky chooses Lighting Dynamic,
+the only lighting that draws it.
+
 Neither view runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
 ([game-view.md](game-view.md#play-and-the-warm-game)).

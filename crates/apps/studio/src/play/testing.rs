@@ -118,6 +118,9 @@ impl crate::play::stage::Link for StageGame {
             "session.resume" => json!({"at": {"tick": 91, "paused": false}}),
             "render.view" => json!({"applied": true}),
             "debug.view" => json!({"views": [], "range": 48, "trace_ticks": 30}),
+            "render.mode" => json!({"mode": params["name"]}),
+            "render.toggle" => json!({"name": params["name"], "on": params["on"]}),
+            "render.environment" => json!({"sky": params["sky"], "bodies": 0, "clouds": !params["clouds"].is_null()}),
             "render.capture" => {
                 self.captures += 1;
                 let path = self.dir.join(format!("capture-{}.png", self.captures));

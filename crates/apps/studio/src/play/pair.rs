@@ -431,6 +431,10 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// What the own game was told of the View menu's Shading (`play::shading`).
+    pub shading: super::shading::Sync,
+    /// What the game was told of the sky choice and clouds (`play::env_sync`).
+    pub env: super::env_sync::Sync,
     /// The picture pane's size, asked of the own game (`play::pane_size`).
     pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
@@ -510,6 +514,8 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            shading: Default::default(),
+            env: Default::default(),
             pane: Default::default(),
             input: Default::default(),
             shown: None,

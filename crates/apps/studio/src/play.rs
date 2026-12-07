@@ -27,6 +27,8 @@ pub mod mode;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
+pub mod shading;
+pub mod env_sync;
 pub mod pane_size;
 pub mod picture;
 pub mod session;
@@ -1497,6 +1499,8 @@ impl Play {
         self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
+        self.shading_pump(app);
+        self.env_pump(app);
         self.drive_overlays(app);
         self.drive_pane_size(app);
         self.drive_input(app);
