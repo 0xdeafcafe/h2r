@@ -269,7 +269,46 @@ pub struct PixelOptions {
     /// retail's program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sky_fade: bool,
+    /// A material look's gains (docs/engine/native-render/material-look.md):
+    /// the final combiner's specular term and the cube reflection stages'
+    /// colour are scaled by [`Shine`], weighed by `1 - xps.tex_scale[0].z`
+    /// (the frame's weight: 0 where the uniform keeps its default 1, so a
+    /// draw that does not set it is retail's colour exactly). `None` (the
+    /// default) is retail's program, byte for byte, and is left out of
+    /// persisted keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shine: Option<Shine>,
 }
+
+/// The gains of a [`PixelOptions::shine`] program, in thousandths (1000 is
+/// the shader as authored; whole numbers so the options hash).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Shine {
+    /// The specular term: the final combiner's `E * F` product, or the
+    /// vertex specular `v1` where the pass has the default final combiner.
+    pub specular: u16,
+    /// The exponent on the specular product (above 1000 narrows it).
+    pub gloss: u16,
+    /// The colour a cube reflection stage fetches.
+    pub reflection: u16,
+}
+
+impl Shine {
+    /// Whether the gains change nothing.
+    pub fn is_neutral(&self) -> bool {
+        self.specular == 1000 && self.gloss == 1000 && self.reflection == 1000
+    }
+
+    /// `gain` thousandths as the weighed factor `mix(1.0, g, w)` in WGSL
+    /// (`w` is [`SHINE_WEIGHT`]).
+    fn factor(gain: u16) -> String {
+        format!("mix(1.0, {:.3}, {SHINE_WEIGHT})", f32::from(gain) / 1000.0)
+    }
+}
+
+/// The weight of a [`PixelOptions::shine`] draw, as WGSL: 0 at the
+/// uniform's default.
+pub const SHINE_WEIGHT: &str = "(1.0 - xps.tex_scale[0].z)";
 
 /// The fade of a [`PixelOptions::sky_fade`] program: the elevation sine of
 /// the view's ray through the fragment at window position `xy` (host
@@ -2242,6 +2281,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         {
             let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * (1.0 + xps.alpha_ref.z), t{i}.a);");
         }
+        if let Some(shine) = options.shine.filter(|k| k.reflection != 1000) {
+            if super::ssr::is_reflection(mode, textures[i]) {
+                let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * {}, t{i}.a);", Shine::factor(shine.reflection));
+            }
+        }
         if fresnel == Some(i) {
             let _ = writeln!(s, "    xps_mirror_refl = t{i};");
             if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
@@ -2361,7 +2405,16 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         let _ = writeln!(s, "        let fc_sum = vec4f({sum}, 0.0);");
         let e = g.input(&f.e, false, None);
         let ff = g.input(&f.f, false, None);
-        let _ = writeln!(s, "        let fc_prod = vec4f({e} * {ff}, 0.0);");
+        let prod = match options.shine {
+            Some(k) if k.gloss != 1000 => format!(
+                "pow(max({e} * {ff}, vec3f(0.0)), vec3f(mix(1.0, {:.3}, {SHINE_WEIGHT}))) * {}",
+                f32::from(k.gloss) / 1000.0,
+                Shine::factor(k.specular)
+            ),
+            Some(k) if k.specular != 1000 => format!("({e} * {ff}) * {}", Shine::factor(k.specular)),
+            _ => format!("{e} * {ff}"),
+        };
+        let _ = writeln!(s, "        let fc_prod = vec4f({prod}, 0.0);");
         let a = g.input(&f.a, false, None);
         let b = g.input(&f.b, false, None);
         let cc = g.input(&f.c, false, None);
@@ -2377,9 +2430,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         );
         s.push_str("    }\n");
     } else if default_final_uniform {
-        s.push_str(r#"    let base = clamp(r0, vec4f(0.0), vec4f(1.0));
-    let specular = clamp(v1.rgb + base.rgb, vec3f(0.0), vec3f(1.0));
-    let rgb = select(base.rgb, specular, xps.fog.w != 0.0);
+        let v1_gain = match options.shine {
+            Some(k) if k.specular != 1000 => format!(" * {}", Shine::factor(k.specular)),
+            _ => String::new(),
+        };
+        let _ = writeln!(s, "    let base = clamp(r0, vec4f(0.0), vec4f(1.0));\n    let specular = clamp(v1.rgb{v1_gain} + base.rgb, vec3f(0.0), vec3f(1.0));");
+        s.push_str(r#"    let rgb = select(base.rgb, specular, xps.fog.w != 0.0);
     let fogged = clamp(fogr.a * rgb + (1.0 - fogr.a) * fogr.rgb, vec3f(0.0), vec3f(1.0));
     let color = vec4f(select(rgb, fogged, xps.fog.x != 0.0), base.a);
 "#);
@@ -2571,5 +2627,38 @@ mod tests {
             translate_with_default_final_uniform(&explicit, &options).body,
             translate(&explicit, &options).body
         );
+    }
+
+    #[test]
+    fn a_shine_scales_the_specular_term_by_the_frames_weight_and_none_is_retails_program() {
+        let plain = PixelOptions::default();
+        let shine = |specular, gloss, reflection| PixelOptions { shine: Some(Shine { specular, gloss, reflection }), ..plain };
+        let implicit = PixelShaderDef::default();
+        let retail = translate_with_default_final_uniform(&implicit, &plain).body;
+        assert!(!retail.contains("tex_scale[0].z"), "no shine, no read of the weight lane");
+        let lit = translate_with_default_final_uniform(&implicit, &shine(1500, 1000, 1000)).body;
+        assert!(lit.contains("v1.rgb * mix(1.0, 1.500, (1.0 - xps.tex_scale[0].z))"), "{lit}");
+        let neutral = translate_with_default_final_uniform(&implicit, &shine(1000, 1000, 1000)).body;
+        assert_eq!(neutral, retail, "a neutral shine is retail's program");
+
+        let explicit = implicit.with_default_final_combiner(true, true);
+        let retail = translate(&explicit, &plain).body;
+        let lit = translate(&explicit, &shine(1500, 1000, 1000)).body;
+        assert!(lit.contains("let fc_prod = vec4f(("), "{lit}");
+        assert!(lit.contains("mix(1.0, 1.500,"));
+        let glossy = translate(&explicit, &shine(1500, 1200, 1000)).body;
+        assert!(glossy.contains("pow(max("), "{glossy}");
+        assert!(glossy.contains("mix(1.0, 1.200,"));
+        assert_ne!(lit, retail);
+        assert_eq!(translate(&explicit, &shine(1000, 1000, 1000)).body, retail);
+    }
+
+    #[test]
+    fn shine_is_left_out_of_a_persisted_key_until_set() {
+        let none = serde_json::to_string(&PixelOptions::default()).unwrap();
+        assert!(!none.contains("shine"));
+        let some = serde_json::to_string(&PixelOptions { shine: Some(Shine { specular: 1500, gloss: 1000, reflection: 1300 }), ..Default::default() }).unwrap();
+        assert!(some.contains("shine"));
+        assert!(Shine { specular: 1000, gloss: 1000, reflection: 1000 }.is_neutral());
     }
 }

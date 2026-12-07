@@ -426,6 +426,8 @@ impl Host for Glue {
         crate::sky_clouds_package::ensure(&map, generation);
         // Its sky light and atmosphere item, from the same package.
         crate::sky_light_package::ensure(&map, generation);
+        // And its material looks (docs/engine/native-render/material-look.md).
+        crate::material_look_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {
             return true;
         }

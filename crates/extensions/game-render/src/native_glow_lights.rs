@@ -244,10 +244,15 @@ impl Glows for Known<'_> {
                 Some(m) if !m.glowing.is_empty() => Model::Reading(m),
                 _ => Model::Known(None),
             });
-        let materials = match entry {
+        let mut materials = match entry {
             Model::Known(g) => return Some(g.clone()),
             Model::Reading(m) => m.clone(),
         };
+        // A material look's glow dial (docs/engine/native-render/material-look.md).
+        for g in &mut materials.glowing {
+            let scale = crate::material_look_package::glow_scale_of_datum(g.shader);
+            g.colour = g.colour.map(|c| c * scale);
+        }
         let regions = match regions_of(&state.regions, self.map.as_deref(), model, &materials) {
             Regions::Ready(r) => r,
             Regions::Pending => return None,

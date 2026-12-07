@@ -941,6 +941,7 @@ pub fn add_host_methods(agent: &agent::Agent) {
         let mut state = crate::sky_clouds_package::state();
         if let Some(o) = state.as_object_mut() {
             o.insert("sky_light".into(), crate::sky_light_package::state());
+            o.insert("material_look".into(), crate::material_look_package::state());
         }
         Ok(state)
     });

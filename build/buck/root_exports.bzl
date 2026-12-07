@@ -302,6 +302,7 @@ def root_exports():
             "content/sky/alpha.world.yaml",
             "content/sky/ascension.clouds.yaml",
             "content/sky/burial_mounds.clouds.yaml",
+            "content/sky/coagulation.looks.yaml",
             "content/sky/containment.clouds.yaml",
             "content/sky/delta.clouds.yaml",
             "content/sky/delta.world.yaml",

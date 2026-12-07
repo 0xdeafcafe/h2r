@@ -2566,6 +2566,15 @@ fn upload_h1(
     Ok(())
 }
 
+/// Gives shader tag `shader` the gains of the material look that takes its
+/// path, when one does (docs/engine/native-render/material-look.md).
+fn material_look(map: &NativeMap, shader: TagId) {
+    let name = map.tags().iter().find(|t| t.id.0 & 0xffff == shader.0 & 0xffff).and_then(|t| t.name.as_deref());
+    if let Some(name) = name {
+        crate::material_look_package::register(shader, name);
+    }
+}
+
 /// Compile all sections, including runtime-selected damage variants,
 /// permutations and LODs. The live render record selects the section.
 fn load_model(
@@ -2594,6 +2603,9 @@ fn load_model_tinted(
     let mut reflective = false;
     let default_texture = o.lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
     for (index, m) in geo.materials.iter().enumerate() {
+        // A shader a material look names (`material-look` item) takes its
+        // gains before its passes compile.
+        material_look(&o.map, m.shader.id);
         reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
             s.compiled()
                 .is_ok_and(crate::cinematic_pass::is_model_reflection)

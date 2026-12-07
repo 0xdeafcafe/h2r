@@ -1,0 +1,11 @@
+# Coagulation's teleporters, Forerunner metal: a little shinier under Lighting
+# Evolved and Dynamic (docs/engine/native-render/material-look.md). Retail
+# draws them as authored. A dial left out is 1.
+format: 1
+looks:
+  - shaders:
+      - "*teleporter*"
+    specular: 1.5     # the highlight, the final combiner's specular term
+    reflection: 1.3   # the cube reflection's colour
+    gloss: 1.0
+    glow: 1.0

@@ -201,6 +201,12 @@ static REGISTRY: [Builder; 31] = [
         check: crate::sky_world::check,
     },
     Builder {
+        kind: Kind::MaterialLook,
+        name: "material-look",
+        apply: crate::material_look::apply,
+        check: crate::material_look::check,
+    },
+    Builder {
         kind: Kind::Sandbox,
         name: "sandbox",
         apply: crate::sandbox::apply,
@@ -269,6 +275,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::SkyClouds
         | Kind::SkyLight
         | Kind::SkyWorld
+        | Kind::MaterialLook
         | Kind::Sandbox
         | Kind::Card
         | Kind::Lightmap

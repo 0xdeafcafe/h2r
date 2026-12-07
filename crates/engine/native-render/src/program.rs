@@ -1599,6 +1599,8 @@ fn translate_program(
         water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
+        // A shader a material look names (`crate::material_look`).
+        shine: crate::material_look::scoped().filter(|k| !k.is_neutral()),
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -2483,7 +2485,12 @@ pub(crate) fn scaled_scissor(
 
 /// `base` with the frame's depth and raster scales.
 pub fn frame_pixel(base: &PixelUniforms, view: &ViewInputs) -> PixelUniforms {
+    // Stage 0's `tex_scale` z is the material looks' weight lane
+    // (`PixelOptions::shine`; `crate::material_look::weight_lane`).
+    let mut tex_scale = base.tex_scale;
+    tex_scale[0][2] = crate::material_look::weight_lane();
     PixelUniforms {
+        tex_scale,
         // y and z: the pass's polygon offset (`pass_state::DepthOffset`).
         depth: [view.z_scale, base.depth[1], base.depth[2], 1.0],
         // y: the Lightmap Filtering row's Bicubic (`PixelOptions::bicubic`).
