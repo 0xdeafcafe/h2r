@@ -73,7 +73,7 @@ impl Inputs {
         // global state (`Look::put_in_force`), and the overrides, which the
         // renderer applies itself, must not be written into it.
         let clouds = sky_clouds::loaded();
-        let lighting = match app.pairing.engine.lighting.unwrap_or(crate::play::engine::Lighting::Dynamic) {
+        let lighting = match app.pairing.engine.lighting_shown() {
             crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,

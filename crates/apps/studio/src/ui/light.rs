@@ -144,7 +144,7 @@ pub fn draw(
     }
     ui.spacing();
 
-    let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
+    let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
         Tab::Sun => super::light_env::sun(ui, app),
         Tab::Clouds => {
@@ -229,7 +229,7 @@ pub fn draw(
 /// The head row: the lighting as segments, then Save environment and
 /// Revert as icons; under it Dynamic's one status line, when it has one.
 fn head(ui: &Ui, app: &mut App) {
-    let chosen = app.pairing.engine.lighting;
+    let chosen = Some(app.pairing.engine.lighting_shown());
     app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
     let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
