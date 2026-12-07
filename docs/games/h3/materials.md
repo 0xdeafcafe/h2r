@@ -203,12 +203,13 @@ out  += glow * g_alt_exposure.x                                                 
 
 ### Self-illumination options
 
-`plasma`, `3_channel_self_illum` (`rmsh`, `rmcs`) and `multilayer_additive` (`rmhg`) replace the map glow. The converter stores the option and its parameters (`Halo3Shader::self_illum`: `glow`, `color`, `colors`, `scalars`); the batch says it with `illum.z` 3 plasma, 4 three-channel, 5 multilayer and the extra colours and scalars in `glow_b`, `glow_c`, `glow_p`, `glow_q` (`h3::world::GLOW`). Maths from the retail static_per_pixel microcode ([notes/2026-12-06-self-illumination-families-evidence.md](notes/2026-12-06-self-illumination-families-evidence.md)); CPU references `h3::reference::{plasma, three_channel, multilayer}`:
+`plasma`, `3_channel_self_illum` and `simple_with_alpha_mask` (`rmsh`, `rmcs`) and `multilayer_additive` (`rmhg`) replace the map glow. The converter stores the option and its parameters (`Halo3Shader::self_illum`: `glow`, `color`, `colors`, `scalars`); the batch says it with `illum.z` 3 plasma, 4 three-channel, 5 multilayer, 6 alpha-masked and the extra colours and scalars in `glow_b`, `glow_c`, `glow_p`, `glow_q` (`h3::world::GLOW`). Maths from the retail static_per_pixel microcode ([notes/2026-12-06-self-illumination-families-evidence.md](notes/2026-12-06-self-illumination-families-evidence.md)); CPU references `h3::reference::{plasma, three_channel, multilayer}`:
 
 | Option | Maps (slot) | Parameters | Glow |
 |---|---|---|---|
 | `plasma` | `noise_map_a`, `noise_map_b` (layer 1 base, detail), `alpha_mask_map` (third map) | `color_medium`, `color_wide`, `color_sharp`, `thinness_*` | `d = 1 - abs(noise_a.r - noise_b.r)`, `P_t = d^thinness_t` per band; `mask * intensity * g_alt_exposure.x * (wide.rgb wide.a (P_wide - P_medium) + sharp.rgb sharp.a P_sharp + medium.rgb medium.a (P_medium - P_sharp))` |
 | `3_channel_self_illum` | `self_illum_map` | `channel_a`, `channel_b`, `channel_c` | the map's r, g, b weigh the three colours (rgb times alpha), times the intensity and exposure |
+| `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | `map.rgb * color.rgb * intensity * map.a * color.a * g_alt_exposure.x`: the `simple` glow weighed by the map's alpha (static_per_pixel differs from `simple`'s only by `tfetch2D r1, ...; mul r1, r1, c235; mulsc r0.w, c99.x, r1.w; mul r1.xyz, r1.xyz, r0.www`; the assault rifle's `display` and `compass`) |
 | `multilayer_additive` | `self_illum_map` | `layer_depth`, `layer_contrast`, `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken` | `4 * layers_of_4` map reads stepped along the view vector's tangent and binormal parts (`multilayer_step`), weight `depth_darken^k`, averaged, to the power `layer_contrast`, times colour, intensity and exposure |
 
 Drawn at their first values and named in the import's losses (`APPROXIMATED`): the options' animated parameters (noise scrolling, colour and intensity functions). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
@@ -236,7 +237,9 @@ Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or
 | Rounds | the draw's object, when it is a weapon with a magazine: body `+0x22c` | read on the game thread by `setup::view::magazine_rounds`: published as `frame_scene::ObjectRecord::rounds` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::rounds` |
 | Draw | the digit (`FrameInput::frame`) picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no magazine | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
 
-Not drawn: a `frame_index` overlay on another map or with another input, and every other overlay type (scrolling, colour and scale animation).
+The assault rifle's screen has two more materials, `display` (one 256 x 256 `a8r8g8b8` image, its `frame_index` input `primary_ammunition_ones`, so every digit draws image 0) and `compass` (eight images, input `compass`), both `simple_with_alpha_mask` ([Self-illumination options](#self-illumination-options)); the battle rifle shares `numbers_plate` through its own `ones` and `tens`. No other multiplayer weapon has a digit counter (the carbine's `ammo` and the plasma weapons' `heat` are scroll overlays, not frames).
+
+Not drawn: the `compass` input (the compass draws image 0; its value is not read from retail code yet), a `frame_index` overlay on another map or with another input, and every other overlay type (scrolling, colour and scale animation).
 
 ### Albedo options and alpha test
 

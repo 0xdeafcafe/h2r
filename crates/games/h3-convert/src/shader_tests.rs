@@ -545,6 +545,24 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     // The standard (rmsh) family has no such option.
     assert_eq!(family(&picks(&[("self_illumination", "multilayer_additive")])), Err("self_illumination=multilayer_additive".into()));
 
+    // self_illumination=simple_with_alpha_mask (the assault rifle's display
+    // and compass): the standard family, the map and the colour, the glow
+    // weighed by the map's alpha; a frame_index overlay on the map is the
+    // digit's input as it is for `simple` (the display is one image, so
+    // every digit draws it).
+    let masked = Params {
+        floats: vec![("self_illum_color".into(), [0.5, 0.875, 0.95, 1.0]), ("self_illum_intensity".into(), [3.0; 4])],
+        textures: vec![("self_illum_map".into(), Some("p\\display".into()), None)],
+        frames: vec![("self_illum_map".into(), "primary_ammunition_ones".into())],
+        ..Default::default()
+    };
+    let alpha_masked = picks(&[("self_illumination", "simple_with_alpha_mask")]);
+    assert_eq!(family_for(RMSH, &alpha_masked), Ok(Family::Standard));
+    let s = stored(Family::Standard, &alpha_masked, &masked, Chart::None).shader.self_illum.expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity), (Glow::AlphaMask, [0.5, 0.875, 0.95, 1.0], 3.0));
+    assert_eq!(s.maps[0], Some(map_key("p\\display")));
+    assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::AmmunitionOnes));
+
     // alpha_test=multiply_map (a custom shader): the alpha test map and the
     // multiply map, each with its transform.
     let net = Params {

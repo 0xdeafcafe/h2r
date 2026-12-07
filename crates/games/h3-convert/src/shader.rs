@@ -105,7 +105,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple", "multiply_map"]),
-    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
@@ -463,6 +463,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.color = color("channel_a").unwrap_or([0.0; 4]);
                         s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
                     }
+                    "simple_with_alpha_mask" => s.glow = h3_tags::shader::Glow::AlphaMask,
                     "multilayer_additive" => {
                         s.glow = h3_tags::shader::Glow::Multilayer;
                         s.scalars[0..5].copy_from_slice(&[

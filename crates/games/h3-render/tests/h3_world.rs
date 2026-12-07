@@ -570,7 +570,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     // scalars after the atmosphere; the plasma's detail slot is its second
     // noise map's, the multiply map's transform layer 2's bump slot's.
     use h3_tags::shader::Glow;
-    for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0)] {
+    for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0), (Glow::AlphaMask, 6.0)] {
         let shader = Halo3Shader {
             self_illum: Some(SelfIllum {
                 glow,

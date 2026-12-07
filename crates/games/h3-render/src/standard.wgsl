@@ -557,7 +557,13 @@ fn fs_main(v: V) -> Out {
         let glow_tint = mix(batch.illum_color.rgb, cc[0].rgb, batch.illum.w);
         emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * batch.illum.x * h3_camera.y;
     }
-    if (batch.illum.z > 2.5) {
+    if (batch.illum.z > 5.5) {
+        // simple_with_alpha_mask: the map times the colour, weighed by the
+        // map's alpha times the colour's (`mulsc r0.___w, c99.x, r1.w`
+        // after `mul r1, r1, c235`).
+        emit = emit * base1.a * batch.illum_color.a;
+    }
+    if (batch.illum.z > 2.5 && batch.illum.z < 5.5) {
         // The options with maths of their own (h3_plasma, h3_three_channel,
         // h3_multilayer), added as the glow is, times the exposure.
         var glow = vec3<f32>(0.0);
