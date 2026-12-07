@@ -3865,6 +3865,7 @@ dependencies = [
  "runtime",
  "serde_json",
  "settings",
+ "sim-bridge",
  "sim-state",
  "sim-world",
  "superbounce",

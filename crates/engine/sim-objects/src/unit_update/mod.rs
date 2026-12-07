@@ -53,6 +53,7 @@ pub mod anim;
 pub mod camo;
 pub mod clamp;
 pub mod control;
+pub mod detach;
 pub mod dialogue;
 pub(crate) mod fx;
 pub mod idle;
@@ -210,6 +211,26 @@ pub trait UnitHost {
     /// The flags word the camouflage's event is called with (the image's
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
+
+    /// Whether the unit's player holds the action button this tick (the
+    /// local user's current input, [`detach`]). Not a player's, or not
+    /// asked: no.
+    fn action_held(&self, _unit: Datum) -> bool {
+        false
+    }
+    /// The store's path of the tag definition `def`, as a game's detach
+    /// rule names it; none when the map holds no path for it.
+    fn tag_path(&self, _def: Datum) -> Option<String> {
+        None
+    }
+    /// The rounds the turret `vehicle`'s first weapon holds.
+    fn turret_ammo(&self, _vehicle: Datum) -> crate::detach_rules::Ammo {
+        crate::detach_rules::Ammo::default()
+    }
+    /// The detach of the turret `vehicle` torn off by `unit`: exits the
+    /// seat, deletes the turret and gives the unit the weapon `detach`
+    /// names with its rounds ([`detach`]).
+    async fn detach_apply(&mut self, _unit: Datum, _vehicle: Datum, _detach: &crate::detach_rules::Detach) {}
 
     /// The game time's tick count (`[[0x510c54] + 8]`).
     fn game_time(&self) -> u32;
@@ -488,5 +509,7 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     team(h, unit);
     camo(h, unit).await;
     light(h, unit).await;
+    // Last: a detach deletes the unit's parent and takes it out of its seat.
+    detach::detach(h, unit).await;
     did
 }
