@@ -71,6 +71,17 @@ static AUTO: Mutex<Auto> = Mutex::new(Auto { status: Status::Idle, corner: Corne
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// The thread was started.
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// A game a tool holds at rest leaves the rebuild for Play: its scan and
+/// bakes compete with the level's first frames, and nothing at rest reads
+/// them (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
+static WAITS_FOR_PLAY: AtomicBool = AtomicBool::new(false);
+
+/// The rebuild waits for the first mount of the simulation
+/// (`game_core::sim_mount`), as the bots' nav worker does.
+pub fn wait_for_play() {
+    WAITS_FOR_PLAY.store(true, Ordering::SeqCst);
+    game_core::sim_mount::on_next_mount(|| WAITS_FOR_PLAY.store(false, Ordering::SeqCst));
+}
 
 fn with<T>(f: impl FnOnce(&mut Auto) -> T) -> T {
     f(&mut AUTO.lock().unwrap_or_else(|e| e.into_inner()))
@@ -116,7 +127,7 @@ fn phase() -> Phase {
 fn frame_start(mem: &dyn GuestMemory) {
     let phase = phase_of(mem);
     with(|a| a.phase = phase);
-    if STARTED.load(Ordering::SeqCst) || !ENABLED.load(Ordering::SeqCst) {
+    if STARTED.load(Ordering::SeqCst) || !ENABLED.load(Ordering::SeqCst) || WAITS_FOR_PLAY.load(Ordering::SeqCst) {
         return;
     }
     let Some(env) = agent_proto::rebake::env() else { return };
@@ -726,4 +737,21 @@ impl Feature for LightingRebuild {
 pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<()> {
     registry.add(&LightingRebuild).map_err(|e| anyhow::anyhow!("lighting rebuild: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rebuild left for Play waits until the simulation first mounts,
+    /// then no longer.
+    #[test]
+    fn the_rebuild_left_for_play_starts_at_the_next_mount() {
+        wait_for_play();
+        assert!(WAITS_FOR_PLAY.load(Ordering::SeqCst));
+        game_core::sim_mount::set_mounted(false);
+        assert!(WAITS_FOR_PLAY.load(Ordering::SeqCst), "not at the hold");
+        game_core::sim_mount::set_mounted(true);
+        assert!(!WAITS_FOR_PLAY.load(Ordering::SeqCst));
+    }
 }
