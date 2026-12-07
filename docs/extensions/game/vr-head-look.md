@@ -198,8 +198,11 @@ so it needs no agent socket. Nothing recorded saves nothing and says so.
 
 ##### Switching from `h2 play`
 
-A headset plugged in while `h2 play` runs offers VR with no restart
-(`crates/extensions/game-core/src/vr_headset.rs`). A windowed player game
+The Quest app knocking while `h2 play` runs offers VR with no restart
+(`crates/extensions/game-core/src/vr_headset.rs`). Plugging the headset in
+shows nothing: the dialog opens only when the player presses a button or
+trigger on a Quest controller while the h2 Quest app is open in the
+headset and not connected. A windowed player game
 (not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s.
 `adb` is the PATH's, else `platform-tools` under `ANDROID_HOME`,
 `ANDROID_SDK_ROOT` or `~/Library/Android/sdk`, else `/opt/homebrew/bin` or
@@ -209,25 +212,29 @@ routes (`game-vr` `head_pose_adb.rs`) use the same lookup. The lookup runs
 every poll, so installing adb mid-run switches the watcher over. With no
 adb on a Mac the watcher reads macOS's USB registry instead
 (`/usr/sbin/ioreg -p IOUSB -l -w0`, `vr_headset::parse_ioreg`): each
-device with `"idVendor" = 10291` (0x2833, Meta) is a headset in state
-`device`, its serial the `USB Serial Number` (else `kUSBSerialNumberString`,
-else `usb-<locationID>`). Such a headset is marked `adb: false` in
-`vr.headset`'s devices; its dialog body adds "Then open h2 in the
-headset.", and its switch opens the service on every interface (as
-`vr.stream.start {"lan":true}`) with no `adb reverse` and no app launch:
-the player opens the Quest app. Off a Mac, with none found the watcher logs
-where it looked, once, and ends. Each headset that
-turns up in state `device` is an attach: plugged in, there at the first
-poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
-what it does (`vr_headset::decide`):
+device with `"idVendor" = 10291` (0x2833, Meta) is listed in
+`vr.headset`'s devices with `adb: false`, its serial the `USB Serial
+Number` (else `kUSBSerialNumberString`, else `usb-<locationID>`). With no
+adb there is no route for a knock, so such a headset asks nothing; the
+watcher logs that once. Off a Mac, with no adb found the watcher logs
+where it looked, once, and ends.
 
-| `vr.on_headset` | An attach |
+While a headset is in state `device` on adb and VR is off, the watcher
+keeps a knock listener on `127.0.0.1:8772` (`vr_headset::KNOCK_PORT`) and
+sets `adb -s <serial> reverse tcp:8772 tcp:8772` for it; it drops the
+listener when the last headset detaches or VR turns on. The Quest app
+(`ship/platform/quest`, `stream_knock`) sends one `POST /knock` to its own
+8772 when a controller button or trigger is pressed while its `/eyes` is
+not connected, at most once per 3 s. A knock is the event the
+`vr.on_headset` setting decides on (`vr_headset::decide`):
+
+| `vr.on_headset` | A knock |
 |---|---|
 | Ask (default) | opens the dialog below |
 | Always | switches, no question |
 | Never | nothing |
 
-An attach also does nothing while the headset service is open (`h2 vr`,
+A knock also does nothing while the headset service is open (`h2 vr`,
 `vr.stream.start`, an earlier switch), for a headset switched to this run,
 or while a question is up.
 
@@ -242,7 +249,7 @@ and holds the campaign pause latch while up, as the pause menu does
 |---|---|
 | Switch to VR | switches this once |
 | Always switch | sets `vr.on_headset` to Always, then switches |
-| Not now (and B) | nothing; the next attach asks again |
+| Not now (and B) | nothing; the next knock asks again |
 | Don't ask again | sets `vr.on_headset` to Never |
 
 The dialog takes only a fresh press (`ui_kit::input::HeldLatch`): a button
@@ -262,14 +269,17 @@ keeper holds them for the run, with `adb -s <serial>` so a second device
 on adb does not stop it, `head_pose_adb::restore_commands`), then starts the Quest app with `adb -s
 <serial> shell am start -n com.h2recomp.quest/android.app.NativeActivity`
 (`head_pose_adb::launch_app`; an `Error` line from `am`, an app not
-installed, fails the switch by name). A detach leaves VR running; the
+installed, fails the switch by name). The launch is skipped when
+`pidof com.h2recomp.quest` finds the app running, as it is after a knock:
+it reconnects to 8771 on its own. A detach leaves VR running; the
 route keeper adds the routes again on the reattach, and that headset is
 not asked about again until the game restarts.
 
-`vr.headset` reads the devices, the setting and the dialog;
-`vr.headset.answer {choice}` answers it and `vr.headset.attach {serial}`
-feeds an attach through the same decision
-([agent-api-input.md](../agent/agent-api-input.md#vrheadset-vrheadsetanswer-and-vrheadsetattach-a-headset-plugged-in)).
+`vr.headset` reads the devices, the setting, the dialog and whether the
+knock listener is up (`listening`); `vr.headset.answer {choice}` answers
+the dialog and `vr.headset.knock {serial}` feeds a knock through the same
+decision, with no headset or app
+([agent-api-input.md](../agent/agent-api-input.md#vrheadset-vrheadsetanswer-and-vrheadsetknock-the-quest-app-knocking)).
 
 ##### The weapon range
 

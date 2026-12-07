@@ -1,13 +1,17 @@
-//! A VR headset plugged in while the game runs (docs/extensions/game/vr-head-look.md,
-//! "Switching from `h2 play`"). A thread polls `adb devices` every two
-//! seconds (the PATH's `adb`, else platform-tools where Android Studio,
-//! `ANDROID_HOME` or Homebrew put it: [`adb_path`]); each headset that turns up in state `device` (plugged in, or
-//! there at boot) is an attach, and the `vr.on_headset` setting decides
-//! what it does ([`decide`]): Ask opens the "Switch to VR?" dialog, Always
-//! switches with no question, Never does nothing. With no `adb` found (asked
-//! each poll) a Mac looks for Meta headsets in the USB registry instead
-//! ([`parse_ioreg`]); elsewhere the thread logs where it looked, once, and
-//! ends.
+//! The Quest app knocking while a headset is plugged in
+//! (docs/extensions/game/vr-head-look.md, "Switching from `h2 play`"). A
+//! thread polls `adb devices` every two seconds (the PATH's `adb`, else
+//! platform-tools where Android Studio, `ANDROID_HOME` or Homebrew put it:
+//! [`adb_path`]). Plugging a headset in shows nothing. While a headset is
+//! in state `device` and VR is off, the thread keeps a small listener on
+//! [`KNOCK_PORT`] behind `adb reverse` for that serial ([`Knock`]); the
+//! Quest app's controller press is an HTTP POST to it, and that knock is
+//! what the `vr.on_headset` setting decides on ([`decide`]): Ask opens the
+//! "Switch to VR?" dialog, Always switches with no question, Never does
+//! nothing. With no `adb` found (asked each poll) a Mac still lists Meta
+//! headsets in the USB registry ([`parse_ioreg`]) for `vr.headset`, but no
+//! knock can arrive, so nothing is asked; elsewhere the thread logs where
+//! it looked, once, and ends.
 //!
 //! The dialog is the lab takeover's kind (`crate::lab_takeover`): a Large
 //! dialog of ours over whatever is open, menus or gameplay, holding the
@@ -22,13 +26,15 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::Ordering;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use agent::Access;
 use agent_proto::vr_headset::{
-    self as proto, Action, AnswerParams, AttachParams, Choice, Device, DialogState,
+    self as proto, Action, AnswerParams, Choice, Device, DialogState, KnockParams,
 };
 use agent_proto::{RpcError, code};
 use guest_layout::entry::{Cx, GuestCall, Ret};
@@ -123,7 +129,11 @@ impl OnHeadset {
     }
 }
 
-/// What the run knows when a headset attaches.
+/// The host port the Quest app's knock comes to (the app's own 8772 is
+/// routed to it with `adb reverse`); next to the pose server's 8771.
+pub const KNOCK_PORT: u16 = 8772;
+
+/// What the run knows when the app knocks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Run {
     /// The headset service is open already (`h2 vr`, `vr.stream.start`, a
@@ -135,7 +145,7 @@ pub struct Run {
     pub asking: bool,
 }
 
-/// What an attach does: nothing when the setting is Never, VR is on
+/// What a knock does: nothing when the setting is Never, VR is on
 /// already, this headset was switched to, or a question is up; else the
 /// setting's action.
 pub fn decide(on: OnHeadset, run: Run) -> Action {
@@ -315,6 +325,8 @@ struct State {
     switched: BTreeSet<String>,
     question: Option<Question>,
     last_switch: Option<String>,
+    /// The knock listener is up.
+    listening: bool,
 }
 
 /// Where the pads' held state comes from: the guest's reads
@@ -363,15 +375,16 @@ impl Offer {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A headset ready on adb: the setting's action, taken.
+    /// A knock for a headset ready on adb: the setting's action, taken.
     #[cfg(test)]
-    fn attach(self: &Arc<Self>, serial: &str) -> Action {
-        self.attach_via(serial, true)
+    fn knock(self: &Arc<Self>, serial: &str) -> Action {
+        self.knock_via(serial, true)
     }
 
-    /// The setting's action for a headset adb saw (`adb`) or only the USB
-    /// registry did.
-    fn attach_via(self: &Arc<Self>, serial: &str, adb: bool) -> Action {
+    /// The setting's action for a knock from the app on the headset
+    /// `serial` (`adb`: adb saw it; false only from the agent's knock with
+    /// no adb installed).
+    fn knock_via(self: &Arc<Self>, serial: &str, adb: bool) -> Action {
         let on = OnHeadset::of(&self.store);
         let vr_on = VR.get().is_some_and(|vr| (vr.on)());
         let mut state = self.state();
@@ -383,7 +396,7 @@ impl Offer {
         let action = decide(on, run);
         match action {
             Action::Ask => {
-                logging::info!(target: "vr_headset", "headset {serial} attached: asking");
+                logging::info!(target: "vr_headset", "headset {serial} knocked: asking");
                 self.texts.set(BODY_ID, body(adb));
                 state.question = Some(Question {
                     serial: serial.into(),
@@ -396,7 +409,7 @@ impl Offer {
             }
             Action::Switch => {
                 drop(state);
-                logging::info!(target: "vr_headset", "headset {serial} attached: switching (vr.on_headset always)");
+                logging::info!(target: "vr_headset", "headset {serial} knocked: switching (vr.on_headset always)");
                 self.switch(serial.into(), adb);
             }
             Action::Ignore => {}
@@ -497,6 +510,7 @@ impl Offer {
             dialog,
             switched: state.switched.iter().cloned().collect(),
             last_switch: state.last_switch.clone(),
+            listening: state.listening,
         }
     }
 
@@ -659,19 +673,169 @@ pub fn adb_command() -> Command {
     Command::new(adb_path().unwrap_or_else(|| PathBuf::from("adb")))
 }
 
-/// Polls `adb devices` for the life of the process and feeds each attach
-/// to the offer. No adb found ([`adb_path`]) logs once and ends it.
+/// The headset a knock is for: the first one adb sees ready. The app's
+/// route is the same port on every headset, so a knock names no serial.
+pub fn knock_target(devices: &[Device]) -> Option<String> {
+    devices
+        .iter()
+        .find(|d| d.adb && d.state == "device")
+        .map(|d| d.serial.clone())
+}
+
+/// Whether `request` (the start of an HTTP request) is the app's knock.
+pub fn is_knock(request: &str) -> bool {
+    request.starts_with("POST /knock")
+}
+
+/// Takes knocks from `listener` until `stop`: one short request each, `204`
+/// back, `on_knock` called. A connection that sends something else, or
+/// nothing in half a second, is dropped.
+pub fn serve_knocks(listener: TcpListener, stop: &AtomicBool, on_knock: impl Fn()) {
+    if listener.set_nonblocking(true).is_err() {
+        return;
+    }
+    while !stop.load(Ordering::SeqCst) {
+        let Ok((stream, _)) = listener.accept() else {
+            std::thread::park_timeout(Duration::from_millis(100));
+            continue;
+        };
+        if take_knock(stream) {
+            on_knock();
+        }
+    }
+}
+
+fn take_knock(mut stream: TcpStream) -> bool {
+    let timeout = Some(Duration::from_millis(500));
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(timeout).is_err()
+        || stream.set_write_timeout(timeout).is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let knock = is_knock(&String::from_utf8_lossy(&buf[..n]));
+    let status = if knock { "204 No Content" } else { "400 Bad Request" };
+    let _ = stream.write_all(
+        format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes(),
+    );
+    knock
+}
+
+/// The knock listener, up while a headset is attached and VR is off.
+/// Dropping it closes the port.
+struct KnockListener {
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for KnockListener {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl KnockListener {
+    fn start(port: u16, offer: Arc<Offer>) -> std::io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        std::thread::Builder::new()
+            .name("vr-headset-knock".into())
+            .spawn(move || {
+                serve_knocks(listener, &flag, || {
+                    let serial = knock_target(&offer.state().devices);
+                    match serial {
+                        Some(serial) => {
+                            offer.knock_via(&serial, true);
+                        }
+                        None => {
+                            logging::info!(target: "vr_headset", "a knock with no headset ready on adb")
+                        }
+                    }
+                })
+            })?;
+        Ok(KnockListener { stop })
+    }
+}
+
+/// The watcher's knock path: the listener and the serials routed to it.
+#[derive(Default)]
+struct Knock {
+    listener: Option<KnockListener>,
+    routed: BTreeSet<String>,
+    failed: BTreeSet<String>,
+    bind_failed: bool,
+}
+
+impl Knock {
+    /// Brings the listener and its `adb reverse` routes to what `ready`
+    /// (serials adb sees in state `device`) and `vr_on` call for: up while
+    /// a headset is ready and VR is off, else down.
+    fn sync(&mut self, offer: &Arc<Offer>, ready: &[String], vr_on: bool) {
+        if vr_on || ready.is_empty() {
+            self.listener = None;
+            self.routed.clear();
+            self.failed.clear();
+            offer.state().listening = false;
+            return;
+        }
+        if self.listener.is_none() {
+            match KnockListener::start(KNOCK_PORT, Arc::clone(offer)) {
+                Ok(l) => {
+                    self.listener = Some(l);
+                    self.bind_failed = false;
+                    logging::info!(target: "vr_headset", "listening for the Quest app's knock on 127.0.0.1:{KNOCK_PORT}");
+                }
+                Err(e) => {
+                    if !self.bind_failed {
+                        logging::info!(target: "vr_headset", "no knock listener on {KNOCK_PORT}: {e}");
+                    }
+                    self.bind_failed = true;
+                }
+            }
+        }
+        self.routed.retain(|s| ready.contains(s));
+        if self.listener.is_some() {
+            for serial in ready {
+                if self.routed.contains(serial) {
+                    continue;
+                }
+                let port = format!("tcp:{KNOCK_PORT}");
+                let ok = adb_command()
+                    .args(["-s", serial, "reverse", &port, &port])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if ok {
+                    self.routed.insert(serial.clone());
+                    logging::info!(target: "vr_headset", "headset {serial} attached: waiting for a controller press in the Quest app");
+                } else if self.failed.insert(serial.clone()) {
+                    logging::info!(target: "vr_headset", "adb reverse {port} failed on {serial}: its knock cannot arrive");
+                }
+            }
+        }
+        offer.state().listening = self.listener.is_some();
+    }
+}
+
+/// Polls `adb devices` for the life of the process and keeps the knock
+/// listener up for the offer. No adb found ([`adb_path`]) logs once and
+/// ends it.
 fn watch(offer: Arc<Offer>) {
     offer.state().watching = true;
     let watcher = Arc::clone(&offer);
     let spawned = std::thread::Builder::new()
         .name("vr-headset-watch".into())
         .spawn(move || {
-            let mut before = Vec::new();
             let mut said = false;
+            let mut knock = Knock::default();
             loop {
                 // Checked each poll: installing adb mid-run switches over.
-                let now = if adb_path().is_some() {
+                let adb = adb_path().is_some();
+                let now = if adb {
                     let out = adb_command()
                         .arg("devices")
                         .stdin(Stdio::null())
@@ -683,14 +847,14 @@ fn watch(offer: Arc<Offer>) {
                         }
                         // A stuck or restarting adb server: try again later.
                         _ => {
-                            std::thread::sleep(POLL);
+                            std::thread::park_timeout(POLL);
                             continue;
                         }
                     }
                 } else if USB_FALLBACK {
                     if !said {
                         said = true;
-                        logging::info!(target: "vr_headset", "no adb found: watching the USB registry for a headset (the switch opens the service on the LAN)");
+                        logging::info!(target: "vr_headset", "no adb found: a headset on USB is listed, but with no adb the Quest app's knock has no route, so nothing is asked");
                     }
                     usb_headsets()
                 } else {
@@ -698,14 +862,18 @@ fn watch(offer: Arc<Offer>) {
                     watcher.state().watching = false;
                     return;
                 };
-                let new = attaches(&before, &now);
                 watcher.state().devices = now.clone();
-                before = now.clone();
-                for serial in new {
-                    let adb = now.iter().any(|d| d.serial == serial && d.adb);
-                    watcher.attach_via(&serial, adb);
-                }
-                std::thread::sleep(POLL);
+                let ready: Vec<String> = if adb {
+                    now.iter()
+                        .filter(|d| d.adb && d.state == "device")
+                        .map(|d| d.serial.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let vr_on = VR.get().is_some_and(|vr| (vr.on)());
+                knock.sync(&watcher, &ready, vr_on);
+                std::thread::park_timeout(POLL);
             }
         });
     if spawned.is_err() {
@@ -730,18 +898,18 @@ fn add_methods(agent: &agent::Agent, offer: &Arc<Offer>) {
         Ok(json!(o.reply()))
     });
     let o = Arc::clone(offer);
-    agent.add_method(proto::ATTACH, Access::Act, move |params| {
-        let AttachParams { serial } = parse(params)?;
+    agent.add_method(proto::KNOCK, Access::Act, move |params| {
+        let KnockParams { serial } = parse(params)?;
         if serial.trim().is_empty() {
             return Err(RpcError::new(code::INVALID_PARAMS, "expected a serial"));
         }
-        Ok(json!(o.attach_via(serial.trim(), adb_path().is_some())))
+        Ok(json!(o.knock_via(serial.trim(), adb_path().is_some())))
     });
 }
 
 /// Plans the dialog's hooks and adds `vr.headset`, `vr.headset.answer` and
-/// `vr.headset.attach`; with `watch` (a windowed player game, not a
-/// replay) also starts the adb watcher. `settings` holds `vr.on_headset`;
+/// `vr.headset.knock`; with `watch` (a windowed player game, not a
+/// replay) also starts the adb watcher and its knock listener. `settings` holds `vr.on_headset`;
 /// without a store the default (Ask) stands for the run.
 pub fn install(
     registry: &mut hooks::Registry,
@@ -777,7 +945,7 @@ impl Feature for Driver {
     fn manifest(&self) -> Manifest {
         Manifest::new(
             "vr-headset",
-            "Offer to switch to VR when a headset is plugged in",
+            "Offer to switch to VR when the Quest app knocks",
         )
         .doc("docs/extensions/game/vr-head-look.md")
     }
@@ -886,7 +1054,7 @@ async fn step_ui(cx: &Cx, offer: &Arc<Offer>, step: UiStep) {
                 match result.unwrap_or(0) {
                     0 => {
                         // No dialog in this interface: the question goes,
-                        // and the next attach asks again.
+                        // and the next knock asks again.
                         q.screen = Screen::Gone;
                         q.answered = true;
                     }

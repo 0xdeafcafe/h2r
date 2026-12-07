@@ -179,7 +179,7 @@ rebuilds only the crates that use that group:
 
 | Crate | Holds | Used by |
 |---|---|---|
-| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` types, `vr.grip*` names | everything that speaks the API |
+| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` and `vr.headset.knock` types, `vr.grip*` names | everything that speaks the API |
 | `crates/extensions/agent-proto-render` | `render.*` and `profile.gpu` types and names (`method`), `frame_graph`, `compare` (the PNG compare behind `render.compare`) | `game-render`, `game-vr`, `game`, `cmd-dev`, `cmd-live`, `studio` |
 | `crates/extensions/agent-proto-vr` | `vr.*` types and names (`method`), `vr_record` | `game-vr`, `studio`, `h2-lab` |
 
