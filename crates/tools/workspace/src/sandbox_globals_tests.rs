@@ -603,9 +603,18 @@ player:
     fn halo3_level(with_sheet: bool) -> Result<(Tree, usize), String> {
         let scnr = k(b"scnr", r"halo3\levels\multi\guardian\guardian");
         let matg = k(b"matg", r"globals\globals");
+        // A main-menu scenario (type 2): the player units are not this test's,
+        // the globals' materials are.
+        let def = def_of(FourCC(*b"scnr")).unwrap();
+        let mut rec = default_record(def);
+        rec.set("scenario_type", Val::Int(2)).unwrap();
+        let scenario = encode(def, scnr.clone(), &rec, Region::Metadata).unwrap();
         let mut tags = vec![
             LooseTag { key: matg.clone(), body: Body::Tree(globals()) },
-            T::new(4).loose(scnr.clone()),
+            scenario,
+            // The sandbox's player units are in the store, or it is not offered.
+            T::new(4).loose(k(b"bipd", r"a\mp")),
+            T::new(4).loose(k(b"bipd", r"a\camp")),
         ];
         if with_sheet {
             let key = k(b"matg", x::PATH);
