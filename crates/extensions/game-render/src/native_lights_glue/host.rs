@@ -540,7 +540,7 @@ impl Glue {
             clear: shadow::MAP_CLEAR,
         });
         push(&*mem, Slot::Opaque, pass(caster));
-        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map, tile, cone }));
+        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { light: scene.handle, frozen, map, tile, cone }));
         bind(scene_targets.0, scene_targets.1);
         if let Some(p) = receivers {
             push(&*mem, Slot::Opaque, pass(p));
