@@ -180,6 +180,19 @@ fn dynamic_takes_the_sky_term_in_the_ambients_place() {
     assert!(ps.body.contains("return 0.0;\n    }\n    let q = p + n * xps_sky.info.w;"), "no field bound: the sky is shut");
 }
 
+/// The live sun's strength rides the arm's fitted sun under Dynamic alone
+/// (the sun block's `info[2].w`, `native_render::sun_world::live_arm_strength`):
+/// the moon lights Coagulation's far cliffs at its share of the sun, not
+/// the noon sun's. Retail's `k` stays the block's.
+#[test]
+fn dynamic_scales_the_fitted_sun_by_the_lights_strength() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("fn xps_lm_live_strength() -> f32 {\n    return 1.0 + xps_sun.info[2].w;"));
+    assert!(ps.body.contains("let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint() * xps_lm_live_strength(), live);"));
+}
+
 #[test]
 fn dynamic_lights_the_live_sun_and_retail_the_layers() {
     let ps = psh::translate(&def(), &options(Some(ARM)));
