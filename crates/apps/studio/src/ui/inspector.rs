@@ -1,7 +1,7 @@
 //! The scenario inspector: the selection's fields, typed, edited together
 //! when many placements are selected.
 //!
-//! - Position as x, y and z; rotation as yaw, pitch and roll in degrees;
+//! - Position and rotation as X, Y and Z in world units and degrees;
 //!   a facing in degrees; scale (0 reads as 1).
 //! - The palette entry and the item reference as searchable combos.
 //! - Flags fields as a checkbox per bit.
@@ -312,18 +312,21 @@ fn volume_box(
         ui.align_text_to_frame_padding();
         ui.text_disabled(name);
         ui.same_line_with_pos(LABEL);
-        let avail = ui.content_region_avail()[0];
-        let w = ((avail - 2.0 * 4.0) / 3.0).max(30.0);
+        let gap = 3.0;
+        let width = (ui.content_region_avail()[0] - ui.calc_text_size("wu")[0] - 3.0 * gap) / 3.0;
         let mut changed = false;
-        for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
+        for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
             if k > 0 {
-                ui.same_line_with_spacing(0.0, 4.0);
+                ui.same_line_with_spacing(0.0, gap);
             }
-            ui.text_disabled(axis);
-            ui.same_line_with_spacing(0.0, 4.0);
-            changed |= drag_fmt(ui, &format!("##volume-{name}-{k}"), w - 16.0, 0.05, 2, &mut v[k]);
+            ui.text_colored(theme::AXES[k], axis);
+            ui.same_line_with_spacing(0.0, gap);
+            let number_w = (width - ui.calc_text_size(axis)[0] - gap).max(1.0);
+            changed |= drag_fmt(ui, &format!("##volume-{name}-{k}"), number_w, 0.05, 2, &mut v[k]);
             done |= ui.is_item_deactivated_after_edit();
         }
+        ui.same_line_with_spacing(0.0, gap);
+        ui.text_colored(theme::FAINT, "wu");
         changed
     };
     let mut out = None;
@@ -338,14 +341,17 @@ fn volume_box(
     // gizmo.
     if (up[2] - 1.0).abs() < 1e-4 {
         ui.align_text_to_frame_padding();
-        ui.text_disabled("facing °");
+        ui.text_disabled("facing");
         ui.same_line_with_pos(LABEL);
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
-        if drag_fmt(ui, "##volume-facing", ui.content_region_avail()[0], 0.5, 1, &mut yaw) {
+        let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
+        if drag_fmt(ui, "##volume-facing", number_w, 0.5, 1, &mut yaw) {
             let (s, c) = yaw.to_radians().sin_cos();
             out = Frame::around(centre, [c, s, 0.0], up, size);
         }
         done |= ui.is_item_deactivated_after_edit();
+        ui.same_line_with_spacing(0.0, 3.0);
+        ui.text_colored(theme::FAINT, "°");
     }
     (out, done)
 }
@@ -590,11 +596,8 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     };
     let f = ui.push_font(fonts.title);
     if selection.len() == 1 {
-        ui.text(format!(
-            "{}  {}",
-            theme::block_icon(kind),
-            crate::app::tag_api::placement_label(scenario, kind, index)
-        ));
+        theme::type_glyph::lead(ui, theme::type_glyph::placement(kind));
+        ui.text(crate::app::tag_api::placement_label(scenario, kind, index));
     } else {
         ui.text(format!("{} {} placements", icon::LAYERS, selection.len()));
     }
@@ -633,13 +636,16 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     ui.set_item_tooltip(
         "Creation fields apply on the next spawn",
     );
-    let fields = app.session.shared_fields();
+    let mut fields = app.session.shared_fields();
+    let groups = ["Object", "Transform", "Spawn", "Settings"];
+    fields.sort_by_key(|f| groups.iter().position(|&group| group == section(kind, f)));
     let mut edits: Vec<(&'static str, FieldEdit)> = Vec::new();
     let mut jump = None;
     let issues = issues(app);
     let mut resolution = None;
     let mut done = false;
     let mut heading = "";
+    let mut expanded = true;
     for f in fields {
         let values = app.session.selection_values(f.name);
         let Some(&first) = values.first() else {
@@ -648,25 +654,48 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         let mixed = values.iter().any(|v| *v != first);
         let h = section(kind, f);
         if h != heading {
-            theme::section(ui, h);
+            expanded = theme::fold(ui, h, true);
             heading = h;
         }
+        if !expanded {
+            continue;
+        }
         let d = ui.begin_disabled_with_cond(!f.editable);
-        if let Some(e) = field_row(ui, scenario, kind, f, first, &values, mixed, state) {
+        if let Some(e) = field_row(ui, scenario, kind, f, first, &values, mixed, state, &mut done) {
             edits.push((f.name, e));
         }
         done |= ui.is_item_deactivated_after_edit();
         d.end();
         let reference = match (f.role, first) {
-            (Role::PaletteIndex, Value::Int(slot)) => usize::try_from(slot).ok()
-                .and_then(|slot| block.palette.get(slot).copied()),
-            (_, Value::Tag(reference)) => Some(reference),
+            (Role::PaletteIndex, Value::Int(slot)) => {
+                let target = usize::try_from(slot).ok().and_then(|i| block.palette.get(i).copied());
+                Some((target, Value::Int(-1), slot == -1))
+            }
+            (_, Value::Tag(reference)) => Some((Some(reference), Value::Tag(TagRef::NONE), reference.is_none())),
             _ => None,
         };
-        if !mixed && let Some(target) = reference.filter(|r| scenario.tags.contains_key(&r.id))
-            && controls::ghost(ui, "Open tag", &format!("open-{}", f.name))
-        {
-            jump = Some(target.id);
+        if let Some((target, clear, empty)) = reference {
+            let width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
+                + 4.0 * theme::space().bar_control_pad + 8.0;
+            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+            if ui.item_rect_max()[0] + width <= right {
+                ui.same_line_with_spacing(0.0, 4.0);
+            } else {
+                ui.set_cursor_pos_x(LABEL);
+            }
+            let target = target.filter(|r| !mixed && scenario.tags.contains_key(&r.id));
+            let off = ui.begin_disabled_with_cond(target.is_none());
+            if controls::ghost(ui, "Open", &format!("open-{}", f.name)) {
+                jump = target.map(|r| r.id);
+            }
+            off.end();
+            ui.same_line_with_spacing(0.0, 4.0);
+            let off = ui.begin_disabled_with_cond(!f.editable || (empty && !mixed));
+            if controls::ghost(ui, "Clear", &format!("clear-{}", f.name)) {
+                edits.push((f.name, FieldEdit::Set(clear)));
+                done = true;
+            }
+            off.end();
         }
         for &(k, i) in &selection {
             for issue in issues.placement_field(k, i, f.name) {
@@ -879,7 +908,10 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
         let _id = ui.push_id(i);
         let name = tag_api::display_name(&app.tags, tag);
         let label = match app.tags.tag(tag) {
-            Some(t) => format!("{name}.{}", crate::app::kinds::group_id(t.group)),
+            Some(t) => {
+                theme::type_glyph::lead(ui, theme::type_glyph::tag(t.group));
+                format!("{name}.{}", crate::app::kinds::group_id(t.group))
+            }
             None => name,
         };
         if controls::ghost(ui, &label, &label) {
@@ -915,6 +947,7 @@ fn selected_tag(
         return;
     };
     theme::section(ui, "Overview");
+    theme::type_glyph::lead(ui, theme::type_glyph::tag(t.group));
     ui.text(tag_api::display_name(doc, id));
     ui.label_text("Category", crate::app::kinds::group_id(t.group));
     ui.label_text("Path", &t.name);
@@ -1036,7 +1069,8 @@ fn tag_node(
         return;
     };
     let label = tag_api::display_name(doc, id);
-    theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(t.group));
+    theme::type_glyph::lead(ui, theme::type_glyph::tag(t.group));
+    ui.text_disabled(crate::app::kinds::group_id(t.group));
     ui.same_line();
     let label = if t.elsewhere.is_some() {
         format!("{label} (in shared)")
@@ -1240,20 +1274,18 @@ const LABEL: f32 = 96.0;
 
 fn label(ui: &Ui, f: &FieldDef, text: &str, mixed: bool) {
     ui.align_text_to_frame_padding();
-    if mixed {
-        ui.text_colored(theme::WARN, format!("{text} *"));
-    } else {
-        ui.text_disabled(text);
-    }
+    let name = if mixed { format!("{text} *") } else { text.to_owned() };
+    let help_x = LABEL - ui.calc_text_size("?")[0] - 4.0;
+    let room = (help_x - ui.cursor_pos()[0] - 4.0).max(1.0);
+    ui.text_disabled(controls::fit_text(ui, &name, room));
+    ui.same_line_with_pos(help_x);
+    ui.text_colored(theme::FAINT, "?");
     let note = if mixed {
         "\nThe selected placements differ here (the first one's value is shown)."
     } else {
         ""
     };
-    ui.set_item_tooltip(format!(
-        "{} at {:#x}  {}{note}",
-        f.name, f.offset, f.evidence
-    ));
+    ui.set_item_tooltip(format!("{} at {:#x}  {}{note}", f.name, f.offset, f.evidence));
     ui.same_line_with_pos(LABEL);
 }
 
@@ -1267,28 +1299,20 @@ fn field_row(
     values: &[Value],
     mixed: bool,
     state: &mut InspectorState,
+    done: &mut bool,
 ) -> Option<FieldEdit> {
     let id = |s: &str| format!("##{}-{}", f.name, s);
     match (f.role, value) {
-        (Role::Position, Value::Vec3(v)) => {
-            vector_row(ui, f, values, mixed, ["x", "y", "z"], v, 0.05, |x| x, |x| x)
-        }
-        (Role::Rotation, Value::Vec3(v)) => vector_row(
-            ui,
-            f,
-            values,
-            mixed,
-            ["yaw", "pitch", "roll"],
-            v,
-            0.5,
-            degrees,
-            f32::to_radians,
-        ),
         (Role::Facing, Value::Float(x)) => {
-            label(ui, f, "facing °", mixed);
+            label(ui, f, "facing", mixed);
             let mut d = degrees(x);
-            drag_fmt(ui, &id("facing"), ui.content_region_avail()[0], 0.5, 1, &mut d)
-                .then(|| FieldEdit::Set(Value::Float(d.to_radians())))
+            let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
+            let edit = drag_fmt(ui, &id("facing"), number_w, 0.5, 1, &mut d)
+                .then(|| FieldEdit::Set(Value::Float(d.to_radians())));
+            *done |= ui.is_item_deactivated_after_edit();
+            ui.same_line_with_spacing(0.0, 3.0);
+            ui.text_colored(theme::FAINT, "°");
+            edit
         }
         (Role::Scale, Value::Float(x)) => {
             label(ui, f, "scale", mixed);
@@ -1367,11 +1391,11 @@ fn field_row(
             r
         }
         (_, Value::Int(mut x)) => {
-            let text = match f.name {
-                "respawn time" => "respawn time (s)",
-                name => name,
-            };
-            label(ui, f, text, mixed);
+            label(ui, f, f.name, mixed);
+            let mut width = ui.content_region_avail()[0];
+            if f.name == "respawn time" {
+                width -= ui.calc_text_size("s")[0] + 3.0;
+            }
             ui.set_next_item_width(-1.0);
             let (lo, hi) = match f.ty {
                 FieldType::U8 => (0i64, 0xff),
@@ -1379,10 +1403,15 @@ fn field_row(
                 FieldType::U16 => (0, 0xffff),
                 _ => (0, 0xffff_ffff),
             };
-            let r = theme::number_i64(ui, &id("int"), &mut x, ui.content_region_avail()[0], 0.1, lo, hi)
+            let r = theme::number_i64(ui, &id("int"), &mut x, width, 0.1, lo, hi)
                 .then_some(FieldEdit::Set(Value::Int(x)));
             match (f.name, kind) {
-                ("respawn time", _) => ui.set_item_tooltip("0: the collection's default"),
+                ("respawn time", _) => {
+                    ui.set_item_tooltip("0 uses the collection's default");
+                    *done |= ui.is_item_deactivated_after_edit();
+                    ui.same_line_with_spacing(0.0, 3.0);
+                    ui.text_colored(theme::FAINT, "s");
+                }
                 ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral"),
                 ("identifier", BlockKind::NetgameFlags) => {
                     ui.set_item_tooltip("Teleporter channel or territory index")
@@ -1398,7 +1427,7 @@ fn field_row(
                 .then_some(FieldEdit::Set(Value::Float(x)))
         }
         (_, Value::Vec3(v)) => {
-            vector_row(ui, f, values, mixed, ["x", "y", "z"], v, 0.05, |x| x, |x| x)
+            vector_row(ui, f, values, mixed, v, done)
         }
     }
 }
@@ -1408,42 +1437,55 @@ fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value
     theme::number_f32(ui, label, value, width, speed, decimals)
 }
 
-/// Three labelled drags for a vector field; an edit changes only the
-/// component dragged. `show` and `store` convert to and from what is shown
-/// (degrees for rotations).
+/// Placement rotations are stored as Rz(yaw) · Ry(−pitch) · Rx(roll).
+/// Map the labelled axis to its stored component and rotation direction.
+fn axis_component(rotation: bool, axis: usize) -> (usize, f32) {
+    if rotation { [(2, 1.0), (1, -1.0), (0, 1.0)][axis] } else { (axis, 1.0) }
+}
+
 fn vector_row(
     ui: &Ui,
     f: &FieldDef,
     values: &[Value],
     mixed: bool,
-    names: [&str; 3],
     v: [f32; 3],
-    speed: f32,
-    show: impl Fn(f32) -> f32,
-    store: impl Fn(f32) -> f32,
+    done: &mut bool,
 ) -> Option<FieldEdit> {
-    let text = if f.role == Role::Rotation {
-        format!("{} °", f.name)
-    } else {
-        f.name.to_owned()
+    let rotation = f.role == Role::Rotation;
+    let unit = match f.role {
+        Role::Position => "wu",
+        Role::Rotation => "°",
+        _ => "",
     };
-    label(ui, f, &text, mixed);
-    let avail = ui.content_region_avail()[0];
-    let w = ((avail - 2.0 * 4.0) / 3.0).max(30.0);
+    label(ui, f, f.name, mixed);
+    let gap = 3.0;
+    let unit_width = if unit.is_empty() { 0.0 } else { ui.calc_text_size(unit)[0] + gap };
+    let width = (ui.content_region_avail()[0] - unit_width - 2.0 * gap) / 3.0;
     let mut out = None;
-    for k in 0..3 {
-        if k > 0 {
-            ui.same_line_with_spacing(0.0, 4.0);
+    for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+        let (k, sign) = axis_component(rotation, axis);
+        if axis > 0 {
+            ui.same_line_with_spacing(0.0, gap);
         }
-        let differs = values
-            .iter()
-            .any(|x| x.as_vec3().is_some_and(|x| x[k] != v[k]));
-        ui.text_disabled(format!("{}{}", names[k], if differs { "*" } else { "" }));
-        ui.same_line_with_spacing(0.0, 4.0);
-        let mut x = show(v[k]);
-        if drag_fmt(ui, &format!("##{}-{k}", f.name), (w - 28.0).max(20.0), speed, 2, &mut x) {
-            out = Some(FieldEdit::Component(k, store(x)));
+        let differs = values.iter().any(|x| x.as_vec3().is_some_and(|x| x[k] != v[k]));
+        let label = if differs { format!("{name}*") } else { name.to_owned() };
+        ui.text_colored(theme::AXES[axis], &label);
+        if rotation {
+            ui.set_item_tooltip(["Roll", "Negative pitch", "Yaw"][axis]);
         }
+        ui.same_line_with_spacing(0.0, gap);
+        let mut x = if rotation { degrees(sign * v[k]) } else { v[k] };
+        let number_w = (width - ui.calc_text_size(&label)[0] - gap).max(1.0);
+        let speed = if rotation { 0.5 } else { 0.05 };
+        if drag_fmt(ui, &format!("##{}-{k}", f.name), number_w, speed, 2, &mut x) {
+            let value = if rotation { sign * x.to_radians() } else { x };
+            out = Some(FieldEdit::Component(k, value));
+        }
+        *done |= ui.is_item_deactivated_after_edit();
+    }
+    if !unit.is_empty() {
+        ui.same_line_with_spacing(0.0, gap);
+        ui.text_colored(theme::FAINT, unit);
     }
     out
 }
@@ -1558,6 +1600,14 @@ mod tests {
                 );
             }
             let _ = ctx.render_legacy();
+        }
+    }
+
+    #[test]
+    fn inline_xyz_rotations_address_roll_negative_pitch_and_yaw() {
+        for (axis, &(stored, sign)) in [(2, 1.0), (1, -1.0), (0, 1.0)].iter().enumerate() {
+            assert_eq!(axis_component(true, axis), (stored, sign));
+            assert_eq!(axis_component(false, axis), (axis, 1.0));
         }
     }
 

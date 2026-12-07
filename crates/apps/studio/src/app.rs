@@ -243,7 +243,7 @@ pub enum Action {
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
-    /// Block-out mode's grid, in units (the Show popover's).
+    /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
     /// The viewport's Lighting mode (docs/apps/studio/editor.md).
     SetLighting(scenario_edit::native_view::Lighting),
@@ -1434,11 +1434,11 @@ impl App {
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_)
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
-            | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_) | Action::FocusDoc(_)
+            | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
-            if self.frame.repository && matches!(&action, Action::SelectMap(_) | Action::FocusDoc(Doc::Map)) {
+            if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
                 self.frame.chain.restore(self.scenario_link());
             }
             self.frame.repository = false;
@@ -1527,7 +1527,7 @@ impl App {
             Action::OpenProblem(index) => self.open_problem(index),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
-            Action::FocusDoc(doc) => self.focus_doc(doc),
+            Action::FocusDoc(doc) => self.focus_tab(doc),
             Action::ShowHome => {
                 self.frame.home = true;
                 self.show_home();

@@ -710,7 +710,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_FRONT,
-        "The tab in front, `home` or a document tab's id, and the tabs in strip order (`home` first). With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
+        "The tab in front, `home` or a document tab's id, and the open documents in strip order preceded by `home`. With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
         r#"{"tab?":"string (home, or a document tab's id)"}"#,
         r#"{"front":"string","home":"boolean","scope":"string","tool":"string","tabs":"[string]"}"#,
         "null",

@@ -29,7 +29,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
     // opened after it follow.
     let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
     // A long name is cut to the row's room (the chip shares the bar's row
-    // with the game pill).
+    // with the session menu).
     let room = edge - ui.cursor_pos()[0] - ui.clone_style().frame_padding()[0] * 2.0 - ui.frame_height();
     let label = controls::fit_text(ui, &label, room.max(60.0));
     size_picker(ui);
@@ -68,14 +68,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
                 let full = crumbs::own_name(link, here.as_deref())
                     .map_or_else(|| frame::display_name(&link.address, here.as_deref()), str::to_owned);
                 let word = crumbs::kind_word(&link.address);
-                // The glyph rides in the label; the kind word is a FAINT caption after it.
-                let glyph = type_glyph(&link.address);
+                // Keep the type glyph inside the same hit target as the name.
+                let glyph = theme::type_glyph::address(&link.address);
                 let behind = (last - n) as f32;
-                let room = edge - ui.cursor_pos()[0] - behind * stub - pad - ui.calc_text_size(glyph)[0] - spacing;
+                let room = edge - ui.cursor_pos()[0] - behind * stub - pad - ui.calc_text_size(glyph.0)[0] - spacing;
                 let suffix = if *kind_word { format!(" {word}") } else { String::new() };
                 let name = controls::fit_text(ui, &full, (room - ui.calc_text_size(&suffix)[0]).max(0.0));
-                let text = format!("{glyph} {name}");
-                if controls::breadcrumb(ui, &text, &format!("chain-link-{i}"), cursor == Some(i)) {
+                if controls::type_crumb(ui, glyph, &name, &format!("chain-link-{i}"), cursor == Some(i)) {
                     app.frame.chain.restore(Some(i));
                 }
                 if ui.is_item_hovered() {
@@ -87,27 +86,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);
                     ui.align_text_to_frame_padding();
-                    ui.text_colored(theme::FAINT, word);
+                    controls::readout(ui, word, Some(theme::FAINT));
                 }
             }
         }
-    }
-}
-
-/// The glyph a crumb leads with: its group's family on a tag, else its type's.
-fn type_glyph(address: &crate::app::graph::Address) -> &'static str {
-    use crate::app::graph::Address;
-    match address {
-        Address::Tag { key, .. } => theme::icon::for_group(key.group),
-        Address::Map(_) => theme::icon::MAP,
-        Address::Other { kind, .. } => match kind.as_str() {
-            "pkg" | "patch" => theme::icon::PACKAGE,
-            "cine" => theme::icon::RUN,
-            "brush" | "place" => theme::icon::BOX,
-            "plan" => theme::icon::MAP,
-            _ => theme::icon::FILE,
-        },
-        Address::Raw(_) => theme::icon::FILE,
     }
 }
 

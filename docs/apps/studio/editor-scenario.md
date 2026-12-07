@@ -118,7 +118,7 @@ in the tag store and the game builds each one's map on load
 **The Halo 1 overlay.** Opening a converted variant looks for its
 `[origin] map` in the open Halo 1 source, then `$H1_MAP_DIR`, and checks
 the stored file's SHA-256 against `source_sha256`. When it matches, View >
-Halo 1 overlay and **Show > Halo 1 overlay** draw the source BSP and
+Halo 1 overlay and **View > Halo 1 overlay** draw the source BSP and
 placement glyphs in translucent orange. Turn on **X-ray** to see the
 parts behind the converted geometry at a quarter of their usual opacity. The inspector says where the map came from, and why there is no
 overlay when there is none.
@@ -527,7 +527,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   is drawn at the placement's position, rotation and scale, instanced per
   model. Clicking a model picks it (ray against its triangles); the
   selection is tinted and keeps its marker.
-- **Layers.** Open **Show** above the viewport, the one place that toggles,
+- **Layers.** Open **View** in the World header
   to switch the structure, sky, object models, fog, markers,
   individual placement blocks, collision, navigation, Halo 1 reference
   and live objects. Each row shows its colour and count. Art, Gameplay,
@@ -540,8 +540,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   the placements over them (`layers::Layers::default`). The
   viewport and `view.snapshot` share these settings.
 - **Lighting.** The level is drawn by the native renderer
-  (`scenario_edit::native_view`), one world per BSP; the toolbar's
-  **Lighting** menu picks Game (base map times lightmap), Flat (no
+  (`scenario_edit::native_view`), one world per BSP; **View → Shading**
+  picks Game (base map times lightmap), Flat (no
   lightmap), Lightmap only (the lightmap on white) or Collision (Flat at a
   third, for the collision layers). The level's base look is a
   translated pass (`native_render::base_look`), so its depth is the one a
@@ -727,7 +727,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   pointer's caption, the selected placements' and those of the kinds the
   open variant's game type uses draw (flag and bomb places for CTF and
   Assault, hills for King of the Hill and Juggernaut, territories, the
-  oddball spawn; every kind for a script). **All labels** in the Show
+  oddball spawn; every kind for a script). **All labels** in the View
   popover (`view.layers {all_labels}`) draws every one. A caption draws
   within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
   and not behind level geometry: a ray from the eye to the marker against
@@ -776,7 +776,7 @@ they write the plain `Rgba8Unorm` view (`UI_FORMAT`), and their clear
 colour is the background encoded (`render::encode_srgb`). Through the
 sRGB view they were encoded a second time and every colour came out
 pale. Glyph, overlay and grey-world colours are display values, as the
-Show legend draws them (`studio::theme::layer_color`): the shader
+View legend draws them (`studio::theme::layer_color`): the shader
 decodes them before the sRGB view encodes them. Lightmapped surfaces are
 not lifted; only surfaces the sun lights have dark base maps brightened.
 `tests::each_shading_space_writes_its_own_view_of_the_target` holds

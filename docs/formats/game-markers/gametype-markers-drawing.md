@@ -21,7 +21,7 @@ They replace the glyphs of those blocks and the volume boxes.
 
 A selected
 marker (any corner of a hill, the selected volume) is white; the one
-under the pointer draws its outline wider and lighter. The Show popover
+under the pointer draws its outline wider and lighter. The View menu
 and `view.layers` hide and show them by their layer (`SpawnPoints`,
 `Flags`, `NetgameItems`, `Volume(kind)`), and X-ray draws them through
 walls. `view.snapshot` draws what the window draws. The map-free form

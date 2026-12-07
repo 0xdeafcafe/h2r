@@ -37,12 +37,11 @@ fn writes_label(app: &App) -> String {
 
 /// The width the bar's package controls take, with the spacing between them.
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
-    let style = ui.clone_style();
-    let pad = style.frame_padding()[0] * 2.0 + style.item_spacing()[0];
-    let text = |s: &str| ui.calc_text_size(s)[0] + pad;
     let mut w = super::controls::menu_width(ui, &writes_label(app));
     if app.waiting_count() > 0 {
-        w += text(&waiting_text(app.waiting_count())) + text("Reload map");
+        w += ui.calc_text_size(waiting_text(app.waiting_count()))[0]
+            + ui.clone_style().item_spacing()[0]
+            + controls::button_width(ui, "Reload map");
     }
     w
 }
@@ -105,10 +104,10 @@ pub(super) fn draw(
     let waiting = app.waiting_count();
     if waiting > 0 {
         ui.same_line();
-        super::controls::readout(ui, &waiting_text(waiting), Some(theme::WARN));
+        controls::readout(ui, &waiting_text(waiting), None);
         ui.same_line();
         let off = ui.begin_disabled_with_cond(!view.paired);
-        if super::controls::action(ui, "Reload map", "bar-reload") {
+        if super::controls::ghost(ui, "Reload map", "bar-reload") {
             play.play.request(Request::Apply(Apply::Reload));
         }
         drop(off);

@@ -8,6 +8,7 @@ mod bar;
 mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
+mod document_tabs;
 mod console;
 pub mod interact;
 pub mod forge_variant;
@@ -103,10 +104,6 @@ const OPEN_PACKAGE: &str = "Open package###open-package";
 const NEW_MAP: &str = "New scenario###new-map";
 /// The viewport pane width under which its strip is one row.
 const NARROW_STRIP: f32 = 420.0;
-/// The viewport strip's inset from the pane's left edge and its padding above
-/// and below its row, points.
-const STRIP_INSET: f32 = 8.0;
-const STRIP_PAD: f32 = 4.0;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -485,6 +482,7 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
+        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
         }
@@ -499,7 +497,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, bar::height(), &mut actions);
+        self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
         self.previous_scope = Some(scope);
         {
             let _t = span("ui.review");
@@ -1255,12 +1253,13 @@ impl Studio {
                 } else {
                     format!("{} of {}", shown.len(), b.len())
                 };
-                let header = format!("{}  {}  ({count})", theme::block_icon(kind), b.def.label);
+                let header = format!("{}  ({count})", b.def.label);
                 if !filter.is_empty() {
                     // A search opens every block with a match.
                     ui.set_next_item_open(true);
                 }
-                let node = crate::theme::tree_node(ui, &format!("block-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty());
+                let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
+                    dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(kind)));
                 if let Some(_p) = ui.begin_popup_context_item() {
                     place = entry_menu(ui, session, kind, None, actions).or(place);
                 }
@@ -1406,13 +1405,22 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         // No window padding: the picture runs to the pane's edges, and the
-        // strip pads itself (8 pt in, 4 above and below its 24 pt row).
+        // strip pads itself (8 pt in, 4 above and below its 26 pt row).
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                ui.set_cursor_pos([STRIP_INSET, STRIP_PAD]);
-                self.play.preview_header(ui, app);
+                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
+                let world_size = ui.content_region_avail();
+                let map_visible = map_is_visible(app);
+                if map_visible {
+                    ui.align_text_to_frame_padding();
+                    controls::readout(ui, "World", Some(theme::TEXT));
+                    if app.session.map_name().is_some() {
+                        ui.same_line();
+                    }
+                }
+                self.play.preview_header(ui, app, world_size);
                 // Under 420 pt the strip is one row: the run action, icon
                 // tools and More, which holds the pickers.
                 let narrow = r.size[0] < NARROW_STRIP;
@@ -1431,10 +1439,8 @@ impl Studio {
                     }
                 }
                 if (app.session.is_open() || app.loaded_halo1().is_some()) && !narrow {
-                    if app.session.map_name().is_some() {
-                        // A rule after the run action, then the pickers.
-                        controls::strip_rule(ui);
-                    }
+                    // A rule after the title and test action, then the pickers.
+                    controls::strip_rule(ui);
                     if controls::picker(ui, "Find placements", "find-placements")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
@@ -1445,7 +1451,6 @@ impl Studio {
                 }
                 let viewport = &mut self.viewport;
                 let play = &mut self.play;
-                let map_visible = map_is_visible(app);
                 // The picture's newest frame is taken here: the canvas
                 // shows the game only once it has one, and nothing else
                 // reads the ring before the Game panel draws.
@@ -1459,19 +1464,17 @@ impl Studio {
                         !engine_picture || app.pairing.view.drawn().is_some(),
                     );
                     let _off = ui.begin_disabled_with_cond(!can_edit);
-                    if app.session.is_open() || app.loaded_halo1().is_some() {
-                        // Item 14: only More must fit beside the run action; `draw` shows
-                        // as many tools as the row holds.
-                        controls::same_line_with_room(ui, controls::menu_width(ui, "More") + 8.0);
-                    }
-                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0, narrow);
+                    // More always fits first. The remaining width determines which
+                    // menus and editing tools also fit beside the World title.
+                    controls::same_line_with_room(ui, controls::menu_width(ui, "More") + theme::STRIP_INSET_X);
+                    self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - theme::STRIP_INSET_X, narrow);
                     if !engine_picture && !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
                 // The strip ends 4 pt under its row; the picture starts flush.
-                let drawn = ui.cursor_pos()[1] > STRIP_PAD;
-                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + STRIP_PAD } else { 0.0 };
+                let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
+                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
@@ -2170,8 +2173,8 @@ fn halo1_outliner(
         for kind in h1_view::view::H1Kind::ALL {
             let block = block_of(kind);
             let n = view.of(kind).count();
-            let header = format!("{}  {}  ({n})", theme::block_icon(block), kind.label());
-            let Some(_node) = crate::theme::tree_node(ui, &format!("h1-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty())
+            let header = format!("{}  ({n})", kind.label());
+            let Some(_node) = theme::tree_node_with_glyph(ui, &format!("h1-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(block)))
             else {
                 continue;
             };
@@ -2240,7 +2243,8 @@ impl Studio {
             return;
         };
         let f = ui.push_font(self.fonts.bold);
-        ui.text(format!("{}  {}", theme::block_icon(block), p.label));
+        theme::type_glyph::lead(ui, theme::type_glyph::placement(block));
+        ui.text(&p.label);
         f.pop();
         ui.text_disabled(format!("{} #{}", p.kind.label(), p.index));
         ui.separator();

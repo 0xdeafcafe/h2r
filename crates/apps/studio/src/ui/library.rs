@@ -8,7 +8,8 @@
 //! fields. In the drawer a click selects, and Enter or a
 //! double-click opens the tag from Here. The tree follows the chain: the tag
 //! in front is the one selected, its folders open.
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleVar, Ui};
 use serde_json::{Value, json};
@@ -47,6 +48,12 @@ pub struct LibraryUi {
     origin: usize,
     /// The query the tree was read for, and the answer.
     read: Option<(Value, Result<View, String>)>,
+    /// Addresses of tags in the open level, refreshed when its document changes.
+    /// Only visible rows ask the live document about changed bytes.
+    level_tags: HashMap<String, map::TagId>,
+    level_rev: Option<u64>,
+    /// The repository marks track the same immutable snapshot as package history.
+    package_marks: Option<(Arc<::workspace::GameSet>, BTreeMap<String, &'static str>)>,
     /// The folders that are open, by path.
     open: HashSet<String>,
     selected: Option<String>,
@@ -127,6 +134,7 @@ fn ranked(tags: Vec<Tag>, query: &str) -> Vec<Tag> {
             let path = tag.path.to_ascii_lowercase().replace('/', "\\");
             let name = path.rsplit('\\').next().unwrap_or(&path);
             let ty = NodeType::of_group(&tag.group).name.to_ascii_lowercase();
+            let kind = crate::app::kinds::group_word(group_code(&tag.group)).unwrap_or("").to_ascii_lowercase();
             let group = tag.group.to_ascii_lowercase();
             let mut weight = 0;
             for &word in &words {
@@ -136,7 +144,7 @@ fn ranked(tags: Vec<Tag>, query: &str) -> Vec<Tag> {
                     3
                 } else if path.contains(word) {
                     2
-                } else if ty.contains(word) || group.contains(word) {
+                } else if ty.contains(word) || kind.contains(word) || group.contains(word) {
                     1
                 } else {
                     return None;
@@ -180,6 +188,22 @@ pub fn draw(
     } else {
         None
     };
+    if st.level_rev != Some(app.session.world_rev()) {
+        app.sync_tags();
+        st.level_tags = app.tags.tags().iter().map(|t| {
+            (format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name), t.id)
+        }).collect();
+        st.level_rev = Some(app.session.world_rev());
+    }
+    if map.is_none() {
+        let set = app.package_set();
+        if st.package_marks.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &set)) {
+            let marks = crate::app::assets::package_tag_marks(&set);
+            st.package_marks = Some((set, marks));
+        }
+    }
+    let marks = st.package_marks.as_ref().filter(|_| map.is_none()).map(|(_, marks)| marks);
+    let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let mut query = st.query();
     query["map"] = json!(map);
     if map.is_some() {
@@ -335,7 +359,10 @@ pub fn draw(
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
             for i in ListClipper::new(tags.len()).begin(ui).iter() {
                 let tag = &tags[i];
-                let kind = NodeType::of_group(&tag.group);
+                let group = group_code(&tag.group);
+                let kind = crate::app::kinds::group_word(group).unwrap_or(&tag.group);
+                let (label_ink, changed) = edit_mark(app, st.level_tags.get(&tag.address).copied(), package_mark(&tag.address));
+                let _ink = theme::tree_label_ink(label_ink);
                 let (folder, name) = match tag.path.rsplit_once(['\\', '/']) {
                     Some((folder, name)) => (folder, name),
                     None => ("", tag.path.as_str()),
@@ -349,10 +376,10 @@ pub fn draw(
                         depth: 0,
                         open: None,
                         selected: selected == Some(&tag.address),
-                        icon: Some((theme::icon::for_group(group_code(&tag.group)), kind.colour())),
+                        icon: Some(theme::type_glyph::tag(group)),
                         label: name,
-                        note: Some(kind.name),
-                        trailing: None,
+                        note: Some(kind),
+                        trailing: changed,
                     },
                 );
                 row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
@@ -425,10 +452,13 @@ pub fn draw(
                 }
                 Node::Tag { name, group, address } => {
                     let selected = st.selected.as_deref() == Some(address.as_str());
-                    let t = NodeType::of_group(group);
-                    // The kind word after the name: not when a Type is chosen,
-                    // as every row is of it.
-                    let note = (hint.is_empty() || hint != t.mark.to_string()).then_some(t.name);
+                    let ty = NodeType::of_group(group);
+                    let code = group_code(group);
+                    let kind = crate::app::kinds::group_word(code).unwrap_or(group);
+                    let (label_ink, changed) = edit_mark(app, st.level_tags.get(address).copied(), package_mark(address));
+                    let _ink = theme::tree_label_ink(label_ink);
+                    // A broad filter such as Tag data still needs the specific type word.
+                    let note = (hint.is_empty() || hint != ty.mark.to_string() || kind != ty.name).then_some(kind);
                     let hit = theme::tree_row(
                         ui,
                         &format!("##lib-{id}-{address}"),
@@ -436,10 +466,10 @@ pub fn draw(
                             depth: row.depth,
                             open: None,
                             selected,
-                            icon: Some((theme::icon::for_group(group_code(group)), t.colour())),
+                            icon: Some(theme::type_glyph::tag(code)),
                             label: name,
                             note,
-                            trailing: None,
+                            trailing: changed,
                         },
                     );
                     if hit {
@@ -487,13 +517,25 @@ pub fn draw(
     }
 }
 
-/// A group's code (`weap`, `sky `) as a four-character code.
-fn group_code(group: &str) -> ::map::FourCC {
-    let mut code = [b' '; 4];
-    for (slot, byte) in code.iter_mut().zip(group.bytes()) {
-        *slot = byte;
-    }
-    ::map::FourCC(code)
+/// Label tone and the independent, visible mark for an edited tag.
+fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -> ([f32; 4], Option<&'static str>) {
+    let entry = id.and_then(|id| app.tags.tag(id));
+    let writable = entry.is_some_and(|t| t.access == crate::app::tag_doc::Access::Edit);
+    let mark = if id.is_some_and(|id| app.tags.is_changed(id)) { Some("Edited") } else { package };
+    (if writable || mark.is_some() { theme::TEXT } else { theme::DIM }, mark)
+}
+
+/// Catalogues encode groups containing spaces (including sky) as eight hex digits.
+fn group_code(group: &str) -> map::FourCC {
+    tags::defs::parse_fourcc(group).unwrap_or_else(|| {
+        let mut code = [b' '; 4];
+        if group.len() < 4 && group.is_ascii() {
+            code[..group.len()].copy_from_slice(group.as_bytes());
+            map::FourCC(code)
+        } else {
+            map::FourCC(*b"????")
+        }
+    })
 }
 
 /// `n` with a comma between thousands (`25,009`).
@@ -544,6 +586,30 @@ mod tests {
 
     fn bitmap(path: &str) -> Tag {
         Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn encoded_sky_group_has_the_same_glyph_in_the_tree_and_inspector() {
+        let sky = map::FourCC(*b"sky ");
+        assert_eq!(group_code(&tags::defs::fourcc_text(sky)), sky);
+        assert_eq!(group_code("sky"), sky);
+        assert_eq!(theme::type_glyph::tag(group_code("invalid")), (theme::icon::FILE, theme::DIM));
+        assert_eq!(theme::type_glyph::tag(group_code("sky ")), theme::type_glyph::tag(sky));
+    }
+
+    #[test]
+    fn writable_and_changed_marks_follow_edit_and_undo() {
+        let temp = crate::play::testing::Temp::new("library-tag-marks");
+        let (mut app, ..) = crate::app::tag_tests::app(&temp.0);
+        let id = crate::app::tag_tests::weap_id();
+        assert_eq!(edit_mark(&app, None, None), (theme::DIM, None));
+        assert_eq!(edit_mark(&app, Some(id), None), (theme::TEXT, None));
+        let edit = crate::app::tag_api::set_field(&app.tags, id, "speed", &json!(3.0)).unwrap();
+        app.dispatch(Action::Tag(edit));
+        assert_eq!(edit_mark(&app, Some(id), None), (theme::TEXT, Some("Edited")));
+        app.tags.undo().unwrap();
+        assert_eq!(edit_mark(&app, Some(id), None), (theme::TEXT, None));
+        assert_eq!(edit_mark(&app, None, Some("Edited")), (theme::TEXT, Some("Edited")));
     }
 
     #[test]

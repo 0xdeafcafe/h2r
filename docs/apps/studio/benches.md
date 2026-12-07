@@ -545,7 +545,7 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 
 | Slice | What | Proof |
 |---|---|---|
-| G1 | Light is a lens of the level: the sources, the sun's dials and the fog over the `sky ` document; `ui/sky.rs` and the Show popover's lighting modes move here | an invented level: its sources; a dial moved is one `set` patch and moves the Draft's sun |
+| G1 | Light is a lens of the level: the sources, the sun's dials and the fog over the `sky ` document; `ui/sky.rs` and the viewport’s shading modes move here | an invented level: its sources; a dial moved is one `set` patch and moves the Draft's sun |
 | G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
 | G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
 | G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |

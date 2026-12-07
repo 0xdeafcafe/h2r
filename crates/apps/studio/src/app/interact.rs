@@ -322,7 +322,7 @@ pub enum Target {
     Element { tag: TagId, path: String },
     /// A Scene list row: the dragged placement takes its place.
     Placement(BlockKind, usize),
-    /// A layer of the viewport's Show list.
+    /// A layer of the viewport's View list.
     Layer(LayerId),
     /// The window: files go into `package`, else the edit target.
     Window { package: Option<String> },

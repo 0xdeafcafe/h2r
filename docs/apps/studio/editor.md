@@ -102,9 +102,9 @@ no menu bar of its own: the menus are the system's
   them), packages, items, voices, maps, placements and commands.
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Home** is the bar's first destination (`ui/bar.rs`); open documents
-  have no strip of tabs (`app/shell.rs` keeps them, `shell.tabs` lists
-  them) and the chain row names the node in front.
+- **Workspace → Home** opens the start page. The strip below the global bar
+  switches between the open level, tags and other documents. The chain row
+  names the node in front.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared

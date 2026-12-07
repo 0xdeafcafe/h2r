@@ -178,7 +178,7 @@ pub(super) fn viewport_row(ui: &Ui, mesh: &Mesh) -> Option<ToolKey> {
         ("Bevel", ToolKey::Bevel, (!edges).then_some("Select an edge to bevel")),
     ] {
         controls::same_line_if_fits(ui, label);
-        if controls::action_off(ui, label, &format!("viewport-mesh-{key:?}"), reason) {
+        if controls::ghost_off(ui, label, &format!("viewport-mesh-{key:?}"), reason) {
             command = Some(key);
         }
     }
