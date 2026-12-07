@@ -194,3 +194,29 @@ fn the_step_answers_the_strike_from_the_tag() {
 fn the_step_is_a_gap_without_a_weapon_record() {
     assert_eq!(Halo3Weapon.melee(1, &MeleeIn::default(), &mut NoHost), Err(NO_WEAPON));
 }
+
+#[test]
+fn the_step_dashes_a_lunge_and_honours_the_plain_dash_flag() {
+    use sim_objects::weapon_steps::LungeIn;
+    let near = LungeIn { lunging: false, offset: [1.0, 0.0, 0.0], velocity: [0.0; 3] };
+    let mut host = Host(Some(Arc::new(sword())));
+    let v = Halo3Weapon.lunge(1, &near, &mut host).unwrap().expect("a plain strike dashes");
+    assert!(v[0] > 0.0 && v[1] == 0.0);
+    let mut w = sword();
+    w.h3_secondary_flags = crate::dash::NON_LUNGE_DASH_DISABLED;
+    let mut host = Host(Some(Arc::new(w)));
+    assert_eq!(Halo3Weapon.lunge(1, &near, &mut host), Ok(None));
+    assert!(Halo3Weapon.lunge(1, &LungeIn { lunging: true, ..near }, &mut host).unwrap().is_some());
+    let far = LungeIn { lunging: true, offset: [9.0, 0.0, 0.0], velocity: [0.0; 3] };
+    assert_eq!(Halo3Weapon.lunge(1, &far, &mut host), Ok(None));
+}
+
+#[test]
+fn the_lunge_is_a_gap_without_a_weapon_record_or_the_extension() {
+    use sim_objects::weapon_steps::LungeIn;
+    assert_eq!(Halo3Weapon.lunge(1, &LungeIn::default(), &mut NoHost), Err(NO_WEAPON));
+    let mut w = sword();
+    w.extension_signature = 0;
+    let mut host = Host(Some(Arc::new(w)));
+    assert_eq!(Halo3Weapon.lunge(1, &LungeIn::default(), &mut host), Err(NO_EXTENSION));
+}

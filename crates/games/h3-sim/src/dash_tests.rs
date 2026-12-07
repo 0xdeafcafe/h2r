@@ -147,3 +147,27 @@ fn the_limit_holds_the_vertical_rise_to_three_tenths_over_the_start() {
     let mut v = [0.0, 0.0, 0.7];
     assert!(!limit([0.0, 0.0, 0.5], &mut v));
 }
+
+#[test]
+fn a_lunge_runs_at_the_dash_speed_toward_a_target_in_range() {
+    // 2 away along x: the speed's ceiling, 0.4 a tick, is 12 a second.
+    let v = lunge([2.0, 0.0, 0.5], [0.0, 0.0, -1.0], true, 0).unwrap();
+    near3(v, [12.0, 0.0, -1.0], 1e-3);
+    // Close in, the speed is 1.5 times the distance a tick.
+    let v = lunge([0.0, 0.1, 0.0], [0.0; 3], true, 0).unwrap();
+    near3(v, [0.0, 0.1 * 1.5 * 30.0, 0.0], 1e-3);
+}
+
+#[test]
+fn a_lunge_needs_a_target_within_the_end_distance() {
+    assert!(lunge([5.5, 0.0, 0.0], [0.0; 3], true, 0).is_none());
+    assert!(lunge([4.9, 0.0, 0.0], [0.0; 3], true, 0).is_some());
+    assert!(lunge([0.0, 0.0, 0.0], [0.0; 3], true, 0).is_none());
+}
+
+#[test]
+fn the_disabled_flag_stops_a_plain_strike_but_not_a_lunge() {
+    assert!(lunge([1.0, 0.0, 0.0], [0.0; 3], false, NON_LUNGE_DASH_DISABLED).is_none());
+    assert!(lunge([1.0, 0.0, 0.0], [0.0; 3], false, 0).is_some());
+    assert!(lunge([1.0, 0.0, 0.0], [0.0; 3], true, NON_LUNGE_DASH_DISABLED).is_some());
+}
