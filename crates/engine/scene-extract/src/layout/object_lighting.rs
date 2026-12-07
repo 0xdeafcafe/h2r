@@ -139,6 +139,25 @@ impl DefaultsRead for Defaults {
     }
 }
 
+/// The executable's image as memory, for a host with no game: each word
+/// as `bytes_at(va, 4)` gives it.
+struct Image<F>(F);
+
+impl<F: Fn(u32, usize) -> Option<Vec<u8>>> GuestRead for Image<F> {
+    fn read_u32(&self, addr: u32) -> Option<u32> {
+        Some(u32::from_le_bytes((self.0)(addr, 4)?.try_into().ok()?))
+    }
+}
+
+/// The inputs' [`Defaults`] as the executable's image holds them
+/// (`bytes_at(va, len)` its bytes at a virtual address), for a host with
+/// no game (docs/engine/native-render/objects/native-objects-host.md):
+/// [`DefaultsRead::read`] over the image. `None` when a pointer or what it
+/// names does not read there.
+pub fn defaults_from_image(bytes_at: impl Fn(u32, usize) -> Option<Vec<u8>>) -> Option<Defaults> {
+    <Defaults as DefaultsRead>::read(&Image(bytes_at))
+}
+
 /// The shader instance's two values the inputs scale by (`shad +0x44`,
 /// `+0x48`), as raw bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -343,6 +362,25 @@ mod tests {
         assert_eq!(vector_input(5, Some(&l), &d, s), None, "not a lighting input");
         assert_eq!(vector_input(40, None, &d, s), None, "no lighting: the game does not draw it");
         assert_eq!((l.colour_count(), l.implementation_byte()), (2, 0xff));
+    }
+
+    /// The executable's image gives the defaults the game's memory does:
+    /// the vector at `[0x004686d4] + 4`, the colour at `[0x00468710]`.
+    #[test]
+    fn the_defaults_read_from_the_executables_image() {
+        let mut image = std::collections::HashMap::<u32, u32>::new();
+        image.insert(DEFAULT_VECTOR, 0x0050_0000);
+        image.insert(DEFAULT_COLOUR, 0x0050_0100);
+        let d = defaults();
+        for k in 0..3 {
+            image.insert(0x0050_0004 + 4 * k, d.vector[k as usize]);
+            image.insert(0x0050_0100 + 4 * k, d.colour[k as usize]);
+        }
+        let bytes_at = |va: u32, len: usize| -> Option<Vec<u8>> {
+            (len == 4).then(|| image.get(&va).map(|w| w.to_le_bytes().to_vec()))?
+        };
+        assert_eq!(defaults_from_image(bytes_at), Some(d));
+        assert_eq!(defaults_from_image(|_, _| None), None);
     }
 
     #[test]

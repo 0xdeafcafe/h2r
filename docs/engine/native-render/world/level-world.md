@@ -104,9 +104,12 @@ casters, so the game and Studio both give solid ones with a bundle.
 - Studio reads layer 3 at map load only into `GameWorld`; the translated
   layer-3 set (`NativeLayers::layer3`) is read when the Shader tab or a
   scene read asks for it (`read_for_scene(.., with_layer3)`).
+- The view's object casters: `GameWorldDraw::casters` (the scene's, by
+  `Stage::set_casters`, and their models' map epoch) go into the sun
+  frame's cascades (`sun_world::caster_meshes`), in the game and in Studio
+  (`NativeWorld::set_casters`, from the level frame's `LevelLayer::set_casters`).
 - Not shared yet: the Halo 1 and Halo 3 families (game crates), shader
-  levels 1 to 7, the objects as scene instances (Studio's objects draw by
-  its own layers, receive no cascades and cast no shadow), local lights,
+  levels 1 to 7, local lights,
   decals, decorators and water through the game's stages, the GPU cull and
   occlusion, the mirrors and stereo.
 

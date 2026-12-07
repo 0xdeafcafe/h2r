@@ -138,7 +138,7 @@ The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The m
 
 ### Caster eligibility and ranking
 
-`nearby_casters::extract` runs retail's gather (`0x00033400`) on Rust data: eligibility, a row per object, the ranked history, then the draw's threshold.
+`nearby_casters::extract` runs retail's gather (`0x00033400`) on Rust data: eligibility, a row per object, the ranked history, then the draw's threshold. A host with no game feeds the same steps roots from its tags (`nearby_casters::host_casters`, Studio's placed objects; [native-objects-host.md](../objects/native-objects-host.md), "Shadows").
 
 ```mermaid
 flowchart LR

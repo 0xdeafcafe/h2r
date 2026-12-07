@@ -738,6 +738,7 @@ impl ViewportView {
             let _t = crate::perf::span("viewport.render");
             self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)
         };
+        app.level_gaps = self.level.drawn.as_ref().map(|d| d.gaps.clone()).unwrap_or_default();
         let Some(texture) = prepared else {
             ui.text_disabled("The viewport could not create its render target.");
             return;

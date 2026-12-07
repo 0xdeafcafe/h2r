@@ -837,10 +837,11 @@ pub fn native_stats(app: &App) -> Value {
         .unwrap_or_default()
         .iter()
         .filter_map(|l| l.render_gap());
-    let gaps: Vec<Value> = crate::viewport::level::gaps(app.lighting, bsp_gaps, objects.is_some())
-        .into_iter()
-        .map(|g| json!(g))
-        .collect();
+    // With the last level frame's own (`part: reason`): the sky model's,
+    // the objects'.
+    let mut gaps = crate::viewport::level::gaps(app.lighting, bsp_gaps);
+    gaps.extend(app.level_gaps.iter().filter(|g| !g.starts_with("world: ")).cloned());
+    let gaps: Vec<Value> = gaps.into_iter().map(|g| json!(g)).collect();
     json!({
         "view": app.world_view.id(),
         "lighting": app.lighting.id(),

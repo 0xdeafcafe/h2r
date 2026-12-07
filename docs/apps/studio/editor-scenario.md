@@ -738,13 +738,13 @@ scene reads.
   the same upload through the game's fixed debug pass
   (`world.wgsl`, `level_world::encode_debug`), so a look change uploads
   nothing. A lit draw whose page did not decode draws a white page
-  (`pageless` in `view.stats`) rather than leaving a hole. The placed
-  objects draw through the game's model pass (`native_view::NativeObjects`,
+  (`pageless` in `view.stats`) rather than leaving a hole. In the Game
+  look the placed objects are the game's lit object stage at rest
+  ([frame.md](frame.md), "One World"); in the debug looks they draw
+  through the game's model pass (`native_view::NativeObjects`,
   `GpuModels`), each in its rest pose with its base maps, and a selected
   one mixed towards the selection orange
-  (`native_view::SELECTED_HIGHLIGHT`); the game's lit object stage with
-  shadows needs the running game's object walk, and `native.gaps` names
-  it. Each tag's model is read once: every palette entry's and
+  (`native_view::SELECTED_HIGHLIGHT`). Each tag's model is read once: every palette entry's and
   placement's when the map opens, and a tag an item reference is first
   set to when the edit lands (`NativeModels::add`, after the placement's
   collision); an object whose model the native loader refuses

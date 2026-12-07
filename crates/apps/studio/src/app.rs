@@ -887,6 +887,10 @@ pub struct App {
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer in both views.
     pub lighting: scenario_edit::native_view::Lighting,
+    /// What the viewport's last level frame could not draw, each as `part:
+    /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'
+    /// `native.gaps` lists them with the BSPs'.
+    pub level_gaps: Vec<String>,
     /// The World's view: Render (the game's frame alone, the default) or
     /// Edit (the same frame with the editor's overlays; `app::world_view`).
     pub world_view: world_view::WorldView,
@@ -1127,6 +1131,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             lighting: Default::default(),
+            level_gaps: Vec::new(),
             world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
@@ -2513,6 +2518,9 @@ impl App {
                         // (docs/engine/native-render/objects/native-objects-sky-host.md).
                         self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
                         self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
+                        // What the placed objects' lit programs fall back on
+                        // (docs/engine/native-render/objects/native-objects-host.md).
+                        self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
                         scenario_edit::native_view::ScenePalette::read(&xbe)
                     })
                     .map_err(|why| eprintln!("studio: no scene palette: {why}"))

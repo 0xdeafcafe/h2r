@@ -103,7 +103,7 @@ impl Plan for ObjectsPlan {
                 return Vec::new();
             }
         };
-        let opaque = opaque(&models, scene, scene_view, instances, inputs);
+        let opaque = opaque(&models, scene, scene_view, instances, inputs, crate::native_world_glue::pipeline_target);
         // An object whose layer 1 or 3 pipeline is still compiling is held
         // whole, in every layer: drawing the parts whose pipelines were
         // resident showed a cold boot's vehicles as a few dark fragments.
@@ -195,9 +195,12 @@ impl Plan for ObjectsPlan {
 /// `inputs`: each part's draw from its instance and rows, the structure's
 /// streams for a structure-lit part, the fade's stipple rows, `c[20]`
 /// carried from draw to draw; then every pipeline the draws take is asked
-/// for, each draw's state returned with it for [`issue`].
+/// for on `target`'s device and formats (asked only for a draw), each
+/// draw's state returned with it for [`issue`]. The game's plan and a host
+/// with no game (`host::HostObjects`) both plan here.
 pub(super) fn opaque(
     models: &Models, scene: &FrameScene, view: &View, instances: &[Instance], inputs: &ObjectPlanInputs,
+    target: impl FnOnce() -> (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
 ) -> Opaque {
     let entry = opaque_states();
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -268,7 +271,7 @@ pub(super) fn opaque(
     if draws.is_empty() {
         return Opaque::Draws(draws, Vec::new());
     }
-    let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
+    let (gpu, colour, depth) = target();
     let states = lit.frame_pipeline_states(&gpu, colour, depth, &draws);
     Opaque::Draws(draws, states)
 }
@@ -317,7 +320,7 @@ pub(super) fn admit(states: &[PipelineState], instances: &[InstanceKey], held: &
 /// Keeps the draws of `set` that `admit` issues. Returns them, which were
 /// kept, and whether one waits (on its pipeline or its object's); a draw
 /// whose variant failed is logged, the waiting ones noted on the object tap.
-fn issue(
+pub(super) fn issue(
     set: Vec<(u32, PlannedDraw)>, states: &[PipelineState], held: &HashSet<InstanceKey>, view: u8,
 ) -> (Vec<(u32, PlannedDraw)>, Vec<bool>, bool) {
     let instances: Vec<InstanceKey> = set.iter().map(|(_, d)| d.instance).collect();

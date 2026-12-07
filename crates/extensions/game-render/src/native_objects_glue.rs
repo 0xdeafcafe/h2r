@@ -1824,12 +1824,8 @@ fn load_objects(
         .collect();
     let mut index = HashMap::new();
     let mut dev_models = HashMap::new();
-    let mut coverage = HashMap::<TagId, Result<ModelCoverage, String>>::new();
-    let mut lit = None;
-    let mut h1 = None;
-    let mut h3 = None;
+    let mut loaded = Loaded::default();
     let mut refused = 0;
-    let mut casters = CasterSet::default();
     let mut marker_variants = HashMap::new();
     // The models of the next definitions are read ahead of their upload,
     // and their program sources parsed on the prewarm's workers meanwhile
@@ -1840,30 +1836,14 @@ fn load_objects(
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
         }
-        ahead.read_to(&mut opened, &definitions, n + LOAD_AHEAD, &coverage);
-        let result = (|| -> Result<Option<(TagId, Arc<palette::GpuAssets>, bool)>, String> {
-            let Some(model) = opened.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
-                return Ok(None);
-            };
-            if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
-                .is_some_and(|reference| reference.id == TagId::NULL) {
-                return Ok(None);
-            }
-            let mode = model.render_model.as_ref().ok_or("the model has no valid render model")?.id;
-            // The geometry read for the first definition of a render model.
-            let mut fresh = None;
-            let cover = coverage.entry(mode).or_insert_with(|| {
-                let (cover, geo) = preload_model(&mut opened, (&mut lit, &mut h1, &mut h3), &device, &queue, mode, ahead.take(mode))?;
-                fresh = Some(geo);
-                Ok(cover)
-            }).as_ref().map_err(Clone::clone)?;
-            if model.node_count as usize != cover.nodes {
-                return Err("model and render model disagree on the node count".into());
-            }
-            marker_variants.insert(definition.0, model.regions.clone());
-            casters.add(definition, mode, &model, fresh.take(), &mut opened);
-            Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
-        })();
+        ahead.read_to(&mut opened, &definitions, n + LOAD_AHEAD, &loaded.coverage);
+        let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, &mut |mode| ahead.take(mode))
+            .and_then(|made| {
+                let Some((mode, regions)) = made else { return Ok(None) };
+                marker_variants.insert(definition.0, regions);
+                let cover = loaded.coverage.get(&mode).and_then(|c| c.as_ref().ok()).ok_or("the render model did not load")?;
+                Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
+            });
         match result {
             Ok(None) => {
                 palette.resolve(definition, palette::Definition::NoModel);
@@ -1877,8 +1857,9 @@ fn load_objects(
                     .and_then(|path| blockout_modes.get(&path).copied())
                     .filter(|twin| *twin != mode);
                 if let Some(twin) = twin {
+                    let Loaded { coverage, lit, h1, h3, .. } = &mut loaded;
                     let result = coverage.entry(twin).or_insert_with(|| {
-                        preload_model(&mut opened, (&mut lit, &mut h1, &mut h3), &device, &queue, twin, ahead.take(twin))
+                        preload_model(&mut opened, (lit, h1, h3), &device, &queue, twin, ahead.take(twin))
                             .map(|(cover, _)| cover)
                     });
                     if result.is_ok() {
@@ -1898,6 +1879,7 @@ fn load_objects(
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed.
     drop(ahead);
+    let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
     let skies = sky_models.into_iter().map(|mode| {
         (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
     }).collect();
@@ -1941,6 +1923,56 @@ fn load_objects(
     }
 }
 
+/// What a load of object definitions has made so far: each render
+/// model's coverage (or why it was refused), the programs and textures
+/// its parts draw with, the Halo 1 and Halo 3 families' parts, and the
+/// sun's caster models ([`CasterSet`]).
+#[derive(Default)]
+struct Loaded {
+    coverage: HashMap<TagId, Result<ModelCoverage, String>>,
+    lit: Option<LitObjects>,
+    h1: Option<H1Objects>,
+    h3: Option<h3_render::objects::H3Objects>,
+    casters: CasterSet,
+}
+
+/// Loads object definition `definition`'s render model into `loaded`, as
+/// the game's map load does for each definition ([`load_objects`]) and a
+/// host with no game does for its placements ([`host::HostObjects`]):
+/// the render model once for all its definitions ([`preload_model`],
+/// `read` when it was read ahead), then the definition's caster model.
+/// Its render model and the regions its variant picks; `None` for a
+/// definition with no model to draw.
+fn load_definition(
+    o: &mut Opened,
+    loaded: &mut Loaded,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    definition: TagId,
+    read: &mut dyn FnMut(TagId) -> Option<ReadModel>,
+) -> Result<Option<(TagId, Vec<tags::object::RegionChoice>)>, String> {
+    let Some(model) = o.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
+        return Ok(None);
+    };
+    if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
+        .is_some_and(|reference| reference.id == TagId::NULL) {
+        return Ok(None);
+    }
+    let mode = model.render_model.as_ref().ok_or("the model has no valid render model")?.id;
+    // The geometry read for the first definition of a render model.
+    let mut fresh = None;
+    let Loaded { coverage, lit, h1, h3, casters } = loaded;
+    let cover = coverage.entry(mode).or_insert_with(|| {
+        let (cover, geo) = preload_model(o, (lit, h1, h3), device, queue, mode, read(mode))?;
+        fresh = Some(geo);
+        Ok(cover)
+    }).as_ref().map_err(Clone::clone)?;
+    if model.node_count as usize != cover.nodes {
+        return Err("model and render model disagree on the node count".into());
+    }
+    casters.add(definition, mode, &model, fresh.take(), o);
+    Ok(Some((mode, model.regions.clone())))
+}
+
 /// Each definition's model for Vibey's sun tiles
 /// (docs/engine/native-render/lighting/vibey-lighting.md, "Sun shadows from objects"): its render
 /// model with its default variant (`model_load::default_model`), the CPU
@@ -1952,8 +1984,13 @@ fn load_objects(
 #[derive(Default)]
 struct CasterSet {
     by_definition: HashMap<u32, Arc<native_render::model::Model>>,
-    /// Per render model, each variant's regions seen and its model.
-    built: HashMap<TagId, Vec<(Vec<tags::object::RegionChoice>, Option<Arc<native_render::model::Model>>)>>,
+    /// Per render model, each variant's regions seen, its model and its
+    /// rest pose (with `rest` kept).
+    built: HashMap<TagId, Vec<(Vec<tags::object::RegionChoice>, Option<(Arc<native_render::model::Model>, Option<Arc<host::RestModel>>)>)>>,
+    /// Each definition's sections and rest pose, for a host with no game
+    /// that places the definitions itself ([`host::HostObjects`]); `None`
+    /// for the game's load, which reads its objects' records.
+    rest: Option<HashMap<u32, Arc<host::RestModel>>>,
     /// Per render model, its materials' alpha tests ([`caster_cutouts`]).
     cutouts: HashMap<TagId, Arc<Vec<Option<Arc<Cutout>>>>>,
     /// Each definition's model's alpha tests.
@@ -1980,16 +2017,23 @@ impl CasterSet {
                 {
                     self.cutouts.insert(mode, Arc::new(caster_cutouts(o, g)));
                 }
-                let built = geo.ok().and_then(|g| native_render::model_load::default_model(&g, resolved).ok());
-                let shared = built.map(|d| Arc::new(d.model));
+                let keep_rest = self.rest.is_some();
+                let shared = geo.ok().and_then(|g| {
+                    let built = native_render::model_load::default_model(&g, resolved).ok()?;
+                    let rest = keep_rest.then(|| Arc::new(host::RestModel::of(&g, &built)));
+                    Some((Arc::new(built.model), rest))
+                });
                 seen.push((resolved.regions.clone(), shared.clone()));
                 shared
             }
         };
-        if let Some(m) = shared {
+        if let Some((m, rest)) = shared {
             self.by_definition.insert(definition.0, m);
             if let Some(cutouts) = self.cutouts.get(&mode) {
                 self.cutouts_by_definition.insert(definition.0, Arc::clone(cutouts));
+            }
+            if let (Some(kept), Some(rest)) = (self.rest.as_mut(), rest) {
+                kept.insert(definition.0, rest);
             }
         }
     }
