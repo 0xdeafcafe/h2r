@@ -114,11 +114,11 @@ impl super::PlayUi {
         let [w, h] = ui.content_region_avail();
         let inspector = INSPECTOR_W.min((w * 0.5).max(260.0));
         let canvas = (w - inspector - GAP).max(160.0);
-        ui.child_window("##vr-canvas").size([canvas, h]).build(ui, || self.vr_canvas(ui, app, gpu));
+        theme::fixed_pane(ui, "##vr-canvas", [canvas, h], || self.vr_canvas(ui, app, gpu));
         ui.same_line_with_spacing(0.0, GAP);
         let [x, y] = ui.cursor_screen_pos();
         theme::paint().add_line([x - GAP * 0.5, y], [x - GAP * 0.5, y + h], theme::RULE).build();
-        ui.child_window("##vr-inspector").size([inspector, h]).build(ui, || self.vr_inspector(ui, app, fonts));
+        theme::fixed_pane(ui, "##vr-inspector", [inspector, h], || self.vr_inspector(ui, app, fonts));
     }
 
     // Header -----------------------------------------------------------
@@ -572,7 +572,7 @@ impl super::PlayUi {
         let tab = TAB.with(Cell::get);
         let foot = self.vr_pose_height();
         let h = (ui.content_region_avail()[1] - foot).max(80.0);
-        ui.child_window("##vr-tab-body").size([0.0, h]).build(ui, || match tab {
+        theme::fixed_pane(ui, "##vr-tab-body", [0.0, h], || match tab {
             Tab::Performance => self.vr_perf(ui, app, fonts),
             Tab::Hold => self.vr_hold(ui, app),
             Tab::Body => self.vr_body(ui),

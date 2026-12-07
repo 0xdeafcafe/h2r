@@ -65,7 +65,8 @@ pub fn world_cutouts<R: std::io::Read + std::io::Seek>(
 /// which is the test `Greater` than 0 on that stage. The stage gives the
 /// alpha, its coordinate transform (`c[18 + stage]`), addressing and
 /// filter. `None`: the pass does not test, its test passes whatever the
-/// textures hold, or the material has no such pass.
+/// textures hold, the material has no such pass, or the shader reference
+/// names no tag (nothing to read).
 pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
     files: &mut assets::ResourceFiles,
@@ -78,6 +79,11 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     use gfx::state::CompareFunc;
     use tags_material::{PassSelection, TextureSource};
     if shader == TagId::NULL {
+        return Ok(None);
+    }
+    // A reference that names no tag has no alpha test to read: it casts
+    // solid, which is right (an invented map's materials do this), not a gap.
+    if lib.group_of(shader).is_none() {
         return Ok(None);
     }
     let instance = lib.shader(shader).map_err(|e| e.to_string())?;
