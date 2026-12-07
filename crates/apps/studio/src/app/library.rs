@@ -2,7 +2,6 @@
 //! root (user packages and converted Halo 1 maps), and Halo 1 maps shown
 //! read-only, with a converted map's Halo 1 source as an overlay.
 use std::path::Path;
-use std::sync::Arc;
 
 use h1_view::view::{self as halo1, H1Kind, H1Source, H1View};
 use editor_core::{MapPack, MapSource};
@@ -10,9 +9,10 @@ use editor_core::packages::{self, Halo1Origin, PackageEntry};
 use scenario_edit::layers::LayerId;
 use scenario_edit::geometry::{Marker, Tri, WorldPart};
 use scenario_edit::scene::{Blend, Image, ReferencePart, Scene, reference_scene};
-use scenario_edit::{BlockKind, MapSource as EditSource, Reference};
+use scenario_edit::{BlockKind, MapSource as EditSource};
 
-use super::{App, ToolKind};
+use super::loading::{Open, Prep};
+use super::App;
 
 /// The scenario block a Halo 1 placement kind is shown as (for its glyph,
 /// picking and selection).
@@ -256,37 +256,15 @@ impl App {
         self.h1_loaded.as_deref()
     }
 
+    /// Show a Halo 1 map read-only: read on the open's worker when opens
+    /// run in the background (`app::loading`).
     pub(super) fn select_halo1_map(&mut self, name: &str) {
         let Some(src) = &self.h1 else {
             self.error("open a Halo 1 disc or folder first");
             return;
         };
-        let map = match src.open_map(name) {
-            Ok(m) => m,
-            Err(e) => {
-                self.error(format!("{name}: {e:#}"));
-                return;
-            }
-        };
-        let view = halo1::view(name, &map);
-        self.session.open_reference(Reference {
-            name: name.to_owned(),
-            world: tris(&view),
-            markers: markers(&view),
-            scene: Some(Arc::new(scene(&view))),
-        });
-        self.forget_library_state();
-        self.loaded = None;
-        self.saved_path = None;
-        self.tool = ToolKind::Scenario;
-        let notes = view.notes.clone();
-        self.h1_loaded = Some(name.to_owned());
-        self.h1_view = Some(view);
-        let msg = format!("opened Halo 1 {name}: {}", self.session.status());
-        self.info(msg);
-        for n in notes {
-            self.error(format!("{name}: {n}"));
-        }
+        let prep = Prep::Halo1(src.clone());
+        self.start_open(Open::Halo1 { name: name.to_owned() }, prep);
     }
 
     pub(super) fn open_package_entry(&mut self, key: &str) {
@@ -305,34 +283,26 @@ impl App {
                 ));
                 return;
             }
-            self.select_map(&entry.map);
-            if self.loaded.as_deref() != Some(entry.map.as_str()) {
+            // The package resolves over the disc's map and both read on
+            // the open's worker (`app::loading`).
+            let open = Open::Package { key: key.to_owned(), entry: entry.clone() };
+            if self.select_shared_cache(&entry.map) {
                 return;
             }
-            match self.session.open_package(&entry.dir) {
-                Ok(_) => {
-                    self.opened_package = Some(key.to_owned());
-                    let msg = self.session.status().to_owned();
-                    self.info(msg);
+            let Some(located) = self.map_location(&entry.map) else {
+                self.error("open a disc, map or folder first");
+                return;
+            };
+            match located {
+                Ok(base) => {
+                    let maps = self.session.maps_dir();
+                    self.start_open(open, Prep::Package { maps, base });
                 }
-                // The disc's map stays open: say so, so its stock content
-                // is not taken for the package's.
-                Err(e) => self.error(format!(
-                    "{}: the package could not be opened ({e}); showing the disc's {} without it",
-                    entry.label(),
-                    entry.map
-                )),
+                Err(e) => self.open_failed(open, e),
             }
             return;
         }
         let maps = self.session.maps_dir();
-        let bytes = match packages::read_map(&maps, &entry, None) {
-            Ok(b) => b,
-            Err(e) => {
-                self.error(format!("{}: {e:#}", entry.label()));
-                return;
-            }
-        };
         // The shared caches come from the open disc, when there is one.
         let anchor = self
             .source
@@ -340,32 +310,16 @@ impl App {
             .and_then(|s| s.location("shared").ok())
             .map(|(path, region)| EditSource::region(path, region))
             .unwrap_or_else(|| EditSource::file(maps.join(&entry.dir).join("package.map")));
-        let source = EditSource {
-            bytes: Some(Arc::from(bytes)),
-            ..anchor
-        };
-        // A converted variant saves as a new package: the import's own
-        // package holds both variants and their origins.
-        let package = entry.halo1.is_none().then(|| entry.dir.clone());
-        if let Err(e) = self.session.open_derived(source, &entry.map, package, key) {
-            self.error(format!("{}: {e}", entry.label()));
-            return;
-        }
-        self.forget_library_state();
-        self.loaded = Some(entry.map.clone());
-        self.saved_path = None;
-        self.tool = ToolKind::Scenario;
-        self.opened_package = Some(key.to_owned());
-        let msg = format!("opened {}: {}", entry.label(), self.session.status());
-        self.info(msg);
-        if let Some(origin) = entry.halo1 {
-            self.load_compare(origin);
-        }
+        // The package's file reads on the open's worker with the map.
+        self.start_open(
+            Open::Derived { key: key.to_owned(), entry },
+            Prep::Derived { maps, anchor },
+        );
     }
 
     /// Find the converted map's Halo 1 source (the open Halo 1 source, then
     /// `$H1_MAP_DIR`), checked against its hash, for the overlay.
-    fn load_compare(&mut self, origin: Halo1Origin) {
+    pub(super) fn load_compare(&mut self, origin: Halo1Origin) {
         let env = std::env::var_os("H1_MAP_DIR")
             .map(std::path::PathBuf::from)
             .and_then(|p| H1Source::open(&p).ok());

@@ -488,14 +488,17 @@ the end of the frame.
 | Rule | Where |
 |---|---|
 | An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it | `panel_state::plain`, `Failure::new` |
-| A command that stops the window (open a source, pick a map, open a map pack, check for problems) is held one frame behind a notice naming its step, then runs | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
+| A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
 | In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs` |
 | Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
 
 The held commands run on the UI thread: the notice is on screen while
-the window is stopped, and they cannot be cancelled.
+the window is stopped, and they cannot be cancelled. A level is the
+exception: it reads on a worker, the window stays live, and the panels
+that show the level are in the loading state until it lands
+([loading.md](loading.md)).
 
 Tests, in `crates/apps/studio/src/headless.rs`:
 `with_nothing_open_every_panel_draws_its_state` (every panel of every

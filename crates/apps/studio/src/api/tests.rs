@@ -13,6 +13,7 @@ use super::*;
 use crate::app::{Action, PlaylistEdit, Selection};
 
 mod anim_save_tests;
+mod load_hold_tests;
 mod bitmaps_tests;
 mod texture_editor_tests;
 mod tool_options_tests;

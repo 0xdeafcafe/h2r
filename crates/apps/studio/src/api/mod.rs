@@ -1304,6 +1304,11 @@ pub struct Api {
     /// `check.sweep`'s jobs, advanced between frames
     /// ([`Self::step_sweeps`]).
     sweeps: sweep::Sweeps,
+    /// Requests held while a level loads on its worker
+    /// (`app::loading`), answered in order once it is in. `true` marks
+    /// the call that started the open: it runs again then, and answers
+    /// what it would have answered had the open been inline.
+    held: std::collections::VecDeque<(server::Incoming, bool)>,
 }
 
 impl Default for Api {
@@ -1321,6 +1326,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            held: Default::default(),
             lent: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
@@ -1622,13 +1628,49 @@ impl Api {
         rx: &std::sync::mpsc::Receiver<server::Incoming>,
     ) -> usize {
         self.run_preview_asks(app);
+        app.poll_loads();
         let mut n = 0;
-        while let Ok(inc) = rx.try_recv() {
-            self.take(app, inc);
+        loop {
+            // While a level loads, calls wait their turn: each one after
+            // the call that started it sees the level in
+            // (docs/apps/studio/loading.md, "The agent API").
+            if app.loads.busy() {
+                while let Ok(inc) = rx.try_recv() {
+                    self.held.push_back((inc, false));
+                }
+                break;
+            }
+            let (inc, replay) = match self.held.pop_front() {
+                Some(held) => held,
+                None => match rx.try_recv() {
+                    Ok(inc) => (inc, false),
+                    Err(_) => break,
+                },
+            };
+            if replay {
+                app.replay_loads(|app| self.take(app, inc));
+            } else {
+                self.take(app, inc);
+            }
             n += 1;
         }
         self.settle_waits(app);
         n
+    }
+
+    /// How many calls wait on a level loading.
+    pub fn held(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether the call just run started a level loading on its worker
+    /// since `generation`: it is held, to run again once the level is in.
+    fn hold_for_load(&mut self, app: &App, generation: u64, inc: server::Incoming) -> Option<server::Incoming> {
+        if app.loads.generation() != generation && app.loads.busy() {
+            self.held.push_front((inc, true));
+            return None;
+        }
+        Some(inc)
     }
 
     /// Answers one request from the socket. A `review.wait` with no
@@ -1637,17 +1679,25 @@ impl Api {
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
         // (review.wait is not on its list, so is never parked for it).
+        let generation = app.loads.generation();
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();
             let r = self.call_as(app, &b, &inc.request.method, inc.request.params.clone());
+            let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
             return inc.answer(id.map(|id| match r {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => Response::err(id, e),
             }));
         }
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
-            return inc.answer(self.handle(app, inc.request.clone()));
+            let r = self.handle(app, inc.request.clone());
+            let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
+            return inc.answer(r);
         }
         // The shape check, and the answer as the list is now.
         let (inc, reply) = match self.call(app, m::REVIEW_WAIT, inc.request.params.clone()) {

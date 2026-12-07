@@ -1,0 +1,42 @@
+//! Socket calls while a level loads on its worker (`app::loading`): the
+//! call that started the open answers once the level is in, and the calls
+//! after it wait their turn (docs/apps/studio/loading.md, "The agent API").
+use super::*;
+
+#[test]
+fn calls_wait_while_a_level_loads_and_the_opening_call_answers_with_it_in() {
+    let t = Temp::new("load-hold");
+    for name in ["alpha", "beta"] {
+        std::fs::write(t.path(&format!("{name}.map")), fixture::fixture()).unwrap();
+    }
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    let sock = t.path("s.sock");
+    let (_listener, rx) = server::listen(&sock).unwrap();
+    let client = std::thread::spawn(move || {
+        let mut c = studio_proto::cli::connect(&sock).unwrap();
+        c.set_timeout(Some(std::time::Duration::from_secs(60))).unwrap();
+        let opened = c.call(m::DOC_OPEN, json!({"map": "alpha"})).unwrap();
+        let maps = c.call(m::SOURCE_MAPS, Value::Null).unwrap();
+        (opened, maps)
+    });
+    let mut api = Api::new();
+    api.window = true;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut held = 0;
+    while !client.is_finished() {
+        api.pump(&mut app, &rx);
+        held = held.max(api.held());
+        assert!(std::time::Instant::now() < deadline, "the calls were never answered");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let (opened, maps) = client.join().unwrap();
+    assert!(held >= 1, "doc.open waited for its level");
+    assert!(opened.is_object(), "{opened}");
+    assert_eq!(maps["loaded"], "alpha", "{maps}");
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(!app.loads.busy());
+    assert_eq!(api.held(), 0);
+}

@@ -1032,6 +1032,11 @@ impl App {
                 || self.browsing().is_some()
             {
                 self.select_map(name);
+                // It loads in the background: the action runs again once
+                // the level is in (`App::run`, `app::loading`).
+                if self.loads.busy() {
+                    return;
+                }
             }
         }
         if kinds::kind(key.group).editor == Editor::Scenario {

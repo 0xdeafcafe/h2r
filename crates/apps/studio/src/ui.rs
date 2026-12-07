@@ -309,12 +309,20 @@ impl Studio {
 
     /// The notice of the held commands: a small window over the middle of
     /// the work area with the step they are on.
-    fn busy_notice(&mut self, ui: &Ui) {
-        let Some(held) = &mut self.held else {
-            return;
+    /// A level loading on its worker (`app::loading`) shows here too, with
+    /// its stage, a bar and Cancel, while the window stays live.
+    fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
+        let loading = match (&mut self.held, app.loading()) {
+            (Some(held), _) => {
+                held.shown = true;
+                crate::app::panel_state::Loading::step(held.step.clone())
+            }
+            (None, Some(p)) => crate::app::panel_state::Loading::step(p.step_text())
+                .fraction(p.step as f32 / p.of.max(1) as f32)
+                .cancellable(),
+            (None, None) => return,
         };
-        held.shown = true;
-        let step = held.step.clone();
+        let step = loading.step.clone();
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
         let width = ui.calc_text_size(&step)[0] + 80.0;
@@ -330,7 +338,11 @@ impl Studio {
                 [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
                 Condition::Always,
             )
-            .build(|| states::loading_step(ui, &step));
+            .build(|| {
+                if states::loading(ui, &loading) {
+                    app.cancel_load();
+                }
+            });
     }
 
     /// Run a state's button (`app::panel_state::Fix`).
@@ -441,6 +453,9 @@ impl Studio {
         if app.workspace.progress().is_some() {
             return Some("workspace");
         }
+        if app.loads.busy() {
+            return Some("loading");
+        }
         None
     }
 
@@ -454,6 +469,8 @@ impl Studio {
         app.textures.canvas_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
+        // A level read on its worker, made the open level once it is in.
+        app.poll_loads();
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
@@ -555,7 +572,7 @@ impl Studio {
         }
         self.palette.draw(ui, app, api);
         self.perf.draw(ui);
-        self.busy_notice(ui);
+        self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
         // The states drawn, and the buttons pressed on them.

@@ -39,7 +39,12 @@ Two ways to have an editor to talk to:
   the log has a line per call that logs). `--no-listen` turns it off. When
   another editor already listens on the path, the window starts without
   the API and says so in its log. A request wakes an idle window
-  ([redraw](agent-api-perf.md#redraw)).
+  ([redraw](agent-api-perf.md#redraw)). The window reads a level on a
+  worker: the call that opens one (`doc.open`, `shell.open`,
+  `source.open` of a single map) answers once the level is in, and every
+  call after it waits its turn until then, so no call sees a half-open
+  level ([loading.md](../loading.md), "The agent API"). Headless, opens
+  run inline.
 - **Headless.** `h2-editor --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,

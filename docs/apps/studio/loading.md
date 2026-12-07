@@ -1,0 +1,142 @@
+# Loading levels off the UI thread
+
+Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, a Halo 1 map) read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `Session::install`). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`.
+Switch: none (`Loads::background`, set by the window).
+
+Opening a level reads its scenario, structure, collision, pathfinding,
+textures and models: seconds on a large map. The window does that read on
+a worker thread and stays live while it runs: it draws every frame, shows
+what it is reading, and takes the result between frames. The rule: nothing
+the read does touches the `App` or the `Session`; only the landing does,
+on the UI thread.
+
+## How it works
+
+```text
+click / agent call / restore
+        |
+        v
+App::select_map, open_package_entry, select_halo1_map     app.rs, app/library.rs
+        |  where the bytes are (cheap): Prep
+        v
+App::start_open(Open, Prep)                                app/loading.rs
+        |  background: close the old level, tool = Scenario,
+        |  spawn "studio-open"                 inline: read here, land now
+        v
+work(): package_source | read_map | Halo 1 view            worker thread
+        |  stage -> AtomicUsize, cancel <- AtomicBool
+        v  mpsc
+App::poll_loads (Studio::frame, Runner::about_to_wait)     UI thread
+        |
+        v
+App::land -> Session::install / install_package / install_derived / open_reference
+```
+
+1. The action finds where the bytes are (`App::map_location`: the
+   source's file or disc region, or a Map Pack map over the Halo 2
+   disc's caches) and builds an `Open` (what to make of the read) and a
+   `Prep` (where the worker reads from).
+2. `App::start_open` copies what the read needs out of the session
+   (`Session::read_options`: whether scenes are built, the disc's scene
+   palette, the cached scenes) and starts the worker. The old level
+   closes at once; the Scene, Scripts, Viewport and Inspector panels show
+   the loading state with the stage and a bar (`App::panel_state`), and
+   a notice over the work area shows the same with **Cancel**
+   (`Studio::busy_notice`).
+3. The worker runs `work`: for a package, `session::package_source`
+   resolves the patch over the disc's map (the disc's map alone, with
+   the reason, when it does not resolve); for a new map,
+   `editor_core::packages::read_map` reads its file; then
+   `session::read_map` reads the level, stage by stage
+   (`ReadStage`). Each stage stores its index for the progress line and
+   checks the cancel flag.
+4. `App::poll_loads` takes the result between frames and lands it
+   (`App::land`): the read becomes the open level, the log says
+   `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A failed
+   read logs `<map>: <why>` and, for a map of the source, shows its tags
+   in the Tags tool when they read.
+
+`Session::open_named` is `read_map` and `Session::install` back to back,
+so tests and tools that open a map inline read it the same way.
+
+### One open at a time
+
+A newer open supersedes the one in flight: its cancel flag is set, its
+thread stops at its next stage and sends nothing, and it is noted as
+ended with "a newer open took this one's place". Picking the level that is
+already loading starts nothing. **Cancel** on the notice stops the open
+and leaves no level (`App::cancel_load`, logged `stopped opening <map>`).
+
+### Actions that need the level
+
+An action that opens a level and then works in it (opening a tag of
+another map: `Action::OpenAsset`, `Action::OpenFields`) stops after
+starting the open and runs again once that level lands
+(`Loads::then_after`, run by `App::poll_loads`). A superseded or failed
+open drops it.
+
+## Interfaces
+
+| Who | Does |
+|---|---|
+| `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
+| `ui.rs` | `Studio::frame` polls; `Studio::busy_notice` draws the progress and Cancel; `Studio::moving` keeps frames coming |
+| `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
+| `App::wait_loads()` | blocks until the open in flight lands (tests) |
+| `scenario_edit::session::read_map` | the level read, no session; `ReadMap` |
+| `Session::install`, `install_package`, `install_derived` | make a read the open level |
+
+## The agent API
+
+Agent calls run on the UI thread between frames (`api::Api::pump`), so a
+call cannot wait on the worker without stopping the window. Instead:
+
+- The call that starts an open is held, unanswered, at the front of the
+  queue (`Api::hold_for_load`). Once the level lands it runs again, with
+  opens inline and the open that ended taken as done
+  (`App::replay_loads`): it answers what it would have answered had the
+  open been inline. A failed or superseded open fails the replayed call
+  with the same reason; nothing is read twice.
+- While a level loads, every call waits its turn in order (`Api::held`),
+  `session.status` and `log` included. A client sees a slow answer, never
+  a half-open level.
+
+`--serve`, the tests and scripted shots leave `Loads::background` off:
+opens there run inline and a call answers with the level in.
+
+## Starting
+
+A plain start (`h2-editor` with no document named and no scripted step)
+shows the window first. Its first turn opens the sources (the disc, the
+Map Pack, Halo 1) and then restores the last session or the restart's
+level (`Startup::run` in `main.rs`); the level reads on the worker. A
+start that names what to show (`--pick`, `--package`, `--tool`,
+`--select`, `--camera` and the rest) opens everything before the window,
+inline.
+
+## Rules and limits
+
+- Still on the UI thread: `MapSource::open` (a disc's directory) and the
+  executable's scene palette (`App::open_source`, held a frame behind its
+  notice), browsing a map's tags (`App::browse_tags`), bitmap decodes
+  (`Textures::load_bitmap`), the model editor's open, saves
+  (`Session::save_as`, `rewrite_package`), and check runs. Each still
+  uses the one-frame notice (`Studio::finish_actions`) where it has one.
+- `Session::open_package` (opening a package over the open map from the
+  Package panel's list) reads inline.
+- The cached scenes are copied into the worker as shared `Arc`s; a scene
+  built by a superseded read is dropped with it.
+- The font and icon atlases and the GPU pipelines are built before the
+  first frame (`studio::context`, `Win::new`).
+
+## Not verified
+
+- The timings on a full disc (a campaign level, a Map Pack map) and how
+  live the window stays during the native world's read: check by hand.
+
+## Related
+
+- [studio-redesign.md](studio-redesign.md), "States": the panel states and the notice.
+- [agent-api.md](agent-api/agent-api.md): the socket and the queue.
+- [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md): the session.
