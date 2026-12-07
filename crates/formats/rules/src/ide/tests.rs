@@ -1141,12 +1141,17 @@ fn tag_places_offer_tag_paths() {
     );
     let b = l.iter().find(|i| i.label.ends_with("battle_rifle")).unwrap();
     assert_eq!((b.detail.as_str(), b.insert_text.as_str()), ("battle_rifle", b.label.as_str()));
-    // The second argument is a `tag`: weapons, then objects.
+    // The second argument is a `weapon?` too: the catalog's weapons, no
+    // vehicle.
     let src = format!("{head}    set_loadout(victim, \"objects/weapons/rifle/smg/smg\", \"\")\n}}\n");
     let at = p(3, 4 + "set_loadout(victim, \"objects/weapons/rifle/smg/smg\", \"".len() as u32);
     let l = complete_with(&src, at, &cat);
     assert_eq!(l.first().map(|i| i.label.as_str()), Some("objects/weapons/custom/gun/gun"));
-    assert!(labels(&l).contains(&"objects/vehicles/warthog/warthog"));
+    assert!(!labels(&l).contains(&"objects/vehicles/warthog/warthog"));
+    // A `tag` place: weapons, then objects.
+    let src = "rules \"T\" 1\ntype slayer\nglobal var body: tag = \"\"\n";
+    let l = complete_with(src, p(2, "global var body: tag = \"".len() as u32), &cat);
+    assert_eq!(labels(&l), vec!["objects/weapons/custom/gun/gun", "objects/vehicles/warthog/warthog"]);
     // The first (player) argument offers no paths.
     let src = format!("{head}    set_loadout(\"\")\n}}\n");
     let l = complete_with(&src, p(3, 4 + "set_loadout(\"".len() as u32), &cat);
