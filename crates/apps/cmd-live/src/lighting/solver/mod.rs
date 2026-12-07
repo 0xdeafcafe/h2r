@@ -5,6 +5,7 @@ mod input;
 pub(super) mod lamp;
 mod report;
 mod scene;
+pub(in crate::lighting) use scene::drawn_tris;
 mod solve;
 
 pub(in crate::lighting) use input::ClusterLookup;

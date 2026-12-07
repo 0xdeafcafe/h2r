@@ -91,8 +91,8 @@ pub const IMPORT_TIER: &str = "import";
 /// map differently.
 pub fn of_structure(data_root: &Path, bsp: u16, structure_checksum: u32, basis: Basis) -> Vec<(PathBuf, Manifest)> {
     let suffix = format!("-bsp{bsp}");
-    let mut found = Vec::new();
-    let Ok(dirs) = fs::read_dir(data_root.join(DIRECTORY)) else { return found };
+    let mut found: Vec<(Option<std::time::SystemTime>, PathBuf)> = Vec::new();
+    let Ok(dirs) = fs::read_dir(data_root.join(DIRECTORY)) else { return Vec::new() };
     for dir in dirs.flatten() {
         if !dir.file_name().to_string_lossy().ends_with(&suffix) {
             continue;
