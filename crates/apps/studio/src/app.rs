@@ -85,6 +85,7 @@ pub mod scripts;
 pub mod shared_refs;
 pub mod fx;
 pub mod font_edit;
+pub mod glyph_set;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;

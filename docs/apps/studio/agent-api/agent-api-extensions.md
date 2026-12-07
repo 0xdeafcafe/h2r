@@ -54,7 +54,26 @@ the window and the API stay one path.
   at most 5000) and `offset` page the rows; `truncated` says more follow.
   A span that falls outside its table is named in `problems` and its
   language is left out of that tag. A map with no readable locale tables
-  answers with no rows and `unavailable` giving the reason.
+  answers with no rows and `unavailable` giving the reason. The write
+  target's overrides are laid over the rows: `package` names the write
+  target, `texts` hold what the game will show, `overridden` lists the
+  languages of a row that are the package's, and `originals` the map's own
+  text of each.
+  `strings.set {id, language, text, package?}` overrides one string of the
+  open map in one language. It writes a line of `strings/<map>.yaml` in the
+  package (the write target, `scratch` when none is chosen) as a `strings`
+  item whose `maps` is that map (`workspace::strings`); the map's build lays
+  it over the locale table, so the game shows it from the map's next load
+  and the bar counts it among the changes that wait on a reload. `id` is
+  the hex `strings.list` gives or a number; `text` is up to 255 UTF-16
+  units (the game's UI buffer) and holds the game's icons as private-use
+  characters (U+E000 to U+F8FF). Every row of the key in that language
+  changes. A key the map lacks in that language is `REFUSED`, and a
+  strings file that does not read is `REFUSED` and left as it is. It
+  answers `{package, file, map, id, language, text, changed}`.
+  `strings.reset {id, language, package?}` takes the line out (the last
+  one takes the file and the item) and answers `{..., removed}`; a string
+  with no override is `removed: false`.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a
