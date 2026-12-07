@@ -1898,6 +1898,7 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
         flags: 8,
         kind: 2,
         layer: 0,
+        blend: crate::h1::decal_blend::DOUBLE_MULTIPLY,
         next: None,
         radius: [0.1, 0.2],
         colour_lower: [0.1, 0.2, 0.3],
@@ -1919,6 +1920,50 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
     assert_eq!(r.at("maximum_sprite_extent"), Some(&Val::Float(16.0)));
     assert!(matches!(r.at("bitmap"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(2)));
     assert!(matches!(r.at("next_decal"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(1)));
+}
+
+/// Halo 1's primary decals take the Halo 2 layer of their blend function,
+/// as retail Halo 2's ports of the same decals do: a multiply blood
+/// splat is not drawn as double multiply, a component-max splat is drawn
+/// as maximum. The plasma glows keep the layers of retail's glow chain.
+#[test]
+fn halo1_decal_layer_follows_its_blend_function() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_layer;
+    // (Halo 1 layer, blend, Halo 2 layer): every pairing in the Halo PC
+    // data, then alpha blend and alpha tested.
+    for (layer, blend, want) in [
+        (0, DOUBLE_MULTIPLY, 2), // plasma burn, grenade char, dirt pistol
+        (0, MULTIPLY, 3),        // blood splat, blood elite splat
+        (0, COMPONENT_MAX, 4),   // blood grunt splat, hunter glow
+        (0, ADD, 5),
+        (0, ALPHA_BLEND, 1),
+        (1, ADD, 4), // plasma burn inner glow
+        (2, ADD, 5), // plasma burn outer glow
+        (3, ALPHA_BLEND, 1),
+    ] {
+        assert_eq!(decal_layer(layer, blend).unwrap(), want, "layer {layer} blend {blend}");
+    }
+    // No Halo 2 mode for these: named errors, not a stand-in layer.
+    for (layer, blend) in [(0, SUBTRACT), (0, COMPONENT_MIN), (0, ALPHA_MULTIPLY_ADD), (0, 8), (4, ADD)] {
+        assert!(decal_layer(layer, blend).is_err(), "layer {layer} blend {blend}");
+    }
+}
+
+/// A decal whose Halo 1 blend reads only colour gets its picture with
+/// opaque alpha, so Halo 2's combiners (which read alpha as coverage)
+/// draw the colour. Alpha blend keeps the picture's alpha, and so does an
+/// alpha-tested decal, whatever its blend: Halo 2 draws it alpha-blended.
+#[test]
+fn colour_only_halo1_decals_take_opaque_pictures() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_bitmap_opaque;
+    for (layer, blend) in [(0, MULTIPLY), (0, DOUBLE_MULTIPLY), (0, ADD), (0, COMPONENT_MAX), (1, ADD), (2, ADD)] {
+        assert!(decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
+    for (layer, blend) in [(0, ALPHA_BLEND), (0, ALPHA_MULTIPLY_ADD), (3, DOUBLE_MULTIPLY), (3, ALPHA_BLEND), (0, SUBTRACT)] {
+        assert!(!decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
 }
 
 #[test]
@@ -2230,12 +2275,28 @@ fn h1_function(k: u16, bounds_mode: u16, bounds: [f32; 2]) -> crate::h1::Functio
         bounds_mode,
         bounds,
         turn_off_with: -1,
+        record: Default::default(),
     }
+}
+
+/// `f` converts as a carried function (`functions::carry`), and its note
+/// names why Halo 2's shapes could not hold it.
+fn assert_carried(f: crate::h1::Function, inputs: &crate::h1::FunctionInputs, why: &str) {
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&[f], inputs, &mut notes);
+    let spec = got[0].as_ref().unwrap_or_else(|e| panic!("{why}: not carried: {e}"));
+    assert_eq!(spec.flags, h1_contract::functions::EXPORT_FLAG, "{why}");
+    assert!(spec.carried.is_some(), "{why}");
+    assert!(
+        notes.iter().any(|n| n.contains("carried for Halo 1's evaluator") && n.contains(why)),
+        "{why}: {notes:?}"
+    );
 }
 
 /// The warthog's functions: its inputs from the unit (A, driver's seat
 /// power) and the vehicle (B jump, C engine hack); each output is its
-/// input through Halo 1's bounds, and the engine turns off with A.
+/// input through Halo 1's bounds, and the engine turns off with A's
+/// input, which Halo 2's handlers answer (an export name they don't).
 #[test]
 fn halo1_functions_become_halo2_functions_by_their_inputs() {
     use crate::functions::*;
@@ -2268,7 +2329,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
         [
             ("driver_seat_power", "a_out", "", 0),
             ("jump", "b_out", "", 0),
-            ("engine_hack", "c_out", "a_out", 4),
+            ("engine_hack", "c_out", "driver_seat_power", 4),
             ("zero", "d_out", "", 0),
         ]
     );
@@ -2320,27 +2381,91 @@ fn device_power_gain_follows_threshold_and_precedes_bounds() {
 }
 
 /// Halo 1's additive accumulator has no Halo 2 blob, and a function that
-/// turns off with an unconverted one cannot carry the switch: both stay
-/// unconverted with their reason, so a consumer of either fails.
+/// turns off with it cannot name a Halo 2 export: both are carried for
+/// Halo 1's evaluator, and a consumer of either names their exports. One
+/// that turns off with a function neither form can run keeps its reason.
 #[test]
-fn additive_and_orphaned_switch_functions_do_not_convert() {
+fn additive_and_switched_functions_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 1, 0, 0], ..Default::default() };
     let mut additive = h1_function(1, 0, [0.0, 1.0]);
     additive.flags = 2;
     let mut switched = h1_function(2, 0, [0.0, 1.0]);
     switched.turn_off_with = 0;
     let mut notes = Vec::new();
-    let got = crate::functions::convert(&[additive, switched], &inputs, &mut notes);
-    assert!(got.iter().all(Result::is_err), "{got:?}");
+    let got = crate::functions::convert(&[additive, switched.clone()], &inputs, &mut notes);
+    assert!(got.iter().all(|s| s.as_ref().unwrap().carried.is_some()), "{got:?}");
     assert_eq!(notes.len(), 2, "{notes:?}");
-    assert_eq!(
-        crate::functions::primary_scale(1, &got).unwrap_err(),
-        "output 1's function did not convert: additive accumulation, H1 0x8c06d"
-    );
+    assert!(notes[0].contains("additive accumulation, H1 0x8c06d"), "{notes:?}");
+    assert_eq!(crate::functions::primary_scale(1, &got).unwrap(), "a_out");
+    assert_eq!(crate::functions::primary_scale(2, &got).unwrap(), "b_out");
+    // Function 0 reads unit source 7, which has no Halo 2 import: neither
+    // form runs it, so the one switched by it keeps its reason.
+    let orphan = crate::h1::FunctionInputs { unit: [7, 1, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0]), switched], &orphan, &mut Vec::new());
     assert_eq!(
         crate::functions::primary_scale(2, &got).unwrap_err(),
-        "output 2's function did not convert: turns off with function 0, which has no converted output"
+        "output 2's function did not convert: turns off with function 0: unit source 7 has no Halo 2 handler name"
     );
+}
+
+/// The Ghost's engine loop: Halo 1's engine output (B, the vehicle's
+/// engine hack) turns off with A (the driver's seat power). Halo 2 looks
+/// a turn-off name up in the type handlers only (0x000baac7 calls
+/// 0x00108d90), so the converted name is A's import, never an export:
+/// with `a_out` the engine function was always 0 and the loop silent.
+#[test]
+fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
+    use crate::functions::{OUTPUT_NAMES, convert, primary_scale, turn_off_import};
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], vehicle: [0, 35, 0, 0], ..Default::default() };
+    let seat = h1_function(1, 0, [0.0, 1.0]);
+    let mut engine = h1_function(2, 0, [0.0, 1.0]);
+    engine.flags = 4;
+    engine.turn_off_with = 0;
+    let mut notes = Vec::new();
+    let got = convert(&[seat.clone(), engine.clone()], &inputs, &mut notes);
+    assert!(notes.is_empty(), "{notes:?}");
+    let b = got[1].as_ref().unwrap();
+    assert_eq!((b.import.as_str(), b.turn_off_with.as_str()), ("engine_hack", "driver_seat_power"));
+    assert!(!OUTPUT_NAMES.contains(&b.turn_off_with.as_str()));
+    assert_eq!(primary_scale(2, &got).unwrap(), "b_out");
+
+    // Normalised bounds from 0 keep the input's active flag.
+    let mut normalised = seat.clone();
+    normalised.bounds_mode = 1;
+    assert_eq!(turn_off_import(&[normalised], 0, &inputs).unwrap(), "driver_seat_power");
+    // An always-active function never turns anything off: no switch.
+    let mut always = seat.clone();
+    always.flags = 4;
+    assert_eq!(turn_off_import(&[always], 0, &inputs).unwrap(), "");
+
+    // What Halo 2 can't carry is refused with the reason.
+    let refused = |f: crate::h1::Function, inputs: &crate::h1::FunctionInputs| {
+        turn_off_import(&[f], 0, inputs).unwrap_err()
+    };
+    let mut raised = seat.clone();
+    raised.bounds = [0.25, 1.0];
+    assert!(refused(raised, &inputs).contains("not its input's"));
+    let mut inverted = seat.clone();
+    inverted.flags = 1;
+    assert!(refused(inverted, &inputs).contains("not its input's"));
+    let mut chained = seat.clone();
+    chained.turn_off_with = 1;
+    assert_eq!(refused(chained, &inputs), "which itself turns off with function 1");
+    let vehicle = crate::h1::FunctionInputs { vehicle: [35, 0, 0, 0], ..Default::default() };
+    assert!(refused(seat.clone(), &vehicle).starts_with("its input is vehicle source 35"));
+    // A weapon input's handler name carries; Halo 1's "ready" (`one`) is
+    // no handler's name.
+    let weapon = |source| crate::h1::FunctionInputs { weapon: [source, 0, 0, 0], ..Default::default() };
+    assert_eq!(turn_off_import(&[seat.clone()], 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
+    assert_eq!(refused(seat.clone(), &weapon(6)), "weapon source 6 has no Halo 2 handler name");
+    assert_eq!(turn_off_import(&[seat], 4, &inputs).unwrap_err(), "Halo 1 holds no such output");
+    // A switch Halo 2's handlers can't answer (a function that turns off
+    // with itself) is carried for Halo 1's evaluator, which reads the
+    // active bits itself (`functions::carry`).
+    let mut notes = Vec::new();
+    let got = convert(&[engine.clone(), engine], &inputs, &mut notes);
+    assert!(got.iter().all(|s| s.as_ref().unwrap().carried.is_some()), "{got:?}");
+    assert!(notes[0].contains("which itself turns off with function 0"), "{notes:?}");
 }
 
 #[test]
@@ -2371,10 +2496,11 @@ fn wave_slab() -> tags::effects::function::Tables {
 }
 
 /// Halo 1's value of periodic `f` at `t` seconds with input `input`: the
-/// wave at `t / period` read from `table` (slide waves 6 and 7 wrap
-/// across the seam), times the scale and the input, then bounded.
+/// wave at phase `t / period`, 25.6 table entries a unit (`0x00173f20`),
+/// read from `table` (slide waves 6 and 7 wrap across the seam), times the
+/// scale and the input, then bounded.
 fn h1_periodic_value(f: &crate::h1::Function, t: f32, input: f32, table: &[u8; 1024]) -> f32 {
-    let v = t / f.period * 36.571_43;
+    let v = t / f.period * 25.6;
     let frac = v - v.floor();
     let i = (v.floor() as i64 & 0x3ff) as usize;
     let a = f32::from(table[i]) / 255.0;
@@ -2427,7 +2553,7 @@ fn halo1_periodic_functions_match_halo1_through_halo2s_evaluator() {
     use tags::effects::function::FunctionType;
     let tables = wave_slab();
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
-    for kind in 2..=11u16 {
+    for kind in crate::functions::HALO2_WAVES {
         let table = tables.wave_table(kind as u8).unwrap();
         let cases = [
             (h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0), [1.0]),
@@ -2467,7 +2593,7 @@ fn halo1_periodic_functions_match_halo1_through_halo2s_evaluator() {
 fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
     let tables = wave_slab();
     let inputs = crate::h1::FunctionInputs::default();
-    for kind in 2..=11u16 {
+    for kind in crate::functions::HALO2_WAVES {
         let plain = h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0);
         let stepped = crate::h1::Function { step_count: 2, step_scale: 1.0, ..plain.clone() };
         let convert = |f: &crate::h1::Function| {
@@ -2488,23 +2614,116 @@ fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
     }
 }
 
-/// Two steps are converted only as the retail function has them: other
-/// counts, a step scale, a scaled wave and other bounds stay named
-/// refusals; a non-wave nothing moves folds to its constant.
+/// Halo 2's value of export `name` among `records` at `t` seconds, as
+/// `0x000ba8c0` takes a periodic export with import `one`: the blob on
+/// time mapped onto its range (`(hi - lo) * y + lo`, `0x0013bb90`), times
+/// the value of the export `scale_by` names (`0x000baa4a`), clamped.
+fn h2_chain_value(
+    records: &[crate::functions::FunctionSpec],
+    name: &str,
+    t: f32,
+    tables: &tags::effects::function::Tables,
+) -> f32 {
+    let s = records.iter().find(|s| s.export == name).unwrap_or_else(|| panic!("no export {name}"));
+    assert_eq!(s.import, "one", "{name}");
+    let f = tags::effects::function::Function::parse(&s.data).unwrap();
+    let y = f.evaluate_with(t, 1.0, tables);
+    let mut v = (f.range[1] - f.range[0]) * y + f.range[0];
+    if !s.scale_by.is_empty() {
+        v = h2_chain_value(records, &s.scale_by, t, tables) * v;
+    }
+    v.clamp(0.0, 1.0)
+}
+
+/// A wave of time in three or more steps (a10's command display: a slide
+/// of period 2 s in eleven steps of 0.1, bounds 0 to 1) is Halo 1's
+/// `floor(steps * w) * step_scale` (`0x8bed2..0x8beff`), clipped, through
+/// Halo 2's export evaluator: a chain of one-step exports, each scaling by
+/// the next, whose product is every level exactly, on the same wave as the
+/// unstepped function.
 #[test]
-fn other_steps_stay_named_refusals() {
+fn a_wave_of_many_steps_is_a_chain_of_one_step_exports() {
+    use crate::functions::{FunctionSpec, records, step_link_name};
+    let tables = wave_slab();
+    let inputs = crate::h1::FunctionInputs::default();
+    for (steps, step_scale) in [(11i16, 0.1f32), (6, 0.2), (3, 0.5), (4, 1.0 / 3.0)] {
+        for kind in crate::functions::HALO2_WAVES {
+            let plain = crate::h1::Function { period: 2.0, ..h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0) };
+            let stepped = crate::h1::Function { step_count: steps, step_scale, ..plain.clone() };
+            let convert = |f: &crate::h1::Function| crate::functions::convert(std::slice::from_ref(f), &inputs, &mut Vec::new());
+            let plain = convert(&plain).remove(0).unwrap();
+            let got = convert(&stepped);
+            let spec: &FunctionSpec = got[0].as_ref().unwrap_or_else(|e| panic!("{steps} steps, kind {kind}: {e}"));
+            assert_eq!(spec.export, "a_out");
+            assert_eq!(spec.scale_by, step_link_name("a_out", 1));
+            let all = records(got.clone());
+            assert_eq!(all.len(), 1 + spec.links.len());
+            assert_eq!(all.last().unwrap().scale_by, "", "the innermost link scales by nothing");
+            let level = |j: f64| {
+                let x = j as f32 * step_scale;
+                if x > 1.0 { 1.0 } else { x }
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            for i in 0..6000 {
+                let t = i as f32 * 0.0071;
+                let w = h2_periodic_value(&plain, t, 1.0, &tables);
+                let want = level((f64::from(steps) * f64::from(w)).floor());
+                let got = h2_chain_value(&all, "a_out", t, &tables);
+                assert_eq!(got, want, "{steps} steps, kind {kind} at {t}: wave {w}");
+                seen.insert(got.to_bits());
+            }
+            assert!(seen.len() >= 2, "{steps} steps, kind {kind} never steps");
+        }
+    }
+}
+
+/// Every level of eleven steps of 0.1 is the f32 product Halo 1's floor
+/// times its step scale is, at both sides of every edge.
+#[test]
+fn a_step_chain_is_exact_at_its_edges() {
+    use crate::functions::{chain_factors, step_edge, step_set};
+    for steps in 3..=16i16 {
+        for j in 1..=steps {
+            let edge = step_edge(steps, j);
+            assert!(f64::from(steps) * f64::from(edge) >= f64::from(j));
+            assert!(f64::from(steps) * f64::from(edge.next_down()) < f64::from(j));
+            let (min, max) = step_set(edge).unwrap();
+            let value = |w: f32| ((max - min) * w + min).clamp(0.0, 1.0);
+            for w in [0.0, edge.next_down().next_down(), edge.next_down()] {
+                assert_eq!(value(w), 0.0, "{steps} steps, edge {j} at {w}");
+            }
+            for w in [edge, edge.next_up(), 1.0] {
+                assert_eq!(value(w), 1.0, "{steps} steps, edge {j} at {w}");
+            }
+        }
+    }
+    let levels: Vec<f32> = (0..=10).map(|j| j as f32 * 0.1f32).map(|x| x.min(1.0)).collect();
+    let a = chain_factors(&levels).unwrap();
+    assert_eq!(a[0], 0.0);
+    for q in 0..10 {
+        // Below edge q + 1: links 1..=q read 1, the rest their low ends.
+        let mut v = 1.0f32;
+        for r in (q..10).rev() {
+            v = (a[r] * v).clamp(0.0, 1.0);
+        }
+        assert_eq!(v, levels[q], "level {q}");
+    }
+}
+
+/// Two steps convert as Halo 2 blobs only as the retail function has them:
+/// other counts, a step scale, a scaled wave and other bounds are carried
+/// for Halo 1's evaluator; a non-wave nothing moves folds to its constant.
+#[test]
+fn other_steps_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
     let base = crate::h1::Function { step_count: 2, step_scale: 1.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) };
-    let refuse = |f: crate::h1::Function, why: &str| {
-        let got = crate::functions::convert(&[f], &inputs, &mut Vec::new());
-        let e = got[0].as_ref().unwrap_err();
-        assert!(e.contains(why), "{e}");
-    };
-    assert!(crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new())[0].is_ok());
-    refuse(crate::h1::Function { step_count: 3, ..base.clone() }, "a shape past a wave");
-    refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
-    refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
-    refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
+    let got = crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new());
+    assert!(got[0].as_ref().unwrap().carried.is_none());
+    // Three steps of a wave scaled by an input: the edges move with it.
+    assert_carried(crate::h1::Function { step_count: 3, scale_function_by: 1, ..base.clone() }, &inputs, "a shape past a wave");
+    assert_carried(crate::h1::Function { step_scale: 0.5, ..base.clone() }, &inputs, "step scale 0.5");
+    assert_carried(crate::h1::Function { scale_function_by: 1, ..base.clone() }, &inputs, "threshold moves");
+    assert_carried(crate::h1::Function { bounds_mode: 1, ..base.clone() }, &inputs, "only clip to 0 to 1");
     // A non-wave whose inputs never move is no refusal: it holds one value
     // every tick and converts as that constant (`functions::folded`).
     let constant = crate::h1::Function { function: 0, ..base.clone() };
@@ -2518,7 +2737,8 @@ fn other_steps_stay_named_refusals() {
 /// scales to fit 0.35 to 1; with both inputs 0, B is 0 (a wrap of 0, and a
 /// table maps 0 to 0) and C is 0.35 every tick (H1 `0x8bf29`, `0x8bfcc`).
 /// The same functions on the small door, whose input C is the delay, vary:
-/// they stay named refusals with the evaluator's address.
+/// they are carried for Halo 1's evaluator, the note naming the
+/// evaluator's address.
 #[test]
 fn a_function_nothing_moves_converts_as_its_constant() {
     let wave = crate::h1::Function { period: 0.5, function: 2, ..h1_function(1, 0, [0.0, 1.0]) };
@@ -2538,14 +2758,89 @@ fn a_function_nothing_moves_converts_as_its_constant() {
     assert_eq!(crate::functions::primary_scale(3, &got).unwrap(), "c_out");
 
     let inputs = crate::h1::FunctionInputs { device: [3, 5, 6, 0], ..Default::default() };
-    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
-    let why = got[1].as_ref().unwrap_err();
-    assert!(why.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03"), "{why}");
-    assert!(got[2].as_ref().unwrap_err().contains("adds input or output 6 (H1 0x8bf29)"));
-    // The holo sphere's six steps and the command display's eleven.
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&fs, &inputs, &mut notes);
+    assert!(got[1].as_ref().unwrap().carried.is_some());
+    assert!(got[2].as_ref().unwrap().carried.is_some());
+    assert!(notes.iter().any(|n| n.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("adds input or output 6 (H1 0x8bf29)")), "{notes:?}");
+    // Six steps of an input, and the holo sphere's: six steps of 0.2 of a
+    // wave scaled by input B (on the sphere, device source 1, power), whose
+    // edges move with the input, are carried. Its eleven steps of time
+    // alone, the command display converts
+    // (`a_wave_of_many_steps_is_a_chain_of_one_step_exports`).
     let steps = crate::h1::Function { step_count: 6, step_scale: 0.2, ..h1_function(2, 0, [0.0, 1.0]) };
-    let got = crate::functions::convert(&[steps], &inputs, &mut Vec::new());
-    assert!(got[0].as_ref().unwrap_err().contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)"));
+    let holo = crate::h1::Function { period: 0.4, ..h1_periodic(5, 2, 0, [0.0, 1.0], 0.0) };
+    let holo = crate::h1::Function { step_count: 6, step_scale: 0.2, ..holo };
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&[steps, holo], &inputs, &mut notes);
+    assert!(got.iter().all(|f| f.as_ref().unwrap().carried.is_some()));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)")), "{notes:?}");
+}
+
+/// The small door (a50, d20) and the holo control sphere (a50), with their
+/// records as the tags hold them (`obje +0x15c`): the outputs Halo 2's
+/// shapes cannot express are carried exports whose data is Halo 1's
+/// records, reading the inputs through `a_in`.. exports and the other
+/// outputs through their Halo 2 exports.
+#[test]
+fn small_door_and_holo_sphere_carry_halo_1s_records() {
+    use h1_contract::functions::{EXPORT_FLAG, Program, Record, Source};
+    let one = |input: u16| Record {
+        period: 1.0,
+        scale_function_by: input,
+        bounds: [0.0, 1.0],
+        turn_off_with: -1,
+        inverse_bounds: 1.0,
+        inverse_period: 1.0,
+        ..Record::default()
+    };
+    let door = [
+        Record { period: 0.5, function: 2, inverse_period: 2.0, ..one(1) },
+        Record { map_to: 1, sawtooth_count: 4, inverse_sawtooth: 1.0 / 3.0, ..one(3) },
+        Record { add: 6, bounds_mode: 2, bounds: [0.35, 1.0], inverse_bounds: 1.0 / 0.65, ..one(1) },
+        one(2),
+    ];
+    let fs: Vec<crate::h1::Function> = door.iter().copied().map(crate::h1::Function::from_record).collect();
+    let inputs = crate::h1::FunctionInputs { device: [3, 5, 6, 0], ..Default::default() };
+    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
+    let carried: Vec<bool> = got.iter().map(|s| s.as_ref().unwrap().carried.is_some()).collect();
+    assert_eq!(carried, [false, true, true, false]);
+    let records = crate::functions::records(got);
+    let names: Vec<&str> = records.iter().map(|r| r.export.as_str()).collect();
+    assert_eq!(names, ["a_out", "b_out", "a_in", "c_in", "c_out", "d_out"]);
+    assert_eq!((records[2].import.as_str(), records[3].import.as_str()), ("position", "delay"));
+    for (at, index) in [(1, 1u8), (4, 2)] {
+        let r = &records[at];
+        assert_eq!(r.flags, EXPORT_FLAG);
+        assert_eq!(
+            Program::decode(&r.data),
+            Some(Program {
+                index,
+                inputs: [Some(2), None, Some(3), None],
+                functions: vec![Source::Export(0), Source::Carried(door[1]), Source::Carried(door[2]), Source::Export(5)],
+            })
+        );
+        // Halo 2's reading of the data: a header of no Halo 2 type.
+        let f = tags::effects::function::Function::parse(&r.data).unwrap();
+        assert_eq!(f.range, [0.0, 0.0]);
+    }
+
+    let holo_c = Record { period: 0.4, function: 5, step_count: 6, inverse_step: 0.2, inverse_period: 2.5, ..one(2) };
+    let holo = [one(0), one(0), holo_c, one(2)];
+    let fs: Vec<crate::h1::Function> = holo.iter().copied().map(crate::h1::Function::from_record).collect();
+    let inputs = crate::h1::FunctionInputs { device: [0, 1, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
+    let carried: Vec<bool> = got.iter().map(|s| s.as_ref().unwrap().carried.is_some()).collect();
+    assert_eq!(carried, [false, false, true, false]);
+    let records = crate::functions::records(got);
+    let c = records.iter().find(|r| r.export == "c_out").unwrap();
+    let b_in = records.iter().position(|r| r.export == "b_in").unwrap();
+    assert_eq!(records[b_in].import, "power");
+    let p = Program::decode(&c.data).unwrap();
+    assert_eq!(p.inputs, [None, Some(b_in as u16), None, None]);
+    assert_eq!(p.functions[2], Source::Carried(holo_c));
 }
 
 /// Halo 1 never writes a source-0 input (`0x0008b680`) and an object's
@@ -2559,34 +2854,50 @@ fn a_source_0_input_imports_zero() {
     let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
     assert_eq!(got[0].as_ref().unwrap().import, "zero");
     let tables = wave_slab();
-    let f = h1_periodic(7, 4, 0, [0.0, 1.0], 0.0);
+    let f = h1_periodic(6, 4, 0, [0.0, 1.0], 0.0);
     let got = crate::functions::convert(&[f.clone(), f.clone(), f.clone(), f], &inputs, &mut Vec::new());
     let spec = got[3].as_ref().unwrap();
     assert_eq!(spec.import, "zero");
     assert_eq!(h2_periodic_value(spec, 0.7, 0.0, &tables), 0.0);
 }
 
-/// What a periodic blob can't hold is refused by name, never stood in
-/// for: a scaled wave whose bounds don't start at 0 or that clips, a
-/// period scale, a wobble, an invert, a map-to; and no reason says "is
-/// not one" for a periodic kind.
+/// What a periodic blob can't hold is carried for Halo 1's evaluator,
+/// never stood in for: a scaled wave whose bounds don't start at 0 or that
+/// clips, a period scale, a wobble, an invert, a map-to, a period of 0. A
+/// function kind Halo 1 has no table for stays a named refusal.
 #[test]
-fn halo1_periodic_shapes_past_a_blob_are_named_refusals() {
+fn halo1_periodic_shapes_past_a_blob_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
-    let refuse = |f: crate::h1::Function, why: &str| {
-        let got = crate::functions::convert(&[f], &inputs, &mut Vec::new());
-        let e = got[0].as_ref().unwrap_err();
-        assert!(e.contains(why) && !e.contains("is not one"), "{e}");
-    };
-    refuse(h1_periodic(9, 1, 0, [0.2, 1.0], 0.0), "0xbaa27");
-    refuse(h1_periodic(9, 1, 0, [0.0, 0.5], 0.0), "0xbaa27");
-    refuse(h1_periodic(9, 1, 1, [0.0, 0.5], 0.8), "0xbaa27");
-    refuse(crate::h1::Function { scale_period_by: 2, ..h1_periodic(3, 0, 0, [0.0, 1.0], 0.0) }, "period scaled");
-    refuse(crate::h1::Function { wobble: true, ..h1_periodic(8, 0, 0, [0.0, 1.0], 0.0) }, "wobble");
-    refuse(crate::h1::Function { flags: 1, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "invert");
-    refuse(crate::h1::Function { map_to: 2, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "map-to 2");
-    refuse(crate::h1::Function { period: 0.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, "period 0");
-    refuse(crate::h1::Function { function: 12, ..h1_function(0, 0, [0.0, 1.0]) }, "function 12");
+    assert_carried(h1_periodic(10, 1, 0, [0.2, 1.0], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(10, 1, 0, [0.0, 0.5], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(10, 1, 1, [0.0, 0.5], 0.8), &inputs, "0xbaa27");
+    assert_carried(crate::h1::Function { scale_period_by: 2, ..h1_periodic(4, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period scaled");
+    assert_carried(crate::h1::Function { wobble: true, ..h1_periodic(8, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "wobble");
+    assert_carried(crate::h1::Function { flags: 1, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "invert");
+    assert_carried(crate::h1::Function { map_to: 2, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "map-to 2");
+    assert_carried(crate::h1::Function { period: 0.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period 0");
+    let twelve = crate::h1::Function { function: 12, ..h1_function(0, 0, [0.0, 1.0]) };
+    let got = crate::functions::convert(&[twelve], &inputs, &mut Vec::new());
+    assert!(got[0].as_ref().unwrap_err().contains("function 12"), "{got:?}");
+}
+
+/// Halo 1's waves 3, 5, 7, 9 and 11 are not Halo 2's tables: each is
+/// carried for Halo 1's evaluator, scaled or not; the others convert to a
+/// Halo 2 periodic blob at Halo 1's phase rate, `0.7 / period`.
+#[test]
+fn waves_halo_2_has_not_are_carried_and_the_rest_run_at_halo_1s_rate() {
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
+    for kind in [3u16, 5, 7, 9, 11] {
+        assert_carried(h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0), &inputs, "is not Halo 2's");
+        assert_carried(h1_periodic(kind, 1, 0, [0.0, 1.0], 0.0), &inputs, "is not Halo 2's");
+    }
+    for kind in crate::functions::HALO2_WAVES {
+        let got = crate::functions::convert(&[h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0)], &inputs, &mut Vec::new());
+        let f = tags::effects::function::Function::parse(&got[0].as_ref().unwrap().data).unwrap();
+        let frequency = f32::from_le_bytes(f.payload[0..4].try_into().unwrap());
+        // h1_periodic's period is 2.5.
+        assert!((frequency - 0.28).abs() < 1e-7, "kind {kind}: {frequency}");
+    }
 }
 
 /// An input with no Halo 2 import names its object type and Halo 1
@@ -2680,8 +2991,10 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
         flags: 4,
         import: "engine_hack".into(),
         export: "c_out".into(),
-        turn_off_with: "a_out".into(),
+        turn_off_with: "driver_seat_power".into(),
         data: vec![0; 0x14],
+        scale_by: "d_out".into(),
+        ..Default::default()
     }];
     let a = [crate::rebuild::AttachmentSpec {
         group: *b"lsnd",
@@ -2698,8 +3011,9 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
     let r = defs::from_built(d, &defs::to_built(d, &r, &mut |_| None).unwrap()).unwrap();
     assert_eq!(r.at("unit.obje.functions[0].import_name"), Some(&Val::text("engine_hack")));
     assert_eq!(r.at("unit.obje.functions[0].output"), Some(&Val::text("c_out")));
-    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("a_out")));
+    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("driver_seat_power")));
     assert_eq!(r.at("unit.obje.functions[0].default_function"), Some(&Val::Data(vec![0; 0x14])));
+    assert_eq!(r.at("unit.obje.functions[0].scale_by"), Some(&Val::text("d_out")));
     assert_eq!(r.at("unit.obje.attachments[0].primary_scale"), Some(&Val::text("c_out")));
     assert_eq!(r.at("unit.obje.attachments[0].secondary_scale"), Some(&Val::text("b_out")));
     assert_eq!(r.at("unit.obje.attachments[0].change_colour"), Some(&Val::Int(0)));
@@ -3738,6 +4052,10 @@ fn drive_counterparts_are_named_per_vehicle() {
         drive_counterpart("vehicles\\banshee\\banshee"),
         Some(&["objects\\vehicles\\banshee\\banshee"][..])
     );
+    assert_eq!(
+        drive_counterpart("vehicles\\wraith\\wraith"),
+        Some(&["objects\\vehicles\\wraith\\wraith"][..])
+    );
     // Props a recorded or cutscene animation moves take none.
     for path in ["vehicles\\banshee\\banshee_oldplayback", "vehicles\\scorpion\\scorpion_cinematic"] {
         assert_eq!(drive_counterpart(path), None, "{path}");
@@ -3793,6 +4111,19 @@ fn banshee_drive_is_the_counterparts_and_the_rest_halo_1s() {
         false,
         3,
         0,
+    );
+}
+
+/// The wraith: Halo 1's hover points on the H2 wraith's six, each taking
+/// the tuning at the same fraction of the list.
+#[test]
+fn wraith_drive_is_the_counterparts_and_the_rest_halo_1s() {
+    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
+        "vehicles\\wraith\\wraith",
+        4,
+        false,
+        4,
+        6,
     );
 }
 

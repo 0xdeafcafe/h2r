@@ -85,8 +85,8 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
 | Volume textures; `water_ripples` for the ripple pass | 3 | [bitmaps.md](bitmaps.md), "Arrays" | M | No Halo 2 format holds them; the native water draws no ripple pass |
 | Bitmap channel conventions: `abgrfp16` order, normal maps as A8R8G8B8, luminance as Y8 | 3 | [bitmaps.md](bitmaps.md) | S | Check against Halo 2 shaders |
-| Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` not read |
-| Device power and position groups, a device's animation graph, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; `jmad` converts ([animation.md](animation.md)) but no device names one |
+| Man cannons and lifts do not push (crate physics, phantoms) | 8 | [objects.md](objects.md) | M | Halo 3 `phmo` read for its solid shapes only (the `coll`); rigid bodies and phantoms not carried |
+| Device power and position groups, a device's graph played, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; an object's `jmad` converts and its `hlmt` names it, unplayed |
 | Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
 | The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
 | Giants and bipeds, effect scenery | 8, 13 | [scenario.md](scenario.md) | M | Named losses |

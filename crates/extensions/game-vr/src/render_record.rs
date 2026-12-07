@@ -206,7 +206,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 /// | 60 | per eye, left then right: pose 7 x f32, fov left right up down 4 x f32 (44 each) |
 /// | 148 | per eye rect: x y w h, 4 x u16 (8 each) |
 /// | 164 | foveation: scale x, scale y, centre, edge ratio, 4 x f32 ([`gfx::foveation::Foveation`]) |
-/// | 180 | HUD layer quad: field of view across (degrees) and distance ahead of the head (metres), 2 x f32 (`hud.layer_fov_deg`, `hud.layer_distance_m` of [`frame_types::vr_tuning`]); the encoder reads the tuning in force |
+/// | 180 | HUD layer quad: field of view across (degrees) and distance ahead of the head (metres), 2 x f32 (`hud.layer_fov_deg`, `hud.layer_distance_m` of [`vr_tuning`]); the encoder reads the tuning in force |
 pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
@@ -234,7 +234,7 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     for v in [f.scale[0], f.scale[1], f.centre, f.edge_ratio] {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    let hud = frame_types::vr_tuning::get().hud;
+    let hud = vr_tuning::get().hud;
     for v in [hud.layer_fov_deg, hud.layer_distance_m] {
         out.extend_from_slice(&v.to_le_bytes());
     }

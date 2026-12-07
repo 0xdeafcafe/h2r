@@ -105,8 +105,12 @@ pub enum Metric {
     WalkRefusedReservationResources,
     WalkRefusedReservationSink,
     WalkRefusedReservationBackend,
+    /// Views a walk ran for, its zero counts included: a stage that
+    /// examined nothing in a view it ran for is told from one that never
+    /// ran (`native_lights_walk_views`).
+    WalkViews,
 }
-const METRICS: [&str; 46] = [
+const METRICS: [&str; 47] = [
     "examined",
     "suppressed",
     "refused_ownership",
@@ -153,6 +157,7 @@ const METRICS: [&str; 46] = [
     "walk_refused_reservation_resources",
     "walk_refused_reservation_sink",
     "walk_refused_reservation_backend",
+    "walk_views",
 ];
 
 /// Why a native walk's reservation did not commit. Each cause has its own
@@ -1151,6 +1156,9 @@ mod tests {
             (Metric::DisplayPasses, "native_lights_display_passes"),
             (Metric::WalkRefusedResume, "native_lights_walk_refused_resume"),
             (Metric::WalkRefusedReservation, "native_lights_walk_refused_reservation"),
+            (Metric::WalkExamined, "native_lights_walk_examined"),
+            (Metric::SceneDropped, "native_lights_scene_dropped"),
+            (Metric::WalkViews, "native_lights_walk_views"),
         ] {
             assert_eq!(
                 columns

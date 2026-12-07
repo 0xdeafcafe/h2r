@@ -26,7 +26,7 @@
 //! A scene with no caster models or no world receivers for its map
 //! (`sun_casters::models_for`, `world_for`) draws no object shadow: the
 //! map's objects or BSP have not loaded for it. Shadows Off
-//! (`options::Shadows::Off`, Settings graphics.shadows) plans no stage, and
+//! (`options::Shadows::Off`, a knob of the Lighting row: `shadows.source` 4) plans no stage, and
 //! neither does the Dynamic lighting, whose cascades carry the casters.
 //! Glamour on (Settings graphics.glamour) deepens each caster's strength
 //! (`glamour::shadow_strength`; docs/engine/native-render/post/glamour.md,

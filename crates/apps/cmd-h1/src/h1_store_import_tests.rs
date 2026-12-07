@@ -46,7 +46,16 @@ fn store_with_levels(dir: &Path) -> Store {
     let src = source("bloodgulch", SourceKind::Disc);
     let sky = k(b"sky ", "sky\\a");
     let scnr = k(b"scnr", "levels\\a\\a");
-    s.put(&src, 1, &tag(&sky, &[]), hash(1)).unwrap();
+    // A sky carries its payload (`Store::add_level` refuses one without).
+    let mut sky_tag = tag(&sky, &[]);
+    if let Body::Tree(t) = &mut sky_tag.body {
+        t.raws.push(tags::repo::RawRes {
+            origin: tags::repo::Origin::Local,
+            len: 4,
+            hash: tags::repo::sha256(b"sky!"),
+        });
+    }
+    s.put(&src, 1, &sky_tag, hash(1)).unwrap();
     s.put(&src, 1, &tag(&scnr, &[&sky]), hash(2)).unwrap();
     s.add_level(LevelEntry {
         stem: "bloodgulch".into(),
@@ -310,27 +319,63 @@ fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
 
 /// A level's own bitmap (its lightmap) that its first import put is put
 /// again: Gephyrophobia's kept the Halo PC page layout asset converter 14
-/// restates, since the store's file made it "held". An asset step's key,
-/// or another map's, stays the store's.
+/// restates, since the store's file made it "held". A key another map put
+/// is put again too (b30 read a30's payload-less main file of
+/// `halo1\h1\ui\shell\solo_game\player_help\player_help_text_b30`); only
+/// this source's asset step's key stays that step's.
 #[test]
-fn a_levels_own_tag_from_an_earlier_import_is_put_again() {
-    let entry = |map: &str| h1_store::IndexEntry {
-        inputs: hash(1),
-        source: SourceKind::Pc,
-        map: map.into(),
-        converter: 9,
-        variant: None,
-    };
+fn a_levels_tag_another_import_put_is_put_again() {
     let lightmap = k(b"bitm", "scenarios\\multi\\h1_gephyrophobia\\h1_gephyrophobia_lightmap");
-    let own = [entry("gephyrophobia")];
-    assert!(!level_held(&own, "gephyrophobia", false));
-    assert!(level_made(&lightmap, level_held(&own, "gephyrophobia", false)));
+    assert!(!level_held(false));
+    assert!(level_made(&lightmap, level_held(false)));
+    let help = k(b"unic", "h1\\ui\\shell\\solo_game\\player_help\\player_help_text_b30");
+    assert!(level_made(&help, level_held(false)));
     // This source's asset step gave it this run.
-    assert!(level_held(&own, "gephyrophobia", true));
-    // Another map put it first.
-    assert!(level_held(&[entry("dangercanyon"), entry("gephyrophobia")], "gephyrophobia", false));
-    // Nothing stored: the level's.
-    assert!(!level_held(&[], "gephyrophobia", false));
+    assert!(level_held(true));
+    assert!(!level_made(&lightmap, level_held(true)));
+}
+
+/// The b30 failure at the store: a30 put the help text's main file under
+/// level converter 17 without its rows, then under 20 with them (a
+/// variant). b30, which makes the same list, puts it again: the store reuses
+/// a30's converter-20 copy and b30 names it, so its entry is accepted.
+/// Naming nothing (the payload-less main file) is refused at entry, not at
+/// load.
+#[test]
+fn a_level_names_the_payload_copy_another_map_put() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    let help = k(b"unic", "h1\\ui\\shell\\solo_game\\player_help\\player_help_text_b30");
+    let a30 = Source { level: LevelKind::Campaign, ..source("a30", SourceKind::Disc) };
+    let b30 = Source { level: LevelKind::Campaign, ..source("b30", SourceKind::Disc) };
+    let root = map::build::Block::new(vec![0; 8]);
+    let refs = h1_store::Refs::new();
+    let bare = h1_store::Built::new(help.clone(), &root, &[], None, &refs, None).unwrap();
+    let rows = h1_store::Built::new(help.clone(), &root, &[], None, &refs, Some(&b"rows"[..])).unwrap();
+    assert_eq!(s.put_built(&a30, 17, &bare).unwrap(), Outcome::New);
+    let Outcome::Variant(v) = s.put_built(&a30, 20, &rows).unwrap() else {
+        panic!("a30's converter-20 copy is a variant beside the old main file")
+    };
+    let out = s.put_built(&b30, 20, &rows).unwrap();
+    assert_eq!(out, Outcome::Reused { variant: Some(v.clone()) });
+    let mut variants = BTreeMap::new();
+    note_variant(&mut variants, &help, &out);
+    assert_eq!(variants.get(&help), Some(&v));
+
+    let scnr = k(b"scnr", "levels\\b30\\b30");
+    s.put(&b30, 20, &tag(&scnr, &[&help]), hash(9)).unwrap();
+    let entry = |variants: BTreeMap<TagKey, String>| LevelEntry {
+        stem: "b30".into(),
+        kind: LevelKind::Campaign,
+        source: SourceKind::Disc,
+        sandbox: "halo1".into(),
+        scenario: scnr.clone(),
+        variants,
+        info: Default::default(),
+    };
+    let e = s.add_level(entry(BTreeMap::new())).unwrap_err();
+    assert!(matches!(&e, StoreError::NoPayload { keys, .. } if keys == std::slice::from_ref(&help)), "{e}");
+    s.add_level(entry(variants)).unwrap();
 }
 
 #[test]
@@ -351,6 +396,12 @@ fn a_level_puts_the_collections_its_spawns_name() {
         assert!(level_made(&key, false), "{}", String::from_utf8_lossy(g));
         assert!(!level_made(&key, true));
     }
+    // So is a light such an effect names (d40's `large explosion small
+    // flare`), unless the object step or another map holds it.
+    let light = k(b"ligh", "h1\\effects\\lights\\large explosion small flare");
+    assert!(level_made(&light, false));
+    assert!(!level_made(&light, true));
+    assert!(!only_level_made(FourCC(*b"ligh")));
     assert!(level_made(&k(b"effe", "h1\\effects\\explosions\\large explosion no objects"), false));
     assert!(!only_level_made(FourCC(*b"effe")));
 }

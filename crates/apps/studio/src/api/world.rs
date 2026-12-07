@@ -54,10 +54,10 @@ const ENGINE: MethodDef = def(
 
 const LIGHTING: MethodDef = def(
     m::WORLD_LIGHTING,
-    "The lighting of Studio's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail`, `vibey` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. Each choice sends `settings.set graphics.lighting` to the paired game, live. The choice is kept for the session and applies to each game Studio starts; with no game it waits for the next start. No package, tag or sim state changes",
-    r#"{"mode?":"retail|vibey|dynamic"}"#,
-    r#"{"mode":"retail|vibey|dynamic|null","paired":"boolean","modes":"[{name,label,about}]"}"#,
-    r#"{"mode":"vibey"}"#,
+    "The lighting of Studio's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail`, `evolved` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. Each choice sends `settings.set graphics.lighting` to the paired game, live. The choice is kept for the session and applies to each game Studio starts; with no game it waits for the next start. No package, tag or sim state changes",
+    r#"{"mode?":"retail|evolved|dynamic"}"#,
+    r#"{"mode":"retail|evolved|dynamic|null","paired":"boolean","modes":"[{name,label,about}]"}"#,
+    r#"{"mode":"evolved"}"#,
 );
 
 const SUN: MethodDef = def(
@@ -333,7 +333,7 @@ fn clouds_save(app: &mut App, p: &P) -> Reply {
 fn lighting(app: &mut App, p: &P) -> Reply {
     if let Some(text) = p.opt_str("mode")? {
         let mode = Lighting::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("mode is retail, vibey or dynamic, not {text:?}")))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("mode is retail, evolved or dynamic, not {text:?}")))?;
         app.pairing.engine.choose_lighting(mode);
     }
     let modes: Vec<Value> = Lighting::ALL

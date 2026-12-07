@@ -662,12 +662,18 @@ fn halo1_effect_particle_survey() {
     }
 }
 
+/// Whether Halo 1 draws particle `pt` at all: a sprite in its sequences.
+fn draws(c: &mut h1_objects::convert::Converter<'_>, pt: &h1_map::Tag) -> bool {
+    let p = h1_objects::particles::H1Particle::read(c.h1, pt).unwrap();
+    c.particle_sprite_pixels(&p).unwrap().is_some()
+}
+
 /// Every Halo 1 effect particle of the campaign and multiplayer maps whose
-/// `part` converts becomes a particle system of its event in the converted
+/// `part` converts and draws a sprite becomes a particle system of its event in the converted
 /// effect: one emitter on the converted `prt3`, at Halo 1's location, its
 /// spawn rate times 30 times the event's duration Halo 1's count (the
 /// event lasting at least a tick), its lifespan, speed, cone and size
-/// Halo 1's.
+/// (its radius) Halo 1's.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn every_effect_particle_becomes_a_particle_system() {
@@ -710,9 +716,9 @@ fn every_effect_particle_becomes_a_particle_system() {
                     .map(|(_, list)| {
                         list.iter()
                             .filter(|p| {
-                                p.particle
-                                    .and_then(|i| m.tag(i).ok())
-                                    .is_some_and(|pt| c.particle(pt).ok().flatten().is_some())
+                                p.particle.and_then(|i| m.tag(i).ok()).is_some_and(|pt| {
+                                    draws(&mut c, pt) && c.particle(pt).ok().flatten().is_some()
+                                })
                             })
                             .cloned()
                             .collect()
@@ -746,7 +752,7 @@ fn every_effect_particle_becomes_a_particle_system() {
                         assert!(close(constant(e, "property_8") * 30.0 * dm, count), "{name}: count");
                         assert!(close(constant(e, "property_28"), (p.velocity[0] + p.velocity[1]) * 0.5), "{name}: speed");
                         assert!(close(constant(e, "velocity_input"), p.velocity_cone.to_degrees()), "{name}: cone");
-                        assert!(close(constant(e, "property_48"), p.radius[0] + p.radius[1]), "{name}: size");
+                        assert!(close(constant(e, "property_48"), (p.radius[0] + p.radius[1]) * 0.5), "{name}: size");
                         systems += 1;
                     }
                 }
@@ -800,9 +806,10 @@ fn halo1_pctl_structure_survey() {
 
 /// Every Halo 1 particle system (`pctl`) an effect event names as a part
 /// becomes, after the event's particles, one particle system per lasting
-/// particle state of each type: on that state's converted `prt3`, at the
+/// particle state of each type that draws a sprite: on that state's converted `prt3`, at the
 /// part's location, its type's initial count over the event, the state's
-/// duration plus transition as lifespan, its radius as size; the part
+/// duration plus transition as lifespan, half its scale times its longest
+/// sprite side as size; the part
 /// itself is no longer left out.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
@@ -844,7 +851,7 @@ fn every_pctl_part_becomes_particle_systems() {
                 for (ev, (dur, list)) in e.events.iter().zip(&h1p) {
                     let first = list
                         .iter()
-                        .filter(|p| p.particle.and_then(|i| m.tag(i).ok()).is_some_and(|pt| c.particle(pt).ok().flatten().is_some()))
+                        .filter(|p| p.particle.and_then(|i| m.tag(i).ok()).is_some_and(|pt| draws(&mut c, pt) && c.particle(pt).ok().flatten().is_some()))
                         .count();
                     let mut states = Vec::new();
                     for p in ev.parts.iter().filter(|p| p.group == Group::new(b"pctl")) {
@@ -854,7 +861,7 @@ fn every_pctl_part_becomes_particle_systems() {
                         let conv = c.particle_system_states(pt).unwrap();
                         assert_eq!(
                             conv.len(),
-                            types.iter().flat_map(|t| &t.states).filter(|s| s.lasts()).count(),
+                            types.iter().flat_map(|t| &t.states).filter(|s| s.lasts() && s.draws()).count(),
                             "{name}: {}", pt.name
                         );
                         for (prt3, st, n) in conv {
@@ -878,7 +885,7 @@ fn every_pctl_part_becomes_particle_systems() {
                         let em = &blk(s, "emitters")[0];
                         assert!(close(constant(em, "property_8") * 30.0 * dm, f32::from(*n)), "{name}: count");
                         assert!(close(constant(em, "lifespan"), mid(st.duration) + mid(st.transition)), "{name}: lifespan");
-                        assert!(close(constant(em, "property_48"), st.radius[0] + st.radius[1]), "{name}: size");
+                        assert!(close(constant(em, "property_48"), mid(st.radius())), "{name}: size");
                         assert_eq!(constant(em, "property_28"), 0.0, "{name}: still");
                         systems += 1;
                     }

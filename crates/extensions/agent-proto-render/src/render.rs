@@ -928,11 +928,15 @@ impl CompareReply {
     }
 }
 
-/// Lighting for a private draw of one sealed scene.
+/// Lighting for a private draw of one sealed scene: the renderer's
+/// lighting mode alone (`vibey` is Vibey lighting, the shading of the
+/// Lighting row's Evolved, and reads `evolved` too); the shadows, lightmaps
+/// and ambient occlusion the row also sets come with `options.lighting`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CaptureLighting {
     Retail,
+    #[serde(alias = "evolved")]
     Vibey,
     Dynamic,
     #[serde(rename = "relight-on")]
@@ -941,9 +945,12 @@ pub enum CaptureLighting {
     RelightOff,
 }
 
-/// The Graphics rows (docs/engine/native-render/post/graphics-options.md) by name: what a
-/// private capture draws with, or what a frame was drawn with. A row left
-/// out is the setting's value, so default options are the same as none.
+/// The Graphics rows (docs/engine/native-render/post/graphics-options.md) and the
+/// knobs the Lighting row drives (`shadows`, `ambient_occlusion`,
+/// `lightmaps`) by name: what a private capture draws with, or what a frame
+/// was drawn with. A row left out is the setting's value, so default
+/// options are the same as none; a knob named beside `lighting` overrides
+/// what the row set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaptureOptions {
@@ -1003,7 +1010,7 @@ impl CaptureOptions {
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
     pub const VALUES: [(&'static str, &'static [&'static str]); 12] = [
-        ("lighting", &["retail", "vibey", "dynamic", "relight-on", "relight-off"]),
+        ("lighting", &["retail", "evolved", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
         ("anti_aliasing", &["off", "edge"]),
@@ -1580,6 +1587,11 @@ pub struct PickLight {
     pub contribution: f32,
     /// The colour behind it.
     pub rgb: [f32; 3],
+    /// What made the light when it is not the game: `glow`, a glowing
+    /// object's light under Lighting Evolved or Dynamic
+    /// (docs/engine/native-render/lighting/glow-lights.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// `render.lights.mask`: the pixels one light touched in the next frame

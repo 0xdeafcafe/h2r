@@ -109,6 +109,7 @@ the world's lights store). Code: `crates/extensions/game-render/src/lights_agent
 | `count`, `lights` | the guest's live lights in slot order |
 | `store_count` | the lights the sim's table holds |
 | `store_only` | handles the table holds and the guest's array does not |
+| `glow_count`, `glow` | the glow lights the last frames drew, each view's: lights the renderer adds for glowing objects under Lighting Evolved and Dynamic ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)); empty under Retail and with `glow.lights` 0. Each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `position`, `radius`, `colour` (linear, full weight), `strength`, `weight` (its fade) |
 
 Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the
@@ -122,8 +123,11 @@ first cluster reference word), `listed` (whether that cluster's light
 reference list, the list the gather walks, names the light),
 `view_centre` and `view_radius` (`+0x28`, `+0x34`: the sphere the
 frame's light fields `0x000c12d0` measure the camera's distance to),
-`in_store`: whether the sim's table holds the handle, `candidate` and
-`ranked`. Free slots are left out.
+`in_store`: whether the sim's table holds the handle, `candidate`,
+`ranked`, and `source`: `placed` (index in `placement`), `object` (an
+attachment) or `effect`; an unlit attachment keeps `position` 0, as in
+retail ([native-lights.md](../../engine/native-render/lighting/native-lights.md),
+"Which lights exist"). Free slots are left out.
 
 `candidate` is the visible-light candidate test `0x00031590`'s verdict
 on the light now (`light_gather::visible::candidate_verdict`):

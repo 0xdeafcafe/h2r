@@ -495,7 +495,7 @@ row "Lighting"):
 | Choice | Reaches the game as |
 |---|---|
 | Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
-| Vibey | the same with `vibey`, live |
+| Evolved | the same with `evolved`, live |
 | Dynamic | the same with `dynamic`, live |
 
 The choice is the session's (`Engine::lighting`, `Engine::choose_lighting`) and

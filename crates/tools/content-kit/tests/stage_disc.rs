@@ -15,7 +15,8 @@ use std::io::BufReader;
 
 use map::{Map, ResourceFile};
 use content_kit::stage::map::{Base, build, package};
-use tags::repo::{MapSource, SharedFiles, TagKey, TagSource};
+use tags::repo::{TagKey, TagSource};
+use tag_repo_build::{MapSource, SharedFiles};
 use tags::schema::Schema;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;

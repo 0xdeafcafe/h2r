@@ -57,7 +57,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 20;
+pub const LEVEL_CONVERTER: u32 = 21;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -1048,7 +1048,7 @@ impl<'a> Cx<'a> {
         let store = &*self.store;
         let asset_keys = &self.asset_keys;
         let held = |k: &TagKey| {
-            store.is_errored_in(&stem, k) || level_held(store.entries(k), &stem, asset_keys.contains(k))
+            store.is_errored_in(&stem, k) || level_held(asset_keys.contains(k))
         };
         let tags = match h1_convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
@@ -1216,25 +1216,35 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"effe"
                 | b"jpt!"
                 // What an effect only the level names is built with: its
-                // particles and their movement, contrails and point
-                // physics (`h1_objects` builds them in the level's tree).
+                // particles and their movement, contrails, point physics
+                // and lights (`h1_objects` builds them in the level's
+                // tree; d40's `large explosion small flare` light is one).
                 | b"prt3"
                 | b"pmov"
                 | b"cont"
                 | b"pphy"
+                | b"ligh"
         )
 }
 
 /// Whether a key the level conversion built is another step's, so the
 /// level names the stored tag and does not put its own: this source's
-/// asset or object step gave it (`from_assets`), or another map put it.
-/// A key whose every stored file this level's earlier imports put (its
-/// lightmap bitmap, `halo1\scenarios\multi\h1_<map>\h1_<map>_lightmap`;
-/// its pickup text) is the level's own: it is put again, so a converter
-/// change reaches it. Held by its first import alone, Gephyrophobia's
-/// lightmap kept the Halo PC page layout converter 14 restates.
-fn level_held(entries: &[h1_store::IndexEntry], stem: &str, from_assets: bool) -> bool {
-    from_assets || entries.iter().any(|e| e.map != stem)
+/// asset or object step gave it this run (`from_assets`), and that step
+/// named its copy. Any other key the level makes is put again, so the
+/// store's dedup decides by the tag as built, payload included
+/// ([`h1_store::Store::put_built`]): the same bytes another map or an
+/// earlier import put are reused and their copy named; other bytes become
+/// the level's own variant.
+///
+/// A key another map put is not held: the level would read the main file,
+/// whatever it holds. The campaign levels' `halo1\h1\ui\shell\...
+/// player_help_text_*` string lists, which every disc map's text gives,
+/// kept a30's converter-17 main file with no rows payload while level
+/// converter 20's copy with them was a variant only a30 named, and b30
+/// failed at load. Gephyrophobia's lightmap, held by its first import, kept
+/// the Halo PC page layout asset converter 14 restates.
+fn level_held(from_assets: bool) -> bool {
+    from_assets
 }
 
 /// Groups only the level stage makes (no Halo 1 asset converts to them):

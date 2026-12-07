@@ -8,8 +8,8 @@
 //! |---|---|
 //! | `0xb69d0` | `0xd4890` (the `[4e0320]` array made valid and cleared, the three `+0` callbacks of the `0x4674a4` table), the `[4e0330]` list's `+0x18` callbacks, `0xc0040` (the lights array and its two siblings), the objects array made valid and cleared, the five `[4de2d0..4de2e8]` tables, the scene block's seven stores |
 //! | `0xb6ab0` | `0xd48d0` (the `+4` callbacks, then `[4e0320]` invalid), the list's `+0x1c` callbacks, the lights, `[4e0318]` and `[4e0314]` arrays invalid, every live object `0xbc300`, the objects array invalid, the four `[4de2xx]` arrays invalid |
-//! | `0xb6bb0` | scene byte `+0` = 1; every object: a root not yet marked `0xbf510` then `0xb8600`, then `0x108960`; then `0xbfcc0`, `0xc00a0` |
-//! | `0xb6c50` | `0xc0110`; every object: when active the flag cleared and `0x1c38a0` for a unit-like or device type, the scene count down for a body bit, `0xb87b0` for a body bit, `0x1089d0`, the cluster and three body words reset; scene byte `+0` = 0 |
+//! | `0xb6bb0` | scene byte `+0` = 1; every object: a root not yet marked `0xbf510` then `0xb8600`, then `0x108960`; then `0xbfcc0`, `0xc00a0` (each world light linked: `0xc2d00` on every light with no owner and no marker parent), and the lights table read again ([`Host::lights_changed`]) |
+//! | `0xb6c50` | `0xc0110` (each linked light out of the lists), the lights table read again; every object: when active the flag cleared and `0x1c38a0` for a unit-like or device type, the scene count down for a body bit, `0xb87b0` for a body bit, `0x1089d0`, the cluster and three body words reset; scene byte `+0` = 0 |
 //!
 //! The objects array is the [`ObjectTable`] ([`Host::objects`]); every other
 //! array a slot touches is the guest's own and is changed through guest
@@ -381,6 +381,10 @@ pub async fn activate_bsp<H: Host>(h: &mut H, entry: u32) {
     }
     seamed(h, "lifecycle after enter bfcc0", None, GuestCall::new(AFTER_ENTER)).await;
     seamed(h, "lifecycle lights pass c00a0", None, GuestCall::new(LIGHTS_PASS_LAST)).await;
+    // `0xc00a0` links every world light (no owner, no marker parent: the
+    // scenario's placed lights) into the clusters the new BSP has: flags,
+    // location and list cell are written in the guest's array.
+    h.lights_changed();
     h.scatter();
 }
 
@@ -388,6 +392,8 @@ pub async fn activate_bsp<H: Host>(h: &mut H, entry: u32) {
 pub async fn deactivate_bsp<H: Host>(h: &mut H, entry: u32) {
     h.enter(entry.wrapping_sub(FRAME_BYTES));
     seamed(h, "lifecycle lights pass c0110", None, GuestCall::new(LIGHTS_PASS_FIRST)).await;
+    // `0xc0110` takes every linked light out of the old BSP's lists.
+    h.lights_changed();
     let mut cursor = 0;
     while let Some(handle) = next(h, &mut cursor) {
         let raw = handle.raw();

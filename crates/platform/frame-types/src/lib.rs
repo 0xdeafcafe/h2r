@@ -13,9 +13,7 @@ pub mod carried;
 pub mod display;
 pub mod draw_reach;
 pub mod keys;
-pub mod sky_clouds;
 pub mod vr_resolution;
-pub mod vr_tuning;
 pub mod world_scale;
 
 pub use camera::{Camera, D24_SCALE, Mat4, RenderCamera, mul, transform, w_depth};

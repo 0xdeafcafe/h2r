@@ -43,7 +43,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 20;
+pub const CONVERTER: u32 = 22;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -125,8 +125,8 @@ pub struct Report {
     /// Body and shield damage scales the damage effects name: the build
     /// adds the matching rows to the globals.
     pub player_damage_scales: Vec<[u32; 2]>,
-    /// `h1mv` keys a unit has no entry at, and why (a positive `phys`
-    /// radius, an unknown type word): each is in the store's errors too.
+    /// `h1mv` keys a unit has no entry at, and why (an unknown type word):
+    /// each is in the store's errors too.
     pub movement_errors: Vec<(TagKey, String)>,
 }
 

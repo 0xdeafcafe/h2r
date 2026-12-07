@@ -715,6 +715,34 @@ fn host_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
     source.map(|f| f(mem)).unwrap_or_default()
 }
 
+/// The glow lights of a game view
+/// (docs/engine/native-render/lighting/glow-lights.md):
+/// lights with no datum and no `ligh` tag that the view's glowing objects
+/// cast, made from the open view's instances. They are not scene lights:
+/// the light host draws them as host lights in frames whose Lighting
+/// emits glow alone. Called once a game view, inside the step's lock, so
+/// the source must not reach the step.
+pub type GlowLights = fn(&dyn GuestMemory, &frame_scene::FrameScene, &frame_scene::View) -> Vec<frame_scene::Light>;
+
+static GLOW_LIGHTS: Mutex<Option<GlowLights>> = Mutex::new(None);
+
+/// Sets the source of [`GlowLights`]; `None` makes none.
+pub fn set_glow_lights(source: Option<GlowLights>) {
+    *GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()) = source;
+}
+
+/// The open game view's glow lights ([`GlowLights`]); none with no source
+/// or no open view.
+pub(crate) fn glow_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
+    let Some(source) = *GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()) else {
+        return Vec::new();
+    };
+    with_step(|step| match step.builder.open() {
+        Some((scene, view)) => source(mem, scene, view),
+        None => Vec::new(),
+    })
+}
+
 /// Publish the flood's candidates to this game view before lighting submits
 /// any stages. Return the same scene items in the retail ranking order.
 pub(crate) fn frame_lights(

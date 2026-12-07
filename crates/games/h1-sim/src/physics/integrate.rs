@@ -60,10 +60,10 @@ pub mod object_flag {
 
 /// The x87 control word the tick runs under (docs/games/h1/physics.md,
 /// "Oracle").
-const CONTROL: u16 = 0x027f;
+pub(super) const CONTROL: u16 = 0x027f;
 /// `0x1f0af8`, a double that is the `f32` `1e-4`: `0x11120`'s smallest
 /// length.
-const TINY: f32 = f32::from_bits(0x38d1_b717);
+pub(super) const TINY: f32 = f32::from_bits(0x38d1_b717);
 /// The passes of the sweep (`0x81d46`).
 const PASSES: i16 = 4;
 /// `0x1f0ff0` and `0x1f0fb0` (doubles): the distance a hit stops short of
@@ -74,10 +74,10 @@ const STANDOFF_PARALLEL: f64 = 0.03125;
 /// The rest bounds, squared: velocity `0x1f0c18`, angular velocity
 /// `0x1f0fec`, the tick's velocity change `0x1f0fe8` and angular velocity
 /// change `0x1f0fe4`.
-const REST_VELOCITY: f32 = f32::from_bits(0x3a91_a2b4);
-const REST_ANGULAR: f32 = f32::from_bits(0x3b33_abb1);
-const REST_VELOCITY_CHANGE: f32 = f32::from_bits(0x34a5_b36e);
-const REST_ANGULAR_CHANGE: f32 = f32::from_bits(0x364c_6ce0);
+pub(super) const REST_VELOCITY: f32 = f32::from_bits(0x3a91_a2b4);
+pub(super) const REST_ANGULAR: f32 = f32::from_bits(0x3b33_abb1);
+pub(super) const REST_VELOCITY_CHANGE: f32 = f32::from_bits(0x34a5_b36e);
+pub(super) const REST_ANGULAR_CHANGE: f32 = f32::from_bits(0x364c_6ce0);
 
 /// What `0x81b90` leaves on the object beside the pose.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub struct Motion {
 
 /// `0x11120` (**E**): normalise in place; the length, or 0 (and `v`
 /// untouched) when `|len| < 1e-4`.
-fn normalize(v: &mut [f32; 3]) -> f64 {
+pub(super) fn normalize(v: &mut [f32; 3]) -> f64 {
     let [x, y, z] = v.map(ld);
     let len = ((x * x + y * y) + z * z).sqrt();
     if len.abs() < ld(TINY) {

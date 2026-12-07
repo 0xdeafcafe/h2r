@@ -4,7 +4,8 @@
 use h1_store::{Built, Error, Outcome, Refs, Source, SourceKind, Store, LevelKind, key};
 use map::build::{Block, RawId, RawRef};
 use map::{FourCC, TagId};
-use tags::repo::{Body, Origin, TagKey, Value, lay};
+use tags::repo::{Body, Origin, TagKey, Value};
+use tag_repo_build::lay;
 
 const SELF: TagId = TagId(0xfffe_fffe);
 
@@ -166,9 +167,13 @@ fn put_built_follows_the_dedup_rows() {
         store.put_built(&other, 1, &b2).unwrap(),
         Outcome::Variant(_)
     ));
-    // A Custom Edition map met after the disc: the disc's tag stands.
+    // A Custom Edition map met after the disc: the disc's tag stands, read
+    // as the key's latest disc line (a30's variant; `Store::disc_copy`).
     let ce = source(SourceKind::CustomEdition, "dangercanyon");
-    assert_eq!(store.put_built(&ce, 1, &b2).unwrap(), Outcome::DiscWins);
+    assert!(matches!(
+        store.put_built(&ce, 1, &b2).unwrap(),
+        Outcome::Reused { variant: Some(_) }
+    ));
 }
 
 #[test]

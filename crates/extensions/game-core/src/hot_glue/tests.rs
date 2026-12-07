@@ -308,6 +308,46 @@ fn the_live_bounce_params_pick_its_mode() {
     assert_eq!(mode(), Mode::Drawn);
 }
 
+/// `glow.lights` (on) and `glow.lights.scale` (1) are `render.param`s that
+/// switch and scale the glowing objects' lights
+/// (docs/engine/native-render/lighting/glow-lights.md).
+#[cfg(feature = "gpu")]
+#[test]
+fn the_glow_light_params_switch_and_scale_them() {
+    use native_render::glow_lights::{enabled, scale};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert_eq!((default("glow.lights"), default("glow.lights.scale")), (1.0, 1.0));
+    hub.set_param("glow.lights", Some(0.0)).unwrap();
+    assert!(!enabled());
+    hub.set_param("glow.lights.scale", Some(3.0)).unwrap();
+    assert_eq!(scale(), 3.0);
+    hub.set_param("glow.lights", None).unwrap();
+    hub.set_param("glow.lights.scale", None).unwrap();
+    assert!(enabled());
+    assert_eq!(scale(), 1.0);
+}
+
+/// The `*.source` params are `render.param`s that start at 0, the
+/// Lighting row's knob; a set forces its knob into the frame's options.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_knob_source_params_force_over_the_lighting_row() {
+    use native_render::options::{Lightmaps, RenderOptions};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    for name in ["lightmap.source", "shadows.source", "ao.source"] {
+        let info = hub.params().into_iter().find(|p| p.name == name).expect("declared");
+        assert_eq!(info.default, 0.0, "{name}");
+    }
+    let row = RenderOptions::default();
+    hub.set_param("lightmap.source", Some(2.0)).unwrap();
+    assert_eq!(row.with_forced_knobs().lightmaps, Lightmaps::Rebaked);
+    hub.set_param("lightmap.source", None).unwrap();
+    assert_eq!(row.with_forced_knobs(), row, "reset follows the row");
+}
+
 /// `lightmap.scale` is a `render.param` that starts at 1 and writes the
 /// multiplier the frame blocks carry.
 #[cfg(feature = "gpu")]

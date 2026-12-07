@@ -37,6 +37,8 @@ struct Scripted {
     scatters: u32,
     gathers: Vec<Option<u32>>,
     lights: u32,
+    /// How many calls had been made at each `lights_changed`.
+    lights_after: Vec<usize>,
 }
 
 impl Scripted {
@@ -48,6 +50,7 @@ impl Scripted {
             scatters: 0,
             gathers: Vec::new(),
             lights: 0,
+            lights_after: Vec::new(),
         };
         h.write_u32(global::OBJECTS, ARRAY);
         h.write_u32(global::SCENE, SCENE_BLOCK);
@@ -121,6 +124,7 @@ impl Host for Scripted {
     }
     fn lights_changed(&mut self) {
         self.lights += 1;
+        self.lights_after.push(self.calls.len());
     }
 }
 
@@ -187,6 +191,28 @@ fn activate_enters_only_unentered_roots() {
     ];
     assert_eq!(h.calls, want);
     assert_eq!(h.read_u8(SCENE_BLOCK), 1, "activate leaves the scene running");
+    // The lights pass links the placed lights in the guest's array; the
+    // table reads them back once, after it.
+    assert_eq!(h.lights, 1, "the lights table is read again after 0xc00a0");
+}
+
+#[test]
+fn the_lights_table_is_read_again_right_after_each_lights_pass() {
+    // Activate: `0xc00a0` is the last call; the table reads the array it
+    // linked right after it.
+    let mut h = Scripted::new();
+    h.object(0, 0, 0, u32::MAX);
+    block_on(activate_bsp(&mut h, ENTRY));
+    assert_eq!(h.calls.last().map(|c| c.target), Some(LIGHTS_PASS_LAST));
+    assert_eq!(h.lights_after, vec![h.calls.len()]);
+
+    // Deactivate: `0xc0110` is the first call; the table reads the array
+    // it unlinked before any object leaves.
+    let mut h = Scripted::new();
+    h.object(0x07, 0, 0, u32::MAX);
+    block_on(deactivate_bsp(&mut h, ENTRY));
+    assert_eq!(h.calls.first().map(|c| c.target), Some(LIGHTS_PASS_FIRST));
+    assert_eq!(h.lights_after, vec![1]);
 }
 
 #[test]

@@ -317,7 +317,7 @@ pub fn with_endpoint<S: xapi::Storage>(
             (crate::lights_agent::guest_lights(m), tick)
         })?;
         let store = Some(crate::lights_agent::store_handles());
-        crate::lights_agent::answer(&params, guest, store, tick)
+        crate::lights_agent::answer(&params, guest, store, tick, crate::lights_agent::glow_rows())
     });
     // A structure BSP's breakable glass: which pieces are broken
     // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the

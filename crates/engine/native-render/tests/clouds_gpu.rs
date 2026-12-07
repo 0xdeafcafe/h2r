@@ -6,7 +6,7 @@
 //! item's review sheet over a painted sky.
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
-use frame_types::sky_clouds::SkyClouds;
+use sky_clouds::SkyClouds;
 use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun, WEATHER_SIZE, light, noise};
 use native_render::frame_graph::targets::{COLOUR_FORMAT, Target};
 use native_render::glamour::{Glamour, Look};

@@ -19,7 +19,7 @@ hid = ["dep:objc2-io-kit", "dep:objc2-core-foundation"]
 
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
-frame-types = { path = "../frame-types" }
+vr-tuning = { path = "../vr-tuning" }
 mem-watch.workspace = true
 thiserror.workspace = true
 serde = { version = "1", features = ["derive"] }

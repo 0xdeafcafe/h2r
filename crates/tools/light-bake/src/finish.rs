@@ -9,32 +9,42 @@
 //!    in the world. A texel never takes from another chart or from a
 //!    buried one.
 //! 2. **Fill**: a covered texel with over [`BURIED`] of its rays on back
-//!    faces takes the mean of its covered neighbours of the same chart,
-//!    spreading inwards until the chart has no hole; the [`GUTTER`] texels
-//!    around a chart take theirs from the chart they touch, so bilinear
-//!    reads at a chart's edge stay inside it. A filled covered texel keeps
-//!    its own sun direction and takes only the visibility.
-//! 3. **Mips**: box means over the texels that hold data, each mip with a
+//!    faces is invalid and takes the mean of its valid neighbours of the
+//!    same chart (the 3 by 3 around it), spreading inwards until the chart
+//!    has no hole; the [`GUTTER`] texels around a chart take theirs from
+//!    the chart they touch, so bilinear reads at a chart's edge stay
+//!    inside it. A filled covered texel keeps its own sun direction and
+//!    takes only the visibility.
+//! 3. **Stitch**: at each seam's stitch points (`receivers::seams`, two
+//!    UVs of one world point) the two sides' bilinear reads of `ambient`
+//!    and of each sun's visibility move to their mean, by the least change
+//!    to the four texels under each read, over [`STITCH_PASSES`] passes
+//!    (Iwanicki's least squares, solved by relaxation). The vectors and
+//!    the sun's direction are in each side's own tangent frame and are not
+//!    stitched.
+//! 4. **Mips**: box means over the texels that hold data, each mip with a
 //!    gutter of its own from the same fill, down to the level whose
 //!    shorter edge is [`MIP_FLOOR`] texels.
-//! 4. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
+//! 5. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
 //!    suns.
-//!
-//! Seams, two charts meeting on a world edge, are not stitched yet: a
-//! texel of one chart never reads the other's.
-use crate::receivers::Page;
+use crate::receivers::{Page, Stitch};
 use crate::{dot, length, sub};
 use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
 
-/// A texel with a larger share of its rays on back faces is buried and
-/// filled ("Quality targets": over a quarter).
-pub const BURIED: f32 = 0.25;
+/// A texel with a larger share of its rays on back faces is invalid
+/// (buried) and filled: Frostbite's texel validity (GDC 2018), over half.
+/// A texel under it keeps the mean of its valid rays alone
+/// ([`crate::accumulate`]).
+pub const BURIED: f32 = 0.5;
 /// Texels the fill spreads out from a chart's edge, on every mip.
 pub const GUTTER: usize = 4;
 /// The mip chain ends at the level whose shorter edge is this many texels
 /// or a little more; a page whose shorter edge is under twice it has mip
 /// 0 alone. Below it a chart and its gutter are a texel or two.
 pub const MIP_FLOOR: usize = 8;
+
+/// Relaxation passes of the seam stitch.
+pub const STITCH_PASSES: usize = 32;
 
 const NONE: u32 = u32::MAX;
 /// Floats of a texel before the suns: `ambient` (3) and three channels'
@@ -81,6 +91,18 @@ pub fn finish(
     suns: &[Vec<[f32; 4]>],
     options: Options,
 ) -> lightmap_bundle::Page {
+    finish_stitched(page, baked, suns, options, &[])
+}
+
+/// [`finish`] with the page's seams stitched at `stitches`
+/// (`receivers::seams`).
+pub fn finish_stitched(
+    page: &Page,
+    baked: &crate::accumulate::BakedPage,
+    suns: &[Vec<[f32; 4]>],
+    options: Options,
+    stitches: &[Stitch],
+) -> lightmap_bundle::Page {
     let [w, h] = page.size.map(|s| s as usize);
     let n = w * h;
     let stride = HEAD + 4 * suns.len();
@@ -114,6 +136,7 @@ pub fn finish(
         denoise(&mut grid, page, &chart);
     }
     let mut chart = fill(&mut grid, &covered, chart);
+    stitch(&mut grid, stitches, suns.len());
     let mut mips = vec![encode(&grid)];
     let mut level = grid;
     while (level.size[0].min(level.size[1]) >> 1) >= MIP_FLOOR {
@@ -187,6 +210,86 @@ fn denoise(g: &mut Grid, page: &Page, chart: &[u32]) {
                 for c in 0..3 {
                     g.data[i * g.stride + c] = acc[c] / total;
                 }
+            }
+        }
+    }
+}
+
+/// The texels a bilinear read at `p` (texel units, centres at `+0.5`)
+/// takes, those that hold data, with their weights made to sum to 1.
+fn taps(g: &Grid, p: [f32; 2]) -> Vec<(usize, f32)> {
+    let [w, h] = g.size;
+    let (fx, fy) = (p[0] - 0.5, p[1] - 0.5);
+    let (x0, y0) = (fx.floor(), fy.floor());
+    let (tx, ty) = (fx - x0, fy - y0);
+    let mut out = Vec::with_capacity(4);
+    for (dx, dy, wt) in [
+        (0, 0, (1.0 - tx) * (1.0 - ty)),
+        (1, 0, tx * (1.0 - ty)),
+        (0, 1, (1.0 - tx) * ty),
+        (1, 1, tx * ty),
+    ] {
+        let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
+        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 || !(wt > 0.0) {
+            continue;
+        }
+        let i = y as usize * w + x as usize;
+        if g.have[i] {
+            out.push((i, wt));
+        }
+    }
+    let total: f32 = out.iter().map(|t| t.1).sum();
+    if total > 0.0 {
+        for t in &mut out {
+            t.1 /= total;
+        }
+    }
+    out
+}
+
+/// Moves both sides of each stitch towards their mean: each pass finds
+/// every stitch's two bilinear reads, and gives each of a read's texels
+/// the least change that brings the read to the mean (its weight times
+/// the gap over the sum of the squared weights), a texel under several
+/// reads taking the weighted mean of theirs. Stitches `ambient` and each
+/// of `suns` suns' visibility.
+fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
+    if stitches.is_empty() {
+        return;
+    }
+    let slots: Vec<usize> = (0..3).chain((0..suns).map(|s| HEAD + 4 * s + 3)).collect();
+    let reads: Vec<[Vec<(usize, f32)>; 2]> = stitches.iter().map(|s| [taps(g, s.a), taps(g, s.b)]).collect();
+    let n = g.size[0] * g.size[1];
+    for _ in 0..STITCH_PASSES {
+        let mut change = vec![0.0f32; n * slots.len()];
+        let mut weight = vec![0.0f32; n];
+        for [a, b] in &reads {
+            if a.is_empty() || b.is_empty() {
+                continue;
+            }
+            for (k, &slot) in slots.iter().enumerate() {
+                let read = |t: &[(usize, f32)]| t.iter().map(|&(i, w)| w * g.data[i * g.stride + slot]).sum::<f32>();
+                let (va, vb) = (read(a.as_slice()), read(b.as_slice()));
+                let mean = 0.5 * (va + vb);
+                for (side, v) in [(a, va), (b, vb)] {
+                    let squares: f32 = side.iter().map(|t| t.1 * t.1).sum();
+                    for &(i, w) in side.iter() {
+                        change[i * slots.len() + k] += w * (w * (mean - v) / squares);
+                    }
+                }
+            }
+            for &(i, w) in a.iter().chain(b.iter()) {
+                weight[i] += w;
+            }
+        }
+        for i in 0..n {
+            if !(weight[i] > 0.0) {
+                continue;
+            }
+            for (k, &slot) in slots.iter().enumerate() {
+                let v = &mut g.data[i * g.stride + slot];
+                *v += change[i * slots.len() + k] / weight[i];
+                *v = if slot < 3 { v.max(0.0) } else { v.clamp(0.0, 1.0) };
             }
         }
     }

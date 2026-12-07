@@ -36,6 +36,24 @@ const VIEW_RADIUS: usize = 0x34;
 /// Flag bits (`sim_objects::lights::flag`).
 const ACTIVE: u16 = 2;
 const LINKED: u16 = 8;
+/// The scenario placement index the placement constructor writes
+/// (`0x000c05b2`); the other two constructors write -1.
+const PLACEMENT: usize = 0x08;
+
+/// Which constructor made a light, from what each leaves in the record:
+/// `placed` (`0x000c0520`, a scenario light placement, flag 4), `object`
+/// (`0x000c0230`, an object's attachment: the owner `+0x4c`) or `effect`
+/// (`0x000c0350`, an effect's light part, no owner; a marker parent when
+/// the effect is on an object).
+fn source(r: &LightRecord) -> &'static str {
+    if r.flags & light::flags::PLACED != 0 {
+        "placed"
+    } else if !r.driver_object.is_none() {
+        "object"
+    } else {
+        "effect"
+    }
+}
 
 fn f(b: &[u8], off: usize) -> f32 {
     f32::from_le_bytes(b[off..off + 4].try_into().expect("four bytes"))
@@ -88,6 +106,9 @@ fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
         "active": r.flags & ACTIVE != 0,
         "linked": r.flags & LINKED != 0,
         "timed": r.flags & light::flags::TIMED != 0,
+        "source": source(r),
+        "placement": (r.flags & light::flags::PLACED != 0)
+            .then(|| i32::from_le_bytes(b[PLACEMENT..PLACEMENT + 4].try_into().expect("four bytes"))),
         "definition": handle(r.definition.0),
         "created_tick": r.created_tick,
         "owner": handle(r.driver_object.0),
@@ -178,9 +199,48 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
     Some(out)
 }
 
-/// `sim.lights`' answer from the guest's lights and the handles the sim's
-/// table holds (`None` when it was not read).
-pub fn answer(params: &Value, guest: Option<Vec<GuestLight>>, store: Option<Vec<u32>>, tick: Option<u32>) -> Result<Value, RpcError> {
+/// One glow light as `sim.lights`' `glow` row: source `glow`, the object
+/// that glows, where the light is, how far it reaches, its colour at full
+/// weight and its fade weight (docs/engine/native-render/lighting/glow-lights.md).
+#[cfg(feature = "desktop-runtime")]
+fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
+    json!({
+        "source": "glow",
+        "view": view,
+        "object": format!("{:#010x}", g.handle),
+        "definition": handle(g.definition),
+        "model": handle(g.model),
+        "position": g.origin,
+        "radius": g.radius,
+        "colour": g.colour,
+        "strength": g.strength,
+        "weight": g.weight,
+    })
+}
+
+/// The glow lights the last frames drew, as `sim.lights`' `glow` rows:
+/// none under Retail or with `glow.lights` off.
+#[cfg(feature = "desktop-runtime")]
+pub fn glow_rows() -> Vec<Value> {
+    render_bridge::native_lights::glow::published().iter().map(|(view, g)| glow_json(*view, g)).collect()
+}
+
+/// No renderer, no glow lights.
+#[cfg(not(feature = "desktop-runtime"))]
+pub fn glow_rows() -> Vec<Value> {
+    Vec::new()
+}
+
+/// `sim.lights`' answer from the guest's lights, the handles the sim's
+/// table holds (`None` when it was not read) and the glow lights' rows
+/// ([`glow_rows`]).
+pub fn answer(
+    params: &Value,
+    guest: Option<Vec<GuestLight>>,
+    store: Option<Vec<u32>>,
+    tick: Option<u32>,
+    glow: Vec<Value>,
+) -> Result<Value, RpcError> {
     if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {
         return Err(RpcError::new(code::INVALID_PARAMS, format!("{METHOD} takes no parameters")));
     }
@@ -200,6 +260,8 @@ pub fn answer(params: &Value, guest: Option<Vec<GuestLight>>, store: Option<Vec<
         "lights": lights,
         "store_count": store.as_ref().map(Vec::len),
         "store_only": store_only,
+        "glow_count": glow.len(),
+        "glow": glow,
     }))
 }
 
@@ -233,7 +295,7 @@ mod tests {
             GuestLight { handle: 0xe97d_0001, record: record(1 | ACTIVE | LINKED, 3.0), listed: Some(true), candidate: Some("candidate"), ranked: Some(ranked) },
             GuestLight { handle: 0xe97e_0002, record: record(1, 4.0), listed: None, candidate: Some("owner"), ranked: None },
         ];
-        let v = answer(&Value::Null, Some(guest), Some(vec![0xe97d_0001, 0xe980_0005]), Some(9)).unwrap();
+        let v = answer(&Value::Null, Some(guest), Some(vec![0xe97d_0001, 0xe980_0005]), Some(9), Vec::new()).unwrap();
         assert_eq!(v["count"], 2);
         assert_eq!(v["lights"][0]["handle"], "0xe97d0001");
         assert_eq!(v["lights"][0]["active"], true);
@@ -253,7 +315,54 @@ mod tests {
             json!({"row": 1, "weight": 0.0, "priority": 2.0, "root_owner": "0xe1000003", "keep": false, "drawn": false})
         );
         assert_eq!(v["lights"][1]["ranked"], Value::Null);
-        assert!(answer(&json!({"x": 1}), None, None, None).is_err());
-        assert!(answer(&Value::Null, None, None, None).is_err());
+        assert!(answer(&json!({"x": 1}), None, None, None, Vec::new()).is_err());
+        assert!(answer(&Value::Null, None, None, None, Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_light_names_the_constructor_that_made_it() {
+        // Coagulation's one placed dynamic light: placement 12, the
+        // underwater frustum (live, active, placed, linked).
+        let mut placed = *record(1 | ACTIVE | light::flags::PLACED | LINKED, 105.4).raw;
+        placed[PLACEMENT..PLACEMENT + 4].copy_from_slice(&12i32.to_le_bytes());
+        // A weapon's muzzle-flash attachment, dark: live only, an owner.
+        let mut attached = *record(1, 0.0).raw;
+        attached[at::DRIVER_OBJECT..at::DRIVER_OBJECT + 4].copy_from_slice(&0xe170_0004u32.to_le_bytes());
+        let guest = vec![
+            GuestLight { handle: 0xe96c_0000, record: LightRecord::parse(&placed), listed: Some(true), candidate: Some("candidate"), ranked: None },
+            GuestLight { handle: 0xe96d_0001, record: LightRecord::parse(&attached), listed: None, candidate: Some("candidate"), ranked: None },
+            GuestLight { handle: 0xe96e_0002, record: record(1, 0.0), listed: None, candidate: Some("candidate"), ranked: None },
+        ];
+        let v = answer(&Value::Null, Some(guest), None, None, Vec::new()).unwrap();
+        assert_eq!(v["lights"][0]["source"], "placed");
+        assert_eq!(v["lights"][0]["placement"], 12);
+        assert_eq!(v["lights"][1]["source"], "object");
+        assert_eq!(v["lights"][1]["placement"], Value::Null);
+        assert_eq!(v["lights"][1]["owner"], "0xe1700004");
+        assert_eq!(v["lights"][1]["active"], false);
+        assert_eq!(v["lights"][2]["source"], "effect");
+    }
+
+    #[cfg(feature = "desktop-runtime")]
+    #[test]
+    fn a_glow_light_lists_with_source_glow() {
+        use render_bridge::native_lights::glow::Glow;
+        let camo = Glow {
+            handle: 0xe1a0_0012,
+            definition: 0xe200_0100,
+            model: 0xe300_0200,
+            origin: [106.0, -108.0, 2.0],
+            radius: 1.8,
+            colour: [0.2, 0.45, 1.0],
+            strength: 0.4,
+            weight: 1.0,
+        };
+        let v = answer(&Value::Null, Some(Vec::new()), None, None, vec![glow_json(0, &camo)]).unwrap();
+        assert_eq!(v["glow_count"], 1);
+        let row = &v["glow"][0];
+        assert_eq!(row["source"], "glow");
+        assert_eq!(row["object"], "0xe1a00012");
+        assert_eq!(row["position"], json!([106.0, -108.0, 2.0]));
+        assert_eq!(row["colour"][2], 1.0);
     }
 }

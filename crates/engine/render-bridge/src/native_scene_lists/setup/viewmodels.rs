@@ -447,7 +447,7 @@ fn extract(
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
     // (`functions::give`).
-    let body_only = frame_types::vr_tuning::get().own_body.only;
+    let body_only = vr_tuning::get().own_body.only;
     let mut shaders: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
     for part in &selected.made {
         if let Some((handle, _)) = private_owner(&written, part.record) {

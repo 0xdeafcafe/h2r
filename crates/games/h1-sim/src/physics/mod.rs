@@ -1,7 +1,7 @@
-//! Halo 1's staged vehicle physics (docs/games/h1/physics.md, "Vehicle
-//! step", stage 3): the routines the physics entry `0x84d40` calls when the
-//! `phys` radius is not positive, ported by hand from Halo 1's Xbox
-//! executable.
+//! Halo 1's vehicle physics (docs/games/h1/physics.md, "Vehicle step",
+//! stage 3): the physics entry `0x84d40`, the staged routines it calls when
+//! the `phys` radius is not positive and the single routine `0x824b0` it
+//! calls when it is, ported by hand from Halo 1's Xbox executable.
 //!
 //! | Module | Halo 1 routines |
 //! |---|---|
@@ -11,7 +11,8 @@
 //! | [`forces`] | `0x83970` and its helpers `0x80f80`, `0xb1050`, `0x12360` |
 //! | [`ground`] | `0x82380`, the ground probe |
 //! | [`integrate`] | `0x81b90`, integrate and sweep, with `0x81070`, `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`, `0xb6090`, `0xb5e40` |
-//! | [`entry`] | `0x84d40`, the physics entry: inputs, frame, forces, queued force, integrate, `0x84c00` with no other object |
+//! | [`single`] | `0x824b0`, the single-routine solver of a positive radius, with `0xb68b0` (its frame) and `0xb11a0` (turn a vector about an axis) |
+//! | [`entry`] | `0x84d40`, the physics entry: inputs, then `0x824b0`, or frame, forces, queued force, integrate, `0x84c00` with no other object |
 //!
 //! # Arithmetic
 //!
@@ -31,6 +32,7 @@ pub mod ground;
 pub mod integrate;
 pub mod matrix;
 pub mod record;
+pub mod single;
 
 #[cfg(test)]
 mod tests;

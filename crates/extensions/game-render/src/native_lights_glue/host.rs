@@ -88,6 +88,14 @@ pub(super) fn parts<'a>(
     out
 }
 
+/// A ranked or host light that draws nothing this frame: counted
+/// (`native_lights_scene_dropped`) and named once by its handle and `why`
+/// (docs/engine/native-render/lighting/native-lights.md, "Counters").
+fn unlit(handle: u32, why: &str) {
+    timeline::native::Stage::Lights.count(timeline::native::Metric::SceneDropped, 1);
+    render_bridge::gap::once(format_args!("one_frame: light {handle:#x} {why}"));
+}
+
 impl Glue {
     pub(super) fn frame_light_items(
         &self,
@@ -95,6 +103,7 @@ impl Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        glow: &[frame_scene::Light],
         guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
@@ -115,6 +124,10 @@ impl Glue {
             });
             h3_render::lights::offer(view as u8, taken.collect());
         }
+        // Every light handed to the host: what the view's ranking drew and
+        // the host's own (`native_lights_examined`).
+        let handed = lights.len() + host_lights.len() + beyond_guest.len() + glow.len();
+        timeline::native::Stage::Lights.count(timeline::native::Metric::Examined, handed as u64);
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
         // source (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6): the view's
@@ -129,7 +142,7 @@ impl Glue {
         for light in lights {
             if dynamic && native_render::local_shadows::Source::of(light).is_some() {
                 let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
-                    render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                    unlit(light.handle, "constants or animated gel");
                     continue;
                 };
                 // A part still loading keeps the light for this frame, as its
@@ -142,7 +155,7 @@ impl Glue {
             // shadow byte (`0x0003119b`).
             if light.shadowed() {
                 let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
-                    render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                    unlit(light.handle, "constants or animated gel");
                     continue;
                 };
                 let view = (clusters, placements);
@@ -151,7 +164,7 @@ impl Glue {
                 }
             }
             let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else {
-                render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                unlit(light.handle, "constants or animated gel");
                 continue;
             };
             // A cone the guest drew unshadowed that the renderer shadows
@@ -163,14 +176,33 @@ impl Glue {
             } else {
                 None
             };
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, cones));
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, cones)) == Some(false) {
+                unlit(light.handle, "meets no lit part in the view");
+            }
         }
         for light in host_lights {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
-                render_bridge::gap::once(format_args!("one_frame: host light {:#x} constants", light.handle));
+                unlit(light.handle, "host constants");
                 continue;
             };
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None));
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None)) == Some(false) {
+                unlit(light.handle, "meets no lit part in the view");
+            }
+        }
+        // The glow lights (docs/engine/native-render/lighting/glow-lights.md):
+        // host lights whose stages Evolved and Dynamic frames alone draw
+        // (`RunPass::glow`). One still loading is kept for the next frame.
+        for light in glow {
+            let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
+                unlit(light.handle, "glow constants");
+                continue;
+            };
+            let Some(Some(prepared)) =
+                scene_drawn(self.lit_prepared(mem, &ready, Sphere::from(&draw), (clusters, placements), None))
+            else {
+                continue;
+            };
+            push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::glow(prepared)));
         }
         // Vibey's own lights: the lit ones the guest did not draw, as stages an
         // Vibey frame alone records. A light with no constants or a shader gel
@@ -259,7 +291,8 @@ impl Glue {
     }
 
     /// One sphere light's passes: its parts resolved with its constants,
-    /// the whole view as the clip, and the draw pushed as a stage. A part
+    /// the whole view as the clip, and the draw pushed as a stage; `false`
+    /// when none of its parts in the view draws (nothing is pushed). A part
     /// whose material has no pass in the layer or whose program the light
     /// cannot read is refused by name; a variant still building keeps the
     /// light for this frame.
@@ -271,12 +304,13 @@ impl Glue {
         view: (&[u16], &[u16]),
         only: Option<Lighting>,
         cones: Option<Cones>,
-    ) -> Result<(), Keep> {
-        if let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? {
-            let stage = RunPass { light: prepared, only, cones };
-            push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
-        }
-        Ok(())
+    ) -> Result<bool, Keep> {
+        let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
+            return Ok(false);
+        };
+        let stage = RunPass { light: prepared, only, cones, glow: false };
+        push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
+        Ok(true)
     }
 
     /// A light's layers 12 and 13 prepared ([`Self::host_light`]); `None`

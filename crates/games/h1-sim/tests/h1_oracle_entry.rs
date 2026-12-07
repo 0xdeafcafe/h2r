@@ -8,11 +8,13 @@
 //! entry on the interpreter and in the port for a number of ticks. After
 //! every tick it compares the pose (object `+0x0c..+0x48`), every mass
 //! point record (`0x130` bytes), the hit mask (`+0x478`), the flag bits
-//! `0x81b90` owns (`+0x04`), the queued force and torque cells
-//! (`+0x460..+0x478`, cleared) and the powered inputs (`0x60` each).
+//! `0x81b90` and `0x824b0` own (`+0x04`), the queued force and torque
+//! cells (`+0x460..+0x478`: cleared by the staged path, left by `0x824b0`)
+//! and the powered inputs (`0x60` each).
 //!
 //! Scripted pushes go through both routes the entry reads: the queued
-//! cells, and its fourth and fifth arguments.
+//! cells, and its fourth and fifth arguments. A positive `phys` radius (the
+//! pelican, the lifepod) runs the single routine `0x824b0`.
 
 // Each case binary uses part of the rig.
 #[allow(dead_code)]
@@ -163,8 +165,11 @@ fn case(map: &str, tag: &str, start: Pose, with_inputs: bool, ticks: usize, push
         assert_eq!(flags, motion.flags, "{tag}: tick {tick}: the object flags 0x81b90 owns (+0x04)");
         let mut cells = [0u8; 0x18];
         scene.machine.mem.read_into(OBJECT + QUEUED, &mut cells);
-        assert!(cells.iter().all(|b| *b == 0), "{tag}: tick {tick}: 0x84d40 clears the queued cells");
-        assert_eq!(queued, Queued::default());
+        let port_cells: Vec<u32> = queued.force.iter().chain(&queued.torque).map(|f| f.to_bits()).collect();
+        assert_eq!(words(&cells), port_cells, "{tag}: tick {tick}: the queued cells");
+        if phys.radius <= 0.0 {
+            assert_eq!(queued, Queued::default(), "{tag}: tick {tick}: the staged path clears the queued cells");
+        }
         for (i, p) in powered.iter().enumerate().take(if input_arg != 0 { powered.len() } else { 0 }) {
             let mut oracle = [0u8; 0x60];
             scene.machine.mem.read_into(INPUTS + 0x60 * i as u32, &mut oracle);
@@ -189,6 +194,35 @@ const TURRET: &str = "vehicles\\c gun turret\\c gun turret";
 const WARTHOG: &str = "vehicles\\warthog\\warthog";
 const GHOST: &str = "vehicles\\ghost\\ghost";
 const SCORPION: &str = "vehicles\\scorpion\\scorpion";
+const PELICAN: &str = "vehicles\\pelican\\pelican";
+const DROPSHIP: &str = "vehicles\\c_dropship\\c_dropship";
+const LIFEPOD: &str = "vehicles\\lifepod\\lifepod";
+
+/// The pelican (radius 4): `0x824b0` drops it onto the plane, tumbling,
+/// pushed through its fourth and fifth arguments; the queued cells it
+/// leaves alone.
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_entry_single_pelican_drops_and_is_pushed() {
+    case("b40", PELICAN, pose(2.5, 0.2, [0.05, 0.0, -0.05], [0.0, 0.01, 0.02]), false, 150, |tick| match tick {
+        0 => Push { queued: Some(([30.0, -10.0, 50.0], [5.0, 20.0, -8.0])), ..Push::default() },
+        10..=30 => Push { force: Some([0.0, 400.0, 900.0]), torque: Some([200.0, 0.0, 600.0]), ..Push::default() },
+        _ => Push::default(),
+    });
+}
+
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_entry_single_dropship_settles() {
+    case("b40", DROPSHIP, pose(1.0, -0.1, [0.0; 3], [0.01, 0.0, 0.0]), false, 150, |_| Push::default());
+}
+
+/// The lifepod (radius 1) on a30.
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_entry_single_lifepod_lands() {
+    case("a30", LIFEPOD, pose(2.0, 0.3, [0.1, 0.0, -0.2], [0.0, 0.02, 0.0]), false, 120, |_| Push::default());
+}
 
 #[test]
 #[ignore = "needs the Halo 1 disc (H1_ISO)"]

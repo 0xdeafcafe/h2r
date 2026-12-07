@@ -35,7 +35,7 @@ pub struct VrHand {
 }
 
 /// The pad: `b` and `edge` are button bits (docs "Hands and pad", the
-/// `input::backend::headset::bit` table), sticks +y up, triggers and
+/// `input_hands::headset::bit` table), sticks +y up, triggers and
 /// grips 0 to 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

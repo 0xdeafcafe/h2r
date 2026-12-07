@@ -10,7 +10,7 @@ notes = "The default recipe (docs/engine/native-render/lighting/gpu-lightmaps.md
 
 # A map's recipe is every `lightmap` item whose `maps` take it, laid over
 # the defaults in load order: a later item changes only the fields it names.
-# Each file is a recipe (content::lightmap_recipe::RecipeDoc). The bundles a
+# Each file is a recipe (level_packs::lightmap_recipe::RecipeDoc). The bundles a
 # recipe bakes stay on the machine that baked them.
 
 # Every map: 2x at Final, fitted to retail with the fill.

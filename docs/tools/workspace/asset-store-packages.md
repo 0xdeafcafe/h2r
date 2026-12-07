@@ -31,7 +31,7 @@ asset at its key and leaves it the same tag (what names it still reaches
 it) with the authored content; `like` may name that asset, so an override
 is the asset with fields changed.
 
-**The asset hash** a `was` or `replaces` names is `tags::repo::normal::hash`
+**The asset hash** a `was` or `replaces` names is `tag_repo_build::normal::hash`
 over the tag's normal form, read for the level (a form depends on the
 map's tables: its sound gestalt, its low-detail region, the raw files a
 padded resource is cut by). A build asks `workspace::assets::OfMap`: the

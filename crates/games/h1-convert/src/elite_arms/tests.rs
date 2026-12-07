@@ -111,7 +111,7 @@ fn geometry(built: &h1_store::Built) -> RenderModelGeometry {
         set.add_tag(key.group, &key.path, TagPayload::Empty)
             .unwrap();
     }
-    let added = tags::repo::build::add_closure(
+    let added = tag_repo_build::build::add_closure(
         &mut set,
         &mut repo,
         std::slice::from_ref(&built.tag.key),

@@ -714,6 +714,9 @@ impl Context {
             layers,
             size,
         };
+        if def.object_type.is_some() {
+            movement_pair(self, &out.layers[0])?;
+        }
         if let Some(want) = def.object_type {
             match out.layers[0].get("object_type") {
                 Some(Value::U16(t)) if *t == want => {}
@@ -725,6 +728,26 @@ impl Context {
             }
         }
         Ok(out)
+    }
+}
+
+/// `obje +0xa4`/`+0xa8`: retail's always-empty block (count and address both
+/// zero on every disc object), or a converted unit's mark and the datum of
+/// its movement entry (docs/formats/tags/objects.md, "The shared `obje`
+/// header"). The words were read as a block, and a mark's count is far past
+/// any block budget, so every marked unit failed to decode. A zero mark is
+/// an empty block whatever its address word holds; a mark naming no tag is
+/// refused.
+fn movement_pair(ctx: &Context, obje: &Record) -> Result<()> {
+    let word = |name: &str| match obje.get(name) {
+        Some(Value::U32(v)) => *v,
+        _ => 0,
+    };
+    match (word("h1_movement_mark"), word("h1_movement")) {
+        // An empty block: its address word may still be set in a loaded map.
+        (0, _) => Ok(()),
+        (_, datum) if ctx.catalog.get(TagId(datum)).is_some() => Ok(()),
+        _ => Err(Error::Invalid("obje +0xa4 marks a movement entry that is not a tag")),
     }
 }
 

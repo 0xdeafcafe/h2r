@@ -28,7 +28,7 @@ mod tests;
 pub use id::{IdError, Lock, PackageId};
 pub use manifest::{
     Credit, Item, ItemScope, Kind, MANIFEST_FILE, Manifest, ManifestError, MapScope, Maps,
-    PACKAGE_FORMAT, Package as Header, valid_slug,
+    PACKAGE_FORMAT, Package as Header, bare_map, valid_slug,
 };
 pub use set::{ALWAYS_ON, Package, PackageError, Problem, Refusal, Set, SetError, SetFile};
 

@@ -345,6 +345,29 @@ fn budgets_bound_aliased_amplification() {
 }
 
 #[test]
+fn movement_mark_pair_decodes_and_is_checked() {
+    // Retail: both words zero.
+    let f = fixture();
+    assert!(f.ctx.decode(SCEN).is_ok());
+    // A converted unit: a mark far past any block budget, and a tag's datum.
+    let mut f = fixture();
+    f.poke(f.scen + 0xa4, u32::from_le_bytes(*b"H1MV"));
+    f.poke(f.scen + 0xa8, EFFE.0);
+    let tag = f.ctx.decode(SCEN).expect("a marked object decodes");
+    assert!(matches!(tag.layers[0].get("h1_movement"), Some(Value::U32(v)) if *v == EFFE.0));
+    // A mark naming no tag is refused.
+    let mut f = fixture();
+    f.poke(f.scen + 0xa4, u32::from_le_bytes(*b"H1MV"));
+    f.poke(f.scen + 0xa8, 0x0bad_0001);
+    assert!(f.ctx.decode(SCEN).is_err());
+    // No mark is an empty block, whatever its address word holds (a loaded
+    // Halo PC map sets it: 61 definitions on Gephyrophobia).
+    let mut f = fixture();
+    f.poke(f.scen + 0xa8, 0x0bad_0001);
+    assert!(f.ctx.decode(SCEN).is_ok());
+}
+
+#[test]
 fn blocks_stay_inside_metadata() {
     let mut f = fixture();
     f.poke(f.scen + 0x94, 4000);

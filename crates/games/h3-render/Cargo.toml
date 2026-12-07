@@ -14,6 +14,9 @@ doc = ["games/h3/materials.md"]
 # `frame_graph::game_stages::FrameStage`) and the engine items the
 # families draw with.
 native-render = { path = "../../engine/native-render" }
+# The level-light seam (engine::render::level_light): the probes light
+# Halo 2's object passes on a Halo 3 level (object_light.rs).
+engine = { path = "../../engine/engine" }
 # Halo 3's lightmap bundle, texture pack and water pack.
 content-hash.workspace = true
 level-packs.workspace = true

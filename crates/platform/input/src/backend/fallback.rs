@@ -77,7 +77,7 @@ impl HostBackend for KeyboardFallback {
         // with a pad already connected (that one moves to port 1).
         let selected = pads
             .iter()
-            .position(|p| p.name == super::headset::PAD_NAME)
+            .position(|p| p.name == super::HEADSET_PAD_NAME)
             .or_else(|| self.primary.and_then(|id| pads.iter().position(|p| p.id == id)))
             .or_else(|| (!pads.is_empty()).then_some(0));
         let primary = selected.map(|i| pads.remove(i));
@@ -399,7 +399,7 @@ mod tests {
         let h0 = manager.open(PortIndex::new(0).unwrap()).unwrap();
         assert_eq!(manager.get_state(h0).unwrap().gamepad.thumb_lx, 1000, "the pad first");
         // The headset starts posting after the pad was already player one.
-        shared.lock().unwrap().push(pad(1, crate::backend::headset::PAD_NAME, 2000));
+        shared.lock().unwrap().push(pad(1, crate::backend::HEADSET_PAD_NAME, 2000));
         manager.sync();
         assert_eq!(manager.get_state(h0).unwrap().gamepad.thumb_lx, 2000, "the headset is player one");
     }

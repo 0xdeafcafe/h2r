@@ -1715,6 +1715,9 @@ pub const DRIVE_COUNTERPARTS: &[(&[&str], &[&str])] = &[
         &["banshee"],
         &["objects\\vehicles\\banshee\\banshee"],
     ),
+    // V (`vehicle_rebuild_disc`): Halo 1's wraith and Halo 2's are both
+    // type 4 (hover) and share the low half of their vehicle flags.
+    (&["wraith"], &["objects\\vehicles\\wraith\\wraith"]),
 ];
 
 /// Words in a Halo 1 vehicle's path for a prop a recorded or cutscene
@@ -3254,6 +3257,7 @@ pub fn object_functions(
         set(&mut x, "output", Val::text(&f.export))?;
         set(&mut x, "turn_off_with", Val::text(&f.turn_off_with))?;
         set(&mut x, "default_function", Val::Data(f.data.clone()))?;
+        set(&mut x, "scale_by", Val::text(&f.scale_by))?;
         out.push(x);
     }
     set(r, &format!("{path}.functions"), Val::Block(out))
@@ -3357,10 +3361,79 @@ pub fn fixture_light(root: &Block, lighting: h1_convert::fixture::Lighting) -> R
     built(d, &r)
 }
 
+/// The Halo 2 decal layer (`deca +4`) that draws a Halo 1 decal of
+/// `layer` and framebuffer blend function `blend`. Halo 2's layer is its
+/// decal pass mode, and each mode is one blend
+/// (docs/engine/native-render/objects/native-decals.md, "Effective render state"):
+/// 1 alpha blend, 2 double multiply, 3 multiply, 4 maximum, 5 add. E: the
+/// decal build reads `deca +4` at `0x00180f44` and hands it to the record
+/// allocator `0x0017cfa0`; V: retail's burns (2), blood (3) and glows (4,
+/// 5) carry the matching blends.
+///
+/// Halo 1's primary layer draws with its blend function, so the blend
+/// picks the mode. The secondary and light layers are the plasma burns'
+/// inner and outer glows (both add): Halo 2's own port of the chain puts
+/// them on 4 and 5. Alpha tested takes lit alpha blend (1). V for every
+/// pairing the Halo 1 data has, against the retail Halo 2 decal of the
+/// same name (Ascension): `plasma_burn` 2, its inner glow 4, outer glow
+/// 5; `grenade_char` and `dirt_pistol` 2; `blood_splat` and
+/// `blood_elite_splat` 3 (Halo 1 multiply); `blood_grunt_splat` 4
+/// (Halo 1 component max). Subtract, component min and alpha-multiply
+/// add have no Halo 2 mode, and water (4) no layer: a named error, never
+/// a stand-in (none is in the Halo PC data).
+pub fn decal_layer(layer: u16, blend: u16) -> Result<i64> {
+    use crate::h1::decal_blend::*;
+    let unsupported = || {
+        Error::Invalid(format!(
+            "Halo 1 decal layer {layer} with framebuffer blend {blend} has no Halo 2 decal layer"
+        ))
+    };
+    Ok(match layer {
+        0 => match blend {
+            ALPHA_BLEND => 1,
+            MULTIPLY => 3,
+            DOUBLE_MULTIPLY => 2,
+            ADD => 5,
+            COMPONENT_MAX => 4,
+            _ => return Err(unsupported()),
+        },
+        1 => 4,
+        2 => 5,
+        3 => 1,
+        _ => return Err(unsupported()),
+    })
+}
+
+/// Whether a Halo 1 decal's bitmap converts with every texel's alpha
+/// opaque (`h1_assets::bitmaps::convert::convert_bitmap_opaque`): when its
+/// blend function reads only the source colour (all but alpha blend and
+/// alpha-multiply add) and [`decal_layer`] gives it a colour-only Halo 2
+/// mode (2 to 5; lit alpha blend, which alpha-tested decals take, keeps
+/// the alpha). Halo 2's decal combiners read the texture's alpha
+/// as coverage in every mode (`decal_material::material`): double multiply
+/// and multiply lerp the colour towards their neutral by `t0.a * tint.a`,
+/// maximum scales it by `t0.a`, and add writes `(1 - t0.a) * tint.a` as
+/// the alpha its `ONE / INVSRCALPHA` blend takes off the target. Halo 1's
+/// colour-only decals carry other data there: the plasma burn's alpha is
+/// 0 over the scorch and 0.47 around it (V, Gephyrophobia's `plasma burn
+/// large`, DXT3), so read as coverage the scorch draws nothing in mode 2,
+/// and a texel of alpha 0 on an add decal takes the target to black
+/// (`dst * (1 - tint.a)`). Retail Halo 2's port of the same picture
+/// (`plasma_burn_large`) has alpha 1 over its whole sprite (V). DXT1's
+/// colour-key texels stay clear (`force_opaque` cannot set them without
+/// re-encoding): harmless in modes 2 to 4, where a clear texel is
+/// neutral; the mode 5 outer glows' picture (`plasma burn outer glow`,
+/// DXT1) has none (V, Gephyrophobia).
+pub fn decal_bitmap_opaque(layer: u16, blend: u16) -> bool {
+    use crate::h1::decal_blend::*;
+    !matches!(blend, ALPHA_BLEND | ALPHA_MULTIPLY_ADD)
+        && decal_layer(layer, blend).is_ok_and(|l| (2..=5).contains(&l))
+}
+
 /// A Halo 1 decal written from the `deca` definition, no retail template
 /// read: Halo 1's flags, kind, radius, colours, lifetime, decay time and
 /// sprite extent (the two hold them in the same order), the converted
-/// next decal and bitmap, and the corresponding Halo 2 layer.
+/// next decal and bitmap, and the Halo 2 layer [`decal_layer`] picks.
 pub fn decal(
     x: &h1::Decal,
     next: Option<TagId>,
@@ -3370,12 +3443,7 @@ pub fn decal(
     let mut r = defs::default_record(d);
     set(&mut r, "flags", Val::Int(x.flags.into()))?;
     set(&mut r, "kind", Val::Int(x.kind.into()))?;
-    // H1's solid, inner glow, outer glow and environment layers.
-    // See the matched impact, plasma-burn and airlock-floor decal chains
-    // in role-audit.md. A layer outside the H1 enumeration is malformed.
-    let layer = [2, 4, 5, 1].get(usize::from(x.layer))
-        .ok_or_else(|| Error::Invalid(format!("unknown Halo 1 decal layer {}", x.layer)))?;
-    set(&mut r, "layer", Val::Int(*layer))?;
+    set(&mut r, "layer", Val::Int(decal_layer(x.layer, x.blend)?))?;
     set(&mut r, "next_decal", Val::tag(FourCC(*b"deca"), next.unwrap_or(TagId::NULL)))?;
     set(&mut r, "radius", Val::floats(&x.radius))?;
     set(&mut r, "colour_lower", Val::floats(&x.colour_lower))?;

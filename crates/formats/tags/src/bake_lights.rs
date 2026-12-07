@@ -1,6 +1,6 @@
 //! The light state a lightmap bake depends on, as the state hash takes it
 //! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install";
-//! `content::lightmap_recipe::state_hash`).
+//! `level_packs::lightmap_recipe::state_hash`).
 //!
 //! [`read`] reads the map as it is loaded, patches applied, into named
 //! parts of plain values: each of the scenario's skies with each light's

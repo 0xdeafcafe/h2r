@@ -25,10 +25,12 @@ audio = { path = "../../platform/audio", default-features = false }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
+vr-tuning = { path = "../../platform/vr-tuning" }
 gfx = { path = "../../platform/gfx", default-features = false }
 guest-layout = { path = "../../hooking/guest-layout" }
 hooks = { path = "../../hooking/hooks", default-features = false }
 input = { path = "../../platform/input", default-features = false }
+input-hands = { path = "../../platform/input-hands" }
 live-proto.workspace = true
 live-telemetry = { path = "../../live/live-telemetry" }
 logging.workspace = true

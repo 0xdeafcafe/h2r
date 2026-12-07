@@ -40,7 +40,7 @@
 //! The image's entry (`<images>/<id>.entry`) names the sandbox the image was
 //! built for, with its `health` and `hud`: what `health::set_mode` and the HUD
 //! read. Its `formats` is the image's format table: each tag in Halo 1's or
-//! Halo 3's format by datum (`tags::repo::build::format_table`), which the
+//! Halo 3's format by datum (`tag_repo_build::build::format_table`), which the
 //! game installs at each start for the native simulation
 //! (`sim_tags::formats`).
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,9 +55,10 @@ use h1_assets::text::convert::Locales;
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
-use tags::repo::build::from_source;
+use tag_repo_build::build::from_source;
 use tags::repo::skeleton::Extents;
-use tags::repo::{BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource};
+use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
+use tag_repo_build::BuildOptions;
 
 use crate::build::Loaded;
 use crate::builders::BUILDERS_VERSION;
@@ -574,7 +575,7 @@ pub fn build_file(
         .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
         .collect();
     let applied = src.applied().clone();
-    let formats = tags::repo::build::format_table(&tagset, &closure.tags);
+    let formats = tag_repo_build::build::format_table(&tagset, &closure.tags);
     Ok(BuiltFile {
         bytes,
         raw,
@@ -1063,6 +1064,13 @@ impl SandboxLevels {
         if let Some(f) = &self.on_served {
             f(name, entry);
         }
+    }
+
+    /// The ids of the sandboxes the set offers, in the set's order: every
+    /// axis of a mix must name one ([`Resolved::compose`]), so the game's
+    /// Sandbox rows list no other.
+    pub fn offered(&self) -> Vec<String> {
+        self.sandboxes.sandboxes.iter().map(|s| s.id.clone()).collect()
     }
 
     /// Shared, as the backend takes it.

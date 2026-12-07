@@ -6,7 +6,7 @@
 //!
 //! [`store_converted`] takes the converter's map bytes and a stem. It
 //! extracts the map's tags with the extractor the disc's maps go through
-//! (`tags::repo::extract::store_map`): a tag the store already holds
+//! (`tag_repo_build::extract::store_map`): a tag the store already holds
 //! byte for byte is not written again, a key held with other contents
 //! becomes a variant that only this level reads, and a raw resource is kept
 //! once by hash. Then it writes the level's skeleton and extent table
@@ -41,7 +41,7 @@ use std::path::Path;
 
 use content_hash::Sha256;
 use map::{Map, ResourceFile};
-use tags::repo::extract::{MapSource, SharedFiles, store_map, store_skeleton};
+use tag_repo_build::extract::{MapSource, SharedFiles, store_map, store_skeleton};
 use tags::repo::skeleton::SkeletonReport;
 use tags::repo::store::{PutReport, is_shared_cache};
 use tags::repo::{StoreFile, TagRepo};

@@ -108,6 +108,8 @@ pub mod gels;
 #[cfg(feature = "gpu")]
 pub mod glow;
 #[cfg(feature = "gpu")]
+pub mod glow_lights;
+#[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod hud;
 pub mod hud_sensor;
@@ -195,6 +197,8 @@ pub mod debug_mode;
 // `render.pick` casts at the drawn world.
 pub mod structure_toggles;
 pub mod world_pick;
+#[cfg(feature = "gpu")]
+pub mod guest_shader;
 #[cfg(feature = "gpu")]
 pub mod pass_state;
 #[cfg(feature = "gpu")]

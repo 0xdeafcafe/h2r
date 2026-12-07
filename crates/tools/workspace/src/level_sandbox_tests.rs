@@ -905,6 +905,10 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
         fx.set.clone(),
         Vec::<crate::Loaded>::new(),
     );
+    // The game's Sandbox rows list these: the set's resolved sandboxes.
+    let offered = levels.offered();
+    assert_eq!(offered, fx.set.sandboxes.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
+    assert!(offered.iter().any(|s| s == "aa") && offered.iter().any(|s| s == "bb"), "{offered:?}");
     let id = levels.id("a10", "aa").unwrap().unwrap();
     assert!(!fx.images.exists() || std::fs::read_dir(&fx.images).unwrap().count() == 0);
     let img = levels.image("a10", "aa").unwrap().unwrap();

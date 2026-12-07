@@ -2,10 +2,10 @@
 //! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 //!
 //! A `lightmap` item adds no tag and changes no map. Its source must be a
-//! `*.lightmap.yaml` that reads as a [`content::lightmap_recipe::RecipeDoc`]
+//! `*.lightmap.yaml` that reads as a [`level_packs::lightmap_recipe::RecipeDoc`]
 //! (every field known by name, each value in range); the bake and the
 //! game's loader resolve the items that take a map over the package stack.
-use content::lightmap_recipe::{RECIPE_SUFFIX, RecipeDoc};
+use level_packs::lightmap_recipe::{RECIPE_SUFFIX, RecipeDoc};
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;

@@ -224,7 +224,12 @@ API, left motor = strong, right = weak. On macOS the app selects
 GameController, which carries rumble and pressure buttons. tvOS has no
 gilrs support (not tested).
 
-### Headset controllers (`backend/headset.rs`, `hands.rs`)
+### Headset controllers (`crates/platform/input-hands`: `headset.rs`, `hands.rs`)
+
+The headset's hands live in their own crate, `input-hands`, which depends on
+`input` for the pad model and `HostBackend`; `input` knows the headset pad only
+by its name, `backend::HEADSET_PAD_NAME`. The tuning numbers are the `vr-tuning`
+crate's (`crates/platform/vr-tuning`).
 
 The Touch controllers of a VR headset, from the `pad` and `hands` objects of
 the immersive pose post ([vr-head-look.md](../../extensions/game/vr-head-look.md#hands-and-pad)).
@@ -232,14 +237,14 @@ the immersive pose post ([vr-head-look.md](../../extensions/game/vr-head-look.md
 (`Headset::global().push`), and `HeadsetPads` is the backend the app puts
 first in its physical `Multi` (`crates/apps/app/src/lib.rs`
 `physical_pads`). Once a headset has posted, the keyboard fallback makes its
-pad (named `headset::PAD_NAME`) port 0's primary even when another pad was
+pad (named `backend::HEADSET_PAD_NAME`) port 0's primary even when another pad was
 primary first; that pad moves to the next port (`KeyboardFallback::poll`).
 No pad exists before the first sample. The pad is not physical (no host
 deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
 the motors for the pose server's answer. Silent for 1 s it reads neutral.
 
 While hand aim is live the right stick is a turn rate, not a game input:
-`input::hand_aim::StickTurn` turns the rig with the deflection (no momentum),
+`input_hands::hand_aim::StickTurn` turns the rig with the deflection (no momentum),
 slows in proportion the moment the deflection falls, and holds a 125 ms grace
 (`hand_aim.turn_grace`) before a push the other way turns, so a release flick never
 turns the view back. It runs on the game tick's `dt`, so it does not depend

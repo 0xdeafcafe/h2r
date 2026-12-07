@@ -273,10 +273,19 @@ fn every_scenery_rebuilds_from_its_definition() {
                 let Some(Val::Block(functions)) = r.at("object.functions") else {
                     panic!("{name}: functions")
                 };
+                // A stepped wave's links (`functions::step_link_name`) and a
+                // carried function's inputs (`functions::INPUT_NAMES`) are
+                // more exports of the outputs.
+                let outputs = functions
+                    .iter()
+                    .filter(|f| {
+                        let name = format!("{:?}", f.get("output"));
+                        !name.contains("_step_") && !h1_objects::functions::INPUT_NAMES.iter().any(|n| name.contains(n))
+                    })
+                    .count();
                 assert!(
-                    functions.len() <= h1::functions(&h1, bytes).unwrap().len(),
-                    "{name}: {} functions",
-                    functions.len()
+                    outputs <= h1::functions(&h1, bytes).unwrap().len(),
+                    "{name}: {outputs} functions"
                 );
                 // Change colours: Halo 1's in Halo 2's four slots
                 // (`h1::ChangeColour::halo2_slots`), each with Halo 1's

@@ -16,7 +16,7 @@
 //!    (state to wgpu descriptors), [`pipeline`] and [`compile`] (pipeline
 //!    keys and the background compiler), [`pipeline_store`] (the persisted
 //!    key list), [`program`] and [`guest_program`] (translated shader
-//!    programs, pixel-combiner and fog parameters).
+//!    program inputs).
 //! 3. **GPU plumbing**: [`context`] (device and queue), [`presenter`] (render
 //!    targets and the window-agnostic presenter), [`renderer`] (draw packets
 //!    and their encoder), [`ring`] (upload rings), [`churn`] (resource and

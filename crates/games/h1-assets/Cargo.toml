@@ -11,6 +11,7 @@ h1-store = { path = "../h1-store" }
 assets.workspace = true
 gfx = { path = "../../platform/gfx" }
 tags.workspace = true
+tag-repo-build.workspace = true
 map.workspace = true
 thiserror.workspace = true
 audio = { path = "../../platform/audio", default-features = false }

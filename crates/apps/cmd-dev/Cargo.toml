@@ -24,6 +24,7 @@ content.workspace = true
 # The app data, cache and config directories (coop, Live, follow).
 host-dirs.workspace = true
 tags = { workspace = true, optional = true }
+tag-repo-build = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
 xiso = { workspace = true, optional = true }
 # Halo 1 maps and disc (`h2 h1`, `h2 import halo1`).
@@ -71,11 +72,12 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-assets", "dep:h1-objects", "dep:workspace", "dep:h1-store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
+desktop = ["dep:tags", "dep:tag-repo-build", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-assets", "dep:h1-objects", "dep:workspace", "dep:h1-store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true
 tags.workspace = true
+tag-repo-build.workspace = true
 time = "0.3"
 
 [lints]

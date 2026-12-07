@@ -88,6 +88,17 @@ pub enum Error {
         /// The errored keys reached.
         keys: Vec<TagKey>,
     },
+    /// A level entry was refused: its closure reaches a stored Halo 1 tag of
+    /// a group a build reads a payload from ([`crate::PAYLOAD_GROUPS`]) in
+    /// the copy the level names, and that copy has none
+    /// ([`crate::payload_of`]); the build would refuse it at load.
+    #[error("map {map}: not entered, {n} stored tag(s) of its closure have no payload to build from, first {first}", n = .keys.len(), first = .keys[0])]
+    NoPayload {
+        /// The level (map stem).
+        map: String,
+        /// The keys whose copy the level reads has no payload.
+        keys: Vec<TagKey>,
+    },
     /// A level's scenario is not in the store.
     #[error("map {map}: scenario {key} is not in the store")]
     NoScenario {

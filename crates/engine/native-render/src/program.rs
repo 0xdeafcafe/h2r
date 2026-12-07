@@ -515,7 +515,7 @@ pub fn compile_section_lit(
     let mut p = compile_with_sun(&pass.look, microcode, pass.state.alpha_test, dims, sun_stage)?;
     p.texaccum_dimensions.clone_from(&pass.texaccum_dimensions);
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
-    crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut p.pixel);
+    crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut p.pixel.depth);
     p.state = Some(pass.state);
     p.inherits_cull = pass.inherits_cull;
     Ok(p)
@@ -2832,7 +2832,7 @@ struct BundleBatches {
     /// page's two arm blocks in `batches`' order: each carries the page's
     /// `shade` crop ([`crate::bundle_world::page_block`]).
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
-    /// The live `ambient` each page with live bounce taps draws under
+    /// The live `ambient` each page with live bounce gathers draws under
     /// Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
     /// The live sun's bounce, when the bundle has its file.
@@ -4169,7 +4169,7 @@ impl ProgramSet {
     ///
     /// `live`, the bundle's live sun's bounce (`.h2lb`,
     /// docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-    /// bounce"), gives each page it has taps on a live `ambient` that the
+    /// bounce"), gives each page it has gathers on a live `ambient` that the
     /// Dynamic group binds, which [`crate::live_bounce::LiveBounce`]
     /// writes. One the bundle cannot take (another state, no sun, no page
     /// drawn) is logged and the bundle draws without it.
@@ -4205,7 +4205,7 @@ impl ProgramSet {
             live: None,
             to_sun,
         };
-        // Each page with taps: its live `ambient` and what the passes read.
+        // Each page with gathers: its live `ambient` and what the passes read.
         let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
@@ -4265,7 +4265,7 @@ impl ProgramSet {
                 .into_iter()
                 .filter_map(|(n, live, size)| {
                     Some(crate::live_bounce::PageInput {
-                        taps: live_pages.get(&u32::from(n))?,
+                        page: live_pages.get(&u32::from(n))?,
                         baked: out.pages.get(&n)?.0[0].clone(),
                         live,
                         size,
@@ -5577,7 +5577,7 @@ mod tests {
         let mut offset = PixelUniforms::default();
         crate::pass_state::DepthOffset::apply(
             Some(crate::pass_state::DepthOffset { units: -2.0, slope: 1.5 }),
-            &mut offset,
+            &mut offset.depth,
         );
         let p = frame_pixel(&offset, &ViewInputs { z_scale: 65_535.0, ..view });
         assert_eq!(p.depth, [65_535.0, -2.0, 1.5, 1.0], "the pass's polygon offset over the frame's scale");
@@ -8194,7 +8194,7 @@ mod tests {
     }
 
     /// The native module is the D3D path's for the same draw, text for
-    /// text: `gfx::guest_program` decodes the words as `Normal`, with
+    /// text: `guest_shader` decodes the words as `Normal`, with
     /// the layout's fetch (the world's frame and lighting vector bound as
     /// `NORMPACKED3` words, as 03a's draws bind them), and links the
     /// pixel shader from the same definition and options. So the position

@@ -12,6 +12,8 @@
 //! | `hlmt` (`+0x00` render model, `+0x10` collision model, `+0x20` animation, `+0x30` physics model) | `hlmt` | render and collision model, nodes from the render model, regions mapped to the collision regions by name, one material per collision material |
 //! | `mode` | `mode` | [`crate::model`] |
 //! | `coll` | `coll` | regions, permutations, BSPs ([`crate::collision::decode`]), nodes, pathfinding spheres; a scenery's BSPs get BSP physics slots, as retail Halo 2 scenery with no `phmo` |
+//! | `phmo`, when the `hlmt` names no `coll` | `coll` at the `phmo`'s path | the physics model's solid shapes, one convex BSP each ([`crate::physics_shapes`]) |
+//! | `jmad` | `jmad` | [`crate::animation`], as a vehicle's graph |
 //! | a crate's `coll` | `phmo` at the `coll`'s path | each region's first permutation's BSPs cut into solid convex cells (`h1_objects::physics::solid_cells`), one fixed rigid body on the object (`h1_objects::rebuild::physics_model`) |
 //!
 //! The level's sky (the scenario's `skies` block names a `scen`) becomes a
@@ -26,11 +28,11 @@
 //! group, so a layout that is wrong on retail data is an error, never a
 //! misread.
 //!
-//! Nothing is dropped quietly: an animation graph or physics model (the
-//! object does not move: a lift's or man cannon's push is its physics; a
-//! crate is static, [`CRATE_STATIC`]), a collision model whose materials
-//! have no Halo 2 global material, and the render model's losses are each
-//! in [`Object::losses`].
+//! Nothing is dropped quietly: a graph that does not convert, a physics
+//! model (the object does not move: a lift's or man cannon's push is its
+//! physics; a crate is static, [`CRATE_STATIC`]), a collision model whose
+//! materials have no Halo 2 global material, and the render model's losses
+//! are each in [`Object::losses`].
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
@@ -121,16 +123,17 @@ pub const CRATE_COLLISION_LEFT_OUT: &str =
 pub const CRATE_NO_SOLID_CELL: &str =
     "scenery: its collision has no solid cell to build a crate's physics model from; placed as scenery with its collision";
 
-/// The loss of a crate with no collision model, placed as scenery that
-/// is seen and not touched ([`halo2_group`]).
-pub const CRATE_NO_COLLISION: &str =
-    "no collision: its shape is only in its Halo 3 physics model, which is not converted";
+/// The loss of a crate whose model names neither a collision model nor a
+/// physics model, placed as scenery that is seen and not touched
+/// ([`halo2_group`]).
+pub const CRATE_NO_COLLISION: &str = "no collision: its model names neither a collision model nor a physics model";
 
 /// The Halo 2 group a Halo 3 object of group `source` becomes: `scen` as
 /// itself, `mach` and `ctrl` as a machine, `bloc` as a crate when its
-/// model has a collision model (`collision`) and as scenery when not (its
-/// shape is only in its Halo 3 physics model: visible, not solid, named
-/// [`CRATE_NO_COLLISION`]). `None` for any other group.
+/// model has a shape to collide with (`collision`: a collision model, or a
+/// physics model whose solid shapes become one,
+/// [`crate::physics_shapes`]) and as scenery when not (visible, not solid,
+/// named [`CRATE_NO_COLLISION`]). `None` for any other group.
 pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]> {
     match source {
         b"scen" => Some(b"scen"),
@@ -991,13 +994,10 @@ pub fn convert_object<R: Read + Seek>(
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
-    let group = halo2_group(&source.group.0, refs3.collision.is_some()).expect("checked above");
+    let shaped = refs3.collision.is_some() || refs3.physics.is_some();
+    let group = halo2_group(&source.group.0, shaped).expect("checked above");
     if &source.group.0 == b"bloc" && group == b"scen" {
         losses.push((source.clone(), CRATE_NO_COLLISION.into()));
-    }
-    if let Some(a) = refs3.animation {
-        let k = h3_key(&set.main, a, prefix)?;
-        losses.push((k, format!("{what}: its animation graph is not converted: the object does not animate")));
     }
     if group == b"bloc" {
         losses.push((source.clone(), CRATE_STATIC.into()));
@@ -1016,7 +1016,33 @@ pub fn convert_object<R: Read + Seek>(
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
     let mode_id = hlmt_refs.id(&mode_key);
-    let coll = collision_of(set, Some(hlmt_id), refs3.collision, prefix, halo2, &what, &mut losses)?;
+    // The graph, as a vehicle's ([`crate::characters::graph_out`]); one
+    // that does not convert leaves the object unanimated, named.
+    let mut graph = None;
+    let graph_id = match refs3.animation {
+        Some(a) => match crate::characters::graph_out(set, a, prefix) {
+            Ok((out, lost)) => {
+                let k = out.key.clone();
+                losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
+                graph = Some(out);
+                Some(hlmt_refs.id(&k))
+            }
+            Err(e) => {
+                let k = h3_key(&set.main, a, prefix)?;
+                losses.push((k, format!("{what}: its animation graph is not converted, the object does not animate: {e}")));
+                None
+            }
+        },
+        None => None,
+    };
+    // The collision model; with none, the physics model's solid shapes
+    // ([`crate::physics_shapes`]).
+    let coll = match (refs3.collision, refs3.physics) {
+        (None, Some(p)) => {
+            crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
+        }
+        (c, _) => collision_of(set, Some(hlmt_id), c, prefix, halo2, &what, &mut losses)?,
+    };
     // A crate whose collision model did not convert (its loss is named on
     // the collision's key) has nothing to stand on: it is placed as
     // scenery, seen but not touched.
@@ -1054,8 +1080,13 @@ pub fn convert_object<R: Read + Seek>(
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
-    let hlmt_root =
-        hlmt_root(&h1, mode_id, coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())), physics_id)?;
+    let hlmt_root = hlmt_root_animated(
+        &h1,
+        mode_id,
+        coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
+        physics_id,
+        graph_id,
+    )?;
 
     let key = TagKey::new(FourCC(*group), source.path.clone());
     let mut obj_refs = Refs::new();
@@ -1081,6 +1112,7 @@ pub fn convert_object<R: Read + Seek>(
     if let Some((key, root)) = physics {
         tags.push(Out { key, root, raw: Vec::new(), refs: Refs::new() });
     }
+    tags.extend(graph);
     let materials = m.materials.iter().map(|x| x.key.clone()).collect();
     tags.push(mode);
     Ok(Object { key, tags, materials, losses })

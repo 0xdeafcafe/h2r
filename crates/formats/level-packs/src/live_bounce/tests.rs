@@ -3,7 +3,8 @@ use super::*;
 /// Two walls facing each other across x, each seeing half the other: the
 /// one at x = 0 faces +x, the one at x = 1 faces -x, and a third surfel
 /// on the floor that sees both. One page of 2 by 1 texels: texel 0 over
-/// the first wall, texel 1 over the second.
+/// the first wall, whose receiver sees half the second wall, texel 1 over
+/// the second, whose receiver sees half the first.
 fn pair() -> LiveBounce {
     let s = |position, normal| Surfel { position, normal, rho: [0.5; 3], lit: true };
     let surfels = vec![
@@ -20,7 +21,9 @@ fn pair() -> LiveBounce {
         surfels,
         offsets: vec![0, 1, 2, 4],
         links: vec![half, link(0, 128), link(0, 64), link(1, 64)],
-        pages: vec![Page { page: 3, grid: [4, 2], crop: [1, 0, 2, 1], taps: vec![[tap(0, 1.0), 0, 0, 0], [tap(1, 1.0), 0, 0, 0]] }],
+        gathers: vec![0, 1, 2],
+        gather_words: vec![tap(1, 0.5), tap(0, 0.5)],
+        pages: vec![Page { page: 3, grid: [4, 2], crop: [1, 0, 2, 1], texels: vec![0, 1] }],
     }
 }
 
@@ -36,9 +39,15 @@ fn the_file_round_trips_and_refuses_a_bad_one() {
     let mut wrong = lb.clone();
     wrong.links[0] = link(9, 1);
     assert!(LiveBounce::from_bytes(&wrong.to_bytes()).is_err(), "a sender outside the file");
-    let mut crop = lb;
+    let mut crop = lb.clone();
     crop.pages[0].crop = [3, 0, 2, 1];
     assert!(LiveBounce::from_bytes(&crop.to_bytes()).is_err(), "a crop past the grid");
+    let mut gather = lb.clone();
+    gather.pages[0].texels[1] = 2;
+    assert!(LiveBounce::from_bytes(&gather.to_bytes()).is_err(), "a gather outside the file");
+    let mut word = lb;
+    word.gather_words[0] = tap(9, 0.5);
+    assert!(LiveBounce::from_bytes(&word.to_bytes()).is_err(), "a gather word's surfel outside the file");
 }
 
 #[test]
@@ -57,8 +66,12 @@ fn a_bundle_texel_finds_its_grid_texel() {
     let p = &pair().pages[0];
     assert_eq!(p.grid_of(5, 3, [8, 4]), (2, 1), "a 2x bundle page halves to the grid");
     assert_eq!(p.grid_of(2, 0, [4, 2]), (2, 0));
-    assert_eq!(p.taps_at(0, 0), None, "left of the crop");
-    assert_eq!(p.taps_at(2, 0).map(|t| surfel_of(t[0])), Some(1));
+    assert_eq!(p.gather_at(0, 0), None, "left of the crop");
+    assert_eq!(p.gather_at(2, 0), Some(1));
+    let mut none = p.clone();
+    none.texels[0] = NO_GATHER;
+    assert_eq!(none.gather_at(1, 0), None, "a texel with no gather");
+    assert_eq!(pair().gather(1).iter().map(|&w| surfel_of(w)).collect::<Vec<_>>(), vec![0]);
 }
 
 #[test]
@@ -139,9 +152,13 @@ fn the_reference_draws_the_bundle_at_the_baked_sun_and_moves_with_the_sun() {
     settle(&mut s, [-1.0, 0.0, 0.0]);
     assert!(s.indirect[0][0] > s.reference[0][0], "the old lit wall now takes the bounce");
     assert!(s.indirect[1][0] < s.reference[1][0], "the newly lit wall loses it");
+    // Texel 1 is over the first wall and gathers the second, now lit.
     assert!(s.change(0, 1, 0)[0] > 0.0 && s.change(0, 2, 0)[0] < 0.0);
     let alone = s.texel(0, 1, 0, [9.0; 3], Mode::Alone);
-    assert_eq!(alone, std::array::from_fn(|c| s.indirect[0][c]), "the bounce alone ignores the bundle");
+    let w = tap_weight(tap(1, 0.5));
+    for c in 0..3 {
+        assert!((alone[c] - w * s.radiance[1][c]).abs() < 1e-6, "the bounce alone is the texel's gather, not the bundle: {alone:?}");
+    }
     assert_eq!(s.texel(0, 1, 0, [9.0; 3], Mode::Off), [9.0; 3]);
     let (_, texels) = s.received[0].clone().unwrap();
     assert_eq!(texels.len(), 2);

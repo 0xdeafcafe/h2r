@@ -7,7 +7,7 @@
 //! the grip it draws with, and a call here changes the pin only when the
 //! session is a solo game that takes edits and the call names the map, the
 //! weapon, its datum and the generation in force. The grip is presentation:
-//! the shot's ray reads the stock grip's muzzle (`input::gun_aim`), not the pin,
+//! the shot's ray reads the stock grip's muzzle (`input_hands::gun_aim`), not the pin,
 //! so an edit moves the drawn fist only.
 
 use agent_proto::sim::{REFUSED, SessionKind, SessionView};

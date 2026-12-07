@@ -6,7 +6,9 @@ density: 2
 # The most shade texels a base texel the sun's shade layer takes on each
 # axis: 1, 2, 4 or 8. Each page takes the least that brings a shade texel
 # under 0.02 world units, up to this, within the BSP's byte limit.
-shade_density: 4
+# 1: sun shadows no sharper than a lightmap texel, as retail's; finer
+# layers draw low-poly casters' silhouettes as hard lines (lab 0109).
+shade_density: 1
 # The sun disc's angular radius in degrees. 2, not the real 0.27: a far
 # shadow of low-poly geometry softens with distance instead of drawing
 # its silhouette as straight lines (lab 0102 against 0101).

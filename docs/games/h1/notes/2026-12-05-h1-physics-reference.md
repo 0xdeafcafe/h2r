@@ -76,8 +76,23 @@ and places the moved pose at once (**S**: a debug global).
 
 The physics entry branches on the sign of `phys +0x00` (**E**, `0x84d40`):
 positive runs one large routine (`0x824b0`), otherwise the staged path 3a to
-3e. The port covers the staged path; the converter refuses a positive-radius
-tag by name until the census finds one on a vehicle.
+3e. The port covers both (`h1_sim::physics::single` for `0x824b0`).
+
+`0x824b0` (**E**; port `h1_sim::physics::single`), against the staged path:
+
+| Step | What | Routines, cells |
+|---|---|---|
+| Frame | scale 1, forward, `up x forward`, up, the object's position (the centre of mass); a point is placed from its offset from the centre of mass | `0xb68b0`; `0x826d2` |
+| Weight | `-(g * mass)`, `g = GRAVITY * phys +0x1c` stored first; the fourth argument's force copied in (its z added), the fifth's torque copied | `0x82519`, `0x8261b`, `0x8263e` |
+| Points | as `0x83970`, but the ground spring only when `phys +0x24` is positive, from the `phys` words (no `matg` rows), the friction scales times 0.125 on material type 31, the air lift `(abs(v . forward) * input) * mass`, no hover bit | `0x82a92` to `0x83386`; `0x1f0c20` |
+| Velocity | `v += force / mass` (none for mass 0) | `0x833ff` |
+| Angular velocity | `w += torque / I`, `I` about the torque's axis: per point `(abs(offset - (axis . offset) axis)^2 + 0.4 r^2) * point mass * phys +0x04`, summed; none when the torque is under 1e-4 or `I` is 0 | `0x8343c` to `0x83596`; `0x1f0bdc` |
+| Place | position `+= v`, unswept; the leaf and cluster bookkeeping (`0x17a8b0`, `0x8c9d0`, `0x8e970`) | `0x83598` to `0x83677` |
+| Turn | forward and up about `w / abs(w)` by `abs(w)` stored to a dword (`fsin`, `fcos`), `0xb11a0`; forward normalised, up made square to it and normalised | `0x8367c` to `0x83814`; `0xb11a0` |
+| Flags | as `0x81b90`'s (`+0x04` bits 1 to 5), the squared new velocities summed x first | `0x83816` to `0x83955` |
+
+The queued cells (`+0x460..+0x474`) are neither read nor cleared, `+0x478`
+is not written and `0x84c00` does not run.
 
 ### Biped step
 

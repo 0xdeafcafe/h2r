@@ -69,17 +69,19 @@ pub fn external_viewport(rect: (u32, u32, u32, u32), surface_size: (u32, u32), t
 /// The largest render scale: 6x of 640x480 is 3840x2880.
 pub const MAX_SCALE: u32 = 6;
 
-/// The view's lighting (docs/graphics/vibey-lighting-setting.md), chosen at
-/// launch by `H2_LIGHTING` (`native_render::lighting`); no setting holds it. Nothing
-/// of it reaches the guest: the reference draws retail whatever this is.
+/// The view's lighting: the Lighting row (`graphics.lighting`,
+/// docs/engine/native-render/post/graphics-options.md) or `H2_LIGHTING`
+/// (`native_render::lighting`). Nothing of it reaches the guest: the
+/// reference draws retail whatever this is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Lighting {
     /// The game's own: shadow maps at the guest's size, sampled as the
     /// NV2A does (2x2 percentage-closer filtering when the stage filters).
     #[default]
     Retail,
-    /// Vibey: shadow maps at `shadow_scale` times their
-    /// size in the view, compared with one tap.
+    /// The Lighting row's Evolved value: Vibey lighting, the renderer's
+    /// chosen lights per pixel
+    /// (docs/engine/native-render/lighting/vibey-lighting.md).
     Vibey,
     /// The live sun (docs/engine/native-render/lighting/dynamic-lighting.md): the world's
     /// layer-3 lightmap fetch is the split's indirect page plus its direct

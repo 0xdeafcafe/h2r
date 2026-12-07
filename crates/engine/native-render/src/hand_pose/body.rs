@@ -7,7 +7,7 @@
 //! nothing here reaches the sim.
 
 use frame_scene::NodeMatrix;
-use frame_types::vr_tuning::OwnBody;
+use vr_tuning::OwnBody;
 
 use super::BodyAnchor;
 
@@ -31,8 +31,18 @@ pub enum BodyPart {
 }
 
 impl BodyPart {
+    /// Halo 2's spelling (`head`, `l_upperarm`), or the 3ds Max Biped one
+    /// that converted Halo 1 models keep (`bip01 head`, `bip01 l upperarm`):
+    /// the `bip01 ` prefix is dropped and a side's space read as `_`.
     pub fn from_node_name(name: &str) -> Self {
-        let name = name.to_ascii_lowercase();
+        let lower = name.to_ascii_lowercase();
+        let name = match lower.strip_prefix("bip01 ") {
+            Some(rest) => match rest.split_at_checked(2) {
+                Some((side @ ("l " | "r "), tail)) => format!("{}_{tail}", &side[..1]),
+                _ => rest.to_owned(),
+            },
+            None => lower.clone(),
+        };
         if name.starts_with("head") {
             return Self::Head;
         }

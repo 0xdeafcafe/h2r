@@ -41,9 +41,9 @@ base map.
 
 **Drive.** Each vehicle takes the drive tuning of a Halo 2 counterpart
 (`rebuild::DRIVE_COUNTERPARTS`): warthog and rocket warthog on the warthog,
-ghost on the ghost, scorpion on the scorpion, banshee on the banshee. Gears,
-engine, steering, ground and hover laws and point tuning are copied from the
-base map; the powered mass points name and place the points. A vehicle with
+ghost on the ghost, scorpion on the scorpion, banshee on the banshee, wraith
+on the wraith. Gears, engine, steering, ground and hover laws and point
+tuning are copied from the base map; the powered mass points name and place the points. A vehicle with
 no counterpart is a named error, except a prop a cutscene or recording
 moves, a scripted set piece, a dropship and a turret, which keep Halo 1's
 speeds and turn limits ([role-audit.md](role-audit.md#native-engine-fields)).
@@ -87,9 +87,36 @@ name is 0, and a looping sound at 0 is off. So each Halo 1 function becomes
 a Halo 2 function (`h1_objects::functions`): its input's Halo 2 import name
 (Halo 2 keeps Halo 1's names; the retail warthog's taillights scale by
 `jump`), export `a_out`..`d_out`, Halo 1's invert and always-active flags,
-turn-off by the named function's export, data an identity or linear function
-over Halo 1's bounds. Each attachment names its output's export. Tests:
-`object_functions_disc.rs`.
+data an identity or linear function over Halo 1's bounds. Each attachment
+names its output's export. Tests: `object_functions_disc.rs`.
+
+A turn-off is the import of the function it names, never an export
+(`functions::turn_off_import`). Halo 1 (`0x8c050..0x8c06b`) clears a
+function's active bit unless function *i*'s is set, and attachments are on
+only while the bit is (`0x8aeb0`, `0x1102d5`). Halo 2
+(`0x000baaa4..0x000baaf9`) looks the turn-off name up in the handlers alone
+(`0x00108d90`), so an export there is never found and holds the function
+at 0.
+
+| Function *i* | Turn-off name |
+|---|---|
+| always active (flag bit 2), no turn-off of its own | none |
+| "one" scaled by a unit or weapon input, bounds mode 0 or 1 from 0, nothing past the bounds | the input's import (the unit handler `0x000c6b90` answers active when the value is above 0, `0x000c6c80`, the weapon handler `0x000ff5f0` at `0x000ffc28`; Halo 1 when above 1e-4). Not `one` (weapon source 6), which no handler answers |
+| anything else | not converted, with the reason |
+
+The Ghost's, Warthog's and Scorpion's engine loops turn off with the
+driver's seat power (`driver_seat_power`).
+
+A function Halo 2's shapes cannot express (a sawtooth, an add, steps of a
+wave times an input, an accumulator, a turn-off by such a function) is
+carried instead (`functions::carry`): its export has flag bit 31 and Halo
+1's own records as data, and `h1_sim::functions` evaluates it each tick
+with Halo 1's formulas and tables
+([native object functions](../../../engine/sim-objects/object-functions-native.md)).
+a50's and d20's small doors (outputs B and C) and a50's holo control sphere
+(output C) convert this way, as does every wave whose Halo 1 table Halo 2
+lacks (3, 5, 7, 9, 11). The other waves are Halo 2 periodic blobs at
+frequency `0.7 / period`, Halo 1's phase rate (`functions::frequency`).
 
 The case table (weapon sources 6, 9, 15 to 18, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
 
@@ -180,7 +207,7 @@ and checks Coagulation's trigger and barrel layouts.
 |---|---|---|
 | Weapon source 9 (overheated) | no proven H2 import name, stays an error | `functions::input_import` |
 | Weapon sources 17, 18 (Halo PC's firing on) | import the rate of fire; `haloce.exe`'s gate (rounds, overheat, reload) not carried and its code not checked here | `functions::weapon_import` |
-| Wave functions beyond two steps, scaled periods, wobble, invert, map-to, threshold | named refusals | `functions::two_steps`, `functions::periodic` |
-| H1's wave table equal to H2's, per-object phase | unverified | `halo1_wave_table_is_halo2s` |
+| Carried functions (small doors, holo sphere) in a game run | needs a game run | `functions::carry`, `h1_sim::functions` |
+| H1's waves 2, 4, 6, 8, 10 against H2's tables | close; 4, 6 and 10 differ in a few bytes, and H1 offsets each object's time by its handle, which a Halo 2 blob does not ([note](notes/2026-12-07-h1-function-evaluator.md)) | `functions::HALO2_WAVES`, `h1-sim` `h1_wave_tables_disc` |
 | `coll` BSP leading word | node index, engine use unknown | `coll::convert_collision` |
 | Rebuilt shotgun and assault rifle firing in play | needs a game run | `weapon_rebuild_disc` |

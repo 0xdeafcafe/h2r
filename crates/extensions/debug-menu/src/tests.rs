@@ -77,7 +77,7 @@ impl Game {
                 {"key": "graphics.fov", "label": "Field of View", "kind": "int", "value": self.fov,
                  "steps": [60, 70, 80], "apply": "live", "help": "degrees"},
                 {"key": "graphics.lighting", "label": "Lighting", "kind": "choice", "value": 0,
-                 "choices": [{"value": 0, "label": "Retail"}, {"value": 1, "label": "Vibey"}],
+                 "choices": [{"value": 0, "label": "Retail"}, {"value": 1, "label": "Evolved"}],
                  "apply": "live", "locked": "H2_LIGHTING", "help": ""},
                 {"key": "graphics.old", "label": "Old", "kind": "bool", "value": true, "apply": "restart", "help": ""},
             ]})),

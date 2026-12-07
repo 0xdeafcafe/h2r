@@ -8,7 +8,7 @@
 //! |---|---|
 //! | [`INDEX_FILE`] | the layout hash of each group the entries use, one [`Entry`] per tag the last build read, and the last output's [`Kept`] |
 //! | [`OUTPUT_FILE`] | the last output's bytes |
-//! | [`TREES_DIR`]`/<sha>.laid` | a tag's laid tree ([`tags::repo::Laid`]), by the SHA-256 of the tag's file form |
+//! | [`TREES_DIR`]`/<sha>.laid` | a tag's laid tree ([`tag_repo_build::Laid`]), by the SHA-256 of the tag's file form |
 //!
 //! An entry is keyed by its tag's inputs ([`input_of`]): the [`loose_hash`]
 //! of the tag as the build takes it (its loose file with its edits
@@ -19,7 +19,7 @@
 //! build drops its entries before the build starts ([`Report::dropped`]).
 //!
 //! A fresh build lays out only the tags the cache holds no laid tree for
-//! ([`BuildCache::laid`], [`tags::repo::to_tag_set_reusing`]) and keeps the
+//! ([`BuildCache::laid`], [`tag_repo_build::to_tag_set_reusing`]) and keeps the
 //! trees it laid ([`BuildCache::keep_laid`]). A tree is reused only for
 //! the exact file form ([`tags::repo::format::encode`]) it was laid from,
 //! so it stands for the tag whatever kits or edits made it; the trees of
@@ -35,7 +35,7 @@
 //!
 //! The layout hash of a group is the one the tree's extraction record
 //! gives for the base map, or the builtin schema's
-//! (`tags::repo::extract::Layouts`) for a group the record lacks (one only
+//! (`tag_repo_build::extract::Layouts`) for a group the record lacks (one only
 //! an authored or import layer has).
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -43,7 +43,8 @@ use std::path::{Path, PathBuf};
 use map::FourCC;
 use serde::{Deserialize, Serialize};
 use tags::repo::store::group_ext;
-use tags::repo::{Laid, LooseTag, TagKey, TagRepo};
+use tags::repo::{LooseTag, TagKey, TagRepo};
+use tag_repo_build::Laid;
 
 use crate::edits::{key_text, loose_hash};
 use crate::project::{LayerInfo, ProjectError, Roots};
@@ -312,7 +313,7 @@ impl BuildCache {
         if let Some(h) = self.layouts.get(&g) {
             return h.clone();
         }
-        let h = tags::repo::extract::Layouts::new(tags::schema::Schema::builtin()).hash(group);
+        let h = tag_repo_build::extract::Layouts::new(tags::schema::Schema::builtin()).hash(group);
         self.layouts.insert(g, h.clone());
         h
     }

@@ -1,0 +1,185 @@
+//! The light a Halo 2 object pass draws with on a Halo 3 level
+//! (docs/games/h3/materials.md, "Halo 2 and Halo 1 objects"): the
+//! engine's level-light seam (`engine::render::level_light`) answered from
+//! the probe a Halo 3 part of the same object would be lit by.
+//!
+//! A converted Halo 3 level's `ltmp` names no lightmap bitmap, so Halo
+//! 2's sample under an object counts the structure unlit and the record's
+//! light has nothing to do with the level's: a converted Halo 1 weapon or
+//! a Halo 2 object drew near white in one place and near black in
+//! another, beside Halo 3 parts lit by their probe. Here the record takes
+//! the probe ([`crate::probe::Probes::at_sphere`] of the body's sphere) at
+//! the exposure the level's Halo 3 materials draw with.
+//!
+//! The fit (**S**, not retail: retail has no Halo 2 object on a Halo 3
+//! level). The target is what a Halo 3 part shows for a white albedo
+//! facing `n`, `D(n) = to_screen(E(n) / pi × exposure)` per channel
+//! ([`probe_irradiance`], [`to_screen`]). Halo 2's
+//! object pass draws `2 × base × (ambient + primary max(0, n·−p) +
+//! secondary max(0, n·−s))`, `p`, `s` the ways the two lights travel. With
+//! `d` the probe's dominant direction (towards the light), the record is
+//! fitted at `n = d`, `n = −d` and the mean of four normals square to `d`:
+//!
+//! ```text
+//! ambient   = D(side) / 2
+//! primary   = max(D(d) − D(side), 0) / 2     travelling −d
+//! secondary = max(D(−d) − D(side), 0) / 2    travelling  d
+//! ```
+//!
+//! A gamma-2 base map times that light is the Halo 3 colour of the same
+//! linear albedo where the tone curve is near its slope at black.
+
+use engine::render::level_light::{LevelObjectLight, ObjectLight};
+
+use crate::probe::Probe;
+use crate::reference::{LUMINANCE, probe_irradiance, to_screen};
+use crate::world::Camera;
+
+/// The installed Halo 3 level's probes as the Halo 2 object passes' light.
+pub struct ProbeLight;
+
+impl LevelObjectLight for ProbeLight {
+    fn name(&self) -> &'static str {
+        "h3-render: a Halo 3 level's object probes"
+    }
+
+    fn claims(&self) -> bool {
+        crate::objects::level().is_some()
+    }
+
+    fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
+        let level = crate::objects::level()?;
+        let probe = level.probes.at_sphere(centre, radius);
+        let camera = crate::world::current_camera().unwrap_or_else(|| Camera::of(level.bundle.as_deref()));
+        Some(of_probe(&probe, camera.exposure))
+    }
+}
+
+/// What a Halo 3 part shows for a white albedo facing unit `n`, lit by
+/// `probe` at `exposure`: the target of [`of_probe`].
+pub fn display(probe: &Probe, exposure: f32, n: [f32; 3]) -> [f32; 3] {
+    probe_irradiance(*probe, n).map(|e| to_screen(e / std::f32::consts::PI * exposure))
+}
+
+/// The probe's dominant direction, towards the light: the luminance of
+/// `(−L11, −L1-1, L10)` normalised, as retail makes it; up when the probe
+/// has no band 1.
+pub fn dominant(probe: &Probe) -> [f32; 3] {
+    let lum = |k: usize| (0..3).map(|c| probe[k][c] * LUMINANCE[c]).sum::<f32>();
+    let raw = [-lum(3), -lum(1), lum(2)];
+    let len = (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2]).sqrt();
+    if len.is_finite() && len > 1e-6 { raw.map(|v| v / len) } else { [0.0, 0.0, 1.0] }
+}
+
+/// Halo 2's record light for `probe` at `exposure` (the module's fit).
+pub fn of_probe(probe: &Probe, exposure: f32) -> ObjectLight {
+    let d = dominant(probe);
+    let away = d.map(|v| -v);
+    let (u, v) = square_to(d);
+    let sides = [u, v, u.map(|x| -x), v.map(|x| -x)].map(|n| display(probe, exposure, n));
+    let side: [f32; 3] = std::array::from_fn(|c| sides.iter().map(|s| s[c]).sum::<f32>() / 4.0);
+    let bright = display(probe, exposure, d);
+    let dark = display(probe, exposure, away);
+    let over = |a: [f32; 3]| -> [f32; 3] { std::array::from_fn(|c| 0.5 * (a[c] - side[c]).max(0.0)) };
+    ObjectLight {
+        ambient: side.map(|x| 0.5 * x),
+        primary: over(bright),
+        primary_direction: away,
+        secondary: over(dark),
+        secondary_direction: d,
+    }
+}
+
+/// Two unit vectors square to unit `d` and to each other.
+fn square_to(d: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let a = if d[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let cross = |p: [f32; 3], q: [f32; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    let u = cross(d, a);
+    let len = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+    let u = u.map(|x| x / len);
+    (u, cross(d, u))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The light the record draws on a white base at `n`: Halo 2's pass,
+    /// `2 × (ambient + primary max(0, n·−p) + secondary max(0, n·−s))`.
+    fn drawn(l: &ObjectLight, n: [f32; 3]) -> [f32; 3] {
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let p = dot(n, l.primary_direction.map(|x| -x)).max(0.0);
+        let s = dot(n, l.secondary_direction.map(|x| -x)).max(0.0);
+        std::array::from_fn(|c| 2.0 * (l.ambient[c] + l.primary[c] * p + l.secondary[c] * s))
+    }
+
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    /// A probe lit from above (positive `L10`) over a dim fill.
+    fn from_above() -> Probe {
+        [[0.6, 0.55, 0.5, 0.0], [0.0; 4], [0.4, 0.38, 0.35, 0.0], [0.0; 4]]
+    }
+
+    #[test]
+    fn a_probe_lit_from_above_gives_a_primary_travelling_down_that_draws_its_top_and_sides() {
+        let probe = from_above();
+        let l = of_probe(&probe, 1.0);
+        assert!(close(l.primary_direction, [0.0, 0.0, -1.0]), "{:?}", l.primary_direction);
+        assert!(close(l.secondary_direction, [0.0, 0.0, 1.0]));
+        let up = [0.0, 0.0, 1.0];
+        let down = [0.0, 0.0, -1.0];
+        assert!(close(drawn(&l, up), display(&probe, 1.0, up)), "the top: {:?} against {:?}", drawn(&l, up), display(&probe, 1.0, up));
+        assert!(close(drawn(&l, [1.0, 0.0, 0.0]), display(&probe, 1.0, [1.0, 0.0, 0.0])), "a side");
+        // The underside is darker than the side, so no secondary: the
+        // pass draws it at the ambient, at least what Halo 3 shows.
+        assert_eq!(l.secondary, [0.0; 3]);
+        assert!((0..3).all(|c| drawn(&l, down)[c] >= display(&probe, 1.0, down)[c] - 1e-4));
+        assert!(l.primary.iter().all(|&c| c > 0.0));
+    }
+
+    /// The blown-out weapon: whatever the probe, no channel of the light
+    /// the pass draws passes what a white Halo 3 part shows, which the
+    /// tone curve keeps at or under 1.
+    #[test]
+    fn the_drawn_light_never_passes_white() {
+        for exposure in [0.25, 1.0, 4.0, 64.0] {
+            let l = of_probe(&from_above(), exposure);
+            for n in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.7071, 0.7071]] {
+                assert!(drawn(&l, n).iter().all(|&c| c <= 1.0 + 1e-4), "exposure {exposure}, n {n:?}: {:?}", drawn(&l, n));
+            }
+        }
+    }
+
+    /// A probe of band 0 alone lights every side alike: the ambient only.
+    #[test]
+    fn a_probe_with_no_direction_is_ambient_alone() {
+        let probe = crate::probe::white();
+        let l = of_probe(&probe, 1.0);
+        assert_eq!(dominant(&probe), [0.0, 0.0, 1.0]);
+        assert!(close(l.primary, [0.0; 3]), "{:?}", l.primary);
+        assert!(close(l.secondary, [0.0; 3]), "{:?}", l.secondary);
+        let expected = display(&probe, 1.0, [0.0, 0.0, 1.0]).map(|x| 0.5 * x);
+        assert!(close(l.ambient, expected), "{:?} against {expected:?}", l.ambient);
+    }
+
+    /// The light follows the level's exposure: a darker camera draws the
+    /// object darker, as it draws the level's own parts.
+    #[test]
+    fn a_lower_exposure_draws_the_object_darker() {
+        let bright = of_probe(&from_above(), 1.0);
+        let dim = of_probe(&from_above(), 0.25);
+        let up = [0.0, 0.0, 1.0];
+        assert!((0..3).all(|c| drawn(&dim, up)[c] < drawn(&bright, up)[c]));
+    }
+
+    /// Light from the side: the dominant direction follows band 1's
+    /// luminance (`−L11` is +x).
+    #[test]
+    fn the_dominant_direction_is_band_ones_luminance() {
+        let probe = [[0.5, 0.5, 0.5, 0.0], [0.0; 4], [0.0; 4], [-0.3, -0.3, -0.3, 0.0]];
+        assert!(close(dominant(&probe), [1.0, 0.0, 0.0]));
+        assert!(close(of_probe(&probe, 1.0).primary_direction, [-1.0, 0.0, 0.0]));
+    }
+}

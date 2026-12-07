@@ -180,6 +180,27 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the lightmap page's multiplier (1: retail's page)",
         native_render::options::set_lightmap_scale,
     );
+    // The knobs the Lighting row sets, forced over it
+    // (docs/engine/native-render/post/graphics-options.md, "Internal
+    // knobs"): an A/B of one knob under one lighting on a running game.
+    hub.declare_param_with(
+        "lightmap.source",
+        0.0,
+        "the lightmap set (0 the Lighting row's, 1 retail, 2 rebaked)",
+        native_render::options::set_lightmap_source,
+    );
+    hub.declare_param_with(
+        "shadows.source",
+        0.0,
+        "the shadows (0 the Lighting row's, 1 retail, 2 high, 3 ultra, 4 off)",
+        native_render::options::set_shadows_source,
+    );
+    hub.declare_param_with(
+        "ao.source",
+        0.0,
+        "the ambient occlusion (0 the Lighting row's, 1 off, 2 contact)",
+        native_render::options::set_ao_source,
+    );
     hub.declare_param_with(
         "lightmap.view",
         0.0,
@@ -195,6 +216,21 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the live sun's bounce under Dynamic (1 on, 0 off: the baked bounce)",
         native_render::live_bounce::set_enabled,
     );
+    // The glowing objects' lights under Evolved and Dynamic
+    // (docs/engine/native-render/lighting/glow-lights.md):
+    // on or off for an A/B, and a multiplier on their colour.
+    hub.declare_param_with(
+        "glow.lights",
+        1.0,
+        "the glowing objects' lights under Evolved and Dynamic (1 on, 0 off)",
+        native_render::glow_lights::set_enabled,
+    );
+    hub.declare_param_with(
+        "glow.lights.scale",
+        1.0,
+        "a multiplier on the glow lights' colour (1: the glow's own)",
+        native_render::glow_lights::set_scale,
+    );
     hub.declare_param_with(
         "gi.bounce.view",
         0.0,
@@ -205,13 +241,12 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,
 /// "Tuning live"): one per field of the map's cloud layer
-/// (`frame_types::sky_clouds::FIELDS`), NaN (the default) for the loaded
+/// (`sky_clouds::FIELDS`), NaN (the default) for the loaded
 /// item's value. A set value goes over the loaded layer at the next frame
 /// and holds across map loads until reset; one the layer cannot run on is
 /// logged and left out (`render.clouds` lists the overrides in force).
 #[cfg(feature = "gpu")]
 fn declare_cloud_params(hub: &hot_render::Hub) {
-    use frame_types::sky_clouds;
     for &(field, about) in sky_clouds::FIELDS {
         let about = format!("{about} (NaN: the map's item)");
         hub.declare_param_with(&format!("clouds.{field}"), f32::NAN, &about, move |v| {

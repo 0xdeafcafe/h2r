@@ -1,8 +1,10 @@
 //! The named export search inside the object function evaluator, the
-//! curve kernel, and the evaluator over Rust-owned data.
+//! curve kernel, the evaluator over Rust-owned data, and the seam a game
+//! other than Halo 2 evaluates its own exports through ([`native`]).
 
 pub mod curve;
 pub mod evaluator;
+pub mod native;
 
 /// The position saved by the caller while a matching export is evaluated.
 /// Both fields belong to the guest frame and are restored independently.

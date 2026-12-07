@@ -24,12 +24,15 @@
 //! - [`physics`]: Halo 1's movement data and the `h1mv` store entry that
 //!   keeps it (docs/games/h1/physics.md).
 //! - [`campaign`]: the campaign's levels in play order.
+//! - [`functions`]: Halo 1's object functions carried with a converted
+//!   object for the native evaluator (docs/games/h1/objects/objects-build.md).
 //!
 //! No game data is in this crate.
 #![forbid(unsafe_code)]
 
 pub mod campaign;
 pub mod cinematics;
+pub mod functions;
 pub mod hud;
 pub mod hud_builtins;
 pub mod physics;
