@@ -127,7 +127,7 @@ fn the_frame_screens_render_with_one_shape() {
     let click = |target: &str| Step::Click(target.into(), Button::Left);
     // The level's views are a visible tab row under the level tabs,
     // Light among them.
-    shot(&mut h, &mut app, &dir, "0b-level-views-row");
+    shot(&mut h, &mut app, &dir, "0-level-views-row");
     assert!(h.scene.find("##scenario-view>###scenario-view-option-Light").is_ok(), "Light is a visible view");
     h.step(&mut app, &click("##scenario-view>###scenario-view-option-Scripts")).unwrap();
     assert_eq!(app.frame.chain.current().unwrap().lens, "scripts");
@@ -424,6 +424,20 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+
+    // Game types are global: the bar's menu opens their workspace over
+    // whatever level is open (the menu also shows the floating surfaces'
+    // padding, border and shadow), and no level tab edits them.
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
+    h.step(&mut app, &click("##studio-bar>###bar-game-types")).unwrap();
+    shot(&mut h, &mut app, &dir, "7a-game-types-menu");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
+    app.frame.chain.restore(None);
+    app.dispatch(Action::SetTool(crate::app::ToolKind::Variants));
+    shot(&mut h, &mut app, &dir, "7b-game-types-workspace");
+    assert_eq!(app.surface(), crate::app::Surface::Variants);
+    app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
     // The game: a paired game, the Engine bench.
     let game = fake::Game::start("frame-shots", "example", SessionKind::Local);

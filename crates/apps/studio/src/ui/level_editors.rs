@@ -6,7 +6,7 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use super::{
-    Studio, anim, cinematic_drafts, cinematics, controls, frame, game_script, hud, variants,
+    Studio, anim, cinematic_drafts, cinematics, controls, frame, hud,
 };
 use crate::app::graph::Address;
 use crate::app::{Action, App, Doc, ToolKind};
@@ -222,113 +222,6 @@ impl Studio {
                 }
                 hud::inspector(ui, app, &mut self.hud, &self.fonts, self.dialogs, actions);
             },
-        );
-    }
-
-    pub(super) fn level_game_types(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if let Some(view) = app.halo1_view() {
-            theme::group_header(ui, "Game types by placement");
-            for placement in &view.placements {
-                if let Some((_, modes)) = placement
-                    .fields
-                    .iter()
-                    .find(|(name, _)| *name == "game types")
-                {
-                    theme::kv(ui, &placement.label, modes);
-                }
-            }
-            controls::action_off(
-                ui,
-                "Open full editor",
-                "level-reference-modes",
-                Some("The original Halo 1 map is read-only"),
-            );
-            return;
-        }
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("Start mode");
-        ui.same_line();
-        self.play.mode_picker(ui, app);
-        let on = usize::from(self.variants.level_rules);
-        if let Some(view) =
-            controls::segmented(ui, &["Variants", "Rules script"], "level-gametypes", on)
-        {
-            self.variants.level_rules = view == 1;
-        }
-        if self.variants.level_rules {
-            // Register the document before the text editor opens a starter or file.
-            if !app.rules.opened {
-                app.rules.opened = true;
-                app.sync_tool_tabs(false);
-            }
-            if controls::action(ui, "Open full editor", "level-rules-full") {
-                actions.push(Action::OpenDoc(Doc::Rules));
-            }
-            if !app.rules_view.enabled {
-                ui.same_line();
-                if controls::action(ui, "Save script", "level-rules-save") {
-                    actions.push(Action::SaveRules);
-                }
-            }
-            theme::panel_pane(
-                ui,
-                "##level-rules",
-                0.0,
-                WindowFlags::HORIZONTAL_SCROLLBAR,
-                || {
-                    game_script::window(ui, app, &self.fonts, self.dialogs);
-                },
-            );
-            return;
-        }
-        app.ensure_variants();
-        open_tool(ui, app, ToolKind::Variants, "level-variants-full", actions);
-        ui.same_line();
-        let save = app.doc_save_action(Doc::Variant);
-        if controls::action_off(
-            ui,
-            "Save variant",
-            "level-variant-save",
-            save.is_none().then_some("Choose an editable variant"),
-        ) && let Some(save) = save
-        {
-            actions.push(save);
-        }
-        let mut edits = Vec::new();
-        let selected = app.variants.as_ref().is_some_and(|v| v.current().is_some());
-        let height = if selected {
-            (ui.content_region_avail()[1] * 0.35).clamp(150.0, 240.0)
-        } else {
-            0.0
-        };
-        theme::fixed_pane(ui, "##level-variant-library", [0.0, height], || {
-            variants::list(ui, app, &mut self.variants, &self.fonts, &mut edits);
-        });
-        if selected {
-            theme::panel_pane(
-                ui,
-                "##level-variant-settings",
-                0.0,
-                WindowFlags::HORIZONTAL_SCROLLBAR,
-                || {
-                    variants::settings(ui, app, &mut self.variants, &self.fonts, &mut edits);
-                    if theme::fold(ui, "Checks and sharing", false) {
-                        variants::inspector(
-                            ui,
-                            app,
-                            &mut self.variants,
-                            &self.fonts,
-                            self.dialogs,
-                            &mut edits,
-                        );
-                    }
-                },
-            );
-        }
-        actions.extend(
-            edits
-                .into_iter()
-                .map(|edit| Action::InLevelPanel(Box::new(edit))),
         );
     }
 }
