@@ -95,6 +95,9 @@ unsafe extern "C" {
     fn CVPixelBufferGetBaseAddressOfPlane(buffer: CFTypeRef, plane: usize) -> *mut u8;
     fn CVPixelBufferGetBytesPerRowOfPlane(buffer: CFTypeRef, plane: usize) -> usize;
     fn CVBufferSetAttachment(buffer: CFTypeRef, key: CFStringRef, value: CFTypeRef, mode: u32);
+    fn CVPixelBufferGetIOSurface(buffer: CFTypeRef) -> *mut c_void;
+    fn CVPixelBufferGetPixelFormatType(buffer: CFTypeRef) -> u32;
+    fn CVPixelBufferGetPlaneCount(buffer: CFTypeRef) -> usize;
 }
 
 #[link(name = "CoreMedia", kind = "framework")]
@@ -751,6 +754,23 @@ pub struct Picture {
 unsafe impl Send for Picture {}
 
 impl Picture {
+    /// The buffer's IOSurface, for the GPU to write its two planes straight
+    /// into (the zero-copy route, `gfx::surface`): `None` unless the buffer
+    /// is IOSurface-backed two-plane NV12 (`'420v'`) or, for a ten-bit
+    /// picture, P010 (`'x420'`): the layouts the GPU's plane textures are
+    /// made for. Valid while the picture lives.
+    pub fn io_surface(&self) -> Option<gfx::readback::IoSurface> {
+        let want = if self.ten_bit { P010_VIDEO_RANGE } else { NV12_VIDEO_RANGE };
+        // SAFETY: plain queries of a live buffer; the surface is not retained
+        // here, the buffer holds it.
+        unsafe {
+            if CVPixelBufferGetPixelFormatType(self.buffer) != want as u32 || CVPixelBufferGetPlaneCount(self.buffer) != 2 {
+                return None;
+            }
+            std::ptr::NonNull::new(CVPixelBufferGetIOSurface(self.buffer)).map(gfx::readback::IoSurface)
+        }
+    }
+
     /// Writes a tightly packed NV12 (P010 when `ten_bit`) picture of the buffer's size into its
     /// two planes, at their own strides ([`gfx::readback::copy_nv12`], [`gfx::readback::copy_p010`]).
     pub fn fill(&self, mapped: &[u8]) -> Result<(), String> {

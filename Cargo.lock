@@ -4019,6 +4019,7 @@ dependencies = [
  "agent-proto-vr",
  "anyhow",
  "audio",
+ "background",
  "engine",
  "frame-scene",
  "frame-types",
@@ -4047,6 +4048,7 @@ dependencies = [
  "sim-objects",
  "vr-grip",
  "vr-tuning",
+ "wgpu",
  "xr-projection",
 ]
 
@@ -4128,12 +4130,16 @@ dependencies = [
 name = "gfx"
 version = "0.1.0"
 dependencies = [
+ "background",
  "bytemuck",
  "canvas-fit",
  "frame-types",
  "hashbrown 0.17.1",
  "host-dirs",
  "mem-watch",
+ "objc2 0.6.5",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
  "pollster",
  "serde",
  "serde_json",
@@ -7284,6 +7290,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]

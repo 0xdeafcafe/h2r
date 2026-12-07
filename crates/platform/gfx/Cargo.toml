@@ -33,6 +33,8 @@ thiserror.workspace = true
 serde_json.workspace = true
 # Pipeline-creation spans (docs/tools/perf/profiling.md) and the host clock the world marks read; no dependencies of its own.
 timeline = { path = "../../runtime/timeline" }
+# The readback threads run at the game's own priority (readback::PipelinedReader).
+background = { path = "../../runtime/background" }
 
 # The web GPU path (docs/runtime/web-runtime/wasm32-port.md, `gfx`): wgpu's `webgpu`
 # backend on a worker's OffscreenCanvas. `fragile-send-sync-non-atomic-wasm`
@@ -42,6 +44,13 @@ timeline = { path = "../../runtime/timeline" }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "30", features = ["serde", "fragile-send-sync-non-atomic-wasm"], optional = true }
 web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
+
+# The eye stream's zero-copy NV12 (`surface`): an IOSurface's planes as
+# Metal textures, wrapped for wgpu through its Metal HAL.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "objc2"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "objc2-io-surface", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
 
 [lints]
 workspace = true

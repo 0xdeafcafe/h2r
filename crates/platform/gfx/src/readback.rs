@@ -14,7 +14,36 @@ pub trait RowSink: Send {
     /// for, no free buffer); the worker copies them to a `Vec` as if
     /// there were no sink.
     fn take(&mut self, mapped: &[u8], size: (u32, u32)) -> bool;
+
+    /// The zero-copy path ([`PipelinedReader::start_surface`]): an
+    /// IOSurface-backed NV12 (P010 at ten bits) picture of `size` at `depth` the GPU writes into
+    /// directly, with no readback. `None` (the default) declines, and the
+    /// rows come through [`Self::take`] as before. The sink keeps the
+    /// surface alive until [`Self::written`] or [`Self::unwritten`].
+    fn surface(&mut self, _size: (u32, u32), _depth: crate::nv12::Depth) -> Option<IoSurface> {
+        None
+    }
+
+    /// The GPU finished writing the surface [`Self::surface`] gave: the
+    /// picture is the caller's (the answer carries an empty `Vec`).
+    /// `false` when the sink has no surface pending.
+    fn written(&mut self) -> bool {
+        false
+    }
+
+    /// The surface [`Self::surface`] gave was not written (its planes
+    /// could not be wrapped, or the ring was full): the sink drops it.
+    fn unwritten(&mut self) {}
 }
+
+/// An `IOSurfaceRef` a [`RowSink`] lends the GPU ([`RowSink::surface`]),
+/// not retained by this handle: the sink holds the picture that owns it.
+#[derive(Clone, Copy, Debug)]
+pub struct IoSurface(pub std::ptr::NonNull<std::ffi::c_void>);
+
+// SAFETY: an IOSurfaceRef is a thread-safe CoreFoundation object; the
+// handle only carries the pointer from the sink to the render thread.
+unsafe impl Send for IoSurface {}
 
 /// Copies `rows` rows of `row_bytes` from `src` (rows `src_stride` apart)
 /// to `dst` (rows `dst_stride` apart). Both strides are at least
@@ -219,7 +248,10 @@ type Task = Box<dyn FnOnce() + Send>;
 #[cfg(not(target_arch = "wasm32"))]
 struct PipelinedJob {
     seq: u64,
-    buffer: wgpu::Buffer,
+    /// The staging buffer the read maps; `None` for a surface the GPU
+    /// wrote directly ([`PipelinedReader::start_surface`]), done when its
+    /// submission is.
+    buffer: Option<wgpu::Buffer>,
     mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     started: std::time::Instant,
     padded: usize,
@@ -265,13 +297,17 @@ impl PipelinedReader {
         let (answers, answer_inbox) = mpsc::channel::<Task>();
         let free: Arc<Mutex<Vec<wgpu::Buffer>>> = Arc::default();
         let ring: Arc<Mutex<crate::inflight::Ring<Settled>>> = Arc::new(Mutex::new(crate::inflight::Ring::new(Self::RING)));
+        // Both threads stand between the GPU and the eye stream's encoder:
+        // they run at the game's own top priority (`background::raise_current`).
         let _ = std::thread::Builder::new().name("gfx-readback-answer".to_owned()).spawn(move || {
+            background::raise_current();
             for task in answer_inbox {
                 task();
             }
         });
         let (pool, shared, out) = (free.clone(), ring.clone(), answers.clone());
         let _ = std::thread::Builder::new().name("gfx-readback".to_owned()).spawn(move || {
+            background::raise_current();
             let mut pending: Vec<PipelinedJob> = Vec::new();
             let mut closed = false;
             loop {
@@ -298,6 +334,7 @@ impl PipelinedReader {
                 let mut at = 0;
                 while at < pending.len() {
                     let outcome = match pending[at].mapped.try_recv() {
+                        Ok(Ok(())) if pending[at].buffer.is_none() => Some(surface_written(&mut pending[at])),
                         Ok(Ok(())) => Some(copy_rows(&mut pending[at])),
                         Ok(Err(e)) => Some(Err(e.to_string())),
                         Err(mpsc::TryRecvError::Disconnected) => Some(Err("the readback mapping was dropped".into())),
@@ -311,8 +348,10 @@ impl PipelinedReader {
                         continue;
                     };
                     let PipelinedJob { seq, buffer, answer, .. } = pending.remove(at);
-                    buffer.unmap();
-                    pool.lock().unwrap_or_else(|e| e.into_inner()).push(buffer);
+                    if let Some(buffer) = buffer {
+                        buffer.unmap();
+                        pool.lock().unwrap_or_else(|e| e.into_inner()).push(buffer);
+                    }
                     shared.lock().unwrap_or_else(|e| e.into_inner()).complete(seq, (result, answer));
                     settle(&shared, &out);
                 }
@@ -431,6 +470,44 @@ impl PipelinedReader {
         self.queue(ctx, seq, tag, buffer, bytes as usize, bytes as usize, 1, sink, answer);
     }
 
+    /// The zero-copy read: the caller has already submitted the GPU work
+    /// that writes `sink`'s surface ([`RowSink::surface`]), so there is
+    /// nothing to copy or map. The read is done when that submission is:
+    /// the worker then calls [`RowSink::written`] and answers an empty
+    /// `Vec` (an error if the sink had no surface pending). It takes a
+    /// place in the ring and keeps the tag order as a mapped read does;
+    /// its [`ReadStage::Mapped`] is reported with its
+    /// [`ReadStage::GpuDone`]. With the ring full the sink is told
+    /// [`RowSink::unwritten`] and `answer` gets an error now.
+    pub fn start_surface(&self, ctx: &crate::context::GfxContext, tag: u64, mut sink: Box<dyn RowSink>, answer: PipelinedAnswer) {
+        let Some((seq, answer)) = self.admit(tag, answer) else {
+            sink.unwritten();
+            return;
+        };
+        let (tx, done) = std::sync::mpsc::channel();
+        let seen = self.observer.clone().filter(|_| tag != 0);
+        ctx.queue.on_submitted_work_done(move || {
+            if let Some(observer) = &seen {
+                let now = std::time::Instant::now();
+                observer(ReadStage::GpuDone, tag, now);
+                observer(ReadStage::Mapped, tag, now);
+            }
+            let _ = tx.send(Ok(()));
+        });
+        let job = PipelinedJob {
+            seq,
+            buffer: None,
+            mapped: done,
+            started: std::time::Instant::now(),
+            padded: 0,
+            unpadded: 0,
+            rows: 0,
+            sink: Some((sink, (0, 0))),
+            answer,
+        };
+        self.send_job(job);
+    }
+
     /// A staging buffer of `bytes`, reused when one is free; buffers of
     /// another size (a size change) are dropped.
     fn staging(&self, ctx: &crate::context::GfxContext, bytes: u64) -> wgpu::Buffer {
@@ -463,7 +540,12 @@ impl PipelinedReader {
             }
             let _ = tx.send(r);
         });
-        let job = PipelinedJob { seq, buffer, mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
+        let job = PipelinedJob { seq, buffer: Some(buffer), mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
+        self.send_job(job);
+    }
+
+    /// Hands `job` to the worker, or answers it now when the worker is gone.
+    fn send_job(&self, job: PipelinedJob) {
         if let Err(gone) = self.jobs.send(job) {
             let job = gone.0;
             self.ring
@@ -475,10 +557,23 @@ impl PipelinedReader {
     }
 }
 
+/// A surface read's submission finished: the sink keeps its picture.
+#[cfg(not(target_arch = "wasm32"))]
+fn surface_written(job: &mut PipelinedJob) -> Result<Vec<u8>, String> {
+    match job.sink.take() {
+        Some((mut sink, _)) => match sink.written() {
+            true => Ok(Vec::new()),
+            false => Err("the surface's sink had no picture pending".into()),
+        },
+        None => Err("a surface read with no sink".into()),
+    }
+}
+
 /// Copies the mapped rows out, without their padding.
 #[cfg(not(target_arch = "wasm32"))]
 fn copy_rows(job: &mut PipelinedJob) -> Result<Vec<u8>, String> {
-    let data = job.buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
+    let buffer = job.buffer.as_ref().ok_or("a surface read has no buffer to map")?;
+    let data = buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
     Ok(deliver(&data, job.padded, job.unpadded, job.rows, job.sink.take()))
 }
 
@@ -628,6 +723,71 @@ mod pipelined_tests {
         assert_eq!(deliver(&data, 24, 24, 1, sink(false)), data);
         assert_eq!(deliver(&data, 24, 24, 1, None), data);
         assert_eq!(*seen.lock().unwrap(), vec![(24, (4, 4)), (24, (4, 4))]);
+    }
+
+    /// A surface sink: counts its `written` and `unwritten` calls; `pending`
+    /// is whether it lent a surface.
+    struct Surface {
+        calls: std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>,
+        pending: bool,
+    }
+
+    impl RowSink for Surface {
+        fn take(&mut self, _: &[u8], _: (u32, u32)) -> bool {
+            false
+        }
+
+        fn written(&mut self) -> bool {
+            self.calls.lock().unwrap().push("written");
+            std::mem::take(&mut self.pending)
+        }
+
+        fn unwritten(&mut self) {
+            self.calls.lock().unwrap().push("unwritten");
+            self.pending = false;
+        }
+    }
+
+    /// The zero-copy read answers an empty `Vec` once its submission is
+    /// done, reports the GPU and map stages together, and keeps the ring's
+    /// tag order; a sink with nothing pending answers an error; a full
+    /// ring tells the sink its surface went unwritten.
+    #[test]
+    fn a_surface_read_answers_empty_when_its_submission_is_done() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let mut reader = PipelinedReader::new(ctx.device.clone());
+        let (seen, stages) = mpsc::channel();
+        reader.set_observer(std::sync::Arc::new(move |stage, tag, _| {
+            let _ = seen.send((stage, tag));
+        }));
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = |pending| Box::new(Surface { calls: calls.clone(), pending }) as Box<dyn RowSink>;
+        // Some work for the submission to finish.
+        let t = texture(&ctx, (4, 4), 3);
+        let (tx, rx) = mpsc::channel();
+        let answer = |tx: mpsc::Sender<Result<Vec<u8>, String>>| -> PipelinedAnswer { Box::new(move |r| tx.send(r).unwrap()) };
+        reader.start_surface(&ctx, 9, sink(true), answer(tx.clone()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).expect("answered"), Ok(Vec::new()));
+        let mut got: Vec<_> = (0..2).map(|_| stages.recv_timeout(Duration::from_secs(10)).expect("a stage")).collect();
+        got.sort_by_key(|(stage, _)| *stage as u8);
+        assert_eq!(got, vec![(ReadStage::GpuDone, 9), (ReadStage::Mapped, 9)]);
+        reader.start_surface(&ctx, 10, sink(false), answer(tx.clone()));
+        assert!(rx.recv_timeout(Duration::from_secs(10)).expect("answered").is_err(), "nothing pending is an error");
+        assert_eq!(*calls.lock().unwrap(), vec!["written", "written"]);
+        // A mapped read and a surface read share the ring and its order.
+        reader.start_tagged(&ctx, &t, wgpu::TextureAspect::All, 4, (4, 4), 11, answer(tx.clone()));
+        reader.start_surface(&ctx, 12, sink(true), answer(tx.clone()));
+        let answers: Vec<_> = (0..2).map(|_| rx.recv_timeout(Duration::from_secs(10)).expect("answered")).collect();
+        assert!(answers.iter().filter(|a| a.as_ref().is_ok_and(Vec::is_empty)).count() == 1, "{answers:?}");
+        // Fill the ring with reads that never finish their map: none here,
+        // so fill it by admitting directly, then a surface read is refused.
+        for tag in 20..20 + PipelinedReader::RING as u64 {
+            let _ = reader.ring.lock().unwrap().admit(tag);
+        }
+        calls.lock().unwrap().clear();
+        reader.start_surface(&ctx, 30, sink(true), answer(tx));
+        assert!(rx.recv_timeout(Duration::from_secs(1)).expect("answered now").is_err());
+        assert_eq!(*calls.lock().unwrap(), vec!["unwritten"]);
     }
 
     /// Padded rows lose their padding when no sink takes them.

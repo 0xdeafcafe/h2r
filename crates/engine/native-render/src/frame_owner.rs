@@ -159,35 +159,21 @@ impl FrameOwner {
         // The render thread takes the scene: what the frame step handed it
         // to plan is planned here, off the game thread.
         frame.plan();
-        let readback = frame.readback.take();
+        let mut readback = frame.readback.take();
         let kept = Kept::new(frame);
         self.newest = Some(kept.clone());
         let marks = self.display.at_swap(&mut self.renderer, kept);
+        // Eyes first (docs/extensions/game/vr-head-look.md, "Latency"): the
+        // eye stream's compose, NV12 pass and read are queued straight
+        // behind the eye walk, before the window's present, whose drawable
+        // wait and mirror blit would otherwise sit between them.
+        if let Some(readback) = readback.as_mut() {
+            self.read_eyes(readback);
+        }
         // A sealed frame is the game's own, drawn whole or blended toward.
         let shown = self.show(marks, false);
         // `render.capture` and `H2_BOOT_GFX`: the frame as presented.
-        if let Some(mut readback) = readback {
-            // The eye stream: with a headset pose the two eye targets at
-            // their own size, not the window's frame.
-            // The read is pipelined: the copy queues behind this frame's
-            // draw and the answer comes from a worker, so this thread
-            // does not wait for the GPU.
-            // The eye stream (a headset's, off the web).
-            // A draw that skipped its eye walk at the in-flight cap
-            // (`crate::eye_flight`) has no new eyes: the stream drops the
-            // frame rather than take the window's picture.
-            if readback.wants_eyes() && self.renderer.eye_frame_skipped() {
-                readback.answer_eyes(Err("eye frame skipped: the GPU has its cap of eye frames in flight".into()));
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if readback.wants_eyes()
-                && self.renderer.eyes_ready()
-                && let want = readback.eyes_want()
-                && let Some(answer) = readback.take_eyes()
-            {
-                let sink = readback.take_eyes_sink();
-                self.renderer.read_eyes_async_into(answer, want, sink);
-            }
+        if let Some(readback) = readback {
             if readback.wants_window() || readback.wants_eyes() {
                 let result = if shown {
                     self.presenter.read_back(self.renderer.context())
@@ -196,6 +182,33 @@ impl FrameOwner {
                 };
                 readback.answer(result);
             }
+        }
+    }
+
+    /// The eye stream's read of the frame just drawn ([`swap`](Self::swap)
+    /// calls it before the present); what it does not take (a window
+    /// read, eyes with no immersive draw) is answered after the present.
+    fn read_eyes(&mut self, readback: &mut crate::stage::Readback) {
+        // The eye stream: with a headset pose the two eye targets at
+        // their own size, not the window's frame.
+        // The read is pipelined: the copy queues behind this frame's
+        // draw and the answer comes from a worker, so this thread
+        // does not wait for the GPU.
+        // The eye stream (a headset's, off the web).
+        // A draw that skipped its eye walk at the in-flight cap
+        // (`crate::eye_flight`) has no new eyes: the stream drops the
+        // frame rather than take the window's picture.
+        if readback.wants_eyes() && self.renderer.eye_frame_skipped() {
+            readback.answer_eyes(Err("eye frame skipped: the GPU has its cap of eye frames in flight".into()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if readback.wants_eyes()
+            && self.renderer.eyes_ready()
+            && let want = readback.eyes_want()
+            && let Some(answer) = readback.take_eyes()
+        {
+            let sink = readback.take_eyes_sink();
+            self.renderer.read_eyes_async_into(answer, want, sink);
         }
     }
 

@@ -263,11 +263,12 @@ impl IntervalStats {
 }
 
 /// The stage with the largest median among the ones that run one after
-/// another (`draw`, `gpu`, `readback`, `copy`, `encode`, `send`), and
-/// that median in ms. `None` with no window.
+/// another (`draw`, `record`, `gpu`, `readback`, `copy`, `encode`,
+/// `send`), and that median in ms. `None` with no window.
 pub fn bottleneck(timing: &VrStreamTiming) -> Option<(&'static str, f32)> {
     [
         ("draw", timing.draw),
+        ("record", timing.record),
         ("gpu", timing.gpu),
         ("readback", timing.readback),
         ("copy", timing.copy),

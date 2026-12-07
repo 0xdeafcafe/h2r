@@ -27,7 +27,8 @@ struct Params {
     inset_w: u32,
     inset_h: u32,
     ten: u32,
-    pad0: u32,
+    // The row pitch in words when set (the zero-copy copy pitch); 0: tight rows.
+    row_pitch: u32,
     pad1: u32,
     pad2: u32,
     // scale, centre, edge slope, ramp width
@@ -121,7 +122,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let ten = p.ten != 0u;
     // The code scale: the 10-bit ranges are the 8-bit ones times four.
     let k = select(1.0, 4.0, ten);
-    let row_words = select(words, p.out_w / 2u, ten);
+    let row_words = select(select(words, p.out_w / 2u, ten), p.row_pitch, p.row_pitch != 0u);
     let x0 = id.x * 4u;
     let y0 = id.y * 2u;
     var px: array<vec3f, 8>;
@@ -153,6 +154,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         out[p.out_h * row_words + id.y * row_words + id.x * 2u] = uv[0];
         out[p.out_h * row_words + id.y * row_words + id.x * 2u + 1u] = uv[1];
     } else {
-        out[p.out_h * words + id.y * words + id.x] = uv[0] | (uv[1] << 16u);
+        out[p.out_h * row_words + id.y * row_words + id.x] = uv[0] | (uv[1] << 16u);
     }
 }

@@ -1234,7 +1234,11 @@ pub fn open(port: u16, lan: bool, opened_by: &'static str) -> Result<(), String>
                         _ = stream.set_nonblocking(false);
                         _ = thread::Builder::new()
                             .name("head-pose-serve".to_owned())
-                            .spawn(move || serve(stream));
+                            .spawn(move || {
+                                // The eye stream's socket writes: the game's own priority.
+                                background::raise_current();
+                                serve(stream)
+                            });
                     }
                     Err(_) => thread::sleep(Duration::from_millis(20)),
                 }

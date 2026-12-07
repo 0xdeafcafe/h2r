@@ -956,8 +956,11 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 
 | Stage | Where | Frames held |
 |---|---|---|
-| Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
+| Pose to the next draw | the renderer latches the pose at the start of each draw for the draw's mode (`native_render::immersive::latch_for_draw`), then latches again just before the eye passes are recorded (`immersive::relatch`): the newest sample of the same extent, encoded eye, projection generation and overscan replaces the first, and a wide shot's face keeps its own. The draw carries the pose it drew, so the render record and the timewarp read it. A post that lands mid-draw waits for the next | up to one draw, average half |
+| Eyes first | the render thread queues the eye stream's compose, NV12 pass and read straight after the eye walk (`frame_owner::FrameOwner::read_eyes`), before the window's present; the mirror's drawable wait and blit come after, on the CPU and on the GPU queue | 0 |
+| Zero copy (macOS) | when the in-process encoder's sink lends a pool buffer's IOSurface (`RowSink::surface`, an IOSurface-backed `'420v'` NV12 buffer, or `'x420'` P010 for the Main10 session), the NV12 pass writes rows at the copy pitch and the same submission copies them into the surface's two planes, wrapped as Metal textures (R8 and RG8 unorm for NV12, R16 and RG16 uint for P010: the copy moves the samples' bytes) (`gfx::surface::nv12_planes`, `Nv12Pass::convert_into`). The read is done when that submission is (`PipelinedReader::start_surface`): no staging copy, map or CPU row copy, and the same ring, tag order and stamps as a mapped read. A sink that lends none, a device that cannot wrap one (not Metal, no unified memory: off for that depth for the process, said once in the log) or `H2_VR_EYE_READBACK=1` takes the readback below (`native_render::zero_copy`) | 0 |
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). A pose id below the newest seen starts a new run of ids (a reconnected headset, `vr.replay`, `vr.pose.set`), so the order restarts there and the reads still in flight from the old run go untagged. Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
+| Thread priority | the render thread, the `gfx-readback` worker and its answer thread, `head-eyes-encode`, `head-eyes-read` and the `head-pose-serve` threads that write the stream run at `QOS_CLASS_USER_INTERACTIVE` (`background::raise_current`); none is lowered | 0 |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | In-process encoder | at most `hevc_units::MAX_IN_FLIGHT` (2) frames are inside the VideoToolbox session; the submit of a third waits for one to leave (`hevc_units::InFlight`), and each frame is flushed by `VTCompressionSessionCompleteFrames` on its own thread (`vt-complete`), not on the encoder thread, so the next submit does not wait for the last encode | 0 (the encoder thread submits while the previous frame encodes) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
@@ -973,24 +976,32 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B submitted A/B gpu_done A/B mapped A/B fed A/B encoder_in A/B encoded A/B sent A/B; frame F (pose P): d/s/g/m/f/i/e/s; zero-copy Z of N frames; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
 ```
 
-`drawn` is the renderer's latch of the frame's pose (the pose is found
+`drawn` is the renderer's late latch of the frame's pose (the pose is found
 by id, so the render record carries the pose the picture was drawn from,
-not a newer one that arrived during the readback), `gpu_done` the GPU
-finishing the frame's stereo submission and its readback copy
+not a newer one that arrived during the readback), `submitted` the eye
+passes and the stream's compose and NV12 pass all submitted
+(`immersive::note_eyes_submitted`), `gpu_done` the GPU finishing them
 (`Queue::on_submitted_work_done`, tagged with the pose id by
 `gfx::readback::PipelinedReader::set_observer`, seen on the readback
-worker's poll, so up to its 2 ms wait late), `mapped` the staging buffer's
-map callback, `fed` the readback's hand-over (rows unpadded, the answer
-thread's turn), `encoded` the unit leaving the sidecar, `sent` its chunk on
-the socket (`head_eyes::latency`). `drawn` to `gpu_done` is the GPU finishing the frame, `gpu_done` to
-`mapped` the driver's map, `mapped` to `fed` the row copy and the hand-off. A
-stage is clamped to no earlier than the one before it, and a frame without the
-GPU stamp (a ring-full or untagged read) leaves those columns null. The numbers behind the sidecar
-options are in
-[the latency note](notes/2026-12-03-eye-stream-latency.md).
+worker's poll, so up to its 1 ms wait late), `mapped` the staging buffer's
+map callback (the same instant on the zero-copy route), `fed` the read's
+hand-over (the answer thread's turn), `encoder_in` the encoder thread's
+submit, `encoded` the unit leaving the encoder, `sent` its chunk on the
+socket (`head_eyes::latency`). `drawn` to `submitted` is the render thread
+recording the eyes, `submitted` to `gpu_done` the GPU finishing them,
+`gpu_done` to `mapped` the driver's map, `mapped` to `fed` the row copy and
+the hand-off, `fed` to `encoder_in` the inbox. A stage is clamped to no
+earlier than the one before it, and a frame without a stamp (a ring-full or
+untagged read) leaves that column null. `vr.stream.status` `timing` has the
+same stages as `draw`, `record`, `gpu`, `readback`, `copy`, `encode_queue`,
+`encode_work` and `send`, with `zero_copy_frames`. The numbers behind the
+sidecar options are in
+[the latency note](notes/2026-12-03-eye-stream-latency.md); the expected
+savings of the late latch, eyes first, zero copy and the thread priorities
+are in [the pipeline note](notes/2026-12-07-eye-pipeline-latency.md).
 
 The app measures its half the same way. Once a second `codec.c` logs
 `codec: 1 s rx R fed F dropped D | out O skipped K shown N | recv->queued,
