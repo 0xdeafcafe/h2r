@@ -303,7 +303,7 @@ impl Level {
             }
         }
         if let Some((surface, p)) =
-            polygons.iter().enumerate().find(|(_, p)| usize::from(p.material) >= self.materials)
+            polygons.iter().enumerate().find(|(_, p)| !crate::material_fits(p.material, self.materials))
         {
             return Err(Error::Material { surface, material: p.material, materials: self.materials });
         }

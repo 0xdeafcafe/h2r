@@ -97,7 +97,7 @@ impl Level {
             .surfaces
             .iter()
             .enumerate()
-            .find(|(_, s)| usize::from(s.material) >= self.materials)
+            .find(|(_, s)| !crate::material_fits(s.material, self.materials))
         {
             return Err(Error::Material {
                 surface,
