@@ -11,10 +11,15 @@ pub const POINT_PHYSICS: u32 = u32::from_le_bytes(*b"H1PP");
 pub const RADIAL_BIRTH: u32 = u32::from_le_bytes(*b"H1R1");
 pub const DIRECTIONAL_BIRTH: u32 = u32::from_le_bytes(*b"H1R2");
 
+/// [`PointPhysics::particle_type_flags`]: a `pctl` type's death flags
+/// (`+0x20`); a `part`'s are mapped onto them by the converter.
 pub const KILL_IN_LIQUID: u32 = 0x10;
 pub const KILL_IN_AIR: u32 = 0x20;
 pub const KILL_ON_CONTACT: u32 = 0x40;
-pub const MASS_BY_RADIUS: u32 = 0x20;
+/// `pphy` flag: no buoyancy or gravity. E (Halo 1) `0x0008081f` drops the
+/// medium's acceleration for a zero when it is set; the mass is scaled by
+/// radius cubed whatever the flags (`0x00080821..0x00080829`).
+pub const NO_GRAVITY: u32 = 0x20;
 
 /// Point physics accompanies the two native constant collision parameters.
 /// A scalar constant has no ranged set, and the evaluator reads only the

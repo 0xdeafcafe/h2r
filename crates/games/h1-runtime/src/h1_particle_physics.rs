@@ -12,7 +12,7 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use runtime::GuestFault;
 use runtime::guest::{Access, FaultReason};
 use h1_tags::attachment::{
-    DIRECTIONAL_BIRTH, KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT, MASS_BY_RADIUS, POINT_PHYSICS,
+    DIRECTIONAL_BIRTH, KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT, NO_GRAVITY, POINT_PHYSICS,
     POPULATION_CLOCK, PointPhysics, RADIAL_BIRTH, minimum_population,
 };
 
@@ -220,25 +220,35 @@ fn for_particles(
     Ok(())
 }
 
-/// Halo 1's scaled masses from 0x000806f0. The engine combines the particle
-/// and medium mass before scaling by radius cubed if the tag requests it.
+/// Halo 1's medium masses, set at 0x000806f0: air 0.0011 and liquid 1.0
+/// times 118613.34 (`0x001fb650`, `0x001fb64c`, `0x001f0ae0`).
 const MEDIUM_MASS: [f32; 2] = [0.0011 * 118613.34, 118613.34];
 
+/// One step of Halo 1's point physics (0x00080720) on velocity `v`, with
+/// no wind or applied force. The particle and medium mass are always
+/// scaled by radius cubed (0x00080821..0x00080829); `pphy` flag 0x20
+/// ([`NO_GRAVITY`]) zeroes the medium's acceleration (0x0008083c). The
+/// acceleration is added before the drag pulls the velocity toward rest
+/// by `dt / mass * r^2 * drag`, clamped to 0..1; a zero mass with any drag
+/// stops the point (0x000808a7..0x000808ff).
 pub fn point_velocity(p: PointPhysics, v: [f32; 3], liquid: bool, dt: f32) -> [f32; 3] {
     let medium = usize::from(liquid);
     let r2 = p.radius * p.radius;
-    let mass = (p.mass + MEDIUM_MASS[medium])
-        * if p.flags & MASS_BY_RADIUS != 0 {
-            r2 * p.radius
-        } else {
-            1.0
-        };
-    let fraction = if mass > 0.0 {
-        (dt * r2 * p.drag[medium] / mass).clamp(0.0, 1.0)
+    let mass = (p.mass + MEDIUM_MASS[medium]) * r2 * p.radius;
+    let drag = r2 * p.drag[medium];
+    let fraction = if mass != 0.0 {
+        (dt / mass * drag).clamp(0.0, 1.0)
+    } else if drag != 0.0 {
+        1.0
     } else {
         0.0
     };
-    [v[0], v[1], v[2] + p.acceleration[medium] * dt].map(|x| x * (1.0 - fraction))
+    let acceleration = if p.flags & NO_GRAVITY != 0 {
+        0.0
+    } else {
+        p.acceleration[medium]
+    };
+    [v[0], v[1], v[2] + acceleration * dt].map(|x| x * (1.0 - fraction))
 }
 
 fn apply_forces(
@@ -609,7 +619,7 @@ mod tests {
     #[test]
     fn applies_buoyancy_and_medium_drag_to_inherited_velocity() {
         let p = PointPhysics {
-            flags: MASS_BY_RADIUS,
+            flags: 0,
             particle_type_flags: 0,
             mass: 60.0,
             acceleration: [1.2, 3.2],
@@ -622,5 +632,72 @@ mod tests {
         assert!(dry[0] < 2.0 && dry[0] > 1.9);
         assert!(wet[0] < 2.0 && wet[0] > dry[0]);
         assert!(wet[2] > dry[2] && dry[2] > 0.0);
+    }
+
+    /// Gephyrophobia's `effects\point physics\cold smoke puff` (flags
+    /// 0x10, mass 118.61335, air buoyancy 0.047619, air drag 350) on the
+    /// plasma grenade's `smoke c generic` (radius 0.3..0.35, animation 1..1,
+    /// 2..3 a second, life 0.4333). Halo 1 scales the mass by r^3 though
+    /// flag 0x20 is clear: one tick takes 14.4% of the speed, and the smoke
+    /// rises 0.44 units in its life (1.08 with the mass unscaled).
+    #[test]
+    fn scales_mass_by_radius_cubed_whatever_the_flags() {
+        const GRAVITY: f32 = 0.0035651792 * 30.0 * 30.0;
+        let p = PointPhysics {
+            flags: 0x10,
+            particle_type_flags: 0,
+            mass: 118.61335,
+            acceleration: [0.04761902 * GRAVITY, 0.998002 * GRAVITY],
+            drag: [350.0, 17500.0],
+            radius: 0.325,
+        };
+        let dt = 1.0 / 30.0;
+        let v = point_velocity(p, [0.0, 0.0, 2.5], false, dt);
+        assert!((v[2] - 2.14407).abs() < 1e-4, "{v:?}");
+        let (mut v, mut rise) = ([0.0, 0.0, 2.5], 0.0);
+        for _ in 0..13 {
+            v = point_velocity(p, v, false, dt);
+            rise += v[2] * dt;
+        }
+        assert!((rise - 0.4374).abs() < 1e-3, "{rise}");
+        assert!(v[2] < 0.36, "{v:?}");
+    }
+
+    /// Gephyrophobia's `effects\point physics\vacuum particle` (flags
+    /// 0x20, mass 0, buoyancy 1 in both media, no drag) on `plasma electric
+    /// bolts`: flag 0x20 is no gravity, so the bolt keeps its speed.
+    #[test]
+    fn no_gravity_flag_drops_the_acceleration() {
+        const GRAVITY: f32 = 0.0035651792 * 30.0 * 30.0;
+        let p = PointPhysics {
+            flags: NO_GRAVITY,
+            particle_type_flags: 0,
+            mass: 0.0,
+            acceleration: [GRAVITY; 2],
+            drag: [0.0; 2],
+            radius: 0.4,
+        };
+        let v = [3.0, 0.0, 5.0];
+        assert_eq!(point_velocity(p, v, false, 1.0 / 30.0), v);
+        assert_eq!(point_velocity(p, v, true, 1.0 / 30.0), v);
+        let buoyant = point_velocity(PointPhysics { flags: 0, ..p }, v, false, 1.0 / 30.0);
+        assert!(buoyant[2] > v[2]);
+    }
+
+    /// A zero scaled mass with drag stops the point (0x000808ff); with no
+    /// drag it keeps its speed.
+    #[test]
+    fn zero_mass_with_drag_stops() {
+        let p = PointPhysics {
+            flags: NO_GRAVITY,
+            particle_type_flags: 0,
+            mass: 0.0,
+            acceleration: [0.0; 2],
+            drag: [10.0; 2],
+            radius: 0.0,
+        };
+        assert_eq!(point_velocity(p, [1.0, 2.0, 3.0], false, 0.1), [1.0, 2.0, 3.0]);
+        let p = PointPhysics { radius: 1.0, mass: -MEDIUM_MASS[0], ..p };
+        assert_eq!(point_velocity(p, [1.0, 2.0, 3.0], false, 0.1), [0.0; 3]);
     }
 }

@@ -8,7 +8,7 @@ use map::{FourCC, TagId};
 
 use super::Converter;
 use crate::Result;
-use crate::particles::{self, H1Contrail, H1Particle, H1ParticleState, H1ParticleType};
+use crate::particles::{self, H1Contrail, H1PartPhysics, H1Particle, H1ParticleState, H1ParticleType};
 
 impl Converter<'_> {
     pub(super) fn source_point_physics(&mut self, id: h1_map::TagId) -> Result<Option<TagId>> {
@@ -342,18 +342,41 @@ impl Converter<'_> {
                 // Halo 1 shows it until its sprites have played, at most
                 // its lifespan (particles.rs, "Particle life").
                 h.lifespan = [self.particle_life(&h)?; 2];
-                systems.push(particles::particle_system(p, &h, id, d)?);
+                // Halo 1's point physics: drag, buoyancy, collision and
+                // death by medium (particles.rs, `H1PartPhysics`).
+                let physics = H1PartPhysics::read(self.h1, t)?;
+                let movement = match physics.physics {
+                    Some(pphy) => Some(self.point_movement(
+                        pphy,
+                        physics.type_flags(),
+                        physics.radius(p.radius),
+                    )?),
+                    None => None,
+                };
+                systems.push(particles::particle_system_with_movement(p, &h, id, d, movement)?);
             }
             for (id, location) in systems_of.get(k).into_iter().flatten() {
                 let t = self.h1_tag(*id)?;
-                let states = self.particle_system_states(t)?;
-                for (prt3, state, count) in states {
-                    systems.push(particles::particle_system(
-                        &state.as_effect_particle(count, *location),
-                        &state.as_particle(),
-                        prt3,
-                        d,
-                    )?);
+                for (ty, states) in self.particle_types(t)? {
+                    for (prt3, state) in states {
+                        // As the attached systems' states
+                        // ([`Self::attached_particle_system`]).
+                        let movement = match state.physics.or(ty.default_physics) {
+                            Some(pphy) => Some(self.point_movement(
+                                pphy,
+                                ty.flags,
+                                state.collision_radius_scale * ty.particle_radius,
+                            )?),
+                            None => None,
+                        };
+                        systems.push(particles::particle_system_with_movement(
+                            &state.as_effect_particle(ty.initial_count, *location),
+                            &state.as_particle(),
+                            prt3,
+                            d,
+                            movement,
+                        )?);
+                    }
                 }
             }
             if systems.is_empty() {
@@ -374,7 +397,7 @@ impl Converter<'_> {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size, tint, alpha, orientation, direction and offset; distribution radius, angular velocity, physics, radius animation, per-sprite size and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size, tint, alpha, orientation, direction, offset and point physics at one radius; distribution radius, angular velocity, radius animation, per-sprite size and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)
@@ -400,6 +423,32 @@ impl Converter<'_> {
                     .map(move |(id, state)| (id, state, ty.initial_count))
             })
             .collect())
+    }
+
+    /// The `pmov` carrying Halo 1 point physics `pphy` for particles with
+    /// death flags `type_flags` (`h1_tags::attachment::KILL_*`) and drag
+    /// radius `radius` ([`crate::particle_movement::Halo1Physics::movement`]).
+    /// Named under the `pphy`'s path by its flags and radius bits, so one
+    /// set of values is one tag on every map. Converted once.
+    fn point_movement(&mut self, pphy: h1_map::TagId, type_flags: u32, radius: f32) -> Result<TagId> {
+        let source = self.h1_tag(pphy)?;
+        let key = (source.id.0, type_flags, radius.to_bits());
+        if let Some(id) = self.point_movements.get(&key) {
+            return Ok(*id);
+        }
+        let name = format!("{}\\movement_{type_flags:x}_{:08x}", source.name, radius.to_bits());
+        let root = crate::particle_movement::Halo1Physics::read(self.h1, pphy)?
+            .movement(type_flags, radius)?;
+        let id = self.tree.push(
+            &name,
+            Converted {
+                group: FourCC(*b"pmov"),
+                root,
+                raw: Vec::new(),
+            },
+        );
+        self.point_movements.insert(key, id);
+        Ok(id)
     }
 
     fn particle_types(&mut self, tag: &Tag) -> Result<ParticleTypes> {
