@@ -43,6 +43,8 @@ arms or the unit drops the Elite by name and element 3 is the cyborg
 
 A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
 
+That cyborg is the unit the Halo 1 globals' multiplayer information names (`matg +0x164`, element 0's reference at `+0x10`; `convert::halo1::player_biped`), found by datum: Halo 1's spawn (`0x000f6b20`) creates that unit in a multiplayer game, with no fallback to the player information's (`matg +0x170`), so a map whose globals name none is refused (`the globals' multiplayer information names no unit`). On Halo PC's `dangercanyon` and `infinity` it is `characters\cyborg_mp\cyborg_mp` (`globals::h1_multiplayer_unit`).
+
 The Halo 1 sandbox gives its multiplayer Elite **90 body and 60 shield** points in `player.elite.vitality`. This matches the cyborg’s 150 total points at 75/75. The map build follows the Elite biped’s model reference and writes the two maxima in its first damage-info record. Campaign reads the original model.
 
 In Halo 1 multiplayer, `player.elite.camera` sets the Elite’s standing eye to **0.697611** and its crouched eye to **0.419055** world units. The cyborg’s eyes sit at 0.62 and 0.35. Each Elite height preserves the cyborg’s vertical eye-to-head offset for that stance. Other sandboxes keep their biped data. [Pose measurements and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).

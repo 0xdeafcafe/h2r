@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | parent | `0x39492..0x394b9`: an attached vehicle's velocities zeroed | [`step`] |
 //! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
-//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 1 is [`wheeled`] (`0x391c0`), type 4 is [`hover`] (`0x37ff0`); the others are named gaps (slices 10, 12) |
+//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 0 is [`tread`] (`0x392e0`), type 1 is [`wheeled`] (`0x391c0`), type 3 is [`plane`] (`0x38ac0`), type 4 is [`hover`] (`0x37ff0`), type 5 is [`flying`] (`0x37f80`); boat (`0x38e90`) is a named gap: no disc vehicle has type 2 |
 //! | physics entry | `0x84d40` | [`crate::physics::entry`] |
 //! | common tail | `0x37330`, `0x369f0`, `0x37520`, `0x35630` | named gaps ([`Tail`]) |
 //! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
@@ -14,8 +14,12 @@
 //!
 //! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
 
+pub mod flight;
+pub mod flying;
 pub mod hover;
+pub mod plane;
 pub mod ramp;
+pub mod tread;
 pub mod wheeled;
 
 #[cfg(test)]
@@ -41,10 +45,9 @@ pub const ENTRY_REFUSED: &str = "the Halo 1 physics entry (0x84d40) refused the 
 
 /// The type controls not ported yet, one named gap each (the slices of
 /// docs/games/h1/physics.md).
-pub const TREAD: &str = "the Halo 1 tread control (0x392e0) is not ported (docs/games/h1/physics.md, slice 10)";
-pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
-pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
-pub const FLYING: &str = "the Halo 1 flying control (0x37f80) is not ported (docs/games/h1/physics.md, slice 12)";
+/// Type 2 has no vehicle on the disc (census note), so its routine is
+/// not ported.
+pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported: no disc vehicle has type 2 (docs/games/h1/physics.md, slice 12)";
 
 /// The common tail and end callees not ported yet: the step runs without
 /// them and names each (docs/games/h1/physics.md, "What's left").
@@ -121,6 +124,10 @@ pub struct Control {
     pub throttle: [f32; 2],
     /// Object `+0x2e8`, `+0x2ec`: the driver's and the gunner's power.
     pub power: [f32; 2],
+    /// The driver (object `+0x2d4`, else the vehicle) has an actor
+    /// (`+0x1a4` not -1), as `0x3a580` answers: an AI flies a staged
+    /// fighter without the fixed gun pitch (`0x37c53..0x37c7e`).
+    pub ai: bool,
 }
 
 /// One tick's input beyond the object's own state.
@@ -340,22 +347,26 @@ fn right(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut
 pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
     match kind {
         Type::Turret => Ok(turret),
-        Type::Tread => Err(TREAD),
+        Type::Tread => Ok(tread::tread),
         Type::Wheeled => Ok(wheeled::wheeled),
         Type::Boat => Err(BOAT),
-        Type::Plane => Err(PLANE),
+        Type::Plane => Ok(plane::plane),
         Type::Hover => Ok(hover::hover),
-        Type::Flying => Err(FLYING),
+        Type::Flying => Ok(flying::flying),
     }
 }
 
 /// What a type control routine is handed (`0x399aa..0x39b97`): the
-/// vehicle's handle and state, its definition's words, the turn angle the
-/// head worked out, the driver's control (the hover control reads the
-/// throttle and power words itself), and the tick's mass point records,
-/// which the routine passes to the physics entry.
+/// vehicle's handle, its object flag word and state, its definition's
+/// words, the turn angle the head worked out, the driver's control (the
+/// hover and flying controls read the throttle, facing and power words
+/// themselves), and the tick's mass point records, which the routine
+/// passes to the physics entry.
 pub struct Pieces<'a> {
     pub handle: u32,
+    /// The object flag word (`+0x04`) as the head left it: a held plane
+    /// runs no physics and answers its own bits.
+    pub flags: u32,
     pub pose: &'a mut Pose,
     pub queued: &'a mut Queued,
     pub state: &'a mut VehicleState,
@@ -431,6 +442,7 @@ pub fn step(
             let mut queued = Queued { force: *force, torque: *torque };
             let mut pieces = Pieces {
                 handle: *handle,
+                flags: *flags,
                 pose: &mut *pose,
                 queued: &mut queued,
                 state: &mut *state,
@@ -449,9 +461,14 @@ pub fn step(
             *force = queued.force;
             *torque = queued.torque;
             *flags = (*flags & !object_flag::MASK) | owned;
-            tail.physics = true;
-            if words.kind == Type::Hover {
-                tail.gaps.push(hover::THRUSTERS);
+            // A held plane calls no physics entry (`0x38b36`).
+            tail.physics = !(words.kind == Type::Plane && state.flags & plane::HELD != 0);
+            match words.kind {
+                // `0x38aaa`, `0x37fd8`, `0x37fe4`: `0x36d20`.
+                Type::Hover | Type::Flying => tail.gaps.push(hover::THRUSTERS),
+                // `0x38e7a`.
+                Type::Plane => tail.gaps.push(plane::THRUSTERS),
+                _ => {}
             }
             for (p, r) in state.points.iter_mut().zip(&records) {
                 p.take(r);

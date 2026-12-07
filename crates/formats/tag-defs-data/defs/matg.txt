@@ -237,7 +237,7 @@ group matg 0x2fc align 16 retail=0x284
   0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1-convert/src/globals.rs:21,227
     0x0 i16 maximum_count -- V maximum carried; h1-convert/src/globals.rs:231
     0x2 unknown 0x2
-    0x4 tagref tagref_4
+    0x4 tagref throwing_effect groups=effe -- D the throw's effect; the Halo 3 conversion fills it for slots 0 and 1
     0xc unknown 0x10
     0x1c tagref equipment groups=eqip -- V; h1-convert/src/globals.rs:233
     0x24 tagref projectile groups=proj -- V; h1-convert/src/globals.rs:234
@@ -567,7 +567,7 @@ group matg 0x2fc align 16 retail=0x284
   0x2dc tagref h3_hard_landing_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `hard_landing_damage`
   0x2e4 tagref h3_script_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `script_damage`
   0x2ec tagref h3_distance_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `distance_damage`
-  0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), one element per slot in order (human fragmentation, covenant plasma, brute spike, firebomb); Halo 2's grenades block holds the first two
+  0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), the slots past Halo 2's: element 0 is slot 2 (brute spike), element 1 slot 3 (firebomb); Halo 2's grenades block holds slots 0 and 1 (human fragmentation, covenant plasma)
     0x0 i16 maximum_count -- D Halo 3 grenades +0x0
     0x2 unknown 0x2
     0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4

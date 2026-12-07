@@ -387,7 +387,7 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
                 palette: rows.clone(),
                 probe,
                 change_colours: h3_render::reference::WHITE_CHANGE_COLOURS,
-                weapon: None,
+                functions: Default::default(),
             });
         }
     }

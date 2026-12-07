@@ -1179,14 +1179,14 @@ fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
     let key = TagKey::new(FourCC(*b"matg"), "g");
     let slot = default_record(matg.child("h3_grenades").unwrap());
     let mut r = default_record(matg);
-    r.set("h3_grenades", Val::Block(vec![slot; 4])).unwrap();
-    for (i, count) in [4, 2, 3, 2].into_iter().enumerate() {
+    r.set("h3_grenades", Val::Block(vec![slot; 2])).unwrap();
+    for (i, count) in [3, 2].into_iter().enumerate() {
         r.set(&format!("h3_grenades[{i}].maximum_count"), Val::Int(count)).unwrap();
     }
     let t = encode_as(matg, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let back = decode(matg, &t).unwrap();
     assert_eq!(encode_as(matg, key.clone(), &back, Region::Metadata, TagFormat::Halo3).unwrap(), t);
-    assert_eq!(back.at("h3_grenades[3].maximum_count"), Some(&Val::Int(2)));
+    assert_eq!(back.at("h3_grenades[1].maximum_count"), Some(&Val::Int(2)));
     assert!(encode_as(matg, key, &r, Region::Metadata, TagFormat::Halo2).is_err());
 }
 

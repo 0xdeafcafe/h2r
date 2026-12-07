@@ -119,7 +119,7 @@ pub(super) fn value(m: &dyn GuestMemory, object: u32, name: u32) -> std::result:
 
 /// `names`' values for `object`, and the zero name every provider read of
 /// a property without a range input asks.
-fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {
+pub(super) fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {
     let mem = Read(m);
     let mut values = FunctionValues::default();
     for &name in std::iter::once(&0).chain(names) {

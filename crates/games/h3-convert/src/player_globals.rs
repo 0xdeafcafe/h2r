@@ -16,7 +16,7 @@
 //! | `damage_table`: damage groups and their armour modifiers | `damage_table` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
 //! | `player_information` | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
-//! | `grenades`: four slots (fragmentation, plasma, spike, firebomb), each a maximum count, throwing effect, pickup `eqip` and projectile | `grenades` (`+0x100`, two slots) | the first two slots' count, pickup and projectile in the retail block; all four in the `h3_grenades` extension block (docs/games/h3/weapon-sim.md, choice 4); each reference converted as a dependency ([`arsenal::convert_grenades`]) |
+//! | `grenades`: four slots (fragmentation, plasma, spike, firebomb), each a maximum count, throwing effect, pickup `eqip` and projectile | `grenades` (`+0x100`, two slots) | slots 0 and 1 in Halo 2's block (count, throwing effect, pickup, projectile); slots 2 and 3 in the `h3_grenades` extension block (docs/games/h3/weapon-sim.md, choice 4); each reference converted as a dependency ([`arsenal::convert_grenades`]) |
 
 use std::io::{Read, Seek};
 
@@ -142,16 +142,16 @@ pub fn sheet_record(
         set(&mut r, path, Val::tag(FourCC(*b"jpt!"), id))?;
     }
 
-    // The grenade table: Halo 2's block holds the first two slots' count, pickup and projectile
-    // (the throwing effect's slot there is unnamed, so it rides in the extension only); the
-    // extension holds all four.
+    // The grenade table: Halo 2's block holds slots 0 and 1 (count, throwing effect, pickup and
+    // projectile, as Halo 2's throw reads them); the extension holds only the slots past it, 2
+    // and 3.
     let id_of = |k: &Option<TagKey>, refs: &mut Refs| k.as_ref().map_or(TagId::NULL, |k| refs.id(k));
     let hd = d.child("h3_grenades").expect("matg h3 grenades");
     let rd = d.child("grenades").expect("matg grenades");
     let mut all = Vec::new();
     let mut retail = Vec::new();
     for (k, slot) in grenades.iter().take(4).enumerate() {
-        let mut x = defs::default_record(hd);
+        let mut x = defs::default_record(if k < 2 { rd } else { hd });
         set(&mut x, "maximum_count", Val::Int(slot.maximum_count))?;
         let id = id_of(&slot.keys.throwing_effect, refs);
         set(&mut x, "throwing_effect", Val::tag(FourCC(*b"effe"), id))?;
@@ -159,16 +159,7 @@ pub fn sheet_record(
         set(&mut x, "equipment", Val::tag(FourCC(*b"eqip"), id))?;
         let id = id_of(&slot.keys.projectile, refs);
         set(&mut x, "projectile", Val::tag(FourCC(*b"proj"), id))?;
-        all.push(x);
-        if k < 2 {
-            let mut e = defs::default_record(rd);
-            set(&mut e, "maximum_count", Val::Int(slot.maximum_count))?;
-            let id = id_of(&slot.keys.equipment, refs);
-            set(&mut e, "equipment", Val::tag(FourCC(*b"eqip"), id))?;
-            let id = id_of(&slot.keys.projectile, refs);
-            set(&mut e, "projectile", Val::tag(FourCC(*b"proj"), id))?;
-            retail.push(e);
-        }
+        if k < 2 { retail.push(x) } else { all.push(x) }
     }
     set(&mut r, "grenades", Val::Block(retail))?;
     set(&mut r, "h3_grenades", Val::Block(all))?;
