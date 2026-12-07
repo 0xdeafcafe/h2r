@@ -1534,3 +1534,69 @@ fn the_vr_workspace_shots() {
     drop(game);
     drop(turn);
 }
+
+/// The command bar's preview pane and its actions, by kind
+/// (frame.md, "Command bar"): a bitmap's picture, a weapon's facts, a
+/// voice, a command; each with its action row.
+#[test]
+fn the_command_bar_previews_the_selected_row_with_its_actions() {
+    use dear_imgui_rs::Key;
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("palette-preview-shots");
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
+    let open = |h: &mut Headless, app: &mut App, query: &str| {
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(app, &Step::Key(Key::K, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(app, 2).unwrap();
+        h.step(app, &Step::Type(query.into())).unwrap();
+        // Past the 0.15 s the selection holds before its preview is read,
+        // and the frame of "Loading" before the read.
+        h.frames(app, 30).unwrap();
+    };
+
+    // A bitmap: the picture, then the actions of a tag.
+    open(&mut h, &mut app, "#pixels");
+    shot(&mut h, &mut app, &dir, "palette-1-bitmap");
+    for id in ["palette-open", "palette-beside", "palette-reveal", "palette-copy"] {
+        h.scene.find(&format!("###{id}")).unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+    h.step(&mut app, &click("###palette-copy")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find("win:###palette").is_ok(), "Copy path keeps the bar open");
+    // Reveal in Tags closes the bar and shows the tag in the Tags home.
+    h.step(&mut app, &click("###palette-reveal")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(h.scene.find("win:###palette").is_err());
+    shot(&mut h, &mut app, &dir, "palette-2-revealed-in-tags");
+
+    // A weapon tag: no picture, its facts and users.
+    open(&mut h, &mut app, "#blaster");
+    shot(&mut h, &mut app, &dir, "palette-3-weapon");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+
+    // A voice with no dataset: its state, and Set up voice.
+    open(&mut h, &mut app, "guilty");
+    shot(&mut h, &mut app, &dir, "palette-4-voice");
+    h.scene.find("###palette-open").unwrap();
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+
+    // A command: its description, and Run.
+    open(&mut h, &mut app, ">redo");
+    shot(&mut h, &mut app, &dir, "palette-5-command");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    drop(turn);
+}

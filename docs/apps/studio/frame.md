@@ -658,6 +658,7 @@ at most 980 by 540 points.
 | COMMANDS                  2  | Size  1.2 MB              |
 | [z] name  detail      [Cmd+S]| Used by  a, b, c          |
 |                              | [ picture / waveform ]    |
+|                              | [Open] [New tab] [Reveal] |
 +------------------------------+---------------------------+
 | Up/Down move  Enter open  Esc close  Tab section         |
 +----------------------------------------------------------+
@@ -669,7 +670,8 @@ at most 980 by 540 points.
 | Rows | 30 high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, the dim path, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. The selected row is filled |
 | Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
 | Footer | Key hints (`theme::key_hint`) for move, open, close and section, then the prefix characters (`>` commands, `#` tags, `@` objects, `:` places, `=` values, `?` ask) |
-| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its type in words, full path, size, the maps that use it (`Index::reach`), and a picture where `tag_preview::Visual` draws one (bitmaps, render models, objects) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A level: its card's thumbnail and description. A command: its description and shortcut. The tag's size and sound need the tag open in the shown map; a tag of another map shows its path, type and users |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its type in words, full path, size, the maps that use it (`Index::reach`), and a picture where `tag_preview::Visual` draws one (bitmaps, render models, objects) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag of another map shows its path, type and users |
+| Actions | Under the preview, a rule and buttons for the kind (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
 
 ## The test, read-only
 

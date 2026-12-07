@@ -55,6 +55,7 @@ mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
 mod palette;
+mod palette_pane;
 mod menu_commands;
 mod native_menu;
 mod history;
@@ -604,6 +605,9 @@ impl Studio {
             }
         }
         self.palette.draw(ui, app, api, gpu, &mut self.map_list);
+        if let Some(address) = self.palette.take_reveal() {
+            frame::open_in_tags(app, &mut self.library, &address);
+        }
         self.perf.draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.

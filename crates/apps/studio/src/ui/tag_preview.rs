@@ -73,6 +73,31 @@ impl Visual {
         self.wanted = None;
     }
 
+    /// Whether the picture for `key` is not read yet: the next `draw` reads
+    /// it (a render takes a moment), so a caller can show [`Self::loading`]
+    /// for a frame first.
+    pub(in crate::ui) fn is_cold(&self, app: &App, key: &TagKey) -> bool {
+        let cache_key = (
+            app.source().map(|source| source.path().to_path_buf()),
+            app.shown_map_name().map(str::to_owned),
+            key.clone(),
+        );
+        self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
+    }
+
+    /// An empty well with a dim "Loading preview" in it, `height` high.
+    pub(in crate::ui) fn loading(ui: &Ui, height: f32) {
+        let width = ui.content_region_avail()[0];
+        let origin = ui.cursor_screen_pos();
+        Self::well_box(ui, origin, width, height);
+        let text = "Loading preview\u{2026}";
+        let size = ui.calc_text_size(text);
+        ui.set_cursor_screen_pos([origin[0] + (width - size[0]) * 0.5, origin[1] + (height - size[1]) * 0.5]);
+        ui.text_disabled(text);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
+        ui.dummy([width, 0.0]);
+    }
+
     /// A well's height for a pane `width` wide: a third of it and a bit,
     /// 160 to 260 points.
     pub(in crate::ui) fn well_height(width: f32) -> f32 {
@@ -296,6 +321,26 @@ pub(crate) struct Sound {
 }
 
 impl Sound {
+    /// Whether the sound `id` is not read yet.
+    pub(crate) fn is_cold(&self, app: &App, id: TagId) -> bool {
+        let key = (app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev());
+        self.current.as_ref().is_none_or(|(old, _)| old != &key)
+    }
+
+    /// Play the sound last drawn, or stop it while it plays (the
+    /// preview's play button, for a caller with a button of its own).
+    /// Does nothing before the sound is read.
+    pub(crate) fn toggle(&mut self, app: &mut App) {
+        let Some((_, Ok(audio))) = self.current.as_ref() else {
+            return;
+        };
+        if app.audition.state().playing {
+            app.sound_stop();
+        } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
+            app.error(error.to_string());
+        }
+    }
+
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
         let key = (
             app.shown_map_name().map(str::to_owned),
