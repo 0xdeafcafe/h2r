@@ -16,20 +16,35 @@ use serde_json::{Value, json};
 /// The most bodies a sky holds: the ring, one planet, one moon.
 pub const MAX_BODIES: usize = 3;
 
-/// A planet's distance when its part says none (a painted part has no
-/// depth): km. Only shadows between bodies read it.
-pub const PLANET_KM: f32 = 400_000.0;
-/// A moon's, nearer than the planet so it can pass in front of it.
-pub const MOON_KM: f32 = 300_000.0;
-/// A Halo installation's radius, km (Installation 04 and 05, 5,000 km).
+// The model's figures (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+// "3a. Scale and the day"). A body's apparent size is the retail sky's; its true size is a
+// figure here; its distance follows from the two ([`Body::distance_km`]).
+
+/// A Halo installation's radius, km: 10,000 km across (the Bungie-era
+/// figure for Installations 04 and 05).
 pub const RING_KM: f32 = 5_000.0;
+/// A Halo installation's width, km (the Bungie-era figure, about 320 km).
+pub const RING_WIDTH_KM: f32 = 320.0;
+/// The planet's true radius, km: Jupiter's mean radius (NASA's planetary
+/// fact sheet) stands in for the gas giant a ring orbits. **Guess**: no
+/// Bungie-era figure gives the giant's size.
+pub const PLANET_RADIUS_KM: f32 = 69_911.0;
+/// The moon's true radius, km: Ganymede's (NASA), a large moon of a gas
+/// giant. **Guess**, as the planet's.
+pub const MOON_RADIUS_KM: f32 = 2_634.0;
+/// The sun's distance, km: one astronomical unit (IAU 2012).
+pub const SUN_KM: f64 = 149_597_870.7;
+/// The sun's radius, km (IAU 2015 nominal). Seen from [`SUN_KM`] it is
+/// 0.2665 degrees (`native_render::day_cycle::DISC_DEGREES`); its light
+/// comes in parallel at this scale, so the model holds its direction only.
+pub const SUN_RADIUS_KM: f64 = 695_700.0;
 
 /// What a body is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyKind {
     /// The ring the level stands on: an arch rising from the horizon over
     /// the sky, `yaw` and `tilt` its spin axis, `size` its band's width
-    /// overhead and `distance_km` its radius.
+    /// overhead and `radius_km` its radius.
     Ring,
     /// A sphere: `yaw` and `pitch` where its centre is, `size` its angular
     /// radius, `tilt` its bands' lean.
@@ -79,8 +94,10 @@ pub struct Body {
     /// Sphere: angular radius, degrees (0.05 to 60). Ring: the band's
     /// width overhead, degrees (0.05 to 30).
     pub size: f32,
-    /// Sphere: how far its centre is, km. Ring: its radius, km.
-    pub distance_km: f32,
+    /// Its true radius, km (a sphere's, or the ring's about its axis). A
+    /// sphere's distance follows from it and `size` ([`Self::distance_km`]),
+    /// so the body looks as large as the retail sky paints it.
+    pub radius_km: f32,
     /// Sphere: its bands' lean, degrees. Ring: the spin axis's lean off
     /// the level, degrees (-60 to 60).
     pub tilt: f32,
@@ -97,37 +114,57 @@ impl Body {
             "yaw": self.yaw,
             "pitch": self.pitch,
             "size": self.size,
-            "distance_km": self.distance_km,
+            "radius_km": self.radius_km,
+            "distance_km": self.distance_km(),
             "tilt": self.tilt,
             "colour": self.colour,
             "source": self.source,
         })
     }
 
-    /// A body from its JSON, every field given (as saved).
+    /// A body from its JSON, as saved. Its `distance_km` is the one its
+    /// `radius_km` and `size` give and is not read; a body saved with no
+    /// `radius_km` takes its kind's true radius ([`Self::of`]).
     pub fn from_json(v: &Value) -> Result<Self, String> {
         let kind = v.get("kind").and_then(Value::as_str).ok_or("a body's kind is ring, planet or moon")?;
         let kind = BodyKind::parse(kind).ok_or_else(|| format!("a body's kind is ring, planet or moon, not {kind:?}"))?;
         let mut b = Self::of(kind);
-        b.edit(v)?;
+        let mut fields = v.clone();
+        if let Some(m) = fields.as_object_mut() {
+            m.remove("distance_km");
+        }
+        b.edit(&fields)?;
         Ok(b)
     }
 
-    /// A kind's starting body: straight up, its usual size and distance.
+    /// A kind's starting body: its usual size and its true radius.
     pub fn of(kind: BodyKind) -> Self {
-        let (size, distance_km, pitch) = match kind {
+        let (size, radius_km, pitch) = match kind {
             BodyKind::Ring => (2.0 * (RING_WIDTH / 4.0).atan().to_degrees(), RING_KM, 0.0),
-            BodyKind::Planet => (8.0, PLANET_KM, 20.0),
-            BodyKind::Moon => (1.5, MOON_KM, 30.0),
+            BodyKind::Planet => (8.0, PLANET_RADIUS_KM, 20.0),
+            BodyKind::Moon => (1.5, MOON_RADIUS_KM, 30.0),
         };
-        Self { kind, yaw: 0.0, pitch, size, distance_km, tilt: 0.0, colour: [0.6; 3], source: None }
+        Self { kind, yaw: 0.0, pitch, size, radius_km, tilt: 0.0, colour: [0.6; 3], source: None }
     }
 
-    /// Sets the fields `v` names (`yaw`, `pitch`, `size`, `distance_km`,
-    /// `tilt`, `colour`), then checks the body. Unknown keys are refused.
+    /// How far it is, km: a sphere's centre, `radius_km / sin(size)` (as
+    /// large as it looks at its true size); the ring's radius.
+    pub fn distance_km(&self) -> f32 {
+        match self.kind {
+            BodyKind::Ring => self.radius_km,
+            _ => self.radius_km / self.size.to_radians().sin().max(1e-6),
+        }
+    }
+
+    /// Sets the fields `v` names (`yaw`, `pitch`, `size`, `radius_km`,
+    /// `distance_km`, `tilt`, `colour`), then checks the body. Unknown keys
+    /// are refused. A sphere's `distance_km` (when `radius_km` is not also
+    /// given) sets its true radius at its size, so it looks as large as
+    /// before; the ring's is its radius.
     pub fn edit(&mut self, v: &Value) -> Result<(), String> {
         let Some(m) = v.as_object() else { return Err("a body is an object".into()) };
         let mut b = self.clone();
+        let mut distance = None;
         for (k, x) in m {
             let num = || x.as_f64().map(|f| f as f32).ok_or_else(|| format!("{k} is a number"));
             match k.as_str() {
@@ -135,15 +172,22 @@ impl Body {
                 "yaw" => b.yaw = num()?,
                 "pitch" => b.pitch = num()?,
                 "size" => b.size = num()?,
-                "distance_km" => b.distance_km = num()?,
+                "radius_km" => b.radius_km = num()?,
+                "distance_km" => distance = Some(num()?),
                 "tilt" => b.tilt = num()?,
                 "colour" => {
                     let c: Vec<f32> = x.as_array().ok_or("colour is [r, g, b]")?.iter().filter_map(Value::as_f64).map(|f| f as f32).collect();
                     b.colour = <[f32; 3]>::try_from(c.as_slice()).map_err(|_| "colour is [r, g, b], each 0 to 1")?;
                 }
                 "source" => b.source = x.as_str().map(str::to_owned),
-                other => return Err(format!("a body has no field {other:?} (yaw, pitch, size, distance_km, tilt, colour)")),
+                other => return Err(format!("a body has no field {other:?} (yaw, pitch, size, radius_km, distance_km, tilt, colour)")),
             }
+        }
+        if let Some(d) = distance.filter(|_| !m.contains_key("radius_km")) {
+            b.radius_km = match b.kind {
+                BodyKind::Ring => d,
+                _ => d * b.size.to_radians().sin(),
+            };
         }
         b.check()?;
         *self = b;
@@ -152,12 +196,12 @@ impl Body {
 
     /// Each field finite and in its kind's range.
     pub fn check(&self) -> Result<(), String> {
-        let (size, dist, tilt) = self.ranges();
+        let (size, _, tilt) = self.ranges();
         for (name, v, (lo, hi)) in [
             ("yaw", self.yaw, (-360.0, 360.0)),
             ("pitch", self.pitch, (-90.0, 90.0)),
             ("size", self.size, size),
-            ("distance_km", self.distance_km, dist),
+            ("radius_km", self.radius_km, self.radius_range()),
             ("tilt", self.tilt, tilt),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
@@ -174,8 +218,16 @@ impl Body {
     /// Studio's bars run over.
     pub fn ranges(&self) -> ((f32, f32), (f32, f32), (f32, f32)) {
         match self.kind {
-            BodyKind::Ring => ((0.05, 30.0), (100.0, 100_000.0), (-60.0, 60.0)),
-            _ => ((0.05, 60.0), (1_000.0, 10_000_000.0), (-90.0, 90.0)),
+            BodyKind::Ring => ((0.05, 30.0), self.radius_range(), (-60.0, 60.0)),
+            _ => ((0.05, 60.0), (1_000.0, 100_000_000.0), (-90.0, 90.0)),
+        }
+    }
+
+    /// The range of `radius_km` for the kind.
+    pub fn radius_range(&self) -> (f32, f32) {
+        match self.kind {
+            BodyKind::Ring => (100.0, 100_000.0),
+            _ => (1.0, 1_000_000.0),
         }
     }
 
@@ -198,8 +250,9 @@ impl Body {
     }
 }
 
-/// Installation 05's width over its radius (318 km over 5,000 km).
-pub const RING_WIDTH: f32 = 0.064;
+/// A Halo installation's width over its radius ([`RING_WIDTH_KM`] over
+/// [`RING_KM`]).
+pub const RING_WIDTH: f32 = RING_WIDTH_KM / RING_KM;
 
 /// The bodies as JSON.
 pub fn json(bodies: &[Body]) -> Value {
@@ -317,13 +370,13 @@ pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
             }
         };
         let (yaw, pitch) = yaw_pitch(*c);
-        let distance_km = if kind == BodyKind::Planet { PLANET_KM } else { MOON_KM };
+        let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
         bodies.push(Body {
             kind,
             yaw,
             pitch,
             size: r.to_degrees().clamp(0.05, 60.0),
-            distance_km,
+            radius_km,
             tilt: 0.0,
             colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
             source: Some(p.shader.clone()),
@@ -409,7 +462,7 @@ fn ring_of(p: &SurveyPart) -> Body {
         yaw,
         pitch: 0.0,
         size: (2.0 * spread).to_degrees().clamp(0.05, 30.0),
-        distance_km: RING_KM,
+        radius_km: RING_KM,
         tilt: tilt.clamp(-60.0, 60.0),
         colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
         source: Some(p.shader.clone()),
@@ -491,6 +544,34 @@ mod tests {
         p.edit(&json!({"size": 12, "pitch": 4})).unwrap();
         assert_eq!((p.size, p.pitch), (12.0, 4.0));
         assert!(check(&[Body::of(BodyKind::Moon), Body::of(BodyKind::Moon)]).is_err(), "one moon");
+    }
+
+    #[test]
+    fn the_model_is_to_scale_and_a_body_looks_as_large_at_any_true_size() {
+        // The ring: 10,000 km across, 320 km wide, 1.83 degrees overhead.
+        assert_eq!((2.0 * RING_KM, RING_WIDTH_KM), (10_000.0, 320.0));
+        let ring = Body::of(BodyKind::Ring);
+        assert!((ring.size - 1.833).abs() < 0.01, "{}", ring.size);
+        assert_eq!(ring.distance_km(), RING_KM);
+        // The sun: an AU off, 0.2665 degrees across its radius.
+        assert!(((SUN_RADIUS_KM / SUN_KM).atan().to_degrees() - 0.2665).abs() < 1e-3);
+        // A sphere's distance from its painted size: Jupiter's radius at 8
+        // degrees is half a million km off; the moon, Ganymede's at 1.5
+        // degrees, a hundred thousand.
+        let planet = Body::of(BodyKind::Planet);
+        assert!((planet.distance_km() - 502_300.0).abs() < 1_000.0, "{}", planet.distance_km());
+        let moon = Body::of(BodyKind::Moon);
+        assert!((moon.distance_km() - 100_600.0).abs() < 500.0, "{}", moon.distance_km());
+        // Far past the ring either way: no body inside the installation.
+        assert!(moon.distance_km() > 10.0 * RING_KM);
+        // Moving it out keeps its look: the true radius grows instead.
+        let mut p = planet.clone();
+        p.edit(&json!({"distance_km": 2.0 * planet.distance_km()})).unwrap();
+        assert_eq!(p.size, planet.size);
+        assert!((p.radius_km / planet.radius_km - 2.0).abs() < 1e-3, "{}", p.radius_km);
+        // A saved body's distance is derived, never read back.
+        let saved = json!({"kind": "planet", "yaw": 10, "pitch": 5, "size": 8, "distance_km": 400_000, "tilt": 0, "colour": [0.5, 0.5, 0.5]});
+        assert_eq!(Body::from_json(&saved).unwrap().radius_km, PLANET_RADIUS_KM);
     }
 
     #[test]
