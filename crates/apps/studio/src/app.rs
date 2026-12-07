@@ -1681,7 +1681,14 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::SetWorldView(view) => self.world_view = view,
+            Action::SetWorldView(view) => {
+                self.world_view = view;
+                // Render is the running game's picture, Edit Studio's
+                // own: the switch is instant, the game stays booted.
+                if !self.pairing.input.captured() {
+                    self.frame.world.asked = world::Source::of_view(view, self.pairing.live_world);
+                }
+            }
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)

@@ -113,6 +113,10 @@ pub const MOVE_EVERY: Duration = Duration::from_millis(16);
 /// A pause holds this long at most before the game resumes by itself
 /// (the agent's limit; docs/extensions/agent/agent-api.md "Control").
 pub const PAUSE_MAX_MS: u64 = 600_000;
+
+/// The game's `sim.mount` (`game_core::sim_mount`): the simulation mounted
+/// or at rest, the picture drawn every frame either way.
+pub const SIM_MOUNT: &str = "sim.mount";
 /// Ticks into a level before a launched game's player is moved to the
 /// chosen spawn (the level's first ticks run its start-up scripts).
 pub const SPAWN_AFTER_TICKS: u64 = 30;
@@ -341,6 +345,8 @@ pub struct Play {
     camera_refused: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
+    /// The map whose game at rest was last asked for (`drive_rest`).
+    rest_tried: Option<String>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -478,6 +484,7 @@ impl Play {
             spawn_deadline: None,
             pause_on_return: false,
             launches: 0,
+            rest_tried: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1120,8 +1127,47 @@ impl Play {
     /// map again and the input goes back to Studio
     /// (docs/apps/studio/game-view.md, "In the viewport").
     pub(crate) fn back_to_map(app: &mut App) {
-        app.frame.world.asked = crate::app::world::Source::Draft;
+        app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, app.pairing.live_world);
         app.pairing.input.request_release();
+    }
+
+    /// Whether the own game can rest with its simulation unmounted
+    /// (`sim.mount`): Stop then unmounts it in place and the picture goes
+    /// on drawing the Editor camera.
+    pub(crate) fn rests(&self) -> bool {
+        self.own_game() && self.is_paired() && self.has_method(SIM_MOUNT)
+    }
+
+    /// Mounts (`true`) or unmounts the own game's simulation in place
+    /// (`sim.mount`; docs/apps/studio/game-view.md, "Sim unmounted").
+    fn mount(&mut self, app: &mut App, on: bool) {
+        app.pairing.held = !on;
+        self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
+    }
+
+    /// Once a frame: the open map's game boots at rest in the background, so
+    /// the Render view shows the game's picture and Play drops in at once.
+    /// Once per map: a failure stays said (with Retry) until Retry or
+    /// another map; a connected game, a game of Studio's already running or
+    /// booting, or `live_world` off starts nothing.
+    fn drive_rest(&mut self, app: &mut App) {
+        if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+            return;
+        }
+        let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        if self.rest_tried.as_deref() == Some(map.as_str()) || app.blockout.on {
+            return;
+        }
+        self.rest_tried = Some(map);
+        app.pairing.requests.push(Request::StartAtRest);
+        // The Render view shows it from its first frame in the level.
+        app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, true);
+    }
+
+    /// The Render view's Retry: boot the open map's game again.
+    pub fn retry_rest(&mut self, app: &mut App) {
+        self.rest_tried = None;
+        app.pairing.start_failure = None;
     }
 
     /// Stop: the World returns to the map at once. A game Studio started
@@ -1129,6 +1175,18 @@ impl Play {
     /// after Stop" is on; a boot under way, or the setting off, ends it.
     fn stop_request(&mut self, app: &mut App) {
         let state = app.pairing.play_state;
+        // A game that rests: Stop unmounts the simulation in place and the
+        // picture returns to the Editor camera, at rest. Nothing is ended.
+        if self.rests() && state != PlayState::Booting {
+            app.pairing.play_state = state.next(WarmEvent::Stop { keep: true });
+            self.waiting = Waiting::Idle;
+            self.pending_spawn = None;
+            self.warm_placed = false;
+            self.mount(app, false);
+            app.pairing.view.choose(camera::Mode::Editor, None);
+            Self::back_to_map(app);
+            return;
+        }
         let keep = app.pairing.keep_game_loaded
             && self.own_game()
             && self.is_paired()
@@ -1169,7 +1227,8 @@ impl Play {
             .own_game
             .as_ref()
             .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
-        if !app.pairing.keep_game_loaded {
+        let rests = self.rests();
+        if !app.pairing.keep_game_loaded && !rests {
             app.log_debug("the kept engine ended: the setting is off");
             self.release_game(app, WarmEvent::Release);
         } else if !on_here {
@@ -1181,7 +1240,7 @@ impl Play {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
-        } else if !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
+        } else if !rests && !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
             self.warm_pause_at = Some(now + warm::KEEP_PAUSED_EVERY);
             self.pause();
         }
@@ -1358,6 +1417,7 @@ impl Play {
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
         app.apply_camera_lens();
+        self.drive_rest(app);
         self.drive_camera(app);
         self.drive_blockout(app);
         self.drive_overlays(app);
@@ -1455,6 +1515,20 @@ impl Play {
                     let launch = self.prepare_launch(app, None, Some(&preview));
                     if let Err(why) = launch.and_then(|launch| self.run_preview(app, launch, Some(preview))) {
                         app.error(format!("Package preview: {why}"));
+                    }
+                }
+                Request::StartAtRest => {
+                    // Booted held: the level's load unmounts the simulation
+                    // and the picture is the Editor camera's.
+                    app.pairing.hold_next = true;
+                    app.pairing.view.choose(camera::Mode::Editor, None);
+                    match self.start_own(app) {
+                        Ok(()) => app.pairing.start_failure = None,
+                        Err(why) => {
+                            app.pairing.hold_next = false;
+                            app.error(format!("Live view: {why}"));
+                            app.pairing.start_failure = Some(why);
+                        }
                     }
                 }
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
@@ -2213,6 +2287,10 @@ impl Play {
         );
     }
     pub fn resume(&mut self) {
+        // A game at rest runs once its simulation is mounted again.
+        if self.has_method(SIM_MOUNT) && self.own_game() {
+            self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
+        }
         if self.controls().resume.is_some() {
             return;
         }

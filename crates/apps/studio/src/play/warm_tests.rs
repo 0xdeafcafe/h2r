@@ -116,3 +116,42 @@ fn game_stop_ends_even_a_playing_game() {
     play.update(&mut app);
     assert_eq!(app.pairing.play_state, PlayState::Idle);
 }
+
+/// A game that rests (`sim.mount`): Stop unmounts its simulation in place.
+/// Nothing is paused or ended, the picture goes on drawing the Editor
+/// camera, and the World stays on the game in the Render view.
+#[test]
+fn stop_unmounts_the_simulation_in_place() {
+    let (_t, game, mut app, mut play) = playing("rest-stop");
+    app.pairing.live_world = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "the simulation unmounted", |_, _| !game.calls(SIM_MOUNT).is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": false})]);
+    assert!(game.agent.is_unmounted());
+    assert!(!game.agent.is_paused(), "drawn every frame, not paused");
+    assert!(app.pairing.held, "at rest");
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor, "the Editor camera again");
+    assert_eq!(app.frame.world.asked, crate::app::world::Source::Game, "Render stays on the game");
+    assert!(play.is_paired() && play.own_game(), "the same game");
+    // Play from rest mounts it in the same game.
+    app.world_release();
+    until(&mut play, &mut app, "mounted again", |_, _| game.calls(SIM_MOUNT).len() >= 2);
+    assert_eq!(game.calls(SIM_MOUNT).last(), Some(&json!({"mounted": true})));
+    assert!(!game.agent.is_unmounted());
+    assert!(play.child.is_none() && play.is_paired(), "no second boot");
+}
+
+/// The open map's game boots at rest once per map, in the background,
+/// when `live_world` is on; off (tests, `game.settings`), nothing starts.
+#[test]
+fn opening_a_map_boots_its_game_at_rest_once() {
+    let mut app = App::new();
+    let mut play = Play::default();
+    play.drive_rest(&mut app);
+    assert!(app.pairing.requests.is_empty(), "no map open, live_world off");
+    app.pairing.live_world = true;
+    play.drive_rest(&mut app);
+    assert!(app.pairing.requests.is_empty(), "no map open");
+}
