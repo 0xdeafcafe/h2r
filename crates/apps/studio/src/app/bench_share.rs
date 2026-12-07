@@ -64,7 +64,7 @@ impl BenchClass {
         {
             return BenchClass::Form;
         }
-        if matches!(&link.address, Address::Other { kind, .. } if kind == "text") {
+        if matches!(&link.address, Address::Other { kind, .. } if kind == "text" || kind == "font") {
             return BenchClass::Form;
         }
         if t == NodeType::TAG

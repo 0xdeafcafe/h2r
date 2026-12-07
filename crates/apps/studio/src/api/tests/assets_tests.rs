@@ -120,7 +120,7 @@ fn paths(v: &Value) -> Vec<String> {
 fn new_tag_uses_schema_defaults_and_keeps_context_through_package_choice() {
     use crate::app::assets::{CreateAsset, NewTagScope};
     use crate::app::{Action, Doc, EditChoice};
-    use content::package::{MapScope, Maps};
+    use ::content::package::{MapScope, Maps};
 
     let (t, mut app, _) = setup("assets-new-tag");
     let dir = t.path("data/packages/kit-test");
@@ -160,7 +160,7 @@ fn new_tag_uses_schema_defaults_and_keeps_context_through_package_choice() {
 #[test]
 fn new_tag_refuses_an_existing_key_in_an_unextracted_open_map() {
     use crate::app::assets::{CopyRefusal, CreateAsset};
-    use content::package::Maps;
+    use ::content::package::Maps;
 
     let t = Temp::new("assets-new-tag-conflict");
     let mut app = super::app(&t);
@@ -377,12 +377,12 @@ fn copy_into_writes_a_like_item_with_no_bytes_of_the_source() {
     assert_eq!(text, "like: 'weap:objects\\weapons\\rifle'\n");
     // The manifest has the item, and the package still loads with a
     // lock that names the new file.
-    let manifest = content::package::Manifest::from_toml(
+    let manifest = ::content::package::Manifest::from_toml(
         &std::fs::read_to_string(dir.join("package.toml")).unwrap(),
     )
     .unwrap();
     let item = &manifest.items[3];
-    assert_eq!(item.kind, content::package::Kind::Tag);
+    assert_eq!(item.kind, ::content::package::Kind::Tag);
     assert_eq!(item.tag.as_deref(), Some("objects\\weapons\\rifle_copy"));
     let lock = std::fs::read_to_string(dir.join("package.lock")).unwrap();
     assert!(lock.contains("rifle_copy.weap.yaml"), "{lock}");

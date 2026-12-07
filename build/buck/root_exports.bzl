@@ -4,6 +4,18 @@ load("//build/buck:workspace_rules.bzl", "crate_files")
 def root_exports():
     """Files outside crates/ that crate trees include."""
     crate_files(
+        name = ".claude",
+        srcs = [
+            ".claude/skills/h2-art-bible/SKILL.md",
+            ".claude/skills/h2-blockout/SKILL.md",
+            ".claude/skills/h2-concepts-look/SKILL.md",
+            ".claude/skills/h2-rules/SKILL.md",
+            ".claude/skills/h2-studio-agent/SKILL.md",
+            ".claude/skills/h2-studio-content/SKILL.md",
+        ],
+        visibility = ["PUBLIC"],
+    )
+    crate_files(
         name = "Cargo.lock",
         srcs = [
             "Cargo.lock",

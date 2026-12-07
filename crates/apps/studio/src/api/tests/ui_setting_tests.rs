@@ -2,7 +2,7 @@
 //! `settings` item, and the refusals the build would make.
 
 use boot::ui_kit::inject::settings::{self, SettingsDoc};
-use content::package::{Kind, Manifest};
+use ::content::package::{Kind, Manifest};
 
 use super::*;
 

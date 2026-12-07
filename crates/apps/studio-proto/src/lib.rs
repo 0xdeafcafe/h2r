@@ -761,6 +761,19 @@ pub mod method {
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
+    // Set pieces: a cutscene as shots, actors, lines and calls
+    // (docs/apps/studio/cinematics.md, "Set pieces").
+    pub const CINE_READ: &str = "cine.read";
+    pub const CINE_SET: &str = "cine.set";
+    // The main menu's screens as elements (docs/apps/studio/main-menu.md).
+    pub const MENU_READ: &str = "menu.read";
+    pub const MENU_SET: &str = "menu.set";
+    // The Font editor (docs/apps/studio/fonts.md).
+    pub const FONT_LIST: &str = "font.list";
+    pub const FONT_READ: &str = "font.read";
+    pub const FONT_GLYPH_SET: &str = "font.glyph.set";
+    pub const FONT_IMPORT: &str = "font.import";
+    pub const FONT_SAVE: &str = "font.save";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";
@@ -802,6 +815,14 @@ pub mod method {
     pub const ANIM_SAVE: &str = "anim.save";
     pub const ANIM_RETARGET: &str = "anim.retarget";
     pub const ANIM_IMPORT: &str = "anim.import";
+    // The Model tab (docs/apps/studio/model-tab.md): a model's variants
+    // and picks, its animations (inherited ones too) played on it, and
+    // clips ported from another graph.
+    pub const MODEL_SETUP_READ: &str = "model.setup.read";
+    pub const MODEL_SETUP_SET: &str = "model.setup.set";
+    pub const ANIM_PLAY: &str = "anim.play";
+    pub const ANIM_SAMPLE: &str = "anim.sample";
+    pub const ANIM_PORT: &str = "anim.port";
 
     // Planned namespaces: listed by `session.methods` with status
     // "planned"; a call answers NOT_YET until its lane registers it.

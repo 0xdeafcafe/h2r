@@ -129,6 +129,14 @@ pub(crate) fn animation(name: &str, kind: h1::AnimType, arm: Vec<h1::Transform>)
 /// `bipd` that uses it. With `link` false the map holds no `bipd`, so
 /// nothing uses the graph.
 pub(crate) fn anim_map(link: bool) -> Vec<u8> {
+    anim_map_with(link, false)
+}
+
+/// [`anim_map`], and with `setup` the Model tab's fixture: region `one`
+/// has a second permutation `torso` (the body box alone, two triangles
+/// where `base` has four), and the `hlmt` a variant `default` that draws
+/// `one` as `base`.
+pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
     use h1_assets::models::{jmad, mode};
 
     // A fresh multiplayer set (not a decomposed map, whose pinned index
@@ -181,19 +189,30 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
         ],
         regions: vec![h1::Region {
             name: "one".into(),
-            permutations: vec![h1::Permutation {
+            permutations: std::iter::once(h1::Permutation {
                 name: "base".into(),
                 flags: 0,
                 lods: [0; 5],
-            }],
+            })
+            .chain(setup.then(|| h1::Permutation {
+                name: "torso".into(),
+                flags: 0,
+                lods: [1; 5],
+            }))
+            .collect(),
         }],
-        geometries: vec![h1::Geometry {
+        geometries: std::iter::once(h1::Geometry {
             flags: 0,
             parts: vec![
                 quad([-0.1; 3], [0.1; 3], 0),
                 quad([0.9, -0.05, -0.05], [1.6, 0.05, 0.05], 1),
             ],
-        }],
+        })
+        .chain(setup.then(|| h1::Geometry {
+            flags: 0,
+            parts: vec![quad([-0.1; 3], [0.1; 3], 0)],
+        }))
+        .collect(),
         // An opaque part: the writer draws a `soso` part opaque. The null
         // shader leaves it untextured, drawn grey.
         shaders: vec![h1::ShaderRef {
@@ -272,7 +291,10 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
             name: "one".into(),
             collision: -1,
             physics: -1,
-            permutations: vec![h1_objects::rebuild::Permutation { name: "base".into(), collision: -1, physics: -1, not_random: false }],
+            permutations: std::iter::once("base")
+                .chain(setup.then_some("torso"))
+                .map(|name| h1_objects::rebuild::Permutation { name: name.into(), collision: -1, physics: -1, not_random: false })
+                .collect(),
         }],
         materials: vec![h1_objects::rebuild::ModelMaterial {
             name: "soft_organic_flesh".into(),
@@ -281,6 +303,7 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
         }],
     })
     .unwrap();
+    let hlmt = if setup { with_variant(hlmt) } else { hlmt };
     let hlmt = set
         .add_tag(
             FourCC(*b"hlmt"),
@@ -303,6 +326,28 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
         .unwrap();
     }
     set.build().unwrap().0
+}
+
+/// `hlmt` with one variant, `default`: region `one` (the `hlmt`'s first)
+/// as `base` at probability 1.
+fn with_variant(hlmt: map::build::Block) -> map::build::Block {
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::from_built(d, &hlmt).unwrap();
+    let mut perm = defs::default_record(d.child("variants.regions.permutations").unwrap());
+    perm.set("permutation", Val::text("base")).unwrap();
+    perm.set("probability", Val::Float(1.0)).unwrap();
+    let mut region = defs::default_record(d.child("variants.regions").unwrap());
+    region.set("region", Val::text("one")).unwrap();
+    region.set("model_region", Val::Int(0)).unwrap();
+    region.set("permutations", Val::Block(vec![perm])).unwrap();
+    let mut variant = defs::default_record(d.child("variants").unwrap());
+    variant.set("name", Val::text("default")).unwrap();
+    let mut region_map = vec![Val::Int(-1); 16];
+    region_map[0] = Val::Int(0);
+    variant.set("region_map", Val::List(region_map)).unwrap();
+    variant.set("regions", Val::Block(vec![region])).unwrap();
+    r.set("variants", Val::Block(vec![variant])).unwrap();
+    defs::to_built(d, &r, &mut |_| None).unwrap()
 }
 
 fn open(t: &Temp, link: bool) -> (crate::App, Api) {

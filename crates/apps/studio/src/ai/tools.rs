@@ -138,6 +138,14 @@ pub const FLOWS: &[&str] = &[
     "check.run", "playtest.static", "doc.undo", "session.methods",
 ];
 
+/// The owner's verdicts (the skills' owner-only steps): never a chat tool.
+/// The chat stages the work, puts it up with `review.add` and stops; the
+/// owner accepts, keys, settles, resolves or approves in the window.
+pub const OWNER_ONLY: &[&str] = &[
+    "plan.accept", "look.accept", "concept.settle", "review.resolve", "image.accept", "image.apply",
+    "package.enable", "package.export",
+];
+
 /// Methods every chat has first, whatever the scope.
 const CORE: &[&str] = &[
     "session", "shell", "doc", "source", "command", "check", "problems", "review", "edits",
@@ -147,11 +155,14 @@ const CORE: &[&str] = &[
 /// The namespaces a scope's work is in, most likely first.
 fn scope_first(scope: &str) -> &'static [&'static str] {
     match scope {
-        "project" => &["project", "package", "workspace", "asset", "disc", "ai"],
+        "project" => &["project", "map", "package", "workspace", "asset", "disc", "ai"],
+        // The skills' block-out, art bible, concepts and look first
+        // (`ai::guide`), then the level's own editing.
         "level" => &[
-            "tag", "scenario", "volume", "bitmap", "image", "mesh", "model", "geometry", "markers",
-            "blockout", "collision", "area", "nav", "ground", "ui", "hud", "script", "cinematic",
-            "playtest", "recording", "anim", "sound", "shader", "mirror", "forge", "stage", "ai",
+            "map", "plan", "blockout", "reference", "concept", "look", "tag", "scenario", "volume", "bitmap",
+            "image", "mesh", "model", "geometry", "markers", "collision", "area", "nav", "ground", "ui", "hud",
+            "script", "cinematic", "playtest", "recording", "anim", "sound", "shader", "mirror", "forge",
+            "stage", "ai",
         ],
         "engine" => &[
             "variant", "playlist", "rules", "ui", "hud", "sound", "voice", "anim", "model", "bitmap",
@@ -163,8 +174,8 @@ fn scope_first(scope: &str) -> &'static [&'static str] {
     }
 }
 
-/// The tools of one chat request: every built method but `chat.*`, the
-/// [`FLOWS`] first, then the core, then the namespaces of `scope`, then
+/// The tools of one chat request: every built method but `chat.*` and
+/// [`OWNER_ONLY`], the [`FLOWS`] first, then the core, then the namespaces of `scope`, then
 /// the rest, at most [`MAX_TOOLS`]. A model that wants a method the cut
 /// left out finds it with `session.methods`.
 pub fn chat_tools(methods: &[MethodDef], scope: &str) -> Vec<ToolDef> {
@@ -183,7 +194,7 @@ pub fn chat_tools(methods: &[MethodDef], scope: &str) -> Vec<ToolDef> {
     };
     let mut kept: Vec<&MethodDef> = methods
         .iter()
-        .filter(|d| d.planned.is_none() && !d.name.starts_with("chat."))
+        .filter(|d| d.planned.is_none() && !d.name.starts_with("chat.") && !OWNER_ONLY.contains(&d.name))
         .collect();
     kept.sort_by_key(|d| rank(d.name));
     kept.truncate(MAX_TOOLS);

@@ -532,3 +532,70 @@ fn a_result_that_names_a_picture_shows_it() {
     assert_eq!(images_in(&r), [png]);
     assert!(images_in("not json").is_empty());
 }
+
+/// A big ask ("make a new multiplayer map ...") has no flow of its own:
+/// the model gets the getting-started guide built from the repo's Studio
+/// skills, the skills' methods among its tools, and none of the owner's
+/// verdicts, and works the ask out from there.
+#[test]
+fn a_big_ask_gets_the_skills_guide_and_their_tools() {
+    let t = Temp::new("chat-guide");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // A model that reaches for the owner's Accept anyway is refused it,
+    // even with Auto on.
+    let chat = fake(
+        &mut app,
+        vec![calling("", "a1", "plan__accept", r#"{"id":1}"#), text("The proposal is in Review for you.")],
+    );
+    let ask = "make a new multiplayer map, small island, forerunner structure, 2v2 ctf, monsoon/forest vibes";
+    call(&mut api, &mut app, "chat.send", json!({"text": ask, "auto": true}));
+    idle(&mut api, &mut app);
+    let h = history(&mut api, &mut app);
+    assert_eq!(methods(&h), ["plan.accept"]);
+    let c = calls(&h);
+    assert_eq!(c[0]["state"], "failed", "{}", c[0]);
+    assert!(c[0]["failure"].as_str().unwrap_or("").contains("owner's verdict"), "{}", c[0]);
+
+    let sent = chat.requests.lock().unwrap()[0].clone();
+    let system = sent["messages"][0]["content"].as_str().unwrap().to_owned();
+    for part in [
+        "Getting started.",
+        "=== h2-studio-agent ===",
+        "=== h2-blockout ===",
+        "=== h2-art-bible ===",
+        "=== h2-concepts-look ===",
+        "=== h2-studio-content ===",
+        "=== h2-rules ===",
+        "map.new",
+        "reference.brief",
+        "review.add",
+    ] {
+        assert!(system.contains(part), "the system prompt lacks {part}");
+    }
+    assert!(!system.contains("## 1. Find the right Studio"), "no socket-finding in the window");
+    let names: Vec<String> = sent["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().or(t["name"].as_str()).unwrap_or("").to_owned())
+        .collect();
+    assert!(!names.is_empty(), "{sent}");
+    for owner in tools::OWNER_ONLY {
+        assert!(!names.contains(&tools::tool_name(owner)), "{owner} is the owner's");
+    }
+
+    // The level scope carries the block-out and concept steps the skills name.
+    let methods = api.methods();
+    let level: Vec<String> = tools::chat_tools(&methods, "level").into_iter().map(|t| t.name).collect();
+    for m in [
+        "map.new", "reference.brief", "plan.set", "plan.generate", "plan.result", "blockout.build",
+        "review.add", "review.wait", "playtest.static", "view.snapshot", "concept.estimate",
+        "concept.generate", "concept.result",
+    ] {
+        assert!(level.contains(&tools::tool_name(m)), "level lacks {m}");
+    }
+    for owner in tools::OWNER_ONLY {
+        assert!(!level.contains(&tools::tool_name(owner)), "{owner} is the owner's");
+    }
+}

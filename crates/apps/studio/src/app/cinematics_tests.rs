@@ -712,3 +712,126 @@ fn a_game_without_the_methods_is_refused_by_name() {
     assert_eq!(v["edited"], true);
     assert!(asked.lock().unwrap().is_empty());
 }
+
+/// `cine.read` over the invented cutscene: two shots, the title as a line
+/// and the other calls with their ticks.
+#[test]
+fn the_set_piece_reads_shots_lines_and_calls() {
+    let t = Temp::new("cine-read");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINE_READ, json!({"name": "INTRO"}));
+    assert_eq!((v["name"].as_str(), v["ticks"].as_u64()), (Some("intro"), Some(120)));
+    let shots: Vec<_> = v["shots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["start"].as_u64().unwrap(), s["ticks"].as_u64().unwrap(), s["points"][0].as_str().unwrap()))
+        .collect();
+    assert_eq!(shots, [(0, 30, "cam_a"), (30, 90, "cam_b")]);
+    assert_eq!(v["shots"][1]["travel"], 60);
+    assert_eq!(v["shots"][0]["sleep"]["ticks"], 30);
+    assert_eq!(v["lines"][0]["text"], "title_one");
+    assert_eq!(v["lines"][0]["tick"], 30);
+    let calls: Vec<_> = v["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["tick"].as_u64().unwrap(), c["track"].as_str().unwrap(), c["call"].as_str().unwrap()))
+        .collect();
+    assert!(calls.contains(&(30, "call", "invented_place")), "{calls:?}");
+    assert!(calls.contains(&(120, "script", "helper")), "{calls:?}");
+    assert!(v["actors"].as_array().unwrap().is_empty());
+    assert!(v.get("pending").is_none());
+    // The panel holds the shown cutscene's set piece.
+    assert_eq!(app.cinematics.piece().map(|p| p.shots.len()), Some(2));
+
+    let e = api.call(&mut app, m::CINE_READ, json!({"name": "nope"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+/// A retime and an added shot reach the timeline (compiled into the
+/// map, or held pending where the invented scripts do not compile), and
+/// each undoes as one step.
+#[test]
+fn a_shot_is_retimed_added_and_undone() {
+    let t = Temp::new("cine-set");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"name": "intro", "shot": 0, "ticks": 45}));
+    let landed = v["landed"].as_str().unwrap().to_owned();
+    assert!(landed == "compiled" || landed == "pending", "{v}");
+    assert_eq!(v["piece"]["shots"][0]["ticks"], 45);
+    assert_eq!(v["piece"]["shots"][1]["start"], 45);
+    if landed == "pending" {
+        assert!(v["why"].is_string());
+        assert!(v["piece"]["pending"]["source"].as_str().unwrap().contains("(sleep 45)"));
+    }
+    // The row's timeline (the playhead's, the camera's) follows.
+    let row = app.cinematics.row().unwrap();
+    assert_eq!(row.timeline.camera_at(45).unwrap().1.subject(), Some("cam_b"));
+
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINE_SET,
+        json!({"add_shot": {"after": 0, "point": "CAM_B", "ticks": 20}}),
+    );
+    let shots: Vec<_> = v["piece"]["shots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["start"].as_u64().unwrap(), s["points"][0].as_str().unwrap()))
+        .collect();
+    assert_eq!(shots, [(0, "cam_a"), (45, "cam_b"), (65, "cam_b")]);
+
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"undo": true}));
+    assert_eq!(v["changed"], true);
+    assert_eq!(v["piece"]["shots"].as_array().unwrap().len(), 2);
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"undo": true}));
+    assert_eq!(v["piece"]["shots"][0]["ticks"], 30);
+    assert!(v["piece"].get("pending").is_none());
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"undo": true}));
+    assert_eq!(v["changed"], false);
+}
+
+#[test]
+fn a_set_names_one_edit_a_point_the_map_has_and_a_shot_it_can_time() {
+    let t = Temp::new("cine-set-refused");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    for params in [
+        json!({"name": "intro"}),
+        json!({"shot": 0, "ticks": 10, "undo": true}),
+        json!({"shot": 9, "ticks": 10}),
+        json!({"shot": 0}),
+        json!({"add_shot": {"after": 0, "point": "cam_z", "ticks": 20}}),
+        json!({"add_shot": {"after": 0, "point": "cam_a"}}),
+        json!({"point": {"name": "cam_a"}}),
+    ] {
+        let e = api.call(&mut app, m::CINE_SET, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}: {e}");
+    }
+    assert!(app.cinematics.shot_undo.is_empty());
+    // A camera key moves through the same edit as cinematic.point.set.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CINE_SET,
+        json!({"point": {"name": "cam_a", "position": [1.0, 2.0, 3.0]}}),
+    );
+    assert_eq!(v["landed"], "point");
+    let l = app.cinematics.level().unwrap();
+    assert_eq!(l.points[0].position, [1.0, 2.0, 3.0]);
+    assert!(l.edited(0));
+}
+
+/// Without the executable there is no source to read a set piece from.
+#[test]
+fn without_the_scripts_the_set_piece_says_why() {
+    let t = Temp::new("cine-no-exe");
+    let mut app = open(cutscene_source(&t.0, false), &t);
+    let mut api = Api::new();
+    let e = api.call(&mut app, m::CINE_READ, json!({})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}

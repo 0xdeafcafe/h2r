@@ -367,6 +367,8 @@ pub fn add_edit_methods(
 
     let (ed, g, probe) = (lock(&editor), guest.clone(), session.clone());
     let mut cached_file = None;
+    // The tag index is the loaded level's: asked again once a load ends.
+    agent.refuse_while_loading(method::EDIT_MAP);
     agent.add_game_method(method::EDIT_MAP, Access::Read, move |p, ctx| {
         let mut ed = ed.lock().unwrap_or_else(|e| e.into_inner());
         let (_, checksum) = ctx.reader.live_metadata();

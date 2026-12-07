@@ -127,6 +127,7 @@ connection to hold `session.claim`.
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
+| `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
 | `player.mark`, `player.recall` | act | [Saved places](agent-api-sim.md#saved-places-playermark-and-playerrecall) |
 | `player.appearance` | act | [The appearance](agent-api-sim.md#the-appearance-playerappearance) |
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
@@ -386,6 +387,7 @@ restores that count. Before adoption, `activation` is zero and
 | 5 | `SHUTDOWN` | the server is stopping |
 | 6 | `INTERRUPTED` | a `session.step` ended early |
 | 7 | `BUSY` | `state.save` or `state.load` never found a quiescent boundary; `data.blockers` says what stayed live |
+| 9 | `LOADING` | a map load is running and the method needs the loaded level; refused at once, `data` is the load's `{stage, fraction, elapsed_ms}`; ask again once `session.status` has no `load` |
 | 11 | `REFUSED` (`agent_proto::sim::REFUSED`) | the running session, placement or map cannot support the requested edit |
 
 **Connections.** A client that half-closes (`nc -N`) still gets answers to

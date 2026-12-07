@@ -62,6 +62,8 @@ pub struct TagsUi {
     /// The effects family's views' state (rich-editors.md, "Effects,
     /// particles, decals and sky").
     pub fx: fields::fx::FxUi,
+    /// The Model tab's window state (`fields::model_view`).
+    pub model: fields::model_view::ModelUi,
     visual: preview::Visual,
     sound: preview::Sound,
     links: Option<(Address, Option<Value>)>,
@@ -820,6 +822,11 @@ fn tag_fields(
         st.panel.set_settings(settings);
     }
     if let Some(view) = fields::rich::tag_view(t.group, shown) {
+        if view.id == fields::model_view::ID {
+            fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
+            st.panel.store(app);
+            return;
+        }
         let mut cx = fields::rich::ViewCx {
             gpu,
             pictures,

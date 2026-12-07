@@ -46,10 +46,11 @@ use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, Pose};
 use tags::object::Context;
 use tags::sound::ResourceReader;
 
-use super::App;
+use super::{App, tag_browse};
 
 mod document;
 pub(crate) mod face;
+pub mod player;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
@@ -860,50 +861,11 @@ impl App {
         let mut map = self
             .open_shown_map()
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
-        let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
-        if entry.group.0 != *b"jmad" {
-            return Err(AnimError::Refused(format!(
-                "{} is not an animation graph (jmad)",
-                tags::defs::fourcc_text(entry.group)
-            )));
-        }
-        let graph_name = entry.name.clone().unwrap_or_else(|| id_text(id));
-        let loc = entry
-            .location
-            .ok_or_else(|| AnimError::Failed(format!("{graph_name}: no graph metadata")))?;
-        if (loc.size as usize) < tags::anim::HEADER_SIZE {
-            return Err(AnimError::Failed(format!("{graph_name}: truncated graph header")));
-        }
+        // A non-graph tag is refused before the map's tags are read.
+        check_graph(&map, id)?;
         let ctx = Context::read(&mut map)
             .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
-        // Repository-built maps can share graph blocks outside the tag's own range.
-        let graph = AnimationGraph::decode_in(&ctx.meta.bytes, ctx.meta.base, loc.address)
-            .map_err(|e| AnimError::Failed(format!("{graph_name}: {e}")))?;
-        let node_names = graph
-            .nodes
-            .iter()
-            .map(|n| {
-                n.name
-                    .resolve(map.strings())
-                    .ok()
-                    .flatten()
-                    .map(str::to_owned)
-            })
-            .collect();
-        let animation_names = graph
-            .animations
-            .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                a.name
-                    .resolve(map.strings())
-                    .ok()
-                    .flatten()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("animation {i}"))
-            })
-            .collect();
-        let tree = face::tree(&graph, map.strings());
+        let mut loaded = read_graph(&map, &ctx, key.clone())?;
         let users = users_of(&ctx, id);
         let mut files = self
             .shown_raw_files()
@@ -918,9 +880,9 @@ impl App {
             })
             .collect();
         self.anim.graph_rests.insert(
-            key.clone(),
+            key,
             GraphRest {
-                name: graph_name.clone(),
+                name: loaded.name.clone(),
                 models: models
                     .iter()
                     .map(|(user, piece)| {
@@ -930,19 +892,78 @@ impl App {
                     .collect(),
             },
         );
-        self.anim.loaded = Some(Loaded {
-            key,
-            name: graph_name,
-            graph,
-            tree,
-            node_names,
-            animation_names,
-            resources: HashMap::new(),
-            clips: HashMap::new(),
-            models,
-        });
+        loaded.models = models;
+        self.anim.loaded = Some(loaded);
         Ok(())
     }
+}
+
+/// Refuses a tag that is not an animation graph (jmad), by its group.
+fn check_graph(map: &tag_browse::AnyMap, id: TagId) -> Result<(), AnimError> {
+    let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
+    if entry.group.0 != *b"jmad" {
+        return Err(AnimError::Refused(format!(
+            "{} is not an animation graph (jmad)",
+            tags::defs::fourcc_text(entry.group)
+        )));
+    }
+    Ok(())
+}
+
+/// The graph `key.tag` of `map` read for posing: its blocks, names and
+/// mode tree, with no clip built and no model ([`Loaded::models`] empty).
+/// The Animation window's graph ([`App::ensure_anim`]) and the Model
+/// tab's graph chain ([`player`]) both read through here.
+fn read_graph(map: &tag_browse::AnyMap, ctx: &Context, key: GraphKey) -> Result<Loaded, AnimError> {
+    let id = key.tag;
+    check_graph(map, id)?;
+    let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
+    let graph_name = entry.name.clone().unwrap_or_else(|| id_text(id));
+    let loc = entry
+        .location
+        .ok_or_else(|| AnimError::Failed(format!("{graph_name}: no graph metadata")))?;
+    if (loc.size as usize) < tags::anim::HEADER_SIZE {
+        return Err(AnimError::Failed(format!("{graph_name}: truncated graph header")));
+    }
+    // Repository-built maps can share graph blocks outside the tag's own range.
+    let graph = AnimationGraph::decode_in(&ctx.meta.bytes, ctx.meta.base, loc.address)
+        .map_err(|e| AnimError::Failed(format!("{graph_name}: {e}")))?;
+    let node_names = graph
+        .nodes
+        .iter()
+        .map(|n| {
+            n.name
+                .resolve(map.strings())
+                .ok()
+                .flatten()
+                .map(str::to_owned)
+        })
+        .collect();
+    let animation_names = graph
+        .animations
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            a.name
+                .resolve(map.strings())
+                .ok()
+                .flatten()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("animation {i}"))
+        })
+        .collect();
+    let tree = face::tree(&graph, map.strings());
+    Ok(Loaded {
+        key,
+        name: graph_name,
+        graph,
+        tree,
+        node_names,
+        animation_names,
+        resources: HashMap::new(),
+        clips: HashMap::new(),
+        models: Vec::new(),
+    })
 }
 
 #[cfg(test)]

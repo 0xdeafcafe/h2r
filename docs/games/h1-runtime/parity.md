@@ -105,6 +105,28 @@ H2_DATA="/path/to/installed-data" scripts/h1-boot-sweep.sh [stem...]
 Each run boots with `H2_LEVEL=<stem>`; the script exits non-zero if any row
 is not `ok`.
 
+## Campaign sweep
+
+`CAMPAIGN_SET=halo1 scripts/campaign-sweep [out] [level ...]` plays each
+converted level (a10 .. d40, or the stems named) drawn and unpaced on the
+clang module, god mode on, with a Clanker brain on the player's seat
+walking the level's route: `campaign.route` (the trigger volumes the
+converted scripts wait on, in script order) into `player.bot {on, route}`
+([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#campaignroute-the-levels-waypoints)).
+It shows how far a level's scripts and AI carry a player that fights and
+moves on, where the boot sweep shows only that it boots.
+
+| Column | Source |
+|---|---|
+| `state` | `playing` through `CAMPAIGN_SECONDS` (240); `no-player`, `exited`, `crash`, `exited-in-play`, `crash-in-play` otherwise |
+| `map_ticks`, `ticks_per_s`, `last_map` | `session.status` |
+| `reached`, `total`, `skipped`, `replans`, `deaths` | `player.bot`'s `route` at the end |
+| `bot` | `on`, or why the brain stopped (`off`) |
+| `gaps`, `first_panic` | the level's log |
+
+`<level>.progress.tsv` samples the route every `CAMPAIGN_SAMPLE` seconds
+(10); `<level>.route.json` is the route it was given.
+
 ## Tests
 
 ```sh

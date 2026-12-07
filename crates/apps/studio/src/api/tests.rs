@@ -556,7 +556,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_STOP
         | m::CINEMATIC_SCRUB
         | m::CINEMATIC_POINT_SET
-        | m::CINEMATIC_UNDO => {
+        | m::CINEMATIC_UNDO
+        | m::CINE_READ
+        | m::CINE_SET => {
             // The invented map with a cutscene and two camera points.
             let dir = t.path("cinematics");
             std::fs::create_dir_all(&dir).unwrap();
@@ -891,6 +893,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::ANIM_LIST | m::ANIM_POSE | m::SOUND_FACE => {
             let map = t.path("pose.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
+        // The Model tab's fixture: the two-bone model with a second
+        // permutation and an hlmt variant (api/anim/player_tests.rs).
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+            let map = t.path("model.map");
+            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
         }
         // The invented two-bone model and graph, with a document to
@@ -1296,9 +1305,12 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // No tag view is registered for a weapon: Fields is its only tab, and
+    // A weapon has Fields and the Model tab (docs/apps/studio/model-tab.md);
     // another tab is refused by name.
-    assert_eq!(alone["tabs"], json!([{"id": "fields", "label": "Fields"}]));
+    assert_eq!(
+        alone["tabs"],
+        json!([{"id": "fields", "label": "Fields"}, {"id": "model", "label": "Model"}])
+    );
     assert_eq!(alone["tab"], "fields");
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"}))),
@@ -1854,7 +1866,16 @@ fn every_method_in_methods_has_a_test() {
                         | m::UI_SET_SKIN
                         | m::UI_SET_IMAGE
                         | m::UI_APPLY_EDITS
+                        // The main menu is the disc's mainmenu.map; no disc here
+                        // (api/menu.rs and app/ui_screens/menu.rs test the rest).
+                        | m::MENU_READ
+                        | m::MENU_SET
                 ) && e.code == code::REFUSED => {}
+            // No fonts folder beside the invented map: a font is not open
+            // (api/fonts/tests.rs opens invented fonts by path).
+            (None, Err(e))
+                if matches!(d.name, m::FONT_READ | m::FONT_GLYPH_SET | m::FONT_IMPORT | m::FONT_SAVE)
+                    && e.code == code::REFUSED => {}
             // A new multiplayer map is built over the disc's coagulation,
             // which the invented source lacks (the refusal is
             // `map_new_names_why_it_cannot_start`).
@@ -6899,7 +6920,7 @@ fn card_render_one_level_from_the_store() {
     let level = std::env::var("H2_CARD_LEVEL").unwrap_or_else(|_| "bloodgulch".into());
     let out = std::env::temp_dir().join(format!("h2-card-{level}.png"));
     let mut app = App::new();
-    app.set_data_root(content::store::default_data_root());
+    app.set_data_root(::content::store::default_data_root());
     let mut api = Api::new();
     let r = call(
         &mut api,

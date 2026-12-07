@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::{Doc, EditChoice, ToolKind};
-use content::package::Kind;
+use ::content::package::Kind;
 
 #[test]
 fn variant_rules_and_playlist_save_only_in_the_chosen_package() {

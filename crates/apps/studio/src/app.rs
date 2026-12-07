@@ -57,6 +57,7 @@ pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
 pub mod model_edit;
+pub mod model_view;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
@@ -72,6 +73,7 @@ pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
 pub mod fx;
+pub mod font_edit;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;
@@ -447,6 +449,8 @@ pub enum Action {
     SetTool(ToolKind),
     OpenEngineVr,
     OpenText,
+    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    OpenFonts,
     PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
@@ -869,6 +873,8 @@ pub struct App {
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
+    /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    pub font_edit: font_edit::FontEdit,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
@@ -959,6 +965,9 @@ pub struct App {
     pub audition: audition::Audition,
     /// Model poses: the graph read, its clips and the models that use it.
     pub anim: anim::Anim,
+    /// The Model tab's state (`model_view`), shared with `model.setup.*`
+    /// and `anim.play`.
+    pub model_view: model_view::ModelView,
     /// The Announcer: its voice source and the last line made.
     pub announcer: announcer::Announcer,
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
@@ -1068,10 +1077,17 @@ impl App {
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
+            font_edit: font_edit::FontEdit::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
-            pairing: Default::default(),
+            // Studio's game starts under Dynamic lighting (the live sun, the
+            // day cycle, the clouds); the World's Lighting menu changes it.
+            pairing: {
+                let mut p = crate::play::pair::Bridge::default();
+                p.engine.lighting = Some(crate::play::engine::Lighting::Dynamic);
+                p
+            },
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -1105,6 +1121,7 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
+            model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
@@ -1514,7 +1531,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1828,6 +1845,15 @@ impl App {
                 self.frame.peek = None;
                 self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenFonts => {
+                self.frame.peek = None;
+                self.frame.chain.open(frame::Link {
+                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
                     lens: "primary".into(),
                     selection: None,
                     scope: frame::Scope::Everywhere,

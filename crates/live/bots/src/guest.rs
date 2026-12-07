@@ -205,7 +205,7 @@ pub(crate) fn same_live_unit(m: &dyn GuestMemory, machine: [u8; 6], slot: u32, u
     let check = || -> R<bool> {
         let mode = game_mode(m);
         let reads = mode == Some(MODE_MULTIPLAYER)
-            || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+            || (mode == Some(MODE_CAMPAIGN) && crate::coop::campaign_reads());
         if !reads {
             return Ok(false);
         }
@@ -427,7 +427,7 @@ pub(crate) fn perception_with(
     // same records.
     let mode = (globals != 0).then(|| m.u32(globals + OPTIONS)).transpose()?;
     let reads = matches!(mode, Some(MODE_MULTIPLAYER))
-        || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+        || (mode == Some(MODE_CAMPAIGN) && crate::coop::campaign_reads());
     if !reads {
         out.observations.supplies = None;
         return Ok(());

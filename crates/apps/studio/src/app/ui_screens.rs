@@ -24,6 +24,7 @@ pub mod gallery;
 pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
+pub mod menu;
 
 /// What the tool shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -104,6 +105,9 @@ pub struct UiScreens {
     /// Screens made in this session (`ui.screen.new`): doc-only pages (a
     /// floating menu or a card row) that [`screens::NAMES`] does not list.
     pub made: Vec<String>,
+    /// The retail screen shown's model scenes, preloads and background,
+    /// read once per screen ([`menu::Extras`]).
+    menu: Option<menu::Extras>,
 }
 
 impl Default for UiScreens {
@@ -126,6 +130,7 @@ impl Default for UiScreens {
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
+            menu: None,
         }
     }
 }
@@ -166,6 +171,7 @@ impl UiScreens {
             return;
         }
         self.disc_path = path;
+        self.menu = None;
         self.gallery.new_disc();
         self.redraw();
     }

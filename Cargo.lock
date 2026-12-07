@@ -10388,6 +10388,7 @@ dependencies = [
  "dev-texture",
  "editor-core",
  "firefight-kit",
+ "font",
  "forge",
  "forge-doc",
  "forge-shapes",

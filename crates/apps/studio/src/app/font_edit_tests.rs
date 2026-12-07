@@ -1,0 +1,237 @@
+//! The Font editor's document over invented fonts (no disc): listing a
+//! folder with its font table, the grid's rows, unit ranges, painting a
+//! glyph through its box, metrics, kerning, italic, a TTF import (the
+//! bundled Inter), undo, the sample, and Save's refusals.
+use std::path::PathBuf;
+
+use font::KernPair;
+use font::encode::encode_pixels;
+
+use super::*;
+
+/// A font of ascent 8, descent 2, leading 1: record 0 blank (the space and
+/// every unmapped unit), `A` a 3 by 8 block whose top is at the ascent,
+/// `B` a 2 by 2 block on the baseline. Kerning `A` then `B` is -1.
+pub(crate) fn invented() -> Vec<u8> {
+    struct G {
+        unit: u16,
+        advance: i16,
+        x: i16,
+        y: i16,
+        w: u16,
+        h: u16,
+    }
+    let glyphs = [
+        G { unit: 0x20, advance: 3, x: 0, y: 8, w: 0, h: 0 },
+        G { unit: u16::from(b'A'), advance: 4, x: 0, y: 8, w: 3, h: 8 },
+        G { unit: u16::from(b'B'), advance: 3, x: 0, y: 2, w: 2, h: 2 },
+    ];
+    let mut f = vec![0u8; font::RECORDS_OFFSET + glyphs.len() * font::RECORD_LEN];
+    let p16 = |f: &mut Vec<u8>, o: usize, v: u16| f[o..o + 2].copy_from_slice(&v.to_le_bytes());
+    let p32 = |f: &mut Vec<u8>, o: usize, v: u32| f[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    let h = font::HEADER_OFFSET;
+    p32(&mut f, h, font::MAGIC);
+    p16(&mut f, h + 4, 8);
+    p16(&mut f, h + 6, 2);
+    p16(&mut f, h + 8, 1);
+    p32(&mut f, h + 0xc, glyphs.len() as u32);
+    p32(&mut f, h + 0x20, 1);
+    f[h + 0x24] = b'A';
+    f[h + 0x25] = b'B';
+    p16(&mut f, h + 0x26, (-1i16) as u16);
+    p32(&mut f, h + 0x1a4 + usize::from(b'A' >> 5) * 4, 1 << (b'A' & 31));
+    let mut data = Vec::new();
+    let mut at = f.len();
+    for (i, g) in glyphs.iter().enumerate() {
+        let stream = encode_pixels(&vec![0xffffu16; usize::from(g.w) * usize::from(g.h)]);
+        p32(&mut f, font::CHARMAP_OFFSET + usize::from(g.unit) * 4, i as u32);
+        let o = font::RECORDS_OFFSET + i * font::RECORD_LEN;
+        p16(&mut f, o, g.advance as u16);
+        p16(&mut f, o + 2, stream.len() as u16);
+        p16(&mut f, o + 4, g.w);
+        p16(&mut f, o + 6, g.h);
+        p16(&mut f, o + 8, g.x as u16);
+        p16(&mut f, o + 10, g.y as u16);
+        p32(&mut f, o + 12, at as u32);
+        at += stream.len();
+        data.extend_from_slice(&stream);
+    }
+    p32(&mut f, h + 0x18, data.len() as u32);
+    f.extend_from_slice(&data);
+    font::Font::parse(&f).unwrap().validate().unwrap();
+    f
+}
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2s-font-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Temp(dir)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open() -> OpenFont {
+    OpenFont::new("invented-8".into(), Origin::File(PathBuf::from("invented-8")), invented()).unwrap()
+}
+
+const A: u16 = b'A' as u16;
+const B: u16 = b'B' as u16;
+
+#[test]
+fn a_folder_lists_its_fonts_with_their_table_lines() {
+    let t = Temp::new("list");
+    std::fs::write(t.0.join("conduit-8"), invented()).unwrap();
+    std::fs::write(t.0.join("other-8"), invented()).unwrap();
+    std::fs::write(t.0.join("font_table.txt"), "other-8\r\nconduit-8\r\nconduit-8").unwrap();
+    let l = list(&Origin::Folder(t.0.clone())).unwrap();
+    let names: Vec<&str> = l.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["conduit-8", "other-8"], "the table is not a font");
+    assert_eq!(l[0].slots, [1, 2]);
+    assert_eq!(l[1].slots, [0]);
+    let mut fe = FontEdit::default();
+    fe.set_origin(Some(Origin::Folder(t.0.clone())));
+    fe.open_font("CONDUIT-8", false).unwrap();
+    assert_eq!(fe.open.as_ref().unwrap().name, "conduit-8");
+    assert!(fe.open_font("nope", false).is_err());
+    // A path is a folder, a font file or else a disc image.
+    assert_eq!(Origin::of(&t.0), Origin::Folder(t.0.clone()));
+    assert_eq!(Origin::of(&t.0.join("conduit-8")), Origin::File(t.0.join("conduit-8")));
+    assert!(matches!(Origin::of(&t.0.join("font_table.txt")), Origin::Disc(_)));
+}
+
+#[test]
+fn the_grid_has_the_drawn_units_and_ranges_read() {
+    let o = open();
+    let units: Vec<u16> = o.rows.iter().map(|r| r.unit).collect();
+    assert_eq!(units, [0x20, A, B]);
+    assert_eq!(parse_units("A-C", &o.rows).unwrap(), [A, B, u16::from(b'C')]);
+    assert_eq!(parse_units("U+0041, 0x42,A", &o.rows).unwrap(), [A, B]);
+    assert_eq!(parse_units("all", &o.rows).unwrap(), units);
+    assert_eq!(parse_units("U+002D", &o.rows).unwrap(), [0x2d]);
+    assert!(parse_units("Z-A", &o.rows).is_err());
+    assert!(parse_units("AB", &o.rows).is_err());
+    assert!(parse_units(" ", &o.rows).is_err());
+}
+
+#[test]
+fn a_glyph_comes_back_from_its_box_unchanged() {
+    let o = open();
+    for u in [A, B] {
+        let bx = EditBox::of(&o.font(), u).unwrap();
+        let r = bx.replacement(&bx.rgba);
+        let g = o.font().glyph(u).unwrap();
+        assert_eq!((r.width, r.height), (g.record.width, g.record.height), "{u}");
+        assert_eq!(r.x_offset, g.record.x_offset);
+        assert_eq!(r.y_offset, Some(g.record.y_offset));
+        assert_eq!(r.advance, g.record.advance);
+        assert_eq!(r.pixels, g.pixels);
+    }
+    // The box is the line's height with the baseline 8 rows down.
+    let bx = EditBox::of(&o.font(), B).unwrap();
+    assert_eq!((bx.top, bx.height), (-8, 10));
+}
+
+#[test]
+fn painting_writes_the_glyph_and_undo_takes_it_back() {
+    let mut fe = FontEdit { open: Some(open()), unit: Some(B), ..FontEdit::default() };
+    let brush = Brush { size: 1.0, hardness: 1.0, ..Brush::default() };
+    {
+        let p = fe.painting().unwrap();
+        // One pixel two right of B's ink, on the row above the baseline.
+        let (x, y) = ((3 - p.bx.left) as f32 + 0.5, (-1 - p.bx.top) as f32 + 0.5);
+        p.stroke.get_or_insert_with(Stroke::new).to(&mut p.canvas, &brush, x, y);
+    }
+    fe.end_stroke().unwrap();
+    let o = fe.open.as_mut().unwrap();
+    let g = o.font().glyph(B).unwrap();
+    assert_eq!((g.record.width, g.record.height), (4, 2), "the ink grew right");
+    assert_eq!(g.record.x_offset + g.record.advance, 3, "the pen step is kept");
+    assert!(o.edited());
+    assert_eq!(o.step(false).as_deref(), Some("U+0042 'B' painted"));
+    assert_eq!(o.font().glyph(B).unwrap().record.width, 2);
+    assert!(!o.edited());
+    assert!(o.step(true).is_some());
+    assert_eq!(o.font().glyph(B).unwrap().record.width, 4);
+}
+
+#[test]
+fn metrics_and_kerning_edit_as_steps() {
+    let mut o = open();
+    o.set_metrics(A, Some(6), None, Some(7)).unwrap();
+    let r = o.font().glyph(A).unwrap().record;
+    assert_eq!((r.advance, r.x_offset, r.y_offset), (6, 0, 7));
+    o.set_kerning(&[KernPair { first: b'B', second: b'A', amount: 2 }]).unwrap();
+    assert_eq!(o.font().kerning(B, A), 2);
+    assert_eq!(o.font().kerning(A, B), 0);
+    o.step(false);
+    assert_eq!(o.font().kerning(A, B), -1);
+    // Record 0 (the space) has no pixels to give a record of its own.
+    assert!(o.set_metrics(0x20, Some(9), None, None).is_err());
+}
+
+#[test]
+fn italic_slants_a_range_and_keeps_the_pen() {
+    let mut o = open();
+    let n = o.italic(&parse_units("A-B", &o.rows).unwrap(), SLANT).unwrap();
+    assert_eq!(n, 2);
+    let r = o.font().glyph(A).unwrap().record;
+    assert!(r.width > 3, "A leans past its width: {}", r.width);
+    assert_eq!(r.x_offset + r.advance, 4);
+    assert!(o.italic(&[0x20], SLANT).is_err(), "the space has nothing to slant");
+}
+
+#[test]
+fn a_ttf_imports_at_a_size_upright_and_italic() {
+    let ttf = crate::theme::INTER_REGULAR;
+    let mut o = open();
+    let units = parse_units("C-E", &o.rows).unwrap();
+    let (done, left) = o.import(ttf, 24.0, &units, 0.0).unwrap();
+    assert_eq!(done, units);
+    assert!(left.is_empty(), "{left:?}");
+    let c = o.font().glyph(u16::from(b'C')).unwrap();
+    assert!(c.record.height >= 15 && c.record.height <= 22, "{:?}", c.record);
+    assert!(c.record.y_offset >= c.record.height as i16 - 1, "C sits on the baseline");
+    assert!(c.pixels.iter().any(|p| p >> 12 == 15));
+    let upright = c.record.width;
+    let (_, _) = o.import(ttf, 24.0, &[u16::from(b'C')], SLANT).unwrap();
+    assert!(o.font().glyph(u16::from(b'C')).unwrap().record.width > upright);
+    // A unit the face lacks is left out with why.
+    let (_, left) = rasterise(ttf, 12.0, &[0xe000], 0.0).unwrap();
+    assert_eq!(left[0].0, 0xe000);
+    assert!(rasterise(b"not a font", 12.0, &[A], 0.0).is_err());
+    assert!(rasterise(ttf, 400.0, &[A], 0.0).is_err());
+}
+
+#[test]
+fn the_sample_and_the_sheet_draw() {
+    let o = open();
+    let s = o.sample("AB A").unwrap();
+    assert!(s.width >= 9 && s.height == 11, "{}x{}", s.width, s.height);
+    assert!(s.rgba.chunks_exact(4).any(|p| p[3] == 255));
+    let sheet = o.sheet(&[A, B], 12, 16);
+    assert_eq!((sheet.width, sheet.height), (192, 12));
+    assert!(sheet.rgba.chunks_exact(4).filter(|p| p[3] == 255).count() >= 3 * 8 + 4);
+}
+
+#[test]
+fn save_writes_outside_git_and_refuses_inside() {
+    let t = Temp::new("save");
+    let mut o = open();
+    o.set_metrics(A, Some(5), None, None).unwrap();
+    let out = t.0.join("out").join("conduit-8");
+    o.save(&out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), o.bytes);
+    assert_eq!(o.saved.as_deref(), Some(out.as_path()));
+    std::fs::create_dir_all(t.0.join("repo").join(".git")).unwrap();
+    let err = o.save(&t.0.join("repo").join("conduit-8")).unwrap_err();
+    assert!(err.contains("Git checkout"), "{err}");
+    o.origin = Origin::Disc(out.clone());
+    assert!(o.save(&out).unwrap_err().contains("disc image"));
+}

@@ -34,6 +34,7 @@ pub mod curve;
 pub mod find;
 pub mod form;
 pub mod fx;
+pub mod model_view;
 mod paste;
 pub mod picker;
 pub mod reference;

@@ -270,16 +270,17 @@ glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 | The brain | the phantoms' (`bots::Brain`), sampled once a game tick at the pad read, finding its player by the seat's machine id |
 | Personality | hashed from the seat's own name, as a phantom's is from its gamertag ([bots.md](../../live/bots/bots.md#personality-and-temperament)) |
 | The seat | stays the player's: no sign-in, no bot account, and the game record does not mark it a bot |
-| Where it plays | multiplayer games only; elsewhere (menus, loads, campaign) the real pad goes through and the brain waits |
+| Where it plays | multiplayer games and campaign levels; elsewhere (menus, loads) the real pad goes through and the brain waits |
+| In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
 | Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game |
 
 Params: `on`; with `on: true`, `difficulty` (`easy`, `normal` (default),
-`heroic`, `legendary`) and `style`, the Clankers page's Aggression
-(`calm`, `normal` (default), `wild`). No params reads the state; a new
-ask starts a new brain.
+`heroic`, `legendary`), `style`, the Clankers page's Aggression
+(`calm`, `normal` (default), `wild`), and a route (below). No params
+reads the state; a new ask starts a new brain.
 
 The reply, every time, is `{on, driving, difficulty, style, name,
-ticks, off}`:
+ticks, off, game, route}`:
 
 - `driving`: the brain's pad reached the game at the last read.
 - `name`: the name its personality comes from.
@@ -287,6 +288,60 @@ ticks, off}`:
 - `off`: why it last stopped: `agent`, `pad`, `setting`, or a seat it
   can't play (one sharing its machine with another local player, split
   screen).
+- `game`: `campaign` or `multiplayer`, at the last read.
+- `route`: the route's progress, while one is set and after the seat is
+  handed back (as it stood then).
+
+### A route
+
+`route: [waypoint, ...]` gives the brain waypoints to walk between
+fights. The route module is
+`crates/extensions/game-superbounce/src/player_bot/route.rs`; the
+waypoints are found in the scenario by `agent::campaign_route::resolve`.
+
+| Waypoint | Is |
+|---|---|
+| `[x, y, z]` | a point |
+| `{"trigger": "tv_name"}` | a trigger volume the scripts name, by the token they spell it with |
+| `{"trigger": 12}` | a trigger volume by its index in the scenario's block (`campaign.route` gives each one's) |
+| `{"flag": "name"}` | a cutscene flag (`scnr+0x1e0`) |
+
+Each tick the brain's goal is the current waypoint, given as an outside
+order (`bots::brain::Order::Go`, the one a rules script's `bot_go`
+gives): it walks there along the nav mesh and fights from it as from any
+goal. A trigger volume's goal is the middle of its floor.
+
+```text
+   step (each tick, player.0's position)
+     │
+     ├─ inside the volume, or within `within` across and 2.5 up/down ──▶ reached: next waypoint
+     ├─ nearer than ever by 0.5 ──▶ progress: the stall count restarts
+     ├─ `stuck_seconds` of ticks not nearer (firing ticks not counted, nor cutscene ticks) ──▶ replan (`PadSource::replan`)
+     └─ twice that, or 6x that counting fights ──▶ skipped, with a note
+   last waypoint: `loop` ? back to 0 : done (the order is dropped; it plays free)
+```
+
+| Param | Default | |
+|---|---|---|
+| `route` | none | the waypoints; refused empty, or a name the scenario lacks |
+| `loop` | false | start again after the last |
+| `within` | 1.5 | the reach in world units |
+| `stuck_seconds` | 20 | the stall window, 1 to 3600 |
+
+`route` and its params go with `on: true`; a call with `on: true`, the
+same `difficulty` and `style` and no route keeps the route the brain
+walks (a new ask starts a new brain, with none). `route` in the reply:
+
+| Field | |
+|---|---|
+| `index`, `total` | the waypoint it heads for (`total` once done), of how many |
+| `reached`, `skipped`, `laps` | over the whole run |
+| `stuck_ticks` | ticks without getting nearer the current one |
+| `last_reached_tick` | the game tick of the last reach |
+| `replans`, `deaths` | replans asked for; times `player.0` lost its unit |
+| `done` | the last waypoint is behind it and `loop` is off |
+| `target`, `at`, `distance` | the current waypoint (`trigger tv_x`, `flag f`, `point`), its goal, how far |
+| `notes` | the last 16 replans and skips, with the tick and distance |
 
 It is refused while a `player.goto` drive or a `superbounce.verify`
 batch holds `player.0`, and `player.goto` is refused while it plays.
@@ -299,8 +354,36 @@ back; a press does too, and the setting stays as it was.
 
 ```sh
 h2 agent player.bot '{"on":true,"difficulty":"heroic","style":"wild"}'
+h2 agent player.bot '{"on":true,"route":[{"trigger":"tv_bridge"},{"flag":"exit"},[10,4,2]]}'
 h2 agent player.bot
 h2 agent player.bot '{"on":false}'
+```
+
+## `campaign.route`: the level's waypoints
+
+`campaign.route {saves?}` reads the loaded campaign level's default
+route from its scripts: the trigger volumes the mission waits on, in the
+order it waits on them, each with its box's centre. A read; the reader
+is `crates/extensions/agent/src/campaign_route.rs`, over the compiled
+script tables (`hs::Scenario::read_memory`), which retail Halo 2 levels
+and converted Halo 1 levels (a10 .. d40) share.
+
+| | |
+|---|---|
+| A volume on the route | the first argument of a `volume_test_object(s)` call whose other arguments name the player: `(players)`, `player0`..`player3`, a `player*` global, or a script whose body does (`(unit (list_get (players) 0))` behind a name) |
+| `saves` (default true) | also a volume tested beside a `game_save*` call (in the sibling before or after it), against anything |
+| Order | the startup scripts in table order, depth first in source order; a `wake` or a call of another script walked where it stands, once; then every script not reached, in table order. Each volume once, where first met |
+| Names | the token the scripts spell the volume with; the atom's value bits are its block index |
+| Boxes | `scnr+0x108`, stride `0x44`. A volume parented to an object, or degenerate, has no world box: named in `left_out` |
+
+Reply: `{route: [{trigger, index, centre, script, why}], volumes,
+scripts, left_out}`, `why` `player` or `save`. `player.bot` takes the
+entries as `{"trigger": index}` waypoints; `scripts/campaign-sweep` does
+just that.
+
+```sh
+h2 agent campaign.route
+h2 agent campaign.route '{"saves":false}'
 ```
 
 ### Saved places: `player.mark` and `player.recall`
