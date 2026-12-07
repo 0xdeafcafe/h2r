@@ -24,6 +24,7 @@ pub mod fixture;
 pub mod ide;
 pub mod recording;
 pub mod recording_edit;
+pub mod recording_capture;
 mod scenario;
 mod script_doc;
 mod source;

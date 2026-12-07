@@ -355,6 +355,54 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
 - **Errors.** No map's scripts loaded is `UNAVAILABLE`; a name or a point
   the map lacks, or a value that is not finite, is `INVALID_PARAMS`.
 
+## `unit`: possess and capture
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `unit.possess` | act | `{name or unit, player?}` | `{player, unit, own, actor?}` |
+| `unit.release` | act | `{player?}` | `{player, unit, released}` |
+| `unit.capture.start` | act | `{name?, unit?, player?}` | `{unit, first_tick}` |
+| `unit.capture.stop` | act | none | `{unit, first_tick, samples: [{throttle, flags, facing, aiming, looking, weapon, second_weapon}], stopped?}` |
+| `unit.capture.status` | read | none | `{possessed?, capturing?, samples}` |
+
+```sh
+h2 agent unit.possess '{"name": "chief"}'
+h2 agent unit.capture.start
+h2 agent unit.capture.stop
+h2 agent unit.release
+```
+
+Game methods of `crates/extensions/agent/src/sim/possess.rs` (`install`,
+called by the sim provider; wire types in
+`crates/extensions/agent-proto/src/possess.rs`). Studio's Cinematics panel
+possesses a cutscene's actor and records a take with them
+([cinematics.md](../../apps/studio/cinematics.md#possess-and-record)).
+
+- **Name.** `name` is a scenario object name, as a script names an actor:
+  its index in the scenario's object names block (`scnr +0x48`), then the
+  engine's object name table (`[0x4de2d0]`). `unit` is a handle, eight hex
+  digits. Either must be a live biped or vehicle.
+- **Possess.** The engine's own handoff, `player_set_unit_index`
+  (`0x14cad0`, `sim::calls::Call::Possess`), at the start of the next
+  tick; the answer waits for it. From then the player's input drives the
+  unit and the player camera follows it. The player's own unit stays where
+  it stands, unowned (`own`). A second possession keeps that `own`.
+  `actor` is the unit's AI actor, which the possession does not detach.
+- **Release.** The same handoff back to `own`. `GONE` when `own` died
+  meanwhile: the player keeps the possessed unit.
+- **Capture.** A ticker samples the unit after every tick: throttle
+  (`+0x1b0`), control flags (`+0x148`), facing, aiming and looking vectors
+  (`+0x150`, `+0x15c`, `+0x180`) and the weapon indices (`+0x212`,
+  `+0x213`). Without `name` or `unit` it captures the possessed unit, else
+  the player's own. It stops by itself (`stopped` says why) when the unit
+  goes or after 18000 samples. `hs::recording_capture::encode` turns the
+  samples into a recorded animation's stream.
+- **Who may ask.** Possess and release follow the host-write rule
+  (`SimHandle::writable_session`) and need the agent-calls feature
+  (`UNAVAILABLE` without it). A name the map lacks lists a few it has
+  (`INVALID_PARAMS`); a unit that is not a biped or vehicle is
+  `INVALID_PARAMS`; the player's own unit is `INVALID_REQUEST`.
+
 ## HaloScript state
 
 Three game methods with an empty parameter object (`crates/extensions/agent/src/hs_state.rs`)

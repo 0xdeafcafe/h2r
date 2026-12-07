@@ -36,6 +36,7 @@ pub mod goto;
 pub mod havok;
 pub mod player_bot;
 pub mod pogo;
+pub mod possess;
 pub mod superbounce;
 pub mod superbounce_view;
 pub mod host_lobby;

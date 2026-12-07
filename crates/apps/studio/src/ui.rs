@@ -61,6 +61,7 @@ mod pixels;
 mod play;
 mod playlists;
 mod cinematic_drafts;
+pub mod cinematic_timeline;
 pub mod cinematics;
 mod encounters;
 pub mod playtest;

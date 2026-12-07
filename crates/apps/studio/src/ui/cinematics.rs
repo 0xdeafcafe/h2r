@@ -4,12 +4,12 @@
 //! points' fields. [`bars`] and [`tick_at`] place the timeline from the
 //! document alone, so tests read them without a window.
 //!
-//! Under it, the shown cutscene's set piece (docs/apps/studio/cinematics.md,
-//! "Set pieces"): its shots as bars whose right edge drags to retime the
-//! shot ([`drag_ticks`], one `CinematicAction::Retime` when the drag
-//! ends), **Add shot**, a row for each actor, the lines and the other
-//! calls.
-use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
+//! When the shown cutscene reads as a set piece, the timeline is
+//! [`super::cinematic_timeline`]'s tracks; else the plain one here. Under
+//! it, the set piece's verbs (docs/apps/studio/cinematics.md, "Set
+//! pieces"): **Add shot**, undo, and its actors and lines in words.
+//! [`drag_ticks`] is the plain strip's shot-edge drag.
+use dear_imgui_rs::{MouseButton, Ui};
 use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
 
 use crate::app::cinematics::set_piece::SetPiece;
@@ -129,7 +129,10 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest
             ui.text_colored(theme::WARN, format!("{name}: {why}"));
         }
         if let Some(row) = tool.row() {
-            timeline(ui, tool, row, actions);
+            theme::section(ui, "Timeline");
+            if !super::cinematic_timeline::draw(ui, app, actions) {
+                timeline(ui, tool, row, actions);
+            }
             set_piece(ui, tool, actions);
             events(ui, tool, row, actions);
         }
@@ -315,8 +318,8 @@ pub fn drag_ticks(x: f32, width: f32, total: u32, start: u32) -> u32 {
     (tick.round() as i64 - i64::from(start)).clamp(0, 1_000_000) as u32
 }
 
-/// The set piece's rows: shots (each drags at its end), each actor, the
-/// lines and the other calls; **Add shot** after the playhead's shot.
+/// The set piece's verbs (**Add shot** after the playhead's shot, undo)
+/// and its actors and lines in words.
 fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
     let Some(piece) = tool.piece.as_ref() else {
         return;
@@ -383,116 +386,6 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
         actions.push(Action::Cinematic(CinematicAction::ShotUndo));
     }
 
-    let total = piece.ticks.max(1);
-    let origin = ui.cursor_screen_pos();
-    let width = (ui.content_region_avail()[0] - LABELS - 8.0).max(64.0);
-    let x0 = origin[0] + LABELS;
-    let rows = 3 + piece.actors.len();
-    let height = ROW * rows as f32;
-    let at = |tick: u32| x0 + (tick as f32 / total as f32).min(1.0) * width;
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x0, origin[1]], [x0 + width, origin[1] + height], theme::RAISED)
-        .filled(true)
-        .build();
-    let row_y = |i: usize| origin[1] + ROW * i as f32;
-    let label = |i: usize, text: &str| {
-        let shown = super::controls::fit_text(ui, text, LABELS - 6.0);
-        dl.add_text([origin[0], row_y(i) + 3.0], theme::DIM, &shown);
-    };
-    label(0, "shots");
-    for (i, a) in piece.actors.iter().enumerate() {
-        label(1 + i, &a.name);
-    }
-    label(1 + piece.actors.len(), "lines");
-    label(2 + piece.actors.len(), "calls");
-
-    // Shots: alternating fills, the right edge a handle.
-    for s in &piece.shots {
-        let y = row_y(0);
-        let a = at(s.start);
-        let mut ticks = s.ticks;
-        let end = at(s.start.saturating_add(s.ticks));
-        let handle = s.sleep.is_some();
-        if handle {
-            ui.set_cursor_screen_pos([end - 3.0, y]);
-            ui.invisible_button(format!("##cine-shot-edge-{}", s.index), [6.0, ROW]);
-            if ui.is_item_hovered() || ui.is_item_active() {
-                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            }
-            if ui.is_item_active() {
-                ticks = drag_ticks(ui.io().mouse_pos()[0] - x0, width, total, s.start);
-            }
-            if ui.is_item_deactivated() {
-                let to = drag_ticks(ui.io().mouse_pos()[0] - x0, width, total, s.start);
-                if to != s.ticks {
-                    actions.push(Action::Cinematic(CinematicAction::Retime {
-                        shot: s.index,
-                        ticks: to,
-                    }));
-                }
-            }
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip(format!(
-                    "Shot {}: {}. Drag to retime (rewrites its last sleep)",
-                    s.index,
-                    clock(ticks)
-                ));
-            }
-        }
-        let z = (x0 + (s.start.saturating_add(ticks) as f32 / total as f32) * width).max(a + 3.0);
-        let fill = if s.open {
-            theme::WARN
-        } else if s.index % 2 == 0 {
-            theme::ACCENT
-        } else {
-            theme::OK
-        };
-        dl.add_rect([a, y + 3.0], [z, y + ROW - 3.0], fill).filled(true).build();
-        let name = s.points.first().map_or(s.call.as_str(), String::as_str);
-        if z - a > 24.0 {
-            let shown = super::controls::fit_text(ui, name, z - a - 6.0);
-            dl.add_text([a + 3.0, y + 3.0], [0.1, 0.1, 0.1, 1.0], &shown);
-        }
-        if handle {
-            dl.add_line([z, y + 1.0], [z, y + ROW - 1.0], theme::TEXT)
-                .thickness(2.0)
-                .build();
-        }
-    }
-    // Actors: from their first cue to the end of the longest one timed.
-    for (i, a) in piece.actors.iter().enumerate() {
-        let y = row_y(1 + i);
-        let (start, end) = a.span();
-        let (l, r) = (at(start), at(end).max(at(start) + 3.0));
-        dl.add_rect([l, y + 4.0], [r, y + ROW - 4.0], theme::WARN)
-            .filled(true)
-            .build();
-        for c in &a.cues {
-            let x = at(c.tick);
-            dl.add_line([x, y + 2.0], [x, y + ROW - 2.0], theme::TEXT).build();
-        }
-    }
-    let marks = |row: usize, ticks: &mut dyn Iterator<Item = u32>, colour: [f32; 4]| {
-        let y = row_y(row);
-        for t in ticks {
-            let x = at(t);
-            dl.add_rect([x - 1.5, y + 4.0], [x + 1.5, y + ROW - 4.0], colour)
-                .filled(true)
-                .build();
-        }
-    };
-    marks(1 + piece.actors.len(), &mut piece.lines.iter().map(|l| l.tick), theme::OK);
-    marks(
-        2 + piece.actors.len(),
-        &mut piece.calls.iter().filter(|c| c.track == "call").map(|c| c.tick),
-        theme::DIM,
-    );
-    let x = x0 + (tool.playhead as f32 / total as f32).min(1.0) * width;
-    dl.add_line([x, origin[1]], [x, origin[1] + height], theme::TEXT)
-        .thickness(2.0)
-        .build();
-    ui.set_cursor_screen_pos([origin[0], origin[1] + height + 4.0]);
-    ui.dummy([1.0, 1.0]);
     // What the rows say, in words.
     for a in &piece.actors {
         let what = a

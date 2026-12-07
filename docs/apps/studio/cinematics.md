@@ -1,16 +1,16 @@
 # Cinematics in Studio
 
-Status: Partly built. Slices 1 and 2 (list, play, stop, scrub, camera point edits, timeline) and the set piece (shots retimed and added, actors, lines, calls); title, flag and recording edits and an in-game seek are slices 4 to 6.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/formats/hs/src/cinematic.rs` (`timeline`), `crates/extensions/agent/src/cinematic.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/app/cinematics/set_piece_tests.rs`.
+Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, and the main menu's flythrough; title and flag edits and an in-game seek are slices 4 and 5.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
 |---|---|---|---|
-| The cutscene | a script (`hs` tables) | decompiled source, as a timeline and a set piece | a shot's length, an added shot |
+| The cutscene | a script (`hs` tables) | decompiled source, as a timeline and a set piece | a shot's length, travel and cut style, an added shot, a call's tick, a take's cue |
 | Camera points | scenario block | name, position, orientation | position, orientation |
 | Cutscene flags | scenario block | name, position, facing | slice 4 |
 | Titles | scenario block | name string ID, fade in, up, fade out | slice 4 |
-| Recordings | scenario block | the Recordings tool ([rich-editors.md](rich-editors.md), "Recordings") | there |
+| Recordings | scenario block | the Recordings tool ([rich-editors.md](rich-editors.md), "Recordings") | a take ([Possess and record](#possess-and-record)) |
 | Field of view | the script's `camera_set_field_of_view` call | on the timeline | slice 3 |
 
 A cutscene is a script. Studio lists the scripts whose own source takes the
@@ -146,6 +146,104 @@ animation's root movement is not read, so nothing moves an actor between
 those. A recording cue's bar runs for the recording's own length from the
 Recordings tool.
 
+## The timeline panel
+
+The panel draws the shown set piece as tracks
+(`timeline::tracks`, `ui::cinematic_timeline`) under a ruler in seconds
+and ticks:
+
+| Track | Items | Click | Drag |
+|---|---|---|---|
+| Camera | a block a shot: its point, cut style glyph and travel | playhead to its start, its point picked | the right edge: the shot's length |
+| Actor (one each) | a badge (R recording, A animation, O object, AI squad), then its recordings (their own length), animations, teleports, creates | the actor: Possess, Record | a cue on the script's own sequence |
+| Dialogue | lines and titles by name | the call | the call |
+| Sound | sound starts by file | the call | the call |
+| Points | camera points at each shot, cutscene flags at each call naming one | the point, or the viewport looks at the flag | no |
+| Calls | every other call; a fade or a call with a tick argument has its length | the call | unless after a wait |
+| Props | pinned placements (the main menu's scenery) | its placement selected | no |
+
+| Control | What it does |
+|---|---|
+| Ruler | click or drag scrubs |
+| Ctrl/Cmd + wheel | zoom about the pointer (`View::zoom_at`) |
+| Shift + wheel, side wheel, middle drag | pan |
+| **Snap** | a drag lands on another item's edge within 6 points, else on the ruler's minor step (`View::snapped`) |
+| **Fit** | the whole cutscene across the panel |
+| **Preview** / **Pause** | Studio plays the cutscene from the playhead in real time; a continuous script loops |
+| **Follow camera** | the Scene viewport looks through the playhead's camera (`App::cinematic_show`, `camera_at`) |
+| Inspector, shot | cut style (Cut, Ease, Travel), travel ±1 and ±15 ticks, its point's fields |
+| Inspector, call | its source, ±1 and ±15 ticks, **To playhead** |
+| Inspector, prop | position and scale, as scenario field edits |
+
+### Cut styles
+
+The game moves the camera to a timed `camera_set`'s point over its travel
+ticks; the style reads that against the shot's length
+(`set_piece::edit::CutStyle::of`):
+
+| Style | Travel | Set to |
+|---|---|---|
+| cut | 0 | 0 |
+| ease | under the shot's length | half the shot (or the travel when shorter) |
+| travel | the shot's length or more | the shot's length (or the travel when longer) |
+| other | a camera animation, or travel that is not a number | not set |
+
+### Moved calls
+
+`set_piece::edit::move_call` takes the call out of the script's own
+sequence and puts it in at the new tick (`insert_at`): a sleep that covers
+the tick splits in two, the gap left behind merges into the sleep around
+it, so every other call keeps its tick. A call in a branch or an argument,
+and a place after an untimed wait, are refused. A move is a source edit
+compiled as a retime is.
+
+## Possess and record
+
+| Step | Studio | Game (`agent::sim::possess`) |
+|---|---|---|
+| **Possess** an actor | `App::cinematic_possess` | `unit.possess {name}`: the object name's unit (biped or vehicle), through the engine's name table, given to the player (`player_set_unit_index`); the player camera follows it |
+| Esc, **Release** | `App::cinematic_release` (stops a take first) | `unit.release`: the player's own unit back |
+| **Record** | `App::cinematic_record_start`: the take's tick is the playhead | `unit.capture.start`: a ticker samples the unit's control each tick |
+| **Stop take** | `App::cinematic_record_stop` | `unit.capture.stop`: the samples |
+| Save | `hs::recording_capture::encode` (version 4 stream), `App::recording_take` | |
+| Cue | `(recording_play actor take)` at the take's tick (`edit::insert_at`), compiled as a retime | |
+
+The take is saved as the recording the cutscene plays on the actor at that
+tick (a retake: its stream is replaced and the script is left as it is),
+else as `<actor>_take` (`_2`, ...). The recordings block does not grow: a
+new take reuses a recording no script plays, renamed. A stream longer than
+the slot needs **Allow growing full blocks**
+([rich-editors.md](rich-editors.md), "Recordings").
+
+| Sample | Unit field | Stream event |
+|---|---|---|
+| throttle | `0x1b0` | 6 |
+| control flags | `0x148` | 4 |
+| facing, aiming, looking | `0x150`, `0x15c`, `0x180` | 7 to 22 (byte or short deltas, the mask in the type) |
+| weapon, second weapon | `0x212`, `0x213` | 5, 23 |
+
+Angles are yaw and pitch in units of π/1000 radians, as the executable's
+replay reads them (`hs::recording_capture`, its evidence table).
+
+## The main menu
+
+**Main menu** (`cine.set {menu: true}`) opens `mainmenu.map`
+(`Action::SelectMap`) and shows `mainmenu_flythrough`, the continuous script
+whose `camera_set` calls fly `ui_path_01` to `ui_path_12`. Its Camera track
+holds a cut, then travel shots (travel 500 over 250-tick shots, 400 over
+200): each edits as any shot. **Preview** loops it as the game does;
+**Follow camera** puts the Scene viewport on its camera.
+
+**Props** lists the scenery the menu scene places from
+`scenarios\ui\mainmenu\...` (`App::cinematic_menu_props`), the small blue
+`ui_polygons\progress_symbol` (drawn with `polygon_blue`) first. A pinned
+prop is a track whose inspector edits its position and scale. The
+progress symbol's own animation is its tag's (`jmad`), not the script's: the
+timeline shows no animation for it.
+
+The disc image is needed: `mainmenu.map` and its executable come from it
+(`disc_main_menu_flythrough_on_the_timeline`, ignored without it).
+
 ## Interfaces
 
 Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
@@ -160,12 +258,15 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.scrub` | `{name?, tick, look_through?}` | the playhead and the camera there |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
-| `cine.read` | `{name?, tick?}` | the set piece: shots, actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `pending?` |
-| `cine.set` | `{name?}` with one of `{shot, ticks}`, `{add_shot: {after, point, ticks, travel?}}`, `{point: {name, position?, orientation?}}`, `{undo: true}` | `{landed: compiled, pending, point or undo, why?, changed?, piece}` |
+| `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |
+| `cine.set` | `{name?}` with one of `{shot, ticks}`, `{add_shot: {after, point, ticks, travel?}}`, `{point: {name, position?, orientation?}}`, `{undo: true}`, `{travel: {shot, ticks}}`, `{style: {shot, style}}`, `{move: {span, tick}}`, `{possess: actor}`, `{release: true}`, `{record: start or stop}`, `{preview: bool}`, `{follow: bool}`, `{menu: true}`, `{prop: {block, index, on?}}` | `{landed, why?, changed?, game?, take?, piece}` |
 
 The game's API (`crates/extensions/agent/src/cinematic.rs`,
 [agent-api-input.md](../../extensions/agent/agent-api-input.md#cinematic-play-a-cutscene)):
-`cinematic.list`, `cinematic.play`, `cinematic.stop`, `cinematic.point.set`.
+`cinematic.list`, `cinematic.play`, `cinematic.stop`, `cinematic.point.set`;
+and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
+`unit.capture.status` (`crates/extensions/agent/src/sim/possess.rs`,
+[agent-api-input.md](../../extensions/agent/agent-api-input.md#unit-possess-and-capture)).
 
 ## Rules and limits
 
@@ -178,6 +279,9 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 | Stop | the script's own `cinematic_stop` and `camera_control` do not run: the camera and letterbox stay as it left them |
 | Look through | Studio's own game only; no roll; pitch held short of straight up and down |
 | Undo | the panel's buttons and `cinematic.undo`; the stack is the camera points' own |
+| Possess | a named biped or vehicle the scenario's object names place, alive in the game; not the player's own unit; one at a time |
+| Take | at most 18000 ticks (10 minutes); stops when the unit dies or the map changes |
+| Preview | Studio's playhead only: the game is not played; `cine.set {preview}` from an agent moves only while the panel draws |
 
 ## Slices
 
@@ -186,10 +290,10 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 | 1 | List the cutscenes with their points, flags and titles; play and stop one in the paired game; scrub | built |
 | 2 | Edit camera points in the viewport and the panel, live in the game; the timeline | built |
 | 3 | Edit the script from the timeline: retime a shot (rewrite its `sleep`) and add a shot through the Scripts tool's compiler ([rich-editors.md](rich-editors.md), "Scripts"); the set piece's actors, lines and calls | built |
-| 3b | Move any call in time, change a `camera_set`'s point and travel, field of view | open |
+| 3b | Move any call in time, a `camera_set`'s travel and cut style; the timeline panel | built; a shot's point and field of view open |
 | 4 | Cutscene flags and titles: gizmo and fields, add and remove (the blocks grow), title text from the string list | open |
 | 5 | Seek in the game: play from a tick, pause and step a cutscene, and put the camera and letterbox back after a stop | open |
-| 6 | Recordings on the timeline as bars with their own length, and the units they drive; pick a camera point by clicking it in the viewport | open |
+| 6 | Recordings on the timeline as bars with their own length; possess an actor and record a take; the main menu's flythrough | built; picking a camera point in the viewport open |
 
 ## Evidence
 
@@ -198,6 +302,8 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 | Camera point, flag and title element layouts | **Code** | `hs::cinematic::level`; `h1_campaign::scripts::level::h2` writes the same layout |
 | A thread whose script is not continuous finishes at its root | **Code** | `hs::vm` ([hs_vm.md](../../formats/hs/hs_vm.md)) |
 | A camera point holds no field of view | **Code** | `hs::cinematic::level::CameraPoint` |
+| Recording event types, delta masks and angle unit | **Code** | the executable's replay (`hs::recording_capture`) |
+| The menu's flythrough and its scenery tags | **Data** | `h2-tools hs mainmenu`, `h2-tools tags mainmenu` on the disc |
 
 ## Not verified
 
@@ -214,3 +320,9 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 - A played startup or dormant script that the map is also running starts
   again on its own thread; what a level's other scripts make of that is
   theirs to show.
+- Possession keeps the unit's AI actor: the AI may steer it between the
+  player's inputs. The control fields' offsets are read from the
+  executable, not checked on a running game.
+- A recorded take has not been played back in the game.
+- Whether the menu scene places `progress_symbol` (the blue hologram the
+  owner calls "the blue tiny"), and where, is not read from the disc yet.

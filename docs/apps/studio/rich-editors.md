@@ -836,7 +836,10 @@ nothing.
 refused when a script plays the recording, when a script plays a later
 one by its number (which would then name another), and when the scripts do
 not read (without the executable, who plays it cannot be known).
-Recordings are not added: the block keeps the element room it has.
+Recordings are not added: the block keeps the element room it has. A
+Cinematics take (`App::recording_take`,
+[cinematics.md](cinematics.md#possess-and-record)) replaces a recording's
+stream by name, or renames and reuses one no script plays.
 
 On a converted Halo 1 map the conversion owns the scenario, so edits
 should save as an overlay the converter applies, the way
