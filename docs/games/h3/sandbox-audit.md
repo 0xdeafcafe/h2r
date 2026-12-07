@@ -54,8 +54,8 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Machine-gun turret | `machinegun_turret` | `vehicle.turret.machinegun` | `h_turret_ap` | |
 | Shade | `shade` | `vehicle.turret.shade` | `c_turret_ap` | |
 | Plasma cannon | `plasma_cannon` | `vehicle.turret.plasma` | `c_turret_ap` | |
-| Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | Halo 3's handling where the Ghost's drive has no field |
-| Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | Halo 2 and Halo 1 drop it |
+| Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | yaw torque (turning stays the Ghost's); speeds, thrust and drag are Halo 3's ([vehicles.md](vehicles.md)) |
+| Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | the tank's forward arc, turn scales and differentials (turning stays the Scorpion's); engine, gears, mass are Halo 3's; Halo 2 and Halo 1 drop it |
 | Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
 | Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | rise target (kept per tick), up acceleration, self-righting, rotor damping and yaw gains run; drag is type 3's terminal speeds; lift arms and propellers are model-function only |
 | Covenant defender | `snowbound\cov_defender` | `vehicle.turret.defender` | `c_turret_ap` | the map's turret AI: a manned turret; Halo 2 and Halo 1 alias it to the Shade |

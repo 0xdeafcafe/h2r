@@ -1132,3 +1132,89 @@ fn a_vehicle_takes_its_converted_material_effects() {
         v => panic!("material effects {v:?}"),
     }
 }
+
+// ---- the Prowler and the Elephant ------------------------------------------------
+
+/// The Prowler's scout block as the Sandtrap disc holds it (`mauler`): all
+/// speeds and slides zero, thrust 10 forward and 5 back, drag 0.45 and
+/// constant deceleration 2.5, specific type 4 (hovercraft).
+fn prowler_drive() -> Fields {
+    let scout = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_scout_type").unwrap().1;
+    let mut f = fields(scout, &[
+        ("overdampen_cusp_angle", num(0.04363)),
+        ("overdampen_exponent", num(1.15)),
+        ("speed_acceleration", num(10.0)),
+        ("speed_deceleration", num(5.0)),
+        ("drag_coeficient", num(0.45)),
+        ("constant_deceleration", num(2.5)),
+        ("torque_scale", num(1.7)),
+    ]);
+    f.insert("specific_type".into(), int(SCOUT_HOVERCRAFT));
+    f
+}
+
+/// A Halo 2 Ghost template: type 4 at the Ghost's speeds.
+fn ghost() -> LooseTag {
+    let d = vehi_def();
+    let mut r = defs::default_record(d);
+    r.set("vehicle_type", Val::Enum(4)).unwrap();
+    r.set("maximum_forward_speed", Val::Float(5.0)).unwrap();
+    r.set("maximum_reverse_speed", Val::Float(2.5)).unwrap();
+    r.set("maximum_left_slide", Val::Float(2.5)).unwrap();
+    r.set("maximum_right_slide", Val::Float(2.5)).unwrap();
+    defs::encode(d, k(b"vehi", "objects\\vehicles\\ghost\\ghost"), &r, Region::Metadata).unwrap()
+}
+
+/// The scout update's drag: the constant below `sqrt(constant) / drag`,
+/// the quadratic term above; thrust 10 against 0.45 and 2.5 meets it at
+/// `sqrt(10) / 0.45`, thrust 5 at `sqrt(5) / 0.45`.
+#[test]
+fn the_prowler_s_speeds_are_where_its_thrust_meets_the_scout_drag() {
+    assert!((scout_drag(2.0, 0.45, 2.5) - 2.5).abs() < 1e-4, "the constant rules below 3.51");
+    assert!((scout_drag(8.0, 0.45, 2.5) - (0.45f32 * 8.0).powi(2)).abs() < 1e-4);
+    assert_eq!(scout_drag(0.0, 0.45, 2.5), 0.0, "at rest nothing drags");
+    let [fwd, rev] = hover_speeds(&prowler_drive()).unwrap();
+    assert!((fwd - 10.0f32.sqrt() / 0.45).abs() < 1e-3, "{fwd}");
+    assert!((rev - 5.0f32.sqrt() / 0.45).abs() < 1e-3, "{rev}");
+    let mut ghost = prowler_drive();
+    ghost.insert("specific_type".into(), int(1));
+    assert_eq!(hover_speeds(&ghost), None, "a Ghost carries its speed fields");
+}
+
+/// The Prowler over the Ghost template: Halo 3's derived speeds replace the
+/// Ghost's 5 and 2.5, the slides are none, the numbers with no field are
+/// named, and a Ghost (specific type 1) keeps copying its own speeds.
+#[test]
+fn the_prowler_drives_at_its_halo_3_speeds_not_the_ghost_s() {
+    let mut src = source();
+    src.type_block = "alien_scout_type".into();
+    src.vehicle_type = 4;
+    src.drive = prowler_drive();
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let (tag, losses) = vehicle_tag(&ghost(), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert!((float(&r, "maximum_forward_speed") - 7.027).abs() < 1e-2);
+    assert!((float(&r, "maximum_reverse_speed") - 4.969).abs() < 1e-2);
+    assert_eq!(float(&r, "maximum_left_slide"), 0.0);
+    assert_eq!(float(&r, "maximum_right_slide"), 0.0);
+    assert_eq!(float(&r, "speed_acceleration"), 10.0);
+    assert_eq!(float(&r, "speed_deceleration"), 5.0);
+    assert!(losses.iter().any(|l| l.contains("speeds derived from Halo 3's thrust and drag")), "{losses:?}");
+    assert!(
+        losses.iter().any(|l| l.contains("alien_scout_type numbers with no Halo 2 field") && l.contains("torque_scale")),
+        "{losses:?}"
+    );
+    assert!(!losses.iter().any(|l| l.contains("is not above zero")), "{losses:?}");
+    // The Ghost: its own speeds.
+    let mut g = prowler_drive();
+    g.insert("specific_type".into(), int(1));
+    for (n, v) in [("maximum_forward_speed", 5.0), ("maximum_reverse_speed", 2.5), ("maximum_left_slide", 2.5)] {
+        g.insert(n.into(), num(v));
+    }
+    src.drive = g;
+    let (tag, _) = vehicle_tag(&ghost(), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(float(&r, "maximum_forward_speed"), 5.0);
+    assert_eq!(float(&r, "maximum_left_slide"), 2.5);
+}
