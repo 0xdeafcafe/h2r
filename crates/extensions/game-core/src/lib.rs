@@ -152,6 +152,7 @@ pub mod live_appearance;
 pub mod live_hopper;
 pub mod live_notice;
 pub mod lobby_options;
+pub mod intro_hold;
 pub mod menu_music;
 pub mod loaded_map;
 pub mod lockstep_glue;

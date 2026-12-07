@@ -192,6 +192,33 @@ ends or a button skips it (`0x163a70`..`0x163ae0`). Only then does the
 game activate the map. So a button skips the intro exactly when the map
 is in its slot, and the game never shows `LOADING n%` after a skip.
 
+### Intro hold
+
+The menu music cannot start under the intro because the menu does not run
+under it. The music request (`0x235bfa`, in the controller `0x235bdb`) tests
+only the scenario type (`[0x4e0350]+0x10 == 2`) and the screen id, never a
+movie; the controller is called by every UI update (`0x147ac0`). Retail's
+UI update does not run during the intro: `0x1483c3` loads the menu map in
+the loading loop `0x163890`, which returns only after the movie ends or is
+skipped (`0x163a70`..`0x163ae2`), and then the game activates the map.
+
+The loop reaches that wait only if the map's cache status (`0x213f10`, asked
+at `0x1638a6`) is not 3 or 4 (`0x1638b0`, `0x1638b9` return at once).
+Retail copies `mainmenu.map` at every boot, so it is never ready there. Ours
+keeps the slots across launches (`map-copy.keep`), so the loop returned
+at once, the map activated and the menu and its music ran under the movie.
+
+The `intro-hold` feature (`crates/extensions/game-core/src/intro_hold.rs`)
+answers that one call, the one returning to `0x1638ab`, with 2 (queued) for a
+status of 3 or 4 while a movie is live (`ST_BINK`, `ST_ACTIVE`) or the intro
+is pending (`0x547f28`). The loop then runs retail's path and its own movie
+wait. Music then starts as in retail: at the first UI update after the
+activation. The attract movie and the credits start from the running UI
+(`0x223a21`, `0x2ab8c0`): attract's music stops before the movie by the
+timer's lead (see [Attract timer](#attract-timer)), and the credits' screen id
+is not one of the music screens (`0x235c0d`..`0x235c32`); both are retail's
+own logic. `ui.attract` reports `movie_active` beside `music_active`.
+
 ### Intro at boot: what the log says
 
 The wrapper is initialised by slot 11 of the subsystem table `0x440dd8`
