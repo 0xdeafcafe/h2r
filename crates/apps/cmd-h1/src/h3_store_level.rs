@@ -697,6 +697,22 @@ fn convert_and_enter<R: Read + Seek>(
     // Halo 3's global materials, ported: the sheet a build appends to its
     // globals' materials, whose elements the indices above name.
     item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
+    // A level without its sheet cannot build (its collision and models
+    // index past Halo 2's materials): refuse it here, saying why, rather
+    // than enter a level the loader then fails on.
+    let sheet = h3_convert::materials::sheet_key();
+    if !objects.written.contains_key(&sheet) {
+        let why: Vec<&str> = item_losses
+            .iter()
+            .filter(|(k, w)| *k == sheet && (w.starts_with("the sheet is not stored") || w.starts_with("not ported")))
+            .map(|(_, w)| w.as_str())
+            .collect();
+        return Err(format!(
+            "the global materials sheet ({}) was not written: {}; fix the cause and run h2 import halo3 --force",
+            sheet.path,
+            if why.is_empty() { "no reason recorded".to_owned() } else { why.join("; ") }
+        ));
+    }
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);

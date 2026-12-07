@@ -70,6 +70,20 @@ fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
     assert!(matches!(e, StoreError::NotOwn { game: Game::Halo1, .. }), "{e}");
 }
 
+/// The global materials sheet is stored in a Halo 3 store: its root reaches
+/// the engine extension the store requires, so no level is left without it
+/// ("the sheet is not stored", `h3_convert::materials::sheet_root_len`).
+#[test]
+fn the_global_materials_sheet_is_stored_in_a_halo3_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let src = source_of("guardian");
+    let built = h3_convert::materials::sheet_out(&[]).to_store().unwrap();
+    let put = store.put_built(&src, CONVERTER, &built);
+    assert!(matches!(put, Ok(Outcome::New)), "{put:?}");
+    assert!(tags::repo::TagSource::read(store.repo(), &h3_convert::materials::sheet_key()).unwrap().is_some());
+}
+
 fn iso() -> Option<PathBuf> {
     let iso = std::env::var_os("H3_ISO")
         .map(PathBuf::from)

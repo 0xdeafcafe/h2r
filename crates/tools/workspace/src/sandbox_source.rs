@@ -924,7 +924,9 @@ impl<S: TagSource> SandboxSource<S> {
                 return Err(self.fail(
                     &key,
                     "the Halo 3 global materials sheet is not in the store, and the level's collision and \
-                     models index past Halo 2's materials (h2 import halo3 stores it)",
+                     models index past Halo 2's materials: run `h2 import halo3 --force` to convert the \
+                     level again (the import names why the sheet did not store; the store's `halo3/errors.txt` lists it \
+                     under the sheet's key)",
                 ));
             }
         };

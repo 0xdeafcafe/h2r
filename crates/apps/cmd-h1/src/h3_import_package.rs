@@ -120,12 +120,19 @@ impl Converter for Halo3 {
         })
     }
 
-    /// Whether the store holds Halo 3 sources (`h2 import halo3` ran).
+    /// Whether the store holds Halo 3 sources (`h2 import halo3` ran) and
+    /// the global materials sheet every level reads: a store without it
+    /// converts again, whatever its stamp says.
     fn kept(&self, _: &ConvertSpec) -> bool {
         let root = content::store::tags_root(&self.data);
         root.join("halo3").join("sources.txt").is_file()
-            && h1_store::Store::open_game(h1_store::key::Game::Halo3, &root)
-                .is_ok_and(|s| !s.sources().is_empty())
+            && h1_store::Store::open_game(h1_store::key::Game::Halo3, &root).is_ok_and(|mut s| {
+                !s.sources().is_empty()
+                    && tags::repo::TagSource::read(s.repo(), &h3_convert::materials::sheet_key())
+                        .ok()
+                        .flatten()
+                        .is_some()
+            })
     }
 
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {

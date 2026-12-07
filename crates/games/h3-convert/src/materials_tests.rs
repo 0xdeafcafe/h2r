@@ -139,7 +139,8 @@ fn the_sheet_holds_each_material_in_halo2s_element_and_the_extension() {
 
     let mut refs = Refs::new();
     let root = sheet_root(&ported, &mut refs);
-    assert_eq!(root.bytes.len(), MATG_ROOT);
+    assert_eq!(root.bytes.len(), sheet_root_len());
+    assert!(sheet_root_len() >= MATG_ROOT);
     let Some(FixupKind::Block { count, child }) = fixup_at(&root.fixups, GLOBAL_MATERIALS) else {
         panic!("no materials block")
     };

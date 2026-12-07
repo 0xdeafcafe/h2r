@@ -479,6 +479,17 @@ pub fn write_element(p: &Ported, base: usize, bytes: &mut [u8], fixups: &mut Vec
 /// The size of a Halo 2 globals tag's root (`tag-defs-data/defs/matg.txt`).
 pub const MATG_ROOT: usize = 0x284;
 
+/// The sheet's root length: the group's root in the tag store's Halo 3
+/// format, whose engine extension area the store requires a root to reach
+/// (`h1_store::Store::put`); never below [`MATG_ROOT`]. The extension's
+/// bytes are zero: the sheet's data is the materials block.
+pub fn sheet_root_len() -> usize {
+    tags::defs::Defs::builtin()
+        .group(FourCC(*b"matg"))
+        .map_or(MATG_ROOT, |d| d.root_len(tags::repo::TagFormat::Halo3) as usize)
+        .max(MATG_ROOT)
+}
+
 /// The sheet's root: a globals root whose materials block holds `ported`,
 /// [`sheet::ELEMENT`] bytes each.
 pub fn sheet_root(ported: &[Ported], refs: &mut Refs) -> Block {
@@ -489,7 +500,7 @@ pub fn sheet_root(ported: &[Ported], refs: &mut Refs) -> Block {
     }
     let mut child = Block::new(bytes);
     child.fixups = fixups;
-    let mut root = Block::zeroed(MATG_ROOT);
+    let mut root = Block::zeroed(sheet_root_len());
     root.fixups.push(Fixup {
         offset: GLOBAL_MATERIALS as u32,
         kind: FixupKind::Block { count: ported.len() as u32, child },
