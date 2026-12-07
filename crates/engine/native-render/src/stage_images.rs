@@ -284,16 +284,27 @@ impl StageDecoder {
             .get(stage)
             .ok_or_else(|| format!("stage {stage} does not exist"))?;
         // One expansion per palette: a stage holding the palette an
-        // expansion went through shares it.
+        // expansion went through shares it. The decoder outlives one
+        // `images`: an expansion made into another caller's map (the sun
+        // cascades' cutouts, `crate::cutouts::world_cutouts`, read before
+        // the world's programs on a host with no game) is made again into
+        // this one, under the same index, so `stage_key` names an image
+        // this map holds.
         let mut cached = key;
+        let mut recorded = false;
         if let Some(variants) = self.expanded.get(&key) {
-            if variants.iter().any(|&(_, at)| self.palettes[at] == *palette) {
-                self.used[stage].clone_from(palette);
-                return Ok(true);
+            if let Some(&(index, _)) = variants.iter().find(|&&(_, at)| self.palettes[at] == *palette) {
+                if images.contains_key(&(key.0, index)) {
+                    self.used[stage].clone_from(palette);
+                    return Ok(true);
+                }
+                cached = (key.0, index);
+                recorded = true;
+            } else {
+                // Palettized, and none went through this stage's palette:
+                // one more, under its own index.
+                cached = (key.0, palette_variant(key.1, stage));
             }
-            // Palettized, and none went through this stage's palette: one
-            // more, under its own index.
-            cached = (key.0, palette_variant(key.1, stage));
         } else if images.contains_key(&key) {
             return Ok(false);
         }
@@ -304,7 +315,9 @@ impl StageDecoder {
             Ok((i, expanded)) => {
                 images.insert(cached, i);
                 if expanded {
-                    self.expanded.entry(key).or_default().push((cached.1, stage));
+                    if !recorded {
+                        self.expanded.entry(key).or_default().push((cached.1, stage));
+                    }
                     self.used[stage].clone_from(palette);
                 }
                 Ok(expanded)
@@ -533,5 +546,36 @@ mod tests {
         // A stage with no palette is still refused, named.
         let err = p8(2, &mut d, &mut images).unwrap_err();
         assert!(err.starts_with("stage 2 bitmap is palettized"), "{err}");
+    }
+
+    /// Studio's Coagulation drew no world: the sun cascades' cutouts
+    /// (`crate::cutouts::world_cutouts`, their own image map) expanded a
+    /// P8 image first, so the world's compile found the expansion recorded
+    /// and put nothing in its own map; the program's stage then had no
+    /// image and the material no program (`ProgramSet::dropped`).
+    #[test]
+    fn an_expansion_made_into_another_map_is_made_again_into_this_one() {
+        let mut d = StageDecoder::new([Some(normals()), Some(normals()), None, None]);
+        let key = (TagId(0xe000_0051), 0);
+        let decodes = std::cell::Cell::new(0);
+        let p8 = |stage: usize, d: &mut StageDecoder, images: &mut StageImages| {
+            d.take(images, key, stage, &mut |pal| {
+                decodes.set(decodes.get() + 1);
+                stage_image(tags::PixelFormat::P8, indexed([1, 2, 3, 4]), stage, pal)
+            })
+        };
+        let mut cutouts = StageImages::new();
+        assert_eq!(p8(0, &mut d, &mut cutouts), Ok(true));
+        let mut world = StageImages::new();
+        // Stage 1 holds the same palette: the expansion's index, in this map.
+        assert_eq!(p8(1, &mut d, &mut world), Ok(true));
+        assert_eq!(decodes.get(), 2);
+        let at1 = d.stage_key(key, 1);
+        assert_eq!(at1, key);
+        assert_eq!(world[&at1].rgba, cutouts[&key].rgba);
+        // Asked again of this map, it is shared, and recorded once.
+        assert_eq!(p8(0, &mut d, &mut world), Ok(true));
+        assert_eq!(decodes.get(), 2);
+        assert_eq!(d.expanded[&key].len(), 1);
     }
 }
