@@ -246,6 +246,10 @@ pub mod sun_world;
 pub mod bundle_world;
 #[cfg(feature = "gpu")]
 pub mod live_bounce;
+#[cfg(feature = "gpu")]
+pub mod volumes;
+#[cfg(feature = "gpu")]
+pub mod volumes_gpu;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;

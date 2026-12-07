@@ -27,19 +27,23 @@ pub enum Group {
     Sun,
     Lightmaps,
     Bounce,
+    /// `vol.*`, Dynamic's froxel grid: haze, shafts and lamp volumes.
+    Volumes,
     Clouds,
     /// Any parameter no group above takes.
     Other,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [Group::Sun, Group::Lightmaps, Group::Bounce, Group::Clouds, Group::Other];
+    pub const ALL: [Group; 6] =
+        [Group::Sun, Group::Lightmaps, Group::Bounce, Group::Volumes, Group::Clouds, Group::Other];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Sun => "sun",
             Self::Lightmaps => "lightmaps",
             Self::Bounce => "bounce",
+            Self::Volumes => "volumes",
             Self::Clouds => "clouds",
             Self::Other => "other",
         }
@@ -50,6 +54,7 @@ impl Group {
             Self::Sun => "Sun",
             Self::Lightmaps => "Lightmaps",
             Self::Bounce => "Live bounce",
+            Self::Volumes => "Volumetrics",
             Self::Clouds => "Clouds",
             Self::Other => "Other values",
         }
@@ -61,6 +66,7 @@ impl Group {
             "sun" => Self::Sun,
             "lightmap" => Self::Lightmaps,
             "gi" => Self::Bounce,
+            "vol" => Self::Volumes,
             _ if name.starts_with(CLOUDS_PREFIX) => Self::Clouds,
             _ => Self::Other,
         }
@@ -125,6 +131,10 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("gi.floor", _) => (0.0, 0.2),
         ("gi.bounces", _) => (0.0, 8.0),
         ("gi.shoulder", _) => (0.0, 1.5),
+        ("gi.attached" | "vol.density" | "vol.sun" | "vol.lamps", _) => (0.0, 4.0),
+        ("vol.g", _) => (-0.95, 0.95),
+        ("vol.sky", _) => (0.0, 2.0),
+        ("vol.history", _) => (0.0, 0.98),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
             | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
@@ -163,7 +173,8 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res"
+        | "glow.lights" => return Control::Switch,
         "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
@@ -217,6 +228,7 @@ fn label_of(name: &str, group: Group) -> String {
         Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
         Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
         Group::Bounce => name.strip_prefix("gi.").unwrap_or(name),
+        Group::Volumes => name.strip_prefix("vol.").unwrap_or(name),
         Group::Sun => name.strip_prefix("sun.").unwrap_or(name),
         Group::Other => name,
     };
@@ -608,6 +620,23 @@ mod tests {
         assert_eq!(control_of("gi.floor", &json!({"default": 0.03}), None), Control::Slider { min: 0.0, max: 0.2 });
         assert_eq!(control_of("gi.bounces", &json!({"default": 3.0}), None), Control::Slider { min: 0.0, max: 8.0 });
         assert_eq!(label_of("gi.bounce.gain", Group::Bounce), "Bounce gain");
+    }
+
+    /// The volumetrics dials (dynamic-live-gi.md, "Dials") land in their
+    /// own group with their own controls; `gi.attached` stays in Live bounce.
+    #[test]
+    fn the_volume_dials_have_their_group_and_controls() {
+        let row = json!({"default": 1.0});
+        assert_eq!(Group::of("vol.density"), Group::Volumes);
+        assert_eq!(Group::of("gi.attached"), Group::Bounce);
+        assert!(Group::ALL.contains(&Group::Volumes));
+        assert_eq!(control_of("vol.on", &row, Some(1.0)), Control::Switch);
+        assert_eq!(control_of("vol.vr", &json!({"default": 0.0}), Some(0.0)), Control::Switch);
+        assert_eq!(control_of("vol.g", &json!({"default": 0.7}), None), Control::Slider { min: -0.95, max: 0.95 });
+        assert_eq!(control_of("vol.history", &json!({"default": 0.9}), None), Control::Slider { min: 0.0, max: 0.98 });
+        assert_eq!(control_of("vol.sky", &row, None), Control::Slider { min: 0.0, max: 2.0 });
+        assert_eq!(control_of("gi.attached", &row, None), Control::Slider { min: 0.0, max: 4.0 });
+        assert_eq!(label_of("vol.density", Group::Volumes), "Density");
     }
 
     #[test]

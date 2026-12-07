@@ -52,7 +52,7 @@ struct Params {
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
     light3: vec4f,    // the sky's light's strength, the edge's softness, the contrast, the paint grade
     cirrus: vec4f,    // the cirrus's amount, its altitude, 1 / its tile size, its stretch along the wind
-    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; unused
+    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; 1 when the froxel grid drew this view (the shafts then light sky pixels alone)
     shadow_tone: vec4f, // the painted shadow tone (display); unused
     mid_tone: vec4f,  // the painted middle tone (display); unused
     lit_tone: vec4f,  // the painted lit tone (display); unused
@@ -1096,7 +1096,9 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // 0 where the pixel's surface stands in front of the cloud.
     let shown = smoothstep(front * 0.9, front, surface);
     // The shafts light the air in front of whatever is there, in the sun's
-    // colour.
-    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour();
+    // colour. When Dynamic's froxel grid drew this view it lights the air in
+    // front of surfaces in true depth, so the screen shafts keep to the sky.
+    let froxels = cp.blend.w > 0.5 && surface < FAR;
+    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour() * select(1.0, 0.0, froxels);
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
 }

@@ -840,9 +840,9 @@ impl GpuWorld {
         let sun = self.sun.as_ref()?;
         let lb = self.programs.as_ref().and_then(ProgramSet::live_bounce)?;
         let to_sun = self.note_sun()?;
-        let (planned, write) = lb.plan(to_sun, crate::sun_live::scale())?;
+        let (planned, writes) = lb.plan(to_sun, crate::sun_live::scale())?;
         Some(SunFrame {
-            writes: vec![write],
+            writes,
             pass: SunPass {
                 shared: sun.shared.clone(),
                 depth_draws: Arc::clone(&sun.depth),
@@ -920,8 +920,8 @@ impl GpuWorld {
         // bounce"), where the Lightmaps row draws the bundle.
         let bounce = if crate::options::lightmaps_rebaked() {
             self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
-                let (planned, write) = lb.plan(to_sun, strength)?;
-                writes.push(write);
+                let (planned, bounce_writes) = lb.plan(to_sun, strength)?;
+                writes.extend(bounce_writes);
                 Some((Arc::clone(lb), planned))
             })
         } else {

@@ -117,6 +117,13 @@ impl Source {
 /// its own texels. The lookup picks the face by the largest axis of the
 /// offset from the light, in this order.
 pub fn cube_face(position: [f32; 3], radius: f32, k: usize) -> Cone {
+    cube_face_at(position, radius, k, EDGE)
+}
+
+/// [`cube_face`] for a face `edge` texels a side: the face is a texel
+/// wider than 90 degrees at that edge (the live solve's attached lights
+/// draw 128-texel cubes, `live_bounce::attached`).
+pub fn cube_face_at(position: [f32; 3], radius: f32, k: usize, edge: u32) -> Cone {
     const AXES: [([f32; 3], [f32; 3]); CUBE_FACES] = [
         ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
         ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
@@ -131,7 +138,7 @@ pub fn cube_face(position: [f32; 3], radius: f32, k: usize) -> Cone {
         axis[2] * up[0] - axis[0] * up[2],
         axis[0] * up[1] - axis[1] * up[0],
     ];
-    let slope = 1.0 + 2.0 / EDGE as f32;
+    let slope = 1.0 + 2.0 / edge.max(1) as f32;
     Cone {
         apex: position,
         axis,

@@ -1,0 +1,160 @@
+//! The volumetrics in the frame graph (docs/engine/native-render/lighting/dynamic-live-gi.md,
+//! "Haze and shafts"): under Lighting Dynamic each game view gets one
+//! stage after its last stage before the sorted transparents, ahead of the
+//! particles' stage there, so the air lies over every opaque surface and
+//! under every transparent one. The stage builds the view's grid and
+//! composites it ([`crate::volumes_gpu::Volumes::encode`]); its GPU time is
+//! `render.frame`'s "volumes grid" and "volumes apply".
+
+use std::sync::Arc;
+
+use frame_scene::{FrameScene, Light, ViewKind};
+use frame_types::{Slot, SlotAt};
+use gfx::external::{ExternalAttachments, ExternalEncoded};
+
+use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
+use crate::lighting::Lighting;
+use crate::program::ViewInputs;
+use crate::stage::{FrameOp, Stage, StageWork};
+use crate::volumes::GridCamera;
+
+/// The stage's name.
+pub const NAME: &str = "volumes";
+
+/// The slots before a view's sorted transparents (the particles' anchor).
+fn before_transparents(slot: Slot) -> bool {
+    matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
+}
+
+/// The chosen lights of game view `view` (Vibey lighting's choice,
+/// `light_choice::choose`, whatever the Lighting value), each with its
+/// datum.
+fn lights_of(scene: &FrameScene, choice: &crate::light_choice::LightChoice, view: u8) -> Vec<(u32, Light)> {
+    let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
+        return Vec::new();
+    };
+    let Some(chosen) = choice.views.iter().find(|c| c.view as usize == index) else {
+        return Vec::new();
+    };
+    chosen
+        .lit
+        .iter()
+        .filter_map(|&i| scene.lights.get(i as usize))
+        .map(|l| (l.handle, l.clone()))
+        .take(crate::volumes::MAX_LIGHTS)
+        .collect()
+}
+
+/// The volumetrics stage of each game view with a usable camera, by the
+/// index of the op it follows; none unless `lighting` is Dynamic and
+/// `vol.on` ([`crate::volumes::runs`]).
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    if !crate::volumes::runs(lighting) {
+        return Vec::new();
+    }
+    let anchors = last_stages(ops, before_transparents);
+    if anchors.is_empty() {
+        return Vec::new();
+    }
+    let choice = crate::light_choice::choose(scene);
+    let cut = scene.cut.0 != 0;
+    let mut out: Vec<(usize, SlotAt, Box<dyn Stage>)> = Vec::new();
+    for (index, view) in anchors {
+        let Some(camera) = cameras.get(view) else { continue };
+        let Some(rect) = guest_rect(&camera) else { continue };
+        let lights = lights_of(scene, &choice, view);
+        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights })));
+    }
+    out
+}
+
+/// One view's grid and apply pass.
+struct VolumesStage {
+    view: u8,
+    /// The view's camera as this walk draws it (a VR eye's own).
+    camera: frame_scene::RenderCamera,
+    rect: (u32, u32, u32, u32),
+    cut: bool,
+    lights: Vec<(u32, Light)>,
+}
+
+impl Stage for VolumesStage {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let eyes = crate::immersive::walk_eyes();
+        // A two-eye draw has its grid only under `vol.vr`, until measured.
+        if eyes.is_some() && !crate::volumes::dials().vr {
+            return StageWork::Encoded(nothing());
+        }
+        let (Some(lens), Some(grid)) = (GridCamera::of(&self.camera), GridCamera::of(&crate::immersive::walk_cover_or(self.camera))) else {
+            return StageWork::Encoded(nothing());
+        };
+        let volumes = crate::volumes_gpu::shared_for(&t.device);
+        let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
+        let work = crate::volumes_gpu::ViewWork {
+            colour: &t.color,
+            format: t.color_format,
+            depth: &t.depth,
+            size: t.size,
+            rect: texel_viewport(self.rect, t.size),
+            view: self.view,
+            lens,
+            far: self.camera.far,
+            grid,
+            draw: eyes.map(|w| w.draw),
+            cut: self.cut,
+            lights: &self.lights,
+        };
+        let Some((commands, builds)) = volumes.encode(&t.device, &work) else {
+            return StageWork::Encoded(nothing());
+        };
+        StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 1, passes: 1 + usize::from(builds), commands })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plain;
+    impl Stage for Plain {
+        fn name(&self) -> &'static str {
+            "plain"
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn stage(slot: Slot, view: u8) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Plain) }
+    }
+
+    /// The grid follows each view's last opaque or light stage, never a
+    /// transparent one: the transparents draw over the air.
+    #[test]
+    fn the_air_goes_before_each_views_transparents() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            stage(Slot::AfterLights, 0),
+            stage(Slot::Transparents, 0),
+            stage(Slot::Opaque, 1),
+            stage(Slot::Transparents, 1),
+        ];
+        assert_eq!(last_stages(&ops, before_transparents), [(1, 0), (3, 1)]);
+    }
+
+    #[test]
+    fn nothing_is_planned_but_under_dynamic() {
+        let scene = Arc::new(FrameScene::default());
+        let cameras = Cameras::of(&scene, None);
+        let ops = vec![stage(Slot::Opaque, 0)];
+        for lighting in [Lighting::Retail, Lighting::Vibey] {
+            assert!(plan(&ops, &cameras, &scene, lighting).is_empty(), "{lighting:?}");
+        }
+        assert!(plan(&ops, &cameras, &scene, Lighting::Dynamic).is_empty(), "no camera for the view, no stage");
+    }
+}

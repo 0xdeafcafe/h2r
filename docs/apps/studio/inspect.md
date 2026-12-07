@@ -360,6 +360,11 @@ the named stage builds its uniforms.
 | `gi.bounces`, `gi.bounce.gain` (built) | 3, 1 | under Dynamic, bounce passes a burst runs (at most 8); the bounce colour's scale | `native_render::live_bounce` | nothing |
 | `gi.exposure`, `gi.exposure.auto`, `gi.shoulder` (built) | 1, 1, 0.8 | under Dynamic, the light's exposure, auto exposure on, and where the light rolls off towards 1.5 (0 none) | `native_render::live_bounce`, `xps_lm_expose` | nothing |
 | `gi.view` (built) | 0 | under Dynamic, one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey | `native_render::live_bounce` | nothing |
+| `gi.attached` (built) | 1 | under Dynamic, the attached lights' (flashlights') strength in the solve, 0 none to 8 | `native_render::live_bounce` | nothing |
+| `vol.on`, `vol.vr` (built) | 1, 0 | under Dynamic, the froxel grid's haze and shafts, and the grid in VR ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Haze and shafts") | `native_render::volumes` | nothing |
+| `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the sun's scattering anisotropy (±0.95; lamps take a third of it) | `native_render::volumes` | nothing |
+| `vol.sun`, `vol.lamps`, `vol.sky` (built) | 1, 1, 1 | under Dynamic, the sun's, the lamps' and flashlights', and the sky light's in-scatter | `native_render::volumes` | nothing |
+| `vol.history` (built) | 0.9 | under Dynamic, the share of last frame's grid kept (0 one frame, at most 0.98) | `native_render::volumes` | nothing |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |
