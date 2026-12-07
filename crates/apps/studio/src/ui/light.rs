@@ -193,11 +193,8 @@ fn file_name(path: &str) -> &str {
 /// One dial: its control, its line as the tooltip, and Reset once set.
 pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
     let id = format!("dial-{}", d.name);
+    // A dial with no value yet is not listed: no row of "X: unset".
     let Some(value) = d.value.filter(|v| v.is_finite()) else {
-        controls::readout(ui, &format!("{}: the game's own", d.label), None);
-        if !d.about.is_empty() {
-            ui.set_item_tooltip(&d.about);
-        }
         return;
     };
     let mut set = None;

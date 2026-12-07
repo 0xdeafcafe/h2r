@@ -74,7 +74,6 @@ fn quick_row(ui: &Ui, app: &mut App) {
 fn quick_dial(ui: &Ui, app: &mut App, d: &Dial) {
     let id = format!("quick-{}", d.name);
     let Some(value) = d.value.filter(|v| v.is_finite()) else {
-        controls::readout(ui, &format!("{}: the game's own", d.name), None);
         return;
     };
     let mut set = None;
