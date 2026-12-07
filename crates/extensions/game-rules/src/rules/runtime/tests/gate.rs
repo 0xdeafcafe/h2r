@@ -253,7 +253,7 @@ fn the_script_reads_the_labelled_things() {
 
 #[test]
 fn label_reads_labelled_sets_and_zone_tests_are_hostable() {
-    for name in ["label_number", "label_of", "zone_id", "object_team", "inside", "player_of"] {
+    for name in ["label_number", "label_of", "zone_id", "object_team", "inside", "player_of", "unit_of"] {
         let e = caps::entry_named(name).unwrap();
         assert!(e.status.hostable(), "{name}");
         assert!(READS.contains(&e.id), "{name}");

@@ -720,6 +720,44 @@ fn a_halo3_store_level_is_listed_with_its_own_data_under_halo_3() {
     assert_eq!(Category::Halo3.label(), "Halo 3");
 }
 
+/// The picture the level's map carries (a bitmap tag of the store) is the
+/// list's picture, over a `preview.png` beside the entry.
+#[test]
+fn a_store_levels_map_picture_is_its_list_picture_over_preview_files() {
+    let t = Temp::new("map-picture");
+    let data = &t.0;
+    let root = content::store::tags_root(data);
+    let rgba: Vec<u8> = [10u8, 20, 30, 255].repeat(h1_store::picture::WIDTH * h1_store::picture::HEIGHT);
+    {
+        let mut s = h1_store::Store::open_game(h1_store::key::Game::Halo3, &root).unwrap();
+        let built = h1_store::picture::built(h1_store::key::Game::Halo3, "zanzibar", &rgba).unwrap();
+        let source = h1_store::Source {
+            kind: h1_store::SourceKind::Disc,
+            stem: "zanzibar".into(),
+            level: h1_store::LevelKind::Multiplayer,
+            file: None,
+        };
+        s.put_built(&source, 1, &built).unwrap();
+    }
+    store_level_in(data, "halo3", "zanzibar", "multiplayer", "disc", r"levels\multi\zanzibar\zanzibar");
+    let level_dir = root.join("halo3").join("levels").join("zanzibar");
+    std::fs::create_dir_all(&level_dir).unwrap();
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, 2, 2);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&[200u8; 16]).unwrap();
+    }
+    std::fs::write(level_dir.join("preview.png"), &out).unwrap();
+    let r = install(data, &mut disc()).unwrap();
+    assert_eq!(r.installed.len(), 1, "{:?}", r.skipped);
+    let cfg = vfs::Config::new(data, HALO2_TITLE);
+    let lvl = std::fs::read(cfg.content_dir(r.installed[0].1).join(LVL)).unwrap();
+    let e = Entry::from_v2(&lvl[..patch_lvl::V2_LEN]).unwrap();
+    assert_eq!(&e.preview[(9 * 220 + 9) * 4..][..4], [30, 20, 10, 0xbf], "the map's picture, not the 2x2 file");
+}
+
 fn retail_package(data: &Path, dir: &str, name: &str, map: &str, base: &[u8], value: u8) -> MapId {
     let dir = data.join("maps").join(dir);
     std::fs::create_dir_all(&dir).unwrap();

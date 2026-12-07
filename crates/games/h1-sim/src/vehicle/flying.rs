@@ -6,7 +6,7 @@
 //! `0x37fc2`): a positive radius (lifepod, lifepod_entry,
 //! banshee_oldplayback) takes [`single`] (`0x37760`), any other (banshee,
 //! banshee_cinematic) [`staged`] (`0x37ab0`); either then calls the
-//! thrusters' effects `0x36d20` ([`super::hover::THRUSTERS`], a named gap).
+//! thrusters' effects `0x36d20` ([`super::thrusters::run`]).
 //! Both answer the physics entry with no inputs, force or torque when the
 //! `phys` has other than two powered mass points (`0x377be`, `0x37b08`):
 //! the lifepod falls as a body.
@@ -68,7 +68,10 @@ const FALL_LEAST: f32 = f32::from_bits(0x3ba3_d70a);
 
 /// `0x37f80`: the branch on the `phys` radius.
 pub fn flying(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
-    if ld(p.phys.radius) > 0.0 { single(p) } else { staged(p) }
+    let flags = if ld(p.phys.radius) > 0.0 { single(p) } else { staged(p) }?;
+    // `0x37fd8`, `0x37fe4`: the thrusters' effects after either branch.
+    super::thrusters::run(p);
+    Ok(flags)
 }
 
 /// The two powered inputs both branches write (`0x379d6..0x37a07`,

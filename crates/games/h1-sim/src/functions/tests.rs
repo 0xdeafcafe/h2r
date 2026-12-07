@@ -123,6 +123,7 @@ fn small_door_export(index: u8) -> Arc<dyn NativeFunction> {
     let p = Program {
         index,
         inputs: [Some(POSITION), Some(LOCKED), Some(DELAY), None],
+        native_inputs: 0,
         functions: vec![Source::Export(0), Source::Carried(b), Source::Carried(c), Source::Export(3)],
     };
     Halo1Functions.decode(&p.encode()).expect("a Halo 1 programme")
@@ -248,6 +249,7 @@ fn holo_sphere_c_is_six_steps_of_a_wave_times_the_power() {
     let p = Program {
         index: 2,
         inputs: [Some(4), Some(5), None, None],
+        native_inputs: 0,
         functions: vec![Source::Export(0), Source::Export(1), Source::Carried(holo_c()), Source::Export(3)],
     };
     let c = Halo1Functions.decode(&p.encode()).unwrap();
@@ -320,6 +322,7 @@ fn an_accumulator_steps_each_tick_and_a_switch_reads_the_named_bit() {
     let p = |index| Program {
         index,
         inputs: [Some(4), None, None, None],
+        native_inputs: 0,
         functions: vec![Source::Carried(step), Source::Carried(gated)],
     };
     let acc = Halo1Functions.decode(&p(0).encode()).unwrap();
@@ -346,7 +349,7 @@ fn an_accumulator_steps_each_tick_and_a_switch_reads_the_named_bit() {
 /// it costs nothing on ticks nothing reads it.
 #[test]
 fn only_an_accumulator_asks_for_every_tick() {
-    let p = |functions: Vec<Source>| Program { index: 0, inputs: [Some(4), None, None, None], functions };
+    let p = |functions: Vec<Source>| Program { index: 0, inputs: [Some(4), None, None, None], native_inputs: 0, functions };
     let acc = Record { flags: 2, ..one_of(1) };
     let asks = |p: Program| Halo1Functions.decode(&p.encode()).unwrap().every_tick();
     assert!(asks(p(vec![Source::Carried(acc)])));
@@ -360,4 +363,38 @@ fn only_an_accumulator_asks_for_every_tick() {
 #[test]
 fn the_export_flag_is_the_engines() {
     assert_eq!(h1_contract::functions::EXPORT_FLAG, sim_objects::functions::native::NATIVE);
+}
+
+/// A vehicle input export decodes to Halo 1's vehicle input, and reads 0
+/// and inactive for an object whose step has published nothing.
+#[test]
+fn a_vehicle_input_export_reads_the_published_input() {
+    let input = Halo1Functions
+        .decode(&h1_contract::functions::Input { slot: 1 }.encode())
+        .expect("a vehicle input");
+    assert!(!input.every_tick());
+    let mut host = Fake::new();
+    host.handle = 0xffff_fff0;
+    assert_eq!(input.value(&mut host).unwrap(), Output { value: 0.0, active: false });
+}
+
+/// A carried function reads a vehicle input from the export's own value,
+/// where it reads any other input from the export's import.
+#[test]
+fn a_carried_function_reads_a_vehicle_input_from_its_export() {
+    let p = |native_inputs| Program {
+        index: 0,
+        inputs: [Some(4), None, None, None],
+        native_inputs,
+        functions: vec![Source::Carried(one_of(1))],
+    };
+    let mut host = Fake::new();
+    host.imports.insert(4, 0.25);
+    host.exports.insert(4, Output { value: 0.75, active: true });
+    let read = |p: Program, host: &mut Fake| Halo1Functions.decode(&p.encode()).unwrap().value(host).unwrap().value;
+    assert_eq!(read(p(0), &mut host), 0.25);
+    let mut host2 = Fake::new();
+    host2.imports.insert(4, 0.25);
+    host2.exports.insert(4, Output { value: 0.75, active: true });
+    assert_eq!(read(p(1), &mut host2), 0.75);
 }

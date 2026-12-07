@@ -341,6 +341,16 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         settings: settings_dir.map(|d| settings_store(cmd, &d)),
         ..boot::Host::default()
     };
+    // `lighting.rebake` bakes beside the game with this binary, this
+    // start's paths and the tier it runs (agent_proto::rebake::BakeEnv).
+    let rebake_tier = match choice {
+        Choice::Clang => Some("clang"),
+        Choice::Fast => Some("fast"),
+        _ => None,
+    };
+    if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(disc.clone(), data.clone(), out.clone(), rebake_tier) {
+        agent_proto::rebake::set_env(env);
+    }
     let r = boot::run_hosted_with_publisher(
         &xbe,
         &lib,

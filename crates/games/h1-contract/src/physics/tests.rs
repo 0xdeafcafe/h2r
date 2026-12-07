@@ -80,9 +80,14 @@ fn vehi_tag(kind: u16) -> Vec<u8> {
     d
 }
 
-/// A `matg` with 33 rows, each row's friction scale its index.
+/// Where the invented `matg` keeps its falling damage element.
+const FALLING: u32 = 0x6800;
+
+/// A `matg` with 33 rows, each row's friction scale its index, and one
+/// falling damage element at [`FALLING`] ([`falling`]).
 fn matg_tag() -> (Vec<u8>, Vec<u8>) {
     let mut d = vec![0u8; 0x1ac];
+    block(&mut d, tail::matg::FALLING_DAMAGE, 1, FALLING);
     block(&mut d, materials::MATG_MATERIALS, materials::TYPES as u32, 0x6000);
     let mut rows = pattern(materials::TYPES * materials::ROW_LEN, 13);
     for i in 0..materials::TYPES {
@@ -204,6 +209,8 @@ fn materials_keep_one_terrain_row_per_type_and_refuse_another_count() {
 #[test]
 fn the_player_part_keeps_the_information_head_and_is_empty_without_one() {
     let (mut matg, _) = matg_tag();
+    // The fixture's falling damage row is the vehicle tail's; this test has none.
+    block(&mut matg, player::MATG_FALLING_DAMAGE, 0, 0);
     let map = Map { blocks: vec![(0x7000, pattern(player::LEN, 3))] };
     assert_eq!(player::part(&matg, &map.resolve()).unwrap(), Vec::<u8>::new());
     assert_eq!(player::read(&[]).unwrap(), None);
@@ -258,12 +265,23 @@ fn the_player_part_goes_on_with_the_difficulty_and_falling_damage_rows() {
     assert!(matches!(player::part(&matg, &map.resolve()), Err(Error::Block { .. })));
 }
 
+/// The falling damage element's bytes the tail part reads: the rider
+/// damage named, the crash damage not, a terminal velocity of 0.5.
+fn falling() -> Vec<u8> {
+    let mut e = pattern(tail::matg::ELEMENT_HEAD, 19);
+    put(&mut e, tail::matg::RIDERS, 0xe1e2_0004);
+    put(&mut e, tail::matg::CRASH, NULL_ID);
+    putf(&mut e, tail::matg::TERMINAL_VELOCITY, 0.5);
+    e
+}
+
 fn vehicle_entry(kind: u16) -> Result<Entry> {
     let (phys, mut map) = phys_tag();
     let (matg, rows) = matg_tag();
     map.blocks.push((0x6000, rows));
+    map.blocks.push((FALLING, falling()));
     let object = vehi_tag(kind);
-    let s = Sources { object: &object, phys: Some(&phys), model: None, matg: &matg };
+    let s = Sources { object: &object, phys: Some(&phys), model: None, matg: &matg, graph: None };
     entry::from_halo1(Kind::Vehicle, &s, &map.resolve())
 }
 
@@ -303,12 +321,13 @@ fn the_converter_check_names_a_bad_type_and_takes_a_positive_radius_and_a_vehicl
     let (matg, rows) = matg_tag();
     let (mut phys, mut map) = phys_tag();
     map.blocks.push((0x6000, rows));
+    map.blocks.push((FALLING, falling()));
     let object = vehi_tag(3);
     putf(&mut phys, phys::RADIUS, 4.0);
-    let s = Sources { object: &object, phys: Some(&phys), model: None, matg: &matg };
+    let s = Sources { object: &object, phys: Some(&phys), model: None, matg: &matg, graph: None };
     let e = entry::from_halo1(Kind::Vehicle, &s, &map.resolve()).unwrap();
     assert_eq!(e.read().unwrap().phys.unwrap().radius, 4.0);
-    let s = Sources { object: &object, phys: None, model: None, matg: &matg };
+    let s = Sources { object: &object, phys: None, model: None, matg: &matg, graph: None };
     let e = entry::from_halo1(Kind::Vehicle, &s, &map.resolve()).unwrap();
     assert!(e.phys.is_empty() && e.read().unwrap().phys.is_none());
 }
@@ -321,4 +340,99 @@ fn the_mark_names_the_entry_only_when_it_is_there() {
     put(&mut obje, entry::ID_AT, 0xe001_0042);
     assert_eq!(entry::marked(&obje), Some(0xe001_0042));
     assert_eq!(&obje[entry::MARK_AT..entry::MARK_AT + 4], b"H1MV");
+}
+
+/// A `vehi` naming the suspension sound and the effect but not the crash
+/// sound or the material effects, and an animation graph.
+fn tail_vehi() -> Vec<u8> {
+    let mut d = vehi_tag(4);
+    put(&mut d, tail::vehi::SUSPENSION_SOUND, 0xe1e2_0010);
+    put(&mut d, tail::vehi::CRASH_SOUND, NULL_ID);
+    put(&mut d, tail::vehi::MATERIAL_EFFECTS, NULL_ID);
+    put(&mut d, tail::vehi::EFFECT, 0xe1e2_0011);
+    put(&mut d, tail::GRAPH, 0xe1e2_0012);
+    d
+}
+
+/// An `antr` whose vehicles block names one element at 0x9000, whose
+/// suspension block names two animations at 0x9800.
+fn graph_tag(map: &mut Map) -> Vec<u8> {
+    let mut g = vec![0u8; 0x80];
+    block(&mut g, tail::antr::VEHICLES, 3, 0x9000);
+    let mut element = pattern(tail::antr::VEHICLE_HEAD, 23);
+    block(&mut element, tail::antr::SUSPENSION, 2, 0x9800);
+    let mut s = pattern(2 * tail::SUSPENSION_LEN, 29);
+    s[0..2].copy_from_slice(&3i16.to_le_bytes());
+    s[2..4].copy_from_slice(&7i16.to_le_bytes());
+    putf(&mut s, 4, 0.25);
+    putf(&mut s, 8, -0.125);
+    s[0x14..0x16].copy_from_slice(&1i16.to_le_bytes());
+    s[0x16..0x18].copy_from_slice(&(-1i16).to_le_bytes());
+    map.blocks.push((0x9000, element));
+    map.blocks.push((0x9800, s));
+    g
+}
+
+#[test]
+fn the_tail_part_names_what_the_tags_name_and_keeps_the_suspension_bytes() {
+    let (matg, _) = matg_tag();
+    let mut map = Map { blocks: vec![(FALLING, falling())] };
+    let graph = graph_tag(&mut map);
+    let object = tail_vehi();
+    let part = tail::part(&object, Some(&graph), &matg, &map.resolve()).unwrap();
+    assert_eq!(part.len(), tail::HEAD_LEN + 2 * tail::SUSPENSION_LEN);
+    assert_eq!(&part[tail::HEAD_LEN..], &map.blocks[2].1[..], "the suspension animations are Halo 1's bytes");
+    let t = tail::TailWords::read(&part).unwrap();
+    assert!(t.suspension_sound && t.effect && t.graph && t.rider_damage);
+    assert!(!t.crash_sound && !t.material_effects && !t.crash_damage);
+    assert_eq!(t.terminal_velocity, 0.5);
+    assert_eq!(t.suspension.len(), 2);
+    assert_eq!(
+        t.suspension[0],
+        tail::Suspension { point: 3, animation: 7, extension: 0.25, compression: -0.125 }
+    );
+    assert_eq!(t.suspension[1].animation, -1);
+
+    // A graph with no vehicle element: the graph is named, no suspension.
+    let mut bare = graph.clone();
+    put(&mut bare, tail::antr::VEHICLES, 0);
+    let t = tail::TailWords::read(&tail::part(&object, Some(&bare), &matg, &map.resolve()).unwrap()).unwrap();
+    assert!(t.graph && t.suspension.is_empty());
+    // No graph named: no graph bit, whatever data is handed in.
+    let mut none = object.clone();
+    put(&mut none, tail::GRAPH, NULL_ID);
+    let t = tail::TailWords::read(&tail::part(&none, Some(&graph), &matg, &map.resolve()).unwrap()).unwrap();
+    assert!(!t.graph && t.suspension.is_empty());
+}
+
+#[test]
+fn the_tail_part_refuses_globals_with_no_falling_damage_and_bytes_it_does_not_hold() {
+    let (mut matg, _) = matg_tag();
+    let map = Map { blocks: vec![(FALLING, falling())] };
+    let object = tail_vehi();
+    put(&mut matg, tail::matg::FALLING_DAMAGE, 0);
+    assert!(matches!(tail::part(&object, None, &matg, &map.resolve()), Err(Error::Block { .. })));
+    assert!(matches!(tail::part(&object[..0x3e0], None, &matg, &map.resolve()), Err(Error::TooShort { .. })));
+
+    let (matg, _) = matg_tag();
+    let mut part = tail::part(&object, None, &matg, &map.resolve()).unwrap();
+    part.push(0);
+    assert!(matches!(tail::TailWords::read(&part), Err(Error::TooLong { .. })));
+    part.pop();
+    part[tail::FLAGS] = 0x80;
+    assert!(matches!(tail::TailWords::read(&part), Err(Error::Block { .. })));
+}
+
+#[test]
+fn a_vehicle_entry_carries_its_tail_and_a_biped_none() {
+    let e = vehicle_entry(1).unwrap();
+    let r = e.read().unwrap();
+    // The invented `vehi`'s reference ids are its pattern bytes: none is -1.
+    assert!(r.tail.suspension_sound && r.tail.crash_sound && r.tail.material_effects && r.tail.effect);
+    assert!(r.tail.rider_damage && !r.tail.crash_damage);
+    assert_eq!(r.tail.terminal_velocity, 0.5);
+    // A vehicle entry with no tail part does not read.
+    let mut short = e.clone();
+    short.tail.clear();
+    assert!(matches!(short.read(), Err(Error::TooShort { .. })));
 }

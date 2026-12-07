@@ -155,6 +155,7 @@ pub const READS: &[u16] = &[
     // The zone test and the roster's units (`super::world::zones`).
     id::INSIDE,
     id::PLAYER_OF,
+    id::UNIT_OF,
     // An object's position and velocity (`super::world::objects`).
     id::OBJECT_POS,
     id::OBJECT_VEL,

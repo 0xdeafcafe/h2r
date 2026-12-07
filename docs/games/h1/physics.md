@@ -1,7 +1,7 @@
 # Halo 1 physics
 
-Status: Design, with slices 1 to 15 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, the `h1-sim` shell (lookup, state, store, `World` trait, the registered `MovementStep`), the collision adapter's structure walk, features and game `World`, the vehicle physics (`h1_sim::physics`: the staged path's frame, mass point forces, integrate and sweep, the single routine of a positive `phys` radius, the physics entry) with its oracle level 1 and level 2 cases, the vehicle step's shell (`h1_sim::vehicle`: the head and tail of `0x39450`, the turret, the hand-off to the host's body) its wheeled control (`h1_sim::vehicle::wheeled`, `0x391c0`), its tread control (`h1_sim::vehicle::tread`, `0x392e0`), its hover control (`h1_sim::vehicle::hover`, `0x37ff0`) and its flying controls (`h1_sim::vehicle::plane`, `0x38ac0`; `h1_sim::vehicle::flying`, `0x37f80`), with the `H1` store registered and reached through the seam, the biped step whole (`h1_sim::biped`: orientation, facing with the flying head, jump, the physics `0x4b9d0` and the move `0x49600` with its collide, the writeback and its landing, bump and fall, the after stages and the seat branch) with its oracle level 4 cases, the biped host intake (`h1_sim::host`), and Halo 1's unit grenade release (`h1_sim::grenade`). The live vehicle host lends the active structure (`VehicleHost::step_structure`, `sim_bridge::step_structure`), so a marked turret, warthog, scorpion, ghost, banshee, pelican, dropship, fighterbomber or lifepod runs Halo 1's step and the boat type, which no disc vehicle has, logs its named gap and runs Halo 2's update. A biped with an `h1mv` entry runs Halo 1's step through the biped host's registered route (`h1_sim::seam`), and a Halo 1 thrower's grenade leaves as Halo 1's release places it (Halo 2's release `e7900` asks `h1_sim::grenade::Halo1Launch`); the converter still writes the donor drive (`crates/games/h1-objects/src/rebuild.rs`). The slices at the end are the build order.
-Code: `crates/games/h1-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, `features.rs`, `structure.rs`, `physics/` (frame, forces, ground probe, the mass point record, integrate and sweep, the single routine `single.rs`, the physics entry), `vehicle/` (the vehicle step `0x39450`, its ramps, the wheeled control `wheeled.rs` and the hover control `hover.rs`), `biped/` (the biped step: `orient.rs` `0x478d0`, `facing.rs` `0x48090`, `jump.rs` `0x4b170`, `drive.rs` the head of `0x4b9d0`, `walk.rs` `0x49600`, `collide.rs` `0x172bf0` and `0x170c10`, `land.rs` the writeback's callees, `after.rs` the after stages, `seated.rs` the seat branch, `vector.rs`, the test stages `plane.rs`), `grenade.rs` (the unit grenade release `0x40320`), `host.rs` (the `Frame` from the host's `Motion`), `reconcile.rs` (the hand-off to the host's body), `seam.rs` (the `MovementStep` and the `H1` store registered); `tests/oracle/` and its cases), `crates/engine/sim-collision/src/queries/{features,liquid}.rs`, `crates/games/h1-contract/src/physics/h2_materials.rs`, `crates/engine/sim-objects/src/steps.rs` (`StepHost`, `Motion`, `StructureView`, `register_map_strings`) and the tops of `vehicle::update` (`registered`, the vehicle's `StepHost`) and `biped::update::update` (the registered route), `crates/engine/sim-bridge/src/sim_vehicle.rs` (`step_tags`, `step_structure`, `step_velocity`), `crates/engine/sim-bridge/src/step_structure.rs` (the structure view), `crates/games/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/games/h1-objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/games/h1-sim/tests/`, `crates/games/h1-sim/src/tests.rs`, `crates/engine/sim-bridge/src/step_structure_tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`, `crates/games/h1-contract/tests/physics_disc.rs`, `crates/games/h1-objects/tests/to_store_disc.rs`; the live check `scripts/h1-turret-crate-check.py`.
+Status: Design, with slices 1 to 16 and 19 built and slice 17 built for vehicles: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, the `h1-sim` shell (lookup, state, store, `World` trait, the registered `MovementStep`), the collision adapter's structure walk, features and game `World`, the vehicle physics (`h1_sim::physics`: the staged path's frame, mass point forces, integrate and sweep, the single routine of a positive `phys` radius, the physics entry) with its oracle level 1 and level 2 cases, the vehicle step's shell (`h1_sim::vehicle`: the head and tail of `0x39450`, the turret, the hand-off to the host's body) its wheeled control (`h1_sim::vehicle::wheeled`, `0x391c0`), its tread control (`h1_sim::vehicle::tread`, `0x392e0`), its hover control (`h1_sim::vehicle::hover`, `0x37ff0`) and its flying controls (`h1_sim::vehicle::plane`, `0x38ac0`; `h1_sim::vehicle::flying`, `0x37f80`), with the `H1` store registered and reached through the seam, the vehicle step's tail, thrusters, pose words, function export and outputs table (slice 17 but the biped's aim), the biped step whole (`h1_sim::biped`: orientation, facing with the flying head, jump, the physics `0x4b9d0` and the move `0x49600` with its collide, the writeback and its landing, bump and fall, the after stages and the seat branch) with its oracle level 4 cases, the biped host intake (`h1_sim::host`), and Halo 1's unit grenade release (`h1_sim::grenade`). The live vehicle host lends the active structure (`VehicleHost::step_structure`, `sim_bridge::step_structure`), so a marked turret, warthog, scorpion, ghost, banshee, pelican, dropship, fighterbomber or lifepod runs Halo 1's step and the boat type, which no disc vehicle has, logs its named gap and runs Halo 2's update. A biped with an `h1mv` entry runs Halo 1's step through the biped host's registered route (`h1_sim::seam`), and a Halo 1 thrower's grenade leaves as Halo 1's release places it (Halo 2's release `e7900` asks `h1_sim::grenade::Halo1Launch`). The converter writes no drive: every converted `vehi` and `bipd` carries its `h1mv` entry, and Halo 1 gravity reaches the other `halo1\` objects through `sim_objects::gravity` (`h1_sim::gravity`). The slices at the end are the build order.
+Code: `crates/games/h1-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, `features.rs`, `structure.rs`, `physics/` (frame, forces, ground probe, the mass point record, integrate and sweep, the single routine `single.rs`, the physics entry), `vehicle/` (the vehicle step `0x39450`, its ramps, the wheeled control `wheeled.rs`, the tread control `tread.rs`, the hover control `hover.rs`, the flying controls `plane.rs`, `flying.rs` and `flight.rs`, the tail `tail.rs`, the thrusters `thrusters.rs`, the function export `export.rs`), `outputs.rs` (the outputs table), `biped/` (the biped step: `orient.rs` `0x478d0`, `facing.rs` `0x48090`, `jump.rs` `0x4b170`, `drive.rs` the head of `0x4b9d0`, `walk.rs` `0x49600`, `collide.rs` `0x172bf0` and `0x170c10`, `land.rs` the writeback's callees, `after.rs` the after stages, `seated.rs` the seat branch, `vector.rs`, the test stages `plane.rs`), `grenade.rs` (the unit grenade release `0x40320`), `host.rs` (the `Frame` from the host's `Motion`), `reconcile.rs` (the hand-off to the host's body), `seam.rs` (the `MovementStep` and the `H1` store registered); `tests/oracle/` and its cases), `crates/engine/sim-collision/src/queries/{features,liquid}.rs`, `crates/games/h1-contract/src/physics/h2_materials.rs`, `crates/engine/sim-objects/src/steps.rs` (`StepHost`, `Motion`, `StructureView`, `register_map_strings`) and the tops of `vehicle::update` (`registered`, the vehicle's `StepHost`) and `biped::update::update` (the registered route), `crates/engine/sim-bridge/src/sim_vehicle.rs` (`step_tags`, `step_structure`, `step_velocity`), `crates/engine/sim-bridge/src/step_structure.rs` (the structure view), `crates/games/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/games/h1-objects/src/convert.rs` (`Converter::movement_entry`, `Converter::unit`) and `to_store.rs` (the store entry), `crates/engine/sim-objects/src/gravity.rs` (the gravity seam) and `crates/games/h1-sim/src/gravity.rs`. Tests: `crates/games/h1-sim/tests/`, `crates/games/h1-sim/src/tests.rs`, `crates/games/h1-sim/src/gravity.rs`, `crates/engine/sim-objects/src/gravity.rs`, `crates/engine/sim-bridge/src/step_structure_tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`, `crates/games/h1-contract/tests/physics_disc.rs`, `crates/games/h1-objects/tests/to_store_disc.rs`; the live check `scripts/h1-turret-crate-check.py`.
 Switch: the sandbox's `movement` field (`halo1`, `halo2`, `halo3`), which a game type script may override through a rules capability. Under `halo1` every biped and vehicle with Halo 1 movement data runs this physics.
 
 ```text
@@ -36,20 +36,32 @@ object creation each biped and vehicle looks for that model's data:
 
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
-| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a named gap, logged once per definition and listed by `check.run`; Halo 2's update |
+| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped: a named gap, logged once per definition and listed by `check.run`, then Halo 2's update; a vehicle: Halo 2's update, no gap |
 | `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
-| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only) | `h3_sim::biped::step`, on the object's numbers or the match's | as `halo1` |
+| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
+
+A vehicle asks with its own game (`movement::vehicle_game`): the match's
+model, or, when the sandbox's Gameplay is the level's own game ("Native";
+`game::sandbox::gameplay_is_native`, `movement::own_game`), the game of its
+definition's format. So under Gameplay Halo 2 every vehicle runs Halo 2's
+update, a converted one on the Halo 2 fields its converter writes; under
+Halo 1 or Halo 3 that game's step or behaviours run on its own vehicles and
+the rest run Halo 2's update quietly; under the level's own game each
+vehicle runs the game of its format. A rules override of the model sets the
+vehicles' game too.
 
 A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
 with Halo 1 gravity under `halo1` (see "Gravity").
 
 The dispatch is one place in `sim-objects` (`movement::route`, with
-`MovementModel`, `Data` and `Route`): the vehicle and biped updates ask it
-with the match's model and the data the definition has. `halo1` for a definition
-`h1-sim`'s registered step claims (`Halo1Movement`, `h1_sim::seam`, by the
-`TagFormat::Halo1` marker) runs that step; `halo1` for one it does not, or
-`halo3` for a biped with neither Halo 3's data nor a movement table in the globals, is the named gap; `halo3` vehicles run Halo 2's update (Halo
-3 vehicles are not that system); `halo2` never branches. The model is read
+`MovementModel`, `Data` and `Route`): the biped update asks it with the
+match's model, the vehicle update with the vehicle's game, and both with the
+data the definition has. `halo1` for a definition `h1-sim`'s registered step
+claims (`Halo1Movement`, `h1_sim::seam`, by the `TagFormat::Halo1` marker)
+runs that step; a biped it does not claim, or a `halo3` biped with neither
+Halo 3's data nor a movement table in the globals, is the named gap; a
+vehicle it does not claim runs Halo 2's update; `halo3` vehicles run Halo 2's
+update (Halo 3 vehicles are not that system); `halo2` never branches. The model is read
 from the sandbox at each game start and sealed by the first dispatch. A biped
 lacking the model's data takes the match's numbers where the globals carry
 them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
@@ -58,8 +70,8 @@ entry, and its biped step is not run through the seam
 (`h1_sim::biped::NO_FRAME`), so there are no per-biped numbers to move into
 the globals. A vehicle keeps its own numbers under every model. An object
 never borrows another game's numbers by role: on a Halo 1 map the sandbox's
-role swaps already place Halo 1's own vehicles, so a gap appears only under
-a script override or a mixed sandbox. A converted tag's identity is the
+role swaps already place Halo 1's own vehicles, so a biped gap appears only
+under a script override or a mixed sandbox. A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
 [source-formats.md](../../formats/tags/source-formats.md)); the `h1mv` tag
 reference stays as the data it names.
@@ -75,10 +87,11 @@ shared by the converter, the system and Studio.
 | `phys` | the vehicle's `phys` tag, whole (none for a vehicle that names none) |
 | `vehicle`, `biped`, `unit` | the type and movement words of `vehi` (`+0x2f0..+0x3b0`), `bipd` (`+0x2f0..+0x4f4` and the contact points) and the unit block (`+0x17c..+0x2f0`) |
 | `materials` | the vehicle terrain words of Halo 1's 32 `matg` material rows |
+| `tail` | what the vehicle step's tail reads beyond the movement words: the `vehi` effect, sound and graph flags (`+0x3bc`, `+0x3cc`, `+0x3dc`, `+0x3ec`, `+0x44`), the graph's suspension animations and the globals' falling damage element (riders, crash, terminal velocity) |
 | `nodes` | the model's node names in Halo 1's order |
 | `player` | the head of `matg`'s player information element (`+0x170`), the words a player's biped and grenade read, then a word of which rows it holds, the first `matg` difficulty element's speed variance row (`+0x11c`, element `+0x80`, one `f32` per difficulty) and the first falling damage element's terminal and harmful landing speeds (`+0x188`, element `+0x8c..+0x98`, read by `0x4b820`), each zero when its block is empty |
 
-A part keeps every byte of its span but the map's own words: a block's address (its count stays) and a reference's name and id (its group stays). The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair at `obje +0xa4` (an always-empty block on the Halo 2 disc): the four characters `H1MV` and the entry's datum, the route `H1PC` and `H1PP` take (`crates/formats/tags/src/effects/h1_attachment.rs`). A unit the step cannot run gets no entry and no mark, and its error is recorded against the entry's key in the store's `errors.txt`.
+A part keeps every byte of its span but the map's own words: a block's address (its count stays) and a reference's name and id (its group stays). The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair at `obje +0xa4` (an always-empty block on the Halo 2 disc): the four characters `H1MV` and the entry's datum, the route `H1PC` and `H1PP` take (`crates/formats/tags/src/effects/h1_attachment.rs`). A unit the step cannot run is not converted: `Converter::unit` fails it with the step's error (`h1_convert::Error::NoRebuild`), so no unit runs without its entry.
 
 The entry is keyed `halo1\<path>.h1mv`; a conversion never reads its level or sandbox, so one entry serves every map. Converted, not kept: the model and animation, seats, weapons, camera, the Havok shapes, effects and sounds. The gravity constant is in the executable (`0x001fb648`, **E**), so it is a named constant of `h1-sim`, not tag data.
 
@@ -118,7 +131,10 @@ A vehicle's tick through the seam (`h1_sim::seam`, `StepHost` in
 | reconcile | | `h1_sim::reconcile::reconcile` |
 | step | `with_structure` | `h1_sim::vehicle::step` over `h1_sim::structure::Structure` built on the host's `StructureView`; the materials' Halo 1 types are mapped once per view generation (`h1_sim::seam::material_types`) |
 | hand-off | `set_body` | `h1_sim::reconcile::hand_off`; the vehicle host writes the pose to the object and the velocities through `b77d0` (`VehicleHost::step_velocity`) |
-| gaps | `note_gap` | each callee the step skipped, logged once |
+| markers | `markers` | the `hover thrusters` and `jet thrusters` markers (`h1_sim::seam::THRUSTERS`, `JET_THRUSTERS`), asked only when the definition has a thrusters effect |
+| events | `event` | each `StepEvent` the tick emitted, in order ("Outputs to animation and effects") |
+| outputs | | the function export and the suspension, travel and blur, published by handle (`h1_sim::outputs`) |
+| gaps | `note_gap` | a refusal or an unported type control, logged once |
 
 A refusal at any step is a named gap (`h1_sim::seam::NO_STORE`,
 `NO_TAGS`, `NO_ENTRY`, `NO_BODY`, `NO_STRUCTURE`, a type control's slice)
@@ -146,21 +162,23 @@ bus's memory revision.
 
 ### Vehicle step
 
-Order is Halo 1's vehicle update (`0x00039450`, **E**): driver input, type control for the powered mass points, the physics entry (`0x84d40`: body frame, forces per mass point, queued force and torque, integrate through the inertia matrices and sweep every mass point against the structure (`0x81b90`), then object against object (`0x84c00`)), the common tail (suspension, wheel state, engine and blur values) and the flight ceiling. The type word picks the control routine (0 tread, 1 wheeled, 2 boat, 3 plane, 4 hover, 5 flying, 6 turret; names **S**).
+Order is Halo 1's vehicle update (`0x00039450`, **E**): driver input, type control for the powered mass points, the physics entry (`0x84d40`: body frame, forces per mass point, queued force and torque, integrate through the inertia matrices and sweep every mass point against the structure (`0x81b90`), then object against object (`0x84c00`)), the common tail (the material effects of sliding points, the suspension, the crash, the air and ground counters), the at-rest coast, the rider damage, the flight ceiling and the animation. The type word picks the control routine (0 tread, 1 wheeled, 2 boat, 3 plane, 4 hover, 5 flying, 6 turret; names **S**).
 
-`h1_sim::vehicle::step` runs the update's head (the control bits, the turn angle, righting a flipped vehicle, speed, slide and turn through the ramps `0x80e10` and `0x80e80`, the wake) and its tail (the rest timer, the floor and ceiling of types 3 and 5, the blur bit). The type control is a function of `vehicle::control`: the turret, the wheeled, tread, hover, plane and flying controls are ported, the boat type answers its gap before anything changes, and a slice adds its routine there. The common tail's callees, the at-rest checks, the animation, the blur change and the rider damage are named gaps (`h1_sim::vehicle::gap`) the step reports and runs past.
+`h1_sim::vehicle::step` runs the update's head (the control bits, the turn angle, righting a flipped vehicle, speed, slide and turn through the ramps `0x80e10` and `0x80e80`, the wake) and its tail (the rest timer, the floor and ceiling of types 3 and 5, the blur bit). The type control is a function of `vehicle::control`: the turret, the wheeled, tread, hover, plane and flying controls are ported, the boat type answers its gap before anything changes, and a slice adds its routine there. The common tail is `h1_sim::vehicle::tail`: the material effects (`0x37330`), the suspension (`0x369f0`, the bytes `+0x44c`), the crash when the suspension answers 0 (`0x37520`), the air and ground counters (`0x35630`, `+0x428`, `+0x42b`) and, at rest, the coast (`0x36870`) and the suspension again.
+
+Each of Halo 1's service calls in the tail is a `StepEvent` the step returns and the seam hands the host in order: a sound, the collision damage, a material effect, the rider damage (vehi flag bit 6 and a fall past the globals' terminal velocity), the pose words and the animation (when the definition names a graph; "Outputs to animation and effects") and a blur change. The function export (`0x35a70`, `h1_sim::vehicle::export`) runs after each tick the step ran, from the seam ("Outputs to animation and effects").
 
 The wheeled control (`0x391c0`, `h1_sim::vehicle::wheeled`, the warthog) moves the wheels' travel (`+0x438`) on by the speed within the wheel circumference, then runs the physics entry with two powered inputs: each one's ground friction scale is the speed, and its orientation the turn about up, the second point the other way (the warthog steers both axles). Top speed, acceleration and braking are the head's ramps of the speed toward the throttle (`vehi +0x2f8..+0x304`), the turning circle its ramp of the turn (`+0x308`, `+0x30c`, `+0x314`); the ground friction of the two points carries them, and slope, flip and land are the physics entry's and the head's righting. Routine table: [Vehicle step](notes/2026-12-05-h1-physics-reference.md#vehicle-step).
 
 The tread control (`0x392e0`, `h1_sim::vehicle::tread`, the scorpion) splits the speed between the treads: the left runs at the speed less the turn, the right at the turn plus the speed. Each tread's travel (`+0x43c`, `+0x440`) moves on by its speed within the wheel circumference, then the physics entry runs with two powered inputs, each one's ground friction scale its tread's speed and its orientation the identity. Top speed and braking are the head's ramp of the speed toward the throttle, as for the wheeled control; the turn ramps by the same speed words at twice the rate toward the facing angle's share of a right angle (at most 1) times the top speed, and toward 0 while the speed is exactly 0 (`0x3987d`). Turning in place is a small speed under a large turn, the treads running opposite ways; slope is the physics entry's.
 
-The hover control (`0x37ff0`, `h1_sim::vehicle::hover`, the ghost) drives the local velocity toward the throttle times the top speed, yaws toward the head's turn angle, pitches and rolls by the throttle while it is not fully held up, lifts its nose braking, and keeps the hover word (object `+0x444`: the share of its powered mass points whose antigravity ray hit) that scales each of those; its thrusters' effects (`0x36d20`) are the gap `hover::THRUSTERS`.
+The hover control (`0x37ff0`, `h1_sim::vehicle::hover`, the ghost) drives the local velocity toward the throttle times the top speed, yaws toward the head's turn angle, pitches and rolls by the throttle while it is not fully held up, lifts its nose braking, and keeps the hover word (object `+0x444`: the share of its powered mass points whose antigravity ray hit) that scales each of those; its thrusters (`0x36d20`, `h1_sim::vehicle::thrusters`) cast a ray from each `hover thrusters` marker (at most 15) in a direction drawn about the marker's forward (`0xb5350`, from the 1026 unit vectors of `0xb8840`), and each hit plays the definition's effect there, scaled by the hit's nearness and the power.
 
-The plane control (`0x38ac0`, `h1_sim::vehicle::plane`: the pelican, the Covenant dropship, the fighterbomber) does nothing while `+0x424` bit 1 is set (`plane::HELD`, **S**: no writer in `0x39450`) but answer default inputs and skip the physics. Otherwise it eases the lift word (`+0x444`) toward a quarter crouched, one braking, three quarters else, by at most 0.05 a tick, and keeps the thrust word (`+0x448`: the squared share of the top speed times the power); its force pushes along forward by the speed it lacks and lifts by the speed's share and the lift word against gravity, and its torque turns the frame toward the driver's facing, banked by pi/2 times the facing's lateral share (`0xb68b0`, `0xb6210`, `0xb5b40`, `0xb6620`, `0xb42c0`). Its thrusters' effects (`0x37080`) are the gap `plane::THRUSTERS`.
+The plane control (`0x38ac0`, `h1_sim::vehicle::plane`: the pelican, the Covenant dropship, the fighterbomber) does nothing while `+0x424` bit 1 is set (`plane::HELD`, **S**: no writer in `0x39450`) but answer default inputs and skip the physics. Otherwise it eases the lift word (`+0x444`) toward a quarter crouched, one braking, three quarters else, by at most 0.05 a tick, and keeps the thrust word (`+0x448`: the squared share of the top speed times the power); its force pushes along forward by the speed it lacks and lifts by the speed's share and the lift word against gravity, and its torque turns the frame toward the driver's facing, banked by pi/2 times the facing's lateral share (`0xb68b0`, `0xb6210`, `0xb5b40`, `0xb6620`, `0xb42c0`). Its thrusters (`0x37080`, `thrusters::run_plane`) play the definition's effect on the `jet thrusters` markers.
 
 The flying control (`0x37f80`, `h1_sim::vehicle::flying`) branches on the `phys` radius. A positive one (the lifepods, banshee_oldplayback) runs the single fighter `0x37760`: the plane's thrust, lift and turn without the words, on both powered inputs, or the physics entry with no input when the `phys` has not exactly two powered points (the lifepod falls). A radius of 0 or less (the banshee) runs the staged fighter `0x37ab0`: the velocity chases the speed along forward (`0x35fb0`, the acceleration toward and the deceleration against), the facing is pitched up by `vehi +0x364` unless an AI flies it (`Control::ai`: `0x3a580` reads the driver's, else the vehicle's, actor `+0x1a4`), banked by the lateral share times the left turn limit, and the torque turns the frame toward it by the turn rate; the turn word (`+0x448`) rises toward the spin's share and falls back.
 
-Both branches call the hover thrusters (`hover::THRUSTERS`). Type 2 (boat, `0x38e90`) has no disc vehicle and keeps the gap `vehicle::BOAT`. Routines and constants: `crates/games/h1-sim/src/vehicle/flight.rs`.
+Both branches call the hover thrusters (`thrusters::run`, `0x36d20`); the plane control calls its own (`thrusters::run_plane`, `0x37080`), on the `jet thrusters` markers. Type 2 (boat, `0x38e90`) has no disc vehicle and keeps the gap `vehicle::BOAT`. Routines and constants: `crates/games/h1-sim/src/vehicle/flight.rs`.
 
 A positive `phys` radius (every type 3 vehicle, the lifepods, banshee_oldplayback) runs Halo 1's single routine `0x824b0` in place of the staged path: the frame at the centre of mass, the mass point forces with the `phys` ground words and no terrain rows, one scalar inertia about the torque's axis, a move placed unswept, the queued force cells untouched. The port covers both paths (`h1_sim::physics::single`). Stage and type tables with routine addresses: [Vehicle step](notes/2026-12-05-h1-physics-reference.md#vehicle-step).
 
@@ -270,29 +288,103 @@ with no Halo 1 meaning (boost, the hand brake) are ignored.
 
 ## Outputs to animation and effects
 
+A registered step skips Halo 2's vehicle update (`0xefde0`). What its
+tick did comes back as `sim_objects::steps::StepEvent`s (`StepHost::event`),
+which the native update applies in the order emitted through Halo 2's own
+services once the body is placed (`sim_objects::vehicle::step_events`):
+
+| Event | Halo 2 service | Where |
+|---|---|---|
+| `Sound { Suspension \| Crash, scale }` | the definition's suspension (`vehi +0x288`) or crash (`+0x290`) sound on the object, `0x189060` | `VehicleHost::step_sound` |
+| `RiderDamage` | each rider (child type 0, damage bit 7 clear) takes the globals' falling damage (`matg +0x144` block `+0x28`), `0xd6660` then `0xd7b80`, as the update's children loop does | `vehicle::riders` |
+| `CollisionDamage { scale }` | the globals' vehicle collision damage (block `+0x30`, Halo 1's `+0x48`) on the vehicle, its scale at record `+0x54` | `VehicleHost::step_collision_damage` |
+| `MaterialEffect { .. }` | none: Halo 2's vehicles have no material effects table; a named gap | `VehicleHost::step_material_effect` |
+| `Effect { position, forward, scale }` | the definition's effect (`vehi +0x2a0`) at a point, built as `0xf6060` builds it (`0x1763a0`, `0x175fa0`) | `VehicleHost::step_effect` |
+| `Blur { on }` | the state bits and `0xba7f0` of `0xf04e0` past its speed test | `vehicle::set_state` |
+| `Pose { steering, speed, thrust, brake, suspension }` | the part words `0xf0760` reads (`+0x35c`, `+0x354`, `+0x360`, `+0x364`) and one suspension byte per graph entry (`+0x398`, at most 8, 255 full) | `vehicle::pose` |
+| `Animate` | the update's tail `0xf05c7..0xf0663`: post state `0x113e40`, wake `0xbba20`, `0xe6830`, `0x111650`, `0xb9ef0`, run once after every other event | `vehicle::tail` |
+
+A step finds its points with `StepHost::markers` (`0xb8d30` in Rust,
+`engine::sim_native::marker::lookup`, at most 16), naming a marker by its
+string in the loaded map.
+
 | Output | Halo 1 source | Consumer |
 |---|---|---|
-| Suspension compression per mass point | stage 3b contact state | the converted graph's suspension overlays, one per friction point in Halo 1's order |
-| Wheel and tread spin | stage 4 (`0x37330`) | the wheel nodes |
-| Steering, hover and engine values, slide, blur | the vehicle's function export (`0x35a70`) | object functions that drive effects, sounds and node overlays |
+| Suspension compression per suspension animation | the tail's `0x369f0` (`+0x44c`, a byte each, at most 8), published as `h1_sim::outputs::read(handle).suspension` | the converted graph's suspension, through `StepEvent::Pose` |
+| Wheel and tread spin | the controls' travel (`+0x438`, `+0x43c`, `+0x440`), published as `outputs.travel`; the wheels' travel is `StepEvent::Pose`'s `thrust` | the converted graph's `ground_speed` overlay; the treads' through the function exports |
+| Blur | the tail's blur bit, published as `outputs.blur` and emitted as `StepEvent::Blur` on a change | the blur permutation |
+| Function inputs A to D (steering, hover, engine, slide) | the vehicle's function export (`0x35a70`), published as `h1_sim::outputs::read(handle).inputs` | the vehicle input exports `a_in`..`d_in` (`h1_sim::functions::VehicleInput`), which the carried functions read ([object-functions-native.md](../../engine/sim-objects/object-functions-native.md), "Halo 1") |
 | Aim and look angles, airborne and landing state | biped stages 3, 1 and 9 | the converted `jmad` aim overlays and state requests |
+
+The pose words follow Halo 1's vehicle pose `0x36500` (**E**), which
+weighs the graph's vehicle slots and suspension each frame. The step
+emits them as `StepEvent::Pose` before `Animate` when the definition
+names a graph (`h1_sim::vehicle::pose`), and Halo 2's `f0760` weighs the
+converted graph's overlays by them:
+
+| Halo 1 slot (`0x36500`) | Halo 1 weight | `Pose` word | Halo 2 channel (`f0760`) |
+|---|---|---|---|
+| 0 steering (`0x36587`, screen `0xa39b0`) | the turn `+0x434` | `steering` | `steering`, the word as is |
+| 1 roll (`0x365c6`) | the velocity across the body over `vehi +0x2f8` | none | `roll`, from the host's velocity over `+1f4` |
+| 2 throttle (`0x3664d`) | the speed `+0x42c` over `+0x2f8` (forward) or `+0x2fc` | `speed` | `throttle`, over `+1f4` or `+1f8` |
+| 3 velocity (`0x366d5`) | the forward velocity over `+0x2f8`, clamped | none | `velocity`, from the host's velocity |
+| 4 braking | not read | none | not looked up |
+| 5 ground speed (`0x3678e`) | the travel `+0x438` over `+0x310`, 0 when that is not above 0 | `thrust` | `ground_speed`, over `+20c` |
+| none | | `brake` 0 | `ground_speed_rear` |
+| suspension `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` | the list entries, byte `+398 + i` |
+
+The converter writes the three divisors from Halo 1's `vehi`
+(`h1_objects::rebuild::VEHI_POSE_WORDS`): the forward and reverse speeds
+times 30 (Halo 1's are a tick's) as `maximum_forward_speed` and
+`maximum_reverse_speed`, the wheel circumference as is; `speed` is the
+tick's speed times 30 to match. The suspension bytes follow the converted
+graph's suspension block, which keeps Halo 1's entries in order but those
+with no animation and those whose mass point is not powered (the
+converter refuses such a vehicle, `Converter::unit`).
+
+Two weights differ from Halo 1's. Reversing, Halo 1's throttle is
+`0.5 - speed / reverse * 0.5` and Halo 2's `0.5 + speed / reverse * 0.5`
+(mirrored about the half). Halo 1's velocity weight clamps the forward
+velocity to 0..1 before it divides by `|+0x2f8|`; Halo 2's is the ratio
+of the forward speed over `+1f4` or `+1f8`. No disc graph
+names a throttle or velocity slot (the warthog's slots are steering and
+ground speed, the ghost's steering), so neither shows.
 
 Animation stays converted: the step publishes these values and does not
 sample or blend.
 
 ## Gravity
 
-Halo 1 gravity is weaker than Halo 2's. The vehicle and biped steps apply
-Halo 1's constant themselves. Other `halo1\` objects (projectiles, items,
-dropped weapons) take a per-object gravity factor that `h1-sim` sets at
-creation, in place of the converter's `GRAVITY_RATIO` patches
-(`crates/games/h1-objects/src/arsenal.rs`, `rebuild.rs`).
+Halo 1's gravity is the cell `0x1fb648` (`h1_sim::physics::GRAVITY`,
+0.0035651792 a tick squared, 3.208661 a second squared at 30 Hz). Halo 2's
+standard gravity is `[0x004455d8]` (4.1712594), the first float of the
+physics constants `0x1eb584` stores and `0x1eb5b9` publishes at
+`[0x51e9c4]`. The vehicle and biped steps apply Halo 1's cell themselves.
+Every other Halo 1 object runs Halo 2's update with the world's gravity
+times a factor (`h1_sim::gravity::factor`, 0.7692308):
+
+| Where Halo 2's update applies gravity | The scaled value |
+|---|---|
+| A projectile's step (`sim_objects::projectile_step`, `host.gravity()`) | the world's gravity, before the projectile's own gravity scale; Halo 1 multiplies the same cell by `proj +0x1cc` (`0xc1d20`, `0x161a38`) |
+| An item's fall (`sim_objects::item`, `Constants::fall_scale`, `[[0x51e9c4]]`) | the fall scale; Halo 1's item fall reads the cell at `0xc5347` (**S**) |
+| A biped's character physics (`0x1e55d0` reaches `0x1ec690`, which reads `[[0x51e9c4]]` at `0x1ece19`) | the record's gravity for that one call (`sim_objects::biped::movement_step`) |
+
+The seam is `sim_objects::gravity` (`GravityScale`, `register`, `factor`,
+`scaled`). A scale claims a source format under one movement model; `h1-sim`
+registers `Halo1Gravity` (format `Halo1`, model `halo1`) from
+`h1_sim::register`. A Halo 2 definition, another model or no registered
+scale takes the world's gravity bit for bit. The converter copies every
+gravity word, jump speed and landing threshold as Halo 1 holds it.
+
+Not reached: a Havok body (a dropped weapon, a crate) falls under Havok's
+world gravity; the biped's probe and carry (`biped/post/probe.rs`,
+`carry.rs`) read the world's gravity unscaled.
 
 ## Saves and networking
 
 | Concern | Design |
 |---|---|
-| State | `H1Store`, a `Store` of `sim-world` (`h1_sim::store::KIND`), registered with `sim_objects::steps::register_store` so the world saves it through a `SharedStore`: per object handle, the flag word (`+0x04`), the Halo 1 pose, the vehicle words (`+0x424..+0x440`: flags, rest timer, flip kind and ticks, speed, slide, turn, the wheels' travel; `+0x444`, the hover or lift word; `+0x448`, the thrust or turn word), per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state and its kept words (`state::Kept`), and the game's local random seed (`crates/games/h1-sim/src/state.rs`, `store.rs`; section version 7) |
+| State | `H1Store`, a `Store` of `sim-world` (`h1_sim::store::KIND`), registered with `sim_objects::steps::register_store` so the world saves it through a `SharedStore`: per object handle, the flag word (`+0x04`), the Halo 1 pose, the vehicle words (`+0x424..+0x454`: flags, rest timer, the air and ground ticks, flip kind and ticks, speed, slide, turn, the wheels' travel and the two treads', the hover or lift word `+0x444`, the flight word `+0x448`, the suspension bytes `+0x44c`), the thrusters' generator seed, per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state and its kept words (`state::Kept`), and the game's local random seed (`crates/games/h1-sim/src/state.rs`, `store.rs`; section version 8) |
 | `World::save` | one section, fixed little-endian layout, versioned; `restore_into` installs it; a save without it starts Halo 1 objects at rest |
 | `sim_hash` | covers the section, so a film or a lockstep trace catches a divergence |
 | Determinism | values stored as f32; between a load and a store the executable's x87 chain runs at 53 bits, in the executable's order, through `sim-core`'s `det::guest87` (`crates/engine/sim-core/src/det/guest87.rs`) or f64 locals that mirror the register stack; no `mul_add`; square root and trigonometry through `sim-core`'s tables |
@@ -335,7 +427,12 @@ throttle, turning nearly in place, braking and climbing a slope
 and the ghost through the whole
 update with its hover control, at rest, at full throttle and braking,
 turning, strafing and dropped upside down
-(`tests/h1_oracle_vehicle_hover.rs`)), and the
+(`tests/h1_oracle_vehicle_hover.rs`); and the tail with only Halo 1's
+services stubbed (`tests/h1_oracle_vehicle_tail.rs`: a warthog driven and
+at rest, the vehicle words `+0x424..+0x454` and each tick's service calls
+against the port's events, the function export `0x35a70` against
+`h1_sim::vehicle::export`, and the sphere `0xb8840` against the port's
+table)), and the
 level 4 biped routines (`tests/h1_oracle_biped.rs`: the cyborg turning
 by request and by speed and jumping, a player's jump under stun and the
 super jump cheat, a limp cyborg settling onto moving normals, a flood
@@ -362,26 +459,33 @@ Each case is an oracle test on the analytic world and, where a level exists, an 
 
 ## What is deleted
 
-The slice that switches the converter removes the donor route. Each fault of
-[rebuild.md](notes/rebuild.md) goes with it: friction and hover
-markers unrotated, hover points off node 0, phantom order, the guessed control
-field, sinking tyres and spread point tuning all become Halo 1's own mass
-points and type routine, kept as-is in `h1mv`.
+The converter has no donor route. Each fault of [rebuild.md](notes/rebuild.md)
+goes with it: friction and hover markers unrotated, hover points off node 0,
+phantom order, the guessed control field, sinking tyres and spread point
+tuning are Halo 1's own mass points and type routine, kept as-is in `h1mv`.
+A converted `vehi` holds the definition's default drive (but Halo 1's speeds and wheel circumference, for the pose), no friction or hover
+points, no powered seats and one physics element (the turret's role).
 
-| Deleted | Where |
+| Gone | Where |
 |---|---|
-| `DRIVE_COUNTERPARTS`, `drive_counterpart`, `DRIVE_EXEMPT`, `DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, the donor branches of `vehicle_with_tuning`, `VEHI_FRICTION`, `VEHI_HOVER`, `VEHI_GEARS`, `VEHI_CONTROL`, `PHANTOM_*`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes` | `crates/games/h1-objects/src/rebuild.rs` |
-| `GRAVITY_RATIO`, `SOURCE_GRAVITY`, `gravity_speed_factor`, the scaled `BIPED_LANDING` and jump words | `rebuild.rs`, `arsenal.rs` |
-| `powered_points`, `wheel_nodes`, the root-node forcing | `crates/games/h1-objects/src/convert.rs` |
-| The tests that pin the above | `crates/games/h1-objects/src/tests.rs`, `tests/vehicle_rebuild_disc.rs`, `tests/unit_rebuild_disc.rs` |
-| The drive, friction point, hover point and control sections | [rebuild-vehicles.md](objects/rebuild-vehicles.md), the vehicle tuning paragraph of [objects.md](objects/objects.md) |
+| The counterpart's drive, gears beyond two, friction and hover points, control, the phantom box and spheres, wheel shapes and point nodes (`DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes`) | `crates/games/h1-objects/src/rebuild.rs` |
+| The gravity patches (a ratio, a source constant, a speed factor, the scaled landing, jump and projectile words) | `rebuild.rs`, `arsenal.rs` |
+| The powered points, wheel nodes held out of the body, and the root-node forcing of points | `crates/games/h1-objects/src/convert.rs` |
+
+| Kept | Why |
+|---|---|
+| The seat counterpart (`SEAT_COUNTERPARTS`, `seat_counterpart`, `RETAIL_VEHICLES`) | a seat's prompt, HUD, AI role, built-in gunner and entry speed come from the counterpart's seat; nothing else of it is copied |
+| Two coasting gears for a wheeled or tread vehicle (`VEHI_GEARS`) | Halo 2's update reads gear 0 or 1 (`0xef40d`, `0xf152c`) when the type control is a named gap |
+| A marker per powered mass point, on node 0 (`powered_markers`) | the converted graph's suspension names it (`GraphOptions::mass_point_markers`) |
+| Scripted flight tuning (`scripted_flight`) | recorded controls of a scripted flier play through Halo 2's flying update until slice 12 |
+| Every collision node in the Havok body, wheels included | object contacts are Havok's ("Havok interplay") |
 
 ## Rules and limits
 
 - The step never calls Halo 2's vehicle type physics, contact solver or
-  biped movement for a Halo 1 object, and never falls back to them. A tag it
-  cannot run (an unknown type word) is a named converter error for that
-  key.
+  biped movement for a Halo 1 object, and never falls back to them. A unit
+  it cannot run (an unknown type word) is a named converter error for that
+  unit.
 - The step runs at the 30 Hz sim tick; Halo 1's words are per tick and are
   not rescaled.
 - Object contacts are Havok's: a Halo 1 vehicle hitting a Halo 1 vehicle does
@@ -421,7 +525,8 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe` (`h
 - Whether a converted model keeps Halo 1's node order (the `nodes` part
   assumes it may not).
 - Which motion type makes a Havok body dynamic with the structure filtered
-  out ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md)).
+  out ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md)), and so
+  whether the wheels in a converted vehicle's body touch the ground.
 - Whether ramming damage in `0x846e0` ports cleanly beside Halo 2's contact
   response.
 
@@ -451,23 +556,23 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 7 | Integrate and sweep | `0x81b90` (integrate through the inertia matrices, `0x81070`, `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; up to four passes of a ray per mass point, `0x1721b0` flags `0xc0a1`; place, `0x8eb90`), the queued force cells of `0x84d40`, `0x84c00` with no other object; oracle level 2 | 5, 6 | built: `h1_sim::physics` (`integrate.rs` `0x81b90` with `0x81070`, `0x11120`, `0xb6090`, `0xb5e40`; `matrix.rs` `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; `entry.rs` `0x84d40` with the queued cells and `0x84c00` changing nothing with no other object); level 2 cases in `tests/h1_oracle_entry.rs` |
 | 7b | Single routine | `0x824b0` for a positive `phys` radius (with `0xb68b0`, `0xb11a0`); the converter takes those vehicles; oracle level 2 on the pelican, the dropship and the lifepod | 6, 7 | built: `h1_sim::physics::single`, unit cases in `src/physics/tests.rs`, level 2 cases in `tests/h1_oracle_entry.rs` (`h1_oracle_entry_single_*`), not yet run on the disc |
 | 8 | Vehicle shell, turret, Havok hand-off | head and tail of `0x39450`, type 6, velocity hand-off, reconcile; oracle level 3 turret, and a headless `h2 serve` with a Halo 1 turret and a Halo 2 crate resting on it for 600 ticks (`h2 agent` `world.object`) | 7 | built: `h1_sim::vehicle` (head, tail, `vehicle::ramp` `0x80c10`, `0x80e10`, `0x80bb0`, `0x80d00`, `0x80e80`, the turret), `h1_sim::reconcile`, the seam's store and host calls (`StepHost` `definition`, `with_tags`, `body`, `set_body`, `control`, `with_structure`, `note_gap`; `VehicleHost` `step_tags`, `step_structure`, `step_velocity`); level 3 cases in `tests/h1_oracle_vehicle.rs`, not yet run on the disc; the live structure view (`sim_bridge::step_structure`); the 600-tick serve check `scripts/h1-turret-crate-check.py`, not yet run |
-| 9 | Wheeled | `0x391c0`; top speed, acceleration, braking, turning circle, slope, flip and land | 8 | built: `h1_sim::vehicle::wheeled` (`0x391c0`: the travel `+0x438` with `fmod` `0x180ada`, the two powered inputs, the physics entry), the travel in `VehicleState::travel` ; unit cases in `src/vehicle/tests.rs`, level 3 cases `h1_oracle_vehicle_warthog_*` in `tests/h1_oracle_vehicle.rs`, not yet run on the disc. The Xbox disc's only wheeled vehicle is the warthog (and `b30_falling_box` on its `phys`); the rocket warthog is not on it. Slope has no level 3 case: the cases drive on level ground (the rig's plane takes any normal) |
-| 10 | Tread | `0x392e0`; top speed, turn in place, slope, braking | 8 | built: `h1_sim::vehicle::tread` (`0x392e0`: the two treads' speeds, their travel `+0x43c`, `+0x440` with `fmod` `0x180ada`, the two powered inputs, the physics entry), the travel in `VehicleState::travel` (store section version 6); unit cases in `src/vehicle/tread/tests.rs`, level 3 cases `h1_oracle_vehicle_scorpion_*` in `tests/h1_oracle_vehicle_tread.rs` (at rest, full throttle, turning nearly in place, braking, a slope), not yet run on the disc. The head's turn for a tank (`0x3987d`) is slice 8's |
-| 11 | Hover | `0x37ff0`; hover height on plane, step and water, top speed, strafe, turning circle, flip and land | 8 | built: `h1_sim::vehicle::hover` (`0x37ff0` with `0xb5cf0`, `0x119f0`; the hover word `+0x444` saved in `VehicleState::hover`; the thrusters `0x36d20` a named gap); unit cases in `src/vehicle/hover/tests.rs`, level 3 cases in `tests/h1_oracle_vehicle_hover.rs` (`h1_oracle_vehicle_ghost_*`: at rest, full throttle and brake, turns, strafes, upside down), not yet run on the disc; the hover height over a step and on water are parity cases (slice 18) |
-| 12 | Flying | `0x38ac0`, `0x37f80`, `0x37760`, `0x37ab0`, ceiling, `0x38e90` if type 2 exists; climb rate, ceiling, cruise, bank, landing | 8 | built: `h1_sim::vehicle::plane` (`0x38ac0`), `h1_sim::vehicle::flying` (`0x37f80`, `0x37760`, `0x37ab0`) and their shared routines `h1_sim::vehicle::flight`; the flight word `+0x448` in `VehicleState::flight`, `Control::ai` from the unit's actor; the ceiling is the step's tail (slice 8); no disc vehicle has type 2, so `0x38e90` is not ported. Unit cases in `src/vehicle/flight/tests.rs` and `src/vehicle/flying/tests.rs`, the type cases of `tests/h1_oracle_control.rs` compared against the port, level 3 cases in `tests/h1_oracle_vehicle_flying.rs` (`h1_oracle_vehicle_flying_*`: the banshee at rest, climbing, banking, landing and AI-flown; the lifepod, lifepod_entry and banshee_oldplayback; the pelican hovering, cruising and held; the dropship and the fighterbomber), not yet run on the disc |
+| 9 | Wheeled | `0x391c0`; top speed, acceleration, braking, turning circle, slope, flip and land | 8 | built: `h1_sim::vehicle::wheeled` (`0x391c0`: the travel `+0x438` with `fmod` `0x180ada`, the two powered inputs, the physics entry), the travel in `VehicleState::travel`; unit cases in `src/vehicle/tests.rs`, level 3 cases `h1_oracle_vehicle_warthog_*` in `tests/h1_oracle_vehicle.rs`, not yet run on the disc. The Xbox disc's only wheeled vehicle is the warthog (and `b30_falling_box` on its `phys`); the rocket warthog is not on it. Slope has no level 3 case: the cases drive on level ground (the rig's plane takes any normal) |
+| 10 | Tread | `0x392e0`; top speed, turn in place, slope, braking | 8 | built: `h1_sim::vehicle::tread` (`0x392e0`: the two treads' speeds, their travel `+0x43c`, `+0x440` with `fmod` `0x180ada`, the two powered inputs, the physics entry), the travel in `VehicleState::travel` (store section version 8); unit cases in `src/vehicle/tread/tests.rs`, level 3 cases `h1_oracle_vehicle_scorpion_*` in `tests/h1_oracle_vehicle_tread.rs` (at rest, full throttle, turning nearly in place, braking, a slope), not yet run on the disc. The head's turn for a tank (`0x3987d`) is slice 8's |
+| 11 | Hover | `0x37ff0`; hover height on plane, step and water, top speed, strafe, turning circle, flip and land | 8 | built: `h1_sim::vehicle::hover` (`0x37ff0` with `0xb5cf0`, `0x119f0`; the hover word `+0x444` saved in `VehicleState::hover`; the thrusters `0x36d20` in `h1_sim::vehicle::thrusters`); unit cases in `src/vehicle/hover/tests.rs`, level 3 cases in `tests/h1_oracle_vehicle_hover.rs` (`h1_oracle_vehicle_ghost_*`: at rest, full throttle and brake, turns, strafes, upside down), not yet run on the disc; the hover height over a step and on water are parity cases (slice 18) |
+| 12 | Flying | `0x38ac0`, `0x37f80`, `0x37760`, `0x37ab0`, ceiling, `0x38e90` if type 2 exists; climb rate, ceiling, cruise, bank, landing | 8 | built: `h1_sim::vehicle::plane` (`0x38ac0`), `h1_sim::vehicle::flying` (`0x37f80`, `0x37760`, `0x37ab0`), the plane's thrusters `0x37080` and the flier's `0x36d20` in `h1_sim::vehicle::thrusters`, and their shared routines `h1_sim::vehicle::flight`; the flight word `+0x448` in `VehicleState::flight`, `Control::ai` from the unit's actor; the ceiling is the step's tail (slice 8); no disc vehicle has type 2, so `0x38e90` is not ported. Unit cases in `src/vehicle/flight/tests.rs` and `src/vehicle/flying/tests.rs`, the type cases of `tests/h1_oracle_control.rs` compared against the port, level 3 cases in `tests/h1_oracle_vehicle_flying.rs` (`h1_oracle_vehicle_flying_*`: the banshee at rest, climbing, banking, landing and AI-flown; the lifepod, lifepod_entry and banshee_oldplayback; the pelican hovering, cruising and held; the dropship and the fighterbomber), not yet run on the disc |
 | 13 | Biped movement and jump | `0x478d0`, `0x48090`, `0x4b170`; oracle level 4, move stubbed to a free plane | 2, 3, 4 | built: `h1_sim::biped` (`orient.rs` `0x478d0`, `facing.rs` `0x48090` with its flying head `0x480e0` and `0x3d320`, `jump.rs` `0x4b170`, the head of `0x4c980`, `step` with the `Stages` of slices 14 and 15, `H1Store::step_biped`); unit cases in `src/biped/tests.rs`, level 4 cases in `tests/h1_oracle_biped.rs` (`h1_oracle_biped_flying_sentinel_turns_and_banks` the flying facing), not yet run on the disc |
 | 14 | Biped move and slide | `0x4b9d0` (with its throttle to a velocity, the branch at `0x4bc90`), `0x49600`, as `Stages::physics`; jump arc, step, slope, wall slide, slope limit | 13, 5 | built: `drive.rs` the head of `0x4b9d0`, `walk.rs` the target of `0x49600`, `Walk` as `Stages::physics`, `host.rs` the host's `Frame`; unit cases in `src/biped/tests.rs`, `collide.rs` `0x172bf0` and `0x170c10`, the rest of `0x49600` in `walk.rs` (edge walk, ground pick, riding, out, the flying target `0x47e60`), the writeback in `drive.rs` and its callees in `land.rs`; the target's oracle cases in `tests/h1_oracle_walk.rs` and the whole move's in `tests/h1_oracle_move.rs`, not yet run on the disc |
 | 15 | Biped fall, thrown, riding, ground fit | `0x4b580`, seat branch (`Stages::seated`), `0x4a9f0`, `0x48e10`, `0x4b000`, `0x4b3a0`, `0x4b410` (`Stages::after`), the host's unit words (`Frame`) and animation answer (`Stages::animation`), Havok character contact intake; a biped in each seat of a wheeled vehicle through a turn | 14 | built: `after.rs` (the after stages), `seated.rs` (the seat branch), `land.rs` (`0x47520`, `0x4b330`, `0x4b720`, `0x4b820`), the host intake (`host.rs`, `seam.rs`: `Frame`, `Live`, the requests, the kept words), the grenade release (`grenade.rs`, `0x40320`, through `sim_grenade::release`); unit cases in `src/biped/after/tests.rs`, `src/biped/land.rs`, `src/grenade/tests.rs`, `src/tests.rs`, oracle cases `tests/h1_oracle_after.rs`, `tests/h1_oracle_grenade.rs`, not yet run on the disc; the seat-through-a-turn check is a live one |
-| 16 | Converter switch and gravity | `rebuild.rs`, `convert.rs`, `arsenal.rs`, `h1-sim/src/gravity.rs`; headless boot of a converted level with each vehicle type logs no fault | 8, 14 | open |
-| 17 | Animation outputs | suspension, wheel spin, function values, aim; `model.render` of a wheeled vehicle at rest and compressed | 9 to 12, 15 | open |
+| 16 | Converter switch and gravity | `rebuild.rs`, `convert.rs`, `arsenal.rs`, `h1-sim/src/gravity.rs`; headless boot of a converted level with each vehicle type logs no fault | 8, 14 | built: `sim_objects::gravity` and `h1_sim::gravity`, no drive in the converted `vehi`, a unit the step cannot run fails (`Converter::unit`); the headless boot has not run |
+| 17 | Animation outputs | suspension, wheel spin, function values, aim; `model.render` of a wheeled vehicle at rest and compressed | 9 to 12, 15 | built for vehicles: the tail `h1_sim::vehicle::tail` (`0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`), the thrusters `h1_sim::vehicle::thrusters` (`0x36d20`, `0xb5350`, `0xb8840`), the export `h1_sim::vehicle::export` (`0x35a70`), the plane's thrusters `0x37080`, the pose words `h1_sim::vehicle::pose` (`0x36500`) as `StepEvent::Pose` with the converter's divisors (`rebuild::VEHI_POSE_WORDS`), the outputs table `h1_sim::outputs`; unit cases in `src/vehicle/{tail,export,thrusters}/tests.rs` and `pose_words_follow_halo_1s_vehicle_pose`, level 3 cases `h1_oracle_vehicle_tail_*` in `tests/h1_oracle_vehicle_tail.rs`, not yet run on the disc; open: the biped's aim (slice 15), the `model.render` check |
 | 18 | Parity checks | the "Parity cases" rows as `h2 parity` checks (`crates/apps/cmd-dev/src/parity/`, `crates/games/h1-objects/src/parity.rs`, `scripts/h1-parity.sh`) | 16 | open |
-| 19 | Deletions and docs | everything in "What is deleted"; `git grep -n 'DRIVE_COUNTERPARTS\|GRAVITY_RATIO' -- crates` empty | 16, 18 | open |
+| 19 | Deletions and docs | everything in "What is deleted"; `git grep -n 'DRIVE_COUNTERPARTS\|GRAVITY_RATIO' -- crates` empty | 16, 18 | built with slice 16 |
 
 ## What's left
 
 Every type control but the boat's is ported (no disc vehicle has type 2) and the biped step
-runs no live biped, so every biped runs the Halo 2 update
-with the converter's donor drive, each marked one after a named gap. The live faults below come from the
+runs no live biped, so every biped runs the Halo 2 update after a named gap, with
+the definition's default drive. The live faults below come from the
 Blood Gulch play test and sit on that route.
 
 | Item | State | Where |
@@ -477,13 +582,19 @@ Blood Gulch play test and sit on that route.
 | Oracle level 3 run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle)'` | open | slices 8 to 11 |
 | The wheeled and tread controls write only the ground friction scale of their two inputs; the other six (`+0x04..+0x18`) are the vehicle update's stack. The warthog's and scorpion's powered points read only the ground friction (flags `0x1`), so the port's 0 changes nothing on the disc; a converted wheeled or tread `phys` with another powered flag would read Halo 1's stack | open | `crates/games/h1-sim/src/vehicle/wheeled.rs`, `tread.rs` |
 | The 600-tick serve check of slice 8 (a Halo 1 turret with a Halo 2 crate on it): `python3 scripts/h1-turret-crate-check.py` with `H2_DISC`, `H2_IMAGE`, `H2_DATA` (a level with the turret, `--level a50` by default) after `h2 import halo1`; not run yet. It also answers whether the reconcile's tolerance (1/64, a dot of 0.9998) holds a body at rest against the host's gravity and contacts. A level imported before `LEVEL_CONVERTER` 22 reads no vehicle floor or ceiling until `h2 import halo1` converts it again | open | `scripts/h1-turret-crate-check.py`, `crates/games/h1-sim/src/reconcile.rs` |
-| A vehicle the step ran skips all of Halo 2's update, its suspension, animation and effects included; the tail's own callees (`0x37330`, `0x369f0`, `0x37520`, `0x36870`, `0x35630`, `0x41b40`, `0x8af00`) are named gaps until slice 17, as are the thrusters' effects of the flying types (`0x36d20`, `hover::THRUSTERS`; `0x37080`, `plane::THRUSTERS`) | open: slice 17 | `h1_sim::vehicle::gap` |
+| The thrusters' effect plays at the hit facing its normal; Halo 1 passes four locations (incident, normal, reflected, midpoint) that `StepEvent::Effect` has no room for | open | `crates/games/h1-sim/src/vehicle/thrusters.rs` |
+| The thrusters' generator seed is kept per vehicle in the store; Halo 1's is one global (`0x2e364c`) seeded from the clock and drawn by every caller, so no two runs agree on the directions | open: by design | `crates/games/h1-sim/src/vehicle/thrusters.rs` |
+| `StepEvent::MaterialEffect` has no Halo 2 service (no material effects table in Halo 2's vehicles); the host logs it | open | `VehicleHost::step_material_effect` |
+| The suspension writes at most 8 bytes (`+0x44c..+0x454`); Halo 1 bounds its index by nothing and a graph with more entries writes past them | open | `crates/games/h1-sim/src/vehicle/tail.rs` |
 | `Control::ai` (no fixed gun pitch on the staged fighter) is set from Halo 2's unit actor (`UnitPart::ACTOR`); that Halo 2 fills it for an AI-driven vehicle as Halo 1's `+0x1a4` is **S** | unverified | `crates/engine/sim-objects/src/vehicle.rs` |
 | Oracle level 3 for the flying types run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle_flying)'` | open | slice 12 |
-| The rider damage `0x95680` (vehi flag bit 6, a fall past the globals' terminal velocity `[[0x39be4c] + 0x18c] + 0x8c`, each child of `+0xc8`) and the animation (only when the definition's `+0x44` names a graph) are named whenever the flag is set or the tick ends | open | `crates/games/h1-sim/src/vehicle/mod.rs` |
-| The driver's and gunner's power (`+0x2e8`, `+0x2ec`: the wake and the floor and ceiling's scale) have no Halo 2 unit word; the seam passes 1 | open | `h1_sim::seam::tick` |
+| The driver's and gunner's power (`+0x2e8`, `+0x2ec`: the wake, the floor and ceiling's scale and the thrusters' scale) have no Halo 2 unit word; the seam passes 1 | open | `h1_sim::seam::tick` |
+| The pose's suspension bytes drop the entries the converter drops by animation and mass point; one whose animation index passes the graph's count is dropped by the converter but kept by the step, which cannot see the count (**S**: no disc graph has one) | unverified | `h1_sim::vehicle::pose` |
+| The throttle weight reversing and the velocity weight are Halo 2's, not Halo 1's ("Outputs to animation and effects"); no disc graph names either slot | open: by design | `h1_sim::vehicle::pose` |
+| Oracle level 3 for the tail and the slice 17 `model.render` of a wheeled vehicle at rest and compressed | open | slice 17 |
 | `H1Store` drops no object: a deleted vehicle's state stays until the world resets (object deletion has no native seam to call `H1Store::remove` from) | open | `crates/games/h1-sim/src/store.rs` |
-| Slices 14 (in part) to 19 | open | "Slices" |
+| Halo 1 gravity on a Havok body (a dropped weapon, a crate) and in the biped's probe and carry | open | "Gravity", `crates/engine/sim-objects/src/gravity.rs` |
+| Slices 14 (in part), 15 and 18 | open | "Slices" |
 | `0x81b90` skips the sweep and places the object at its moved pose when the byte `0x2e360c` is set; the byte is in the image's zeroed data and no instruction names it but the read at `0x81d19` (a debug global, **S**), so the port has no such branch | unverified | `crates/games/h1-sim/src/physics/integrate.rs` |
 | The object flag bits `0x81b90` writes (`+0x04` bits 1 to 5: ground, water twice, submerged, rest) are returned as `Motion::flags` and kept in `H1Object::flags`; the vehicle step reads the rest bit (`0x39a49`, `0x3997d`); `0x84c00`'s rest test of another vehicle is Havok's, and the names are **S** | open: names | `crates/games/h1-sim/src/physics/integrate.rs` |
 | `0x171f10` takes the feature radius and height as its own arguments 4 and 5; `World::gather` has one radius (the ground probe passes the point's radius for both) | open | `crates/games/h1-sim/src/world.rs`, slice 7 (`0x846e0`, `0x172940`) |

@@ -49,6 +49,7 @@ pub(crate) const FIELDS: &[(Ty, &str, u16)] = &[
     (Ty::Player, "airborne", caps::id::AIRBORNE),
     (Ty::Player, "crouching", caps::id::CROUCHING),
     (Ty::Player, "primed", caps::id::PRIMED),
+    (Ty::Player, "unit", caps::id::UNIT_OF),
     (Ty::Team, "score", caps::id::TEAM_SCORE),
     (Ty::Object, "number", caps::id::LABEL_NUMBER),
     (Ty::Object, "id", caps::id::ZONE_ID),

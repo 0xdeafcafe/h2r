@@ -333,7 +333,7 @@ incomplete and damaged bundles.
 2. **Layer 3.** The world's lightmap pass is the game's own, translated
    as today. One thing changes: the stage bound to the lightmap (engine
    texture source 11, [shader-instances.md](../../../formats/tags/shader-instances.md))
-   fetches `I + D · S`, where `S` is the cascade lookup at the fragment's
+   fetches `I + D · S`, where `S` is the cascades' soft lookup ([sun-soft-shadows.md](sun-soft-shadows.md)) at the fragment's
    world position, rebuilt from the fragment position and W. The switch
    is an option of the pixel translator, as the hard shadow tap is
    (`shaders::psh::PixelOptions::hard_shadow`,

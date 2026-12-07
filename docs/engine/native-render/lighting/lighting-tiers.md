@@ -384,13 +384,15 @@ methods that exist: `profile.gpu`, `render.capture`, `render.compare`,
 `render.frame`, `render.sun`, `lighting.state`, `host.memory`,
 `sim.hashes` ([agent-api.md](../../../extensions/agent/agent-api.md)).
 
-## The bake runs with the game closed
+## The bake runs outside the game's process
 
-A running game never bakes, whatever the tier or the Lightmaps row: a first
-Standard bake traces the transport, which is minutes of the whole GPU and
-6.8 GB on 05a, and that took a game down. Baking is the CLI's
-(`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake` on the lab Mac),
-run with the game closed.
+A running game's process never bakes, whatever the tier or the Lightmaps
+row: a first Standard bake traces the transport, which is minutes of the
+whole GPU and 6.8 GB on 05a, and that took a game down. Baking is the
+CLI's (`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake` on the lab
+Mac). `lighting.rebake` runs that command beside the game as a niced
+child process and swaps the bundle in when it ends
+([gpu-lightmaps.md](gpu-lightmaps.md#rebake-from-the-game)).
 
 | A BSP that loads | The game draws | The game logs, once |
 |---|---|---|
@@ -399,7 +401,8 @@ run with the game closed.
 | with no bundle | Retail's lightmaps | the map, the BSP and the bake command |
 
 `lighting.state` carries the same command as `bake_command`
-(`game::lightmap_state`); the game has no bake queue and no `lighting.bake`.
+(`game::lightmap_state`); the game has no bake queue and no `lighting.bake`
+of its own.
 A bake that is cheap enough for a level (one that skips the transport and
 keeps Retail's page as the indirect light) is not built.
 

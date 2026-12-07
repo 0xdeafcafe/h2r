@@ -150,6 +150,7 @@ Reads:
 | `is_objective(o)`; objective records (object, team, carrier); `o.carrier` (`carrier_of`); `for each objectives` | `E+0xc18`, `E+0xc1c` (`engine::objectives`) | named |
 | `o.team` (`object_team`): an objective's team, or a flag placement's team through its designator | record `+4` (CTF, Assault); `E+0x10` (`engine::objectives::DESIGNATOR_TEAMS`, bots.md section 3.7) | named |
 | `player_of(o)`: the player whose unit an object is | the roster's units (`firefight::runtime::read_players`, the player datum's unit) | named |
+| `p.unit` (`unit_of(p)`): the player's unit, a dead player's body until the next spawn, or `none` | the same roster read (`rules/world/zones.rs`, `unit_of`) | named |
 | `inside(p, zone)`: a living unit inside a labelled flag's zone: a hill's polygon or a flag's cylinder | zone tests, as below | named |
 | zone tests: who is in a labelled zone, behind `inside`, `on enter`, `on leave` and `ticks_held` | the host's zones over the flags' positions (`rules/world/zones.rs`, "The host runtime", "Zones"); the sizes are ours, since no flag's capture volume is traced; Forge trigger volumes are not in the host's census | named |
 | netgame flags by type and team | `scnr+0x118` (`engine::objectives`); query `0x19ec40` | named; traced |

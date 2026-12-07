@@ -197,7 +197,8 @@ fn alias(id: u32, package: MapId) -> String {
 ///
 /// The list shows what the level's entry says of it
 /// (`h1_store::LevelInfo`: name, description by language), else the stem; its
-/// picture is the level's `preview.png` or `preview.jpg`
+/// picture is the one its map carries (`h1_store::picture`, a bitmap tag the
+/// build adds), else the level's `preview.png` or `preview.jpg`
 /// (`h1_store::preview_path`).
 fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
@@ -331,7 +332,12 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         p.dir_name()
                     ));
                 }
-                let own_preview = p.manifest.package.image.is_some();
+                // A store level's picture the built map carries
+                // (`h1_store::picture`) wins over the file beside its entry.
+                let map_picture = stored.and_then(|l| {
+                    h1_store::picture::read(&content::store::tags_root(data_root), l.game, &l.stem)
+                });
+                let own_preview = p.manifest.package.image.is_some() || map_picture.is_some();
                 if (own_preview || (disc_base.is_none() && pack_base.is_none())) && frame.is_none()
                 {
                     frame = Some(first_slot.and_then(|(_, s)| disc.preview(s).ok()));
@@ -342,7 +348,12 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         .or_else(|| pack_base.map(|(_, record)| record.preview.clone()))
                 };
                 let preview = if own_preview {
-                    match map_list::preview_for(&p.manifest, &p.dir, None) {
+                    let (w, h) = (h1_store::picture::WIDTH, h1_store::picture::HEIGHT);
+                    let own = match &map_picture {
+                        Some(rgba) => Ok(map_list::preview_from_rgba(w, h, rgba)),
+                        None => map_list::preview_for(&p.manifest, &p.dir, None),
+                    };
+                    match own {
                         Ok(mut pixels) => {
                             let retail = frame.as_ref().and_then(|f| f.as_deref());
                             if let Some(frame) = retail {
@@ -351,7 +362,11 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                             // The same picture at 4x for the native menu
                             // overlay, kept for the slot's datum
                             // (`mod_slots::register_staged`).
-                            if let Some(rgba) = map_list::preview_large_for(&p.manifest, &p.dir, retail) {
+                            let large = match &map_picture {
+                                Some(rgba) => Some(map_list::preview_large_from_rgba(w, h, rgba, retail)),
+                                None => map_list::preview_large_for(&p.manifest, &p.dir, retail),
+                            };
+                            if let Some(rgba) = large {
                                 crate::hires::stage(
                                     map,
                                     crate::hires::Picture {

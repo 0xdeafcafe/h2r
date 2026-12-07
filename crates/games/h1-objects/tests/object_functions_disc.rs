@@ -204,11 +204,13 @@ fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
 }
 
 /// Every converted vehicle's functions import names a vehicle evaluates
-/// (as every retail vehicle's do, the control), and every attachment
-/// Halo 1 scales by an output names a function exporting it. On the
-/// warthog the taillights scale by `jump` as retail's do, and the engine
-/// by `engine_hack`; the pelican's three looping sounds by engine hack,
-/// hover and thrust.
+/// (as every retail vehicle's do, the control), or are carried for Halo
+/// 1's evaluator or a vehicle input export (`h1_contract::functions`), and
+/// every attachment Halo 1 scales by an output names a function exporting
+/// it. A vehicle source is Halo 1's own number (H1 0x35a70), so the
+/// warthog's engine and taillights and the pelican's three looping sounds
+/// scale by carried functions; the warthog's headlights by
+/// `driver_seat_power`.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn converted_vehicles_scale_attachments_by_their_functions() {
@@ -256,16 +258,23 @@ fn converted_vehicles_scale_attachments_by_their_functions() {
             };
             let mut exports = std::collections::BTreeMap::new();
             for f in &fs {
+                let data = match f.at("default_function") {
+                    Some(Val::Data(d)) => d.clone(),
+                    x => panic!("{x:?}"),
+                };
+                if h1_contract::functions::Program::decode(&data).is_some() {
+                    exports.insert(text(f, "output", &[]), "carried".to_string());
+                    continue;
+                }
+                if h1_contract::functions::Input::decode(&data).is_some() {
+                    continue;
+                }
                 let i = text(f, "import_name", &[]);
                 assert!(known.contains(&i), "{level} {}: import {i}", t.name);
                 // Halo 2 looks a turn-off name up in the handlers alone
                 // (0x000baac7): an export there would hold the function at 0.
                 let off = text(f, "turn_off_with", &[]);
                 assert!(off.is_empty() || known.contains(&off), "{level} {}: turns off with {off}", t.name);
-                let data = match f.at("default_function") {
-                    Some(Val::Data(d)) => d.clone(),
-                    x => panic!("{x:?}"),
-                };
                 tags::effects::function::Function::parse(&data).unwrap();
                 exports.insert(text(f, "output", &[]), i);
             }
@@ -307,12 +316,12 @@ fn converted_vehicles_scale_attachments_by_their_functions() {
             .unwrap_or_else(|| panic!("{vehicle} {sound}: {seen:?}"))
             .to_owned()
     };
-    assert_eq!(by("vehicles\\warthog\\warthog", "warthog_7_engine"), "engine_hack");
-    assert_eq!(by("vehicles\\warthog\\warthog", "taillights"), "jump");
+    assert_eq!(by("vehicles\\warthog\\warthog", "warthog_7_engine"), "carried");
+    assert_eq!(by("vehicles\\warthog\\warthog", "taillights"), "carried");
     assert_eq!(by("vehicles\\warthog\\warthog", "headlights"), "driver_seat_power");
-    assert_eq!(by("vehicles\\pelican\\pelican", "pelican_engine"), "engine_hack");
-    assert_eq!(by("vehicles\\pelican\\pelican", "pel_wind"), "hover");
-    assert_eq!(by("vehicles\\pelican\\pelican", "jetsweet"), "thrust");
+    assert_eq!(by("vehicles\\pelican\\pelican", "pelican_engine"), "carried");
+    assert_eq!(by("vehicles\\pelican\\pelican", "pel_wind"), "carried");
+    assert_eq!(by("vehicles\\pelican\\pelican", "jetsweet"), "carried");
     assert!(scaled >= 10, "{scaled}");
 }
 

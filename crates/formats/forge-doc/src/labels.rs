@@ -107,7 +107,8 @@ pub struct Labels {
 /// `engine::objectives::kind`). Types 2 and 3 are the Assault bomb spawn and
 /// goal, which bots.md 3.7 gives as "bomb and plate" without naming the
 /// plate's role precisely, so their text is the less certain one. Types 5, 6
-/// and 9 are not traced and have no built-in label.
+/// and 9 are not traced and have no built-in label by type alone; a race
+/// checkpoint (6) takes its number from its team field ([`flag_label`]).
 pub fn builtin_label(flag_type: u16) -> Option<Label> {
     let (text, number) = match flag_type {
         0 => ("ctf_flag_spawn", None),
@@ -125,6 +126,39 @@ pub fn builtin_label(flag_type: u16) -> Option<Label> {
         text: text.into(),
         number,
     })
+}
+
+/// The netgame flag type of a race checkpoint: Halo 2's public tag
+/// definitions name type 6 so (S), no retail map places one and no Halo 2
+/// engine reads it. A converted Halo 1 level's race track flags are of this
+/// type (`h1_convert::placements::H2Flag::RaceCheckpoint`).
+pub const RACE_CHECKPOINT: u16 = 6;
+/// A race checkpoint's built-in label ([`flag_label`]).
+pub const RACE_CHECKPOINT_LABEL: &str = "race_checkpoint";
+
+/// The built-in label of a netgame flag by its whole row: the type's
+/// ([`builtin_label`]), or for a race checkpoint ([`RACE_CHECKPOINT`])
+/// `race_checkpoint` numbered by its team field, which holds its number
+/// on the track.
+pub fn flag_label(row: FlagRow) -> Option<Label> {
+    if row.kind == RACE_CHECKPOINT {
+        return Some(Label {
+            text: RACE_CHECKPOINT_LABEL.into(),
+            number: Some(i32::from(row.team)),
+        });
+    }
+    builtin_label(row.kind)
+}
+
+/// The team a census gives a netgame flag: its team field as a designator
+/// ([`designator`]), none for a race checkpoint, whose team field is its
+/// number.
+pub fn flag_team(row: FlagRow) -> Option<u8> {
+    if row.kind == RACE_CHECKPOINT {
+        None
+    } else {
+        designator(i64::from(row.team))
+    }
 }
 
 /// The check that needs only the op.
@@ -255,13 +289,13 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
     let mut out = Vec::new();
     for (i, f) in flags.iter().enumerate() {
         let index = i as u32;
-        if let Some(label) = own(BlockKind::NetgameFlags, index).or_else(|| builtin_label(f.kind)) {
+        if let Some(label) = own(BlockKind::NetgameFlags, index).or_else(|| flag_label(*f)) {
             out.push(LabelledThing {
                 block: BlockKind::NetgameFlags,
                 index,
                 label,
                 class: Class::Flag,
-                team: designator(i64::from(f.team)),
+                team: flag_team(*f),
                 area: areas.remove(&index),
                 show: shown.contains(&index),
             });

@@ -384,7 +384,8 @@ fn the_party_games_row_holds_the_party_and_practice_scripts() {
             "Superbounce",
             "Gun Game",
             "Race",
-            "VIP"
+            "VIP",
+            "Headhunter"
         ]
     );
     assert_eq!(under(Row::Siege), ["Siege"]);

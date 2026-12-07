@@ -59,6 +59,7 @@ use guest_layout::{Datum, Fault, MemMut, Off};
 use std::future::Future;
 
 use crate::object_core::ObjectCore;
+use crate::steps::{Marker, StepEvent, StepSound};
 use crate::table::ObjectRecord;
 
 /// The body size the part reaches: the channel slots end at `+428`.
@@ -302,14 +303,16 @@ pub trait VehicleHost {
     fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// A game's vehicle behaviours after the type's physics
-    /// ([`crate::vehicle_behaviour`]), for a definition whose format a
-    /// registered behaviour claims (`sim_tags::formats`). Not a retail
-    /// call: the default does nothing, as for every retail vehicle.
+    /// ([`crate::vehicle_behaviour`]): `game`'s
+    /// ([`crate::movement::vehicle_game`]), for a definition whose format
+    /// its behaviour claims (`sim_tags::formats`). Not a retail call: the
+    /// default does nothing, as for every retail vehicle.
     fn game_behaviour(
         &mut self,
         _body: &mut ObjectRecord,
         _object: u32,
         _def: &Definition,
+        _game: crate::movement::MovementModel,
     ) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
@@ -350,6 +353,18 @@ pub trait VehicleHost {
         crate::movement::resolve()
     }
 
+    /// Whether the match plays the level's own game: each vehicle then
+    /// runs the game of its format ([`crate::movement::vehicle_game`]).
+    fn own_game(&mut self) -> bool {
+        crate::movement::own_game()
+    }
+
+    /// The source format of the definition `datum` (the loaded map's
+    /// table, `sim_tags::formats`).
+    fn definition_format(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
+    }
+
     /// Runs `f` over the loaded map's tags for a registered step
     /// ([`crate::steps::StepHost::with_tags`]); `false` for a host with
     /// none.
@@ -378,7 +393,83 @@ pub trait VehicleHost {
     ) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
+
+    /// A registered step's sound ([`StepEvent::Sound`]): the definition's
+    /// suspension sound (`+288`) or crash sound (`+290`) started on the
+    /// object at `scale`, as `f6670` starts the suspension sound
+    /// (`189060`). The default names the gap.
+    fn step_sound(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        sound: StepSound,
+        _scale: f32,
+    ) -> impl Future<Output = ()> + Send {
+        logging::gap!((), "vehicle: this host starts no registered step's {sound:?} sound (189060)");
+        std::future::ready(())
+    }
+
+    /// A registered step's collision damage ([`StepEvent::CollisionDamage`]):
+    /// the globals' vehicle environment collision damage (the falling damage
+    /// block's `+2c`) on the object at `scale`, through the damage record
+    /// `d6660` and `d7b80` as [`Self::child_record`] and
+    /// [`Self::child_apply`] make them. The default names the gap.
+    fn step_collision_damage(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _scale: f32,
+    ) -> impl Future<Output = ()> + Send {
+        logging::gap!((), "vehicle: this host applies no registered step's collision damage (d6660, d7b80)");
+        std::future::ready(())
+    }
+
+    /// A registered step's surface effect ([`StepEvent::MaterialEffect`]).
+    /// The default names the gap.
+    #[allow(clippy::too_many_arguments)]
+    fn step_material_effect(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _material: Option<&'static str>,
+        _position: [f32; 3],
+        _direction: [f32; 3],
+        _scale: f32,
+        _metal: bool,
+    ) -> impl Future<Output = ()> + Send {
+        logging::gap!((), "vehicle: this host spawns no registered step's material effect");
+        std::future::ready(())
+    }
+
+    /// A registered step's effect ([`StepEvent::Effect`]): the definition's
+    /// effect (`+2a0`) spawned at `position` facing `forward` at `scale`,
+    /// as `f6060` spawns it at a hit (`1763a0`, `175fa0`). The default
+    /// names the gap.
+    fn step_effect(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _position: [f32; 3],
+        _forward: [f32; 3],
+        _scale: f32,
+    ) -> impl Future<Output = ()> + Send {
+        logging::gap!((), "vehicle: this host spawns no registered step's effect (175fa0)");
+        std::future::ready(())
+    }
+
+    /// The world frames of `object`'s markers `name` for a registered step
+    /// ([`crate::steps::StepHost::markers`]; `b8d30`). `None` when the
+    /// host cannot look markers up; the default names the gap.
+    fn step_markers(&mut self, _body: &mut ObjectRecord, _object: u32, name: &str) -> Option<Vec<Marker>> {
+        logging::gap!(None, "vehicle: this host looks up no marker for a registered step ({name})")
+    }
 }
+
+/// The body's suspension levels (`+398`, one byte per suspension entry of
+/// the animation graph) the vehicle pose `f0760` weighs the graph's list
+/// entries by, and how many there are before the bytes at `+3a0`.
+const SUSPENSION: usize = 0x398;
+const SUSPENSION_LEVELS: usize = 8;
 
 /// The body's angular velocity (`+94`, after the velocity at `+88`; world
 /// radians a second).
@@ -387,8 +478,9 @@ const ANGULAR_VELOCITY: Off<[f32; 3]> = Off::new(0x94);
 /// A registered step's view of the vehicle for one tick
 /// ([`crate::steps::StepHost`]): the body's pose, the unit's control and
 /// the game stores, read from the working copy; the tags and the
-/// structure through the host. The body the step leaves is kept for
-/// [`registered`] to place.
+/// structure through the host. The body the step leaves and the events it
+/// emits are kept for [`registered`] to place and apply; its marker
+/// lookups go to the host at once.
 struct StepView<'a, H: VehicleHost> {
     host: &'a mut H,
     body: &'a mut ObjectRecord,
@@ -396,6 +488,7 @@ struct StepView<'a, H: VehicleHost> {
     datum: u32,
     stores: Option<crate::steps::HeldStores>,
     placed: Option<crate::steps::Body>,
+    events: Vec<StepEvent>,
 }
 
 impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
@@ -452,6 +545,12 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
         let (model, datum) = (self.model, self.datum);
         logging::gap!((), "{model} vehicle (definition {datum:#010x}): {why}")
     }
+    fn event(&mut self, _: u32, event: &StepEvent) {
+        self.events.push(event.clone());
+    }
+    fn markers(&mut self, object: u32, name: &str) -> Option<Vec<Marker>> {
+        self.host.step_markers(&mut *self.body, object, name)
+    }
 }
 
 /// The unit's crouch request (unit flags bit 23) and jump request (control
@@ -459,10 +558,13 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
 const CROUCH_REQUEST: u32 = 1 << 23;
 const JUMP_REQUEST: u32 = 1 << 1;
 
-/// One tick of `object` through the registered step of `model`; `true` when
-/// it ran (the update answers 1 and Halo 2's does not run). The body the
-/// step leaves is written to the working copy and its velocities handed to
-/// the physics root ([`VehicleHost::step_velocity`]).
+/// One tick of `object` through the registered step of `model`: the
+/// update's `eax` when it ran (`al` 1; Halo 2's update does not run),
+/// `None` when it did not. The body the step leaves is written to the
+/// working copy and its velocities handed to the physics root
+/// ([`VehicleHost::step_velocity`]); then its events are applied
+/// ([`step_events`]).
+#[allow(clippy::too_many_arguments)]
 async fn registered<H: VehicleHost>(
     host: &mut H,
     body: &mut ObjectRecord,
@@ -470,23 +572,110 @@ async fn registered<H: VehicleHost>(
     model: crate::movement::MovementModel,
     object: u32,
     datum: u32,
-) -> bool {
-    let (answer, placed) = {
-        let mut view = StepView { host: &mut *host, body: &mut *body, model, datum, stores: None, placed: None };
+    def: &Definition,
+    k: &Constants,
+) -> Option<u32> {
+    let (answer, placed, events) = {
+        let mut view =
+            StepView { host: &mut *host, body: &mut *body, model, datum, stores: None, placed: None, events: Vec::new() };
         let answer = steps.step(model, crate::movement::Kind::Vehicle, object, &mut view);
         if let Some(held) = view.stores.take() {
             crate::steps::put_stores(held);
         }
-        (answer, view.placed.take())
+        (answer, view.placed.take(), std::mem::take(&mut view.events))
     };
-    let ran = crate::steps::ran(answer, model, "vehicle", datum);
-    if let (true, Some(b)) = (ran, placed) {
+    if !crate::steps::ran(answer, model, "vehicle", datum) {
+        return None;
+    }
+    if let Some(b) = placed {
         body.set_field(ObjectCore::POSITION, b.position);
         body.set_field(ObjectCore::FORWARD, b.forward);
         body.set_field(ObjectCore::UP, b.up);
         host.step_velocity(body, object, b.velocity, b.angular).await;
     }
-    ran
+    Some(step_events(host, body, object, def, k, events).await)
+}
+
+/// A registered step's events, in the order it emitted them, through
+/// Halo 2's own vehicle-update pieces where the update has them (the blur
+/// through [`set_state`], the riders through [`riders`], the animation
+/// through the update's tail [`tail`]) and the host's services for the rest
+/// (docs/games/h1/physics.md, "Outputs to animation and effects"). The
+/// answer is the update's `eax`: `al` 1, as the step ran, and the high
+/// bytes of `b9ef0`'s `eax` when the tail ran.
+async fn step_events<H: VehicleHost>(
+    host: &mut H,
+    body: &mut ObjectRecord,
+    object: u32,
+    def: &Definition,
+    k: &Constants,
+    events: Vec<StepEvent>,
+) -> u32 {
+    let mut animate = false;
+    for event in events {
+        match event {
+            StepEvent::Sound { sound, scale } => host.step_sound(body, object, sound, scale).await,
+            StepEvent::RiderDamage => riders(host, body).await,
+            StepEvent::CollisionDamage { scale } => host.step_collision_damage(body, object, scale).await,
+            StepEvent::MaterialEffect { material, position, direction, scale, metal } => {
+                host.step_material_effect(body, object, material, position, direction, scale, metal).await
+            }
+            StepEvent::Effect { position, forward, scale } => {
+                host.step_effect(body, object, position, forward, scale).await
+            }
+            StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
+            StepEvent::Pose { steering, speed, thrust, brake, suspension } => {
+                pose(body, steering, speed, thrust, brake, &suspension)
+            }
+            // The tail runs once, after every other event.
+            StepEvent::Animate => animate = true,
+        }
+    }
+    if animate { tail(host, body, object, k, false).await | 1 } else { 1 }
+}
+
+/// [`StepEvent::Pose`]: the words the vehicle pose `f0760` weighs the
+/// converted graph's channels by ([`crate::vehicle_pose`]): the steering
+/// [`VehiclePart::STEER`] (`steering`), the speed [`VehiclePart::SPEED`]
+/// (`throttle` and the speed ratio), [`VehiclePart::THRUST`]
+/// (`ground_speed`) and [`VehiclePart::BRAKE`] over the definition's
+/// `+20c`, and the suspension levels at body `+398` its list entries read,
+/// one byte per suspension entry (`ff` is full). A level past the eighth
+/// has no byte and is a named gap.
+fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, thrust: f32, brake: f32, suspension: &[u8]) {
+    body.set_part_field(VehiclePart::STEER, steering);
+    body.set_part_field(VehiclePart::SPEED, speed);
+    body.set_part_field(VehiclePart::THRUST, thrust);
+    body.set_part_field(VehiclePart::BRAKE, brake);
+    let n = suspension.len().min(SUSPENSION_LEVELS);
+    let (end, len) = (SUSPENSION + n, body.body.len());
+    let Some(levels) = body.body.get_mut(SUSPENSION..end) else {
+        unimplemented!("vehicle: the suspension levels at body +{SUSPENSION:#x} are outside the {len}-byte body")
+    };
+    levels.copy_from_slice(&suspension[..n]);
+    if suspension.len() > SUSPENSION_LEVELS {
+        logging::gap!(
+            (),
+            "vehicle: a step's {} suspension levels pass the body's {SUSPENSION_LEVELS} (+398..+3a0); the rest are dropped",
+            suspension.len()
+        );
+    }
+}
+
+/// [`StepEvent::RiderDamage`]: `f0357..f041a`'s loop without its test (the
+/// step made it): each biped child not flagged at `+10a` bit 7 gets the
+/// globals' falling damage record (`d6660`) and applies it (`d7b80`).
+async fn riders<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord) {
+    let matg = host.matg();
+    let mut next = body.field(ObjectCore::FIRST_CHILD);
+    while !next.is_none() {
+        let child = host.child(next);
+        if child.kind & 31 == 0 && child.damage >> 7 & 1 == 0 {
+            host.child_record(body, matg.link).await;
+            host.child_apply(body, next).await;
+        }
+        next = host.child(next).next;
+    }
 }
 
 /// `f1320 (object: eax) -> al`: whether the damage flags' bit 2 is set and
@@ -551,15 +740,19 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
+    // The vehicle's game: the sandbox's Gameplay, or its format's under the
+    // level's own game (docs/games/h1/physics.md, "Which objects").
     let datum = body.field(ObjectCore::DEFINITION).raw();
+    let format = host.definition_format(datum);
     let model = host.movement_model();
+    let game = crate::movement::vehicle_game(model, host.own_game(), format);
     let steps = host.movement_steps();
-    let claim = steps.claim(model, crate::movement::Kind::Vehicle, sim_tags::formats::of(datum));
-    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
+    let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
+    match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
-            if registered(host, body, &steps, model, object, datum).await {
-                return 1;
+            if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
+                return eax;
             }
         }
         crate::movement::Route::Halo2 => {}
@@ -608,7 +801,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         changed |= host.ef870(body, object).await;
         let ground = body.field(LATCH) & 1 == 0 || host.efb60(body, object).await;
         if ground {
-            ground_path(host, body, object, &def, &k, cell, &mut changed).await;
+            ground_path(host, body, object, &def, game, &k, cell, &mut changed).await;
         } else if body.part_field(VehiclePart::MOVER) & 1 != 0 {
             let component = body.field(ObjectCore::PHYSICS);
             if component != NONE {
@@ -627,11 +820,19 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         state(host, body, object, &def).await;
     }
 
+    tail(host, body, object, &k, changed).await
+}
+
+/// `f05c7..f0663`: the post-state wake, the unit's actions and animation,
+/// the four links cleared and the root position (`b9ef0`); the answer is
+/// `b9ef0`'s `eax` with `al` the OR of `changed`, the wake and the two
+/// unit answers.
+async fn tail<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32, k: &Constants, mut changed: bool) -> u32 {
     // `f05c7`: whether the vehicle is its own root, and the wake.
     let isolated = body.field(ObjectCore::PARENT).is_none()
         && (body.field(ObjectCore::PHYSICS) == NONE || body.field(LATCH) & 1 == 0);
     let posted = host.post_state(body, object).await;
-    let wake = if posted { animation_wake(body, &k, isolated) } else { isolated };
+    let wake = if posted { animation_wake(body, k, isolated) } else { isolated };
     if wake {
         changed = true;
         host.wake_for_post(body, object).await;
@@ -656,6 +857,7 @@ async fn ground_path<H: VehicleHost>(
     body: &mut ObjectRecord,
     object: u32,
     def: &Definition,
+    game: crate::movement::MovementModel,
     k: &Constants,
     cell: f32,
     changed: &mut bool,
@@ -673,7 +875,7 @@ async fn ground_path<H: VehicleHost>(
     host.f6010(body, object).await;
     host.f6670(body, object, 1).await;
     host.f6bd0(body, object).await;
-    host.game_behaviour(body, object, def).await;
+    host.game_behaviour(body, object, def, game).await;
 
     let mut sum = 0.0f32;
     if def.contacts > 0 {
@@ -763,15 +965,7 @@ async fn children<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object:
     if floor <= vector[2] || floor.is_nan() || vector[2].is_nan() {
         return;
     }
-    let mut next = body.field(ObjectCore::FIRST_CHILD);
-    while !next.is_none() {
-        let child = host.child(next);
-        if child.kind & 31 == 0 && child.damage >> 7 & 1 == 0 {
-            host.child_record(body, matg.link).await;
-            host.child_apply(body, next).await;
-        }
-        next = host.child(next).next;
-    }
+    riders(host, body).await;
 }
 
 /// `f041a`..`f04e0`: flag 23 follows the mode, and the ramp runs to 1 or
@@ -814,6 +1008,14 @@ fn ramp<H: VehicleHost>(host: &H, body: &mut ObjectRecord, def: &Definition, k: 
 async fn state<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32, def: &Definition) {
     // `fcomip` leaves CF for below and for unordered.
     let fast = body.part_field(VehiclePart::SPEED).abs() >= def.speed;
+    set_state(host, body, object, def, fast).await;
+}
+
+/// The rest of `f04e0..f05c0` after the speed test: the state's bit against `fast` and, when they differ,
+/// the block's flagged elements (`ba7f0`) and the two state bits. The
+/// speed test of [`state`], or a registered step's blur decision
+/// ([`StepEvent::Blur`]).
+async fn set_state<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32, def: &Definition, fast: bool) {
     let state = body.part_field(VehiclePart::STATE);
     let selects = state >> 5 & 1 != 0;
     let current = if selects { state >> 1 & 1 } else { state & 1 } != 0;

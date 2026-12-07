@@ -27,6 +27,7 @@ const FLAG_LABELS: &[(&str, &str)] = &[
     ("teleporter_receiver", "zones"),
     ("territory", "zones 1..8"),
     ("hill_corner", "zones numbered"),
+    ("race_checkpoint", "zones numbered"),
 ];
 
 fn item(

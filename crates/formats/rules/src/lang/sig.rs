@@ -12,6 +12,7 @@ const P_: Type = Type::H(Handle::Player, true);
 const T: Type = Type::TEAM;
 const T_: Type = Type::H(Handle::Team, true);
 const O: Type = Type::OBJECT;
+const O_: Type = Type::H(Handle::Object, true);
 const Z: Type = Type::ZONE;
 const W: Type = Type::WEAPON;
 const W_: Type = Type::H(Handle::Weapon, true);
@@ -36,6 +37,7 @@ pub fn of(e: &Entry) -> Option<Sig> {
         id::TICKS_HELD => given(&[Z, T], Some(Type::Time)),
         id::ROUND_TIME_LEFT | id::NOW => given(&[], Some(Type::Time)),
         id::CARRIER_OF | id::PLAYER_OF => given(&[O], Some(P_)),
+        id::UNIT_OF => given(&[P], Some(O_)),
         id::OBJECT_TEAM => given(&[O], Some(T_)),
         id::END_ROUND | id::NEXT_ROUND | id::FF_TEAM_FINISH => given(&[T_], None),
         id::FF_LIVES => given(&[P_, Type::Int], None),
