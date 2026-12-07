@@ -3196,6 +3196,39 @@ pub fn table_flags() -> TableOptions {
         .sizing_policy(TableSizingPolicy::StretchProp)
 }
 
+/// A table's header row: each column's name as a `DIM` caption on the
+/// chrome surface, one row tall, level with the first row's text. The
+/// columns in `right` (the numbers) align at the right edge, as their
+/// cells do ([`cell_right`]). The columns are set up by the caller.
+pub fn table_head(ui: &Ui, right: &[usize]) {
+    ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h());
+    for column in 0..ui.table_get_column_count() {
+        ui.table_set_column_index(column);
+        let name = ui.table_get_column_name(column);
+        let name = shown(&name);
+        ui.align_text_to_frame_padding();
+        if right.contains(&column) {
+            cell_right_coloured(ui, name, DIM);
+        } else {
+            ui.text_colored(DIM, name);
+        }
+    }
+}
+
+/// `text` against the right edge of the table cell it is in: a number.
+pub fn cell_right(ui: &Ui, text: &str) {
+    cell_right_coloured(ui, text, TEXT);
+}
+
+pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
+    let room = ui.content_region_avail()[0];
+    let width = ui.calc_text_size(text)[0];
+    if room > width {
+        ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
+    }
+    ui.text_colored(colour, text);
+}
+
 /// The popup look pushed while it lives: the popup fill, the strong
 /// border, rounding `POPUP_R` and the popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not

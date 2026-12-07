@@ -1437,7 +1437,7 @@ impl Studio {
                     for name in ["Kind", "Tag", "Position"] {
                         ui.table_setup_column(name, TableColumnFlags::NONE, None);
                     }
-                    ui.table_headers_row();
+                    theme::table_head(ui, &[]);
                     for o in objects.iter().take(64) {
                         ui.table_next_row();
                         ui.table_next_column();

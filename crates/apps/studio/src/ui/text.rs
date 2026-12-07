@@ -399,7 +399,7 @@ impl TextUi {
             ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(name_w)));
             ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
             let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-            ui.table_headers_row();
+            theme::table_head(ui, &[]);
             drop(head);
             for i in ListClipper::new(rows.len()).begin(ui).iter() {
                 let row = &rows[i];
@@ -524,7 +524,7 @@ impl TextUi {
         }
         match &self.note {
             Some(Ok(done)) => ui.text_disabled(done),
-            Some(Err(why)) => ui.text_colored(theme::ERROR, why),
+            Some(Err(why)) => crate::ui::message::line(ui, "text-1", &why, theme::ERROR),
             None => {}
         }
         if save || reset {

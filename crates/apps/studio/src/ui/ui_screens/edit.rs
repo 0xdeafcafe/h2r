@@ -558,7 +558,7 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
         ui.table_setup_column("At", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(84.0)));
         ui.table_setup_column("Bitmap", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
         let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        ui.table_headers_row();
+        theme::table_head(ui, &[]);
         drop(head);
         for e in &elements {
             ui.table_next_row_with_flags(TableRowFlags::NONE, 22.0);
