@@ -87,9 +87,25 @@ name is 0, and a looping sound at 0 is off. So each Halo 1 function becomes
 a Halo 2 function (`h1_objects::functions`): its input's Halo 2 import name
 (Halo 2 keeps Halo 1's names; the retail warthog's taillights scale by
 `jump`), export `a_out`..`d_out`, Halo 1's invert and always-active flags,
-turn-off by the named function's export, data an identity or linear function
-over Halo 1's bounds. Each attachment names its output's export. Tests:
-`object_functions_disc.rs`.
+data an identity or linear function over Halo 1's bounds. Each attachment
+names its output's export. Tests: `object_functions_disc.rs`.
+
+A turn-off is the import of the function it names, never an export
+(`functions::turn_off_import`). Halo 1 (`0x8c050..0x8c06b`) clears a
+function's active bit unless function *i*'s is set, and attachments are on
+only while the bit is (`0x8aeb0`, `0x1102d5`). Halo 2
+(`0x000baaa4..0x000baaf9`) looks the turn-off name up in the handlers alone
+(`0x00108d90`), so an export there is never found and holds the function
+at 0.
+
+| Function *i* | Turn-off name |
+|---|---|
+| always active (flag bit 2), no turn-off of its own | none |
+| "one" scaled by a unit or weapon input, bounds mode 0 or 1 from 0, nothing past the bounds | the input's import (the unit handler `0x000c6b90` answers active when the value is above 0, `0x000c6c80`, the weapon handler `0x000ff5f0` at `0x000ffc28`; Halo 1 when above 1e-4). Not `one` (weapon source 6), which no handler answers |
+| anything else | not converted, with the reason |
+
+The Ghost's, Warthog's and Scorpion's engine loops turn off with the
+driver's seat power (`driver_seat_power`).
 
 The case table (weapon sources 6, 9, 15 to 18, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
 
