@@ -30,9 +30,26 @@
 //! | `b7b40` | stack: the placement block | `eax` the object |
 //! | `b93b0` | stack: unit, object, the marker's node | none |
 //!
-//! Open: the unit's delete does not call the step's `forget` (no delete
-//! point is hooked), and a pickup refused by a full slot skips `1e9070`
-//! where Halo 2 calls it first.
+//! The spawn loadout `cce00` (the starting profile) is ported whole: its
+//! weapons, shield and counts are Halo 2's; for a match a step serves, the
+//! profile's two counts go through the step's `loadout` instead of the body's
+//! two bytes (a fresh unit resets slots 2 and 3 and the throw in flight, so a
+//! reused datum inherits nothing). The death drop is [`destroyed`], which
+//! `e6460` (the unit's destruction, `sim_damage_appliers`) calls: the step's
+//! `drops` names the items, each is made at the unit's position, and the
+//! step's `forget` follows. Halo 2 has no such drop; it runs nothing there.
+//!
+//! | Callee | Registers in (all others dead) | Out |
+//! |---|---|---|
+//! | `ccff0` | stack: unit | none |
+//! | `ccd60` | `ebx` the profile's weapon row; stack: unit, mode | `eax` the weapon, all ones for none |
+//! | `cd0c0` | stack: unit, weapon, 1 | `al` taken |
+//!
+//! Open: a unit deleted by a path that does not reach `e6460` (the corpse's
+//! own delete, `b8540` called directly) neither drops nor forgets; a pickup
+//! refused by a full slot skips `1e9070` where Halo 2 calls it first. The
+//! profile's counts add to the body's, and a step's `loadout` sets a slot, so a
+//! top-up (not a fresh unit) calls it once per slot with the sum.
 
 use std::sync::Arc;
 
@@ -41,10 +58,13 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::grenade_steps::{self, Begin, GrenadeStepHost, GrenadeSteps, Held, Slots, ThrowCtx};
+use sim_objects::grenade_steps::{self, Begin, GrenadeStepHost, GrenadeSteps, Held, Loadout, Slots, ThrowCtx};
 use sim_objects::movement::MovementModel;
 
 use crate::callouts::{Scratch, call};
+
+#[cfg(test)]
+mod tests;
 
 /// The label of the entries.
 pub const LABEL: &str = "unit grenades: typed";
@@ -62,6 +82,9 @@ const PERPENDICULAR: u32 = 0x0011_d000;
 const NORMALISE: u32 = 0x0003_0bf0;
 const OBJECT_MAKE: u32 = 0x000b_7b40;
 const ATTACH: u32 = 0x000b_93b0;
+const CLEAR_WEAPONS: u32 = 0x000c_cff0;
+const PROFILE_WEAPON: u32 = 0x000c_cd60;
+const ADD_WEAPON: u32 = 0x000c_d0c0;
 
 /// Every guest function the entries call: the lift keeps them although the
 /// replaced bodies were their callers (docs/recompiler/emit/lift-pruning.md).
@@ -79,6 +102,9 @@ pub const GUEST_CALLS: &[u32] = &[
     NORMALISE,
     OBJECT_MAKE,
     ATTACH,
+    CLEAR_WEAPONS,
+    PROFILE_WEAPON,
+    ADD_WEAPON,
 ];
 
 /// The tag table's base, the players' datum array and the match's globals.
@@ -88,6 +114,25 @@ const GLOBALS: u32 = points::GLOBALS_TAG.base;
 /// A pointer to the game's engine record; its byte `+0xc` is 4 when no
 /// pickup may happen (`ccc33`).
 const ENGINE_MODE: u32 = 0x004e_6948;
+
+/// The starting profile's block: the globals' pointer, the block's address
+/// field and the row's fields (shield values, two weapon rows, two counts).
+const PROFILE_GLOBALS: u32 = 0x004e_0350;
+const PROFILE_BLOCK: u32 = 0xfc;
+const PROFILE_ROW: u32 = 0x44;
+const PROFILE_SHIELD_A: u32 = 0x20;
+const PROFILE_SHIELD_B: u32 = 0x24;
+const PROFILE_WEAPONS: u32 = 0x28;
+const PROFILE_WEAPON_ROW: u32 = 0xc;
+const PROFILE_WEAPON_DEF: u32 = 4;
+const PROFILE_COUNTS: u32 = 0x40;
+/// The body's two floats a profile resets to one and then reduces, and the
+/// float `1.0` the reset reads.
+const BODY_VALUE_A: u32 = 0xec;
+const BODY_VALUE_B: u32 = 0xf0;
+const FLOAT_ONE: u32 = 0x0045_dbc0;
+/// The object body's position.
+const BODY_POSITION: u32 = 0x64;
 
 /// The unit body's fields.
 const PARENT_KIND: u32 = 0x12c;
@@ -476,8 +521,149 @@ async fn pickup_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(taken), 4))
 }
 
+
+/// A float read from guest memory.
+fn f32_at(m: &Mem, a: u32) -> f32 {
+    f32::from_bits(m.u32(a))
+}
+
+/// `cce00`'s counts: what the profile's two counts do to the unit.
+async fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) {
+    let m = Mem::new(cx);
+    let add = [m.u8(row + PROFILE_COUNTS), m.u8(row + PROFILE_COUNTS + 1)];
+    let served = serving(cx);
+    let step = served.as_ref().and_then(|(model, steps)| steps.for_model(*model).map(|s| (*model, s)));
+    if let Some((model, step)) = step {
+        let mut host = StepHost::new(cx);
+        let mut held = m.held(body);
+        let mut next = None;
+        if fresh {
+            // A new unit: every slot is the profile's, so slots 2 and 3 and
+            // the throw in flight start empty.
+            let load = Loadout { kind: -1, count: 0, variant: Some([add[0] as i8, add[1] as i8, 0, 0]) };
+            next = grenade_steps::ran(step.loadout(unit, load, held, &mut host), model);
+        } else {
+            // A top-up adds to what the body holds, one slot at a time.
+            for slot in 0..2usize {
+                let sum = i16::from(held.low[slot]) + i16::from(add[slot] as i8);
+                let load = Loadout { kind: slot as i16, count: sum, variant: None };
+                match grenade_steps::ran(step.loadout(unit, load, held, &mut host), model) {
+                    Some(s) => {
+                        held = s.held();
+                        next = Some(s);
+                    }
+                    None => {
+                        next = None;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(s) = next {
+            m.put_held(body, &s);
+            return;
+        }
+    }
+    // Halo 2's own: the bytes add.
+    for (i, a) in add.iter().enumerate() {
+        let at = body + COUNTS + i as u32;
+        m.set_u8(at, m.u8(at).wrapping_add(*a));
+    }
+}
+
+/// `cce00 (ax: profile; unit: stack 0, fresh: stack 1, mode: stack 2)`;
+/// `ret 12`: the starting profile applied to the unit.
+async fn profile_apply(cx: Cx, profile: i16, unit: u32, fresh: bool, mode: u32) {
+    let cx = &cx;
+    let m = Mem::new(cx);
+    if unit == u32::MAX || profile == -1 {
+        return;
+    }
+    let row = m.u32(m.u32(PROFILE_GLOBALS) + PROFILE_BLOCK).wrapping_add((profile as i32 as u32).wrapping_mul(PROFILE_ROW));
+    if fresh {
+        let body = m.body(unit);
+        call(cx, "unit profile clear ccff0", GuestCall::new(CLEAR_WEAPONS).args([unit])).await;
+        let one = m.u32(FLOAT_ONE);
+        m.set_u32(body + BODY_VALUE_B, one);
+        m.set_u32(body + BODY_VALUE_A, one);
+        m.set(body + COUNTS, &[0, 0]);
+    }
+    for i in 0..2 {
+        let weapon_row = row + PROFILE_WEAPONS + i * PROFILE_WEAPON_ROW;
+        if m.u32(weapon_row + PROFILE_WEAPON_DEF) == u32::MAX {
+            continue;
+        }
+        let weapon =
+            call(cx, "unit profile weapon ccd60", GuestCall::new(PROFILE_WEAPON).ebx(weapon_row).args([unit, mode])).await.eax;
+        if weapon == u32::MAX {
+            continue;
+        }
+        let taken = call(cx, "unit profile add cd0c0", GuestCall::new(ADD_WEAPON).args([unit, weapon, 1])).await.eax as u8;
+        if taken == 0 {
+            call(cx, "unit profile delete b8540", GuestCall::new(OBJECT_DELETE).args([weapon])).await;
+        }
+    }
+    // The body is read again after the calls, as retail does.
+    let body = m.body(unit);
+    m.set_u32(body + BODY_VALUE_B, (f32_at(&m, body + BODY_VALUE_B) - f32_at(&m, row + PROFILE_SHIELD_B)).to_bits());
+    m.set_u32(body + BODY_VALUE_A, (f32_at(&m, body + BODY_VALUE_A) - f32_at(&m, row + PROFILE_SHIELD_A)).to_bits());
+    profile_counts(cx, unit, body, row, fresh).await;
+}
+
+/// `cce00`'s entry.
+async fn profile_entry(cx: Cx) -> EntryResult {
+    let profile = cx.entry().eax as u16 as i16;
+    let (unit, fresh, mode) = (cx.arg(0)?, cx.arg(1)? as u8 != 0, cx.arg(2)?);
+    profile_apply(cx.clone(), profile, unit, fresh, mode).await;
+    Ok(Ret::new(cx.entry().eax, 12))
+}
+
+/// A unit's destruction: the step's drops become items at the unit's
+/// position, then the step forgets the unit. A match no step serves (Halo 2)
+/// does nothing here. `held` is the bytes of the caller's guest frame the
+/// drops' frames must stay below.
+pub async fn destroyed(cx: &Cx, unit: u32, held: u32) {
+    let m = Mem::new(cx);
+    let Some((model, steps)) = serving(cx) else { return };
+    let Some(step) = steps.for_model(model) else { return };
+    let body = m.body(unit);
+    let mut host = StepHost::new(cx);
+    let answer = grenade_steps::ran(step.drops(unit, m.held(body), &mut host), model);
+    if let Some((items, next)) = answer {
+        m.put_held(body, &next);
+        if !items.is_empty() {
+            call(cx, "unit grenades mark a7a30", GuestCall::new(FLAG_MARK).eax(unit).args([COUNTS_DIRTY])).await;
+        }
+        for item in items {
+            drop_item(cx, unit, body, item.equipment, held).await;
+        }
+    }
+    step.forget(unit, &mut host);
+}
+
+/// One dropped item: made from its definition at the unit's position.
+async fn drop_item(cx: &Cx, unit: u32, body: u32, definition: u32, held: u32) {
+    let m = Mem::new(cx);
+    let frame = Scratch::new(cx, held + FRAME);
+    let block = frame.at(BLOCK_AT);
+    call(
+        cx,
+        "unit grenades drop placement b7930",
+        frame.below(GuestCall::new(PLACEMENT_NEW).esi(block).args([definition, unit, 0])),
+    )
+    .await;
+    for i in [0, 4, 8] {
+        m.set_u32(block + BLOCK_POSITION + i, m.u32(body + BODY_POSITION + i));
+    }
+    let object = call(cx, "unit grenades drop make b7b40", frame.below(GuestCall::new(OBJECT_MAKE).args([block]))).await.eax;
+    if object == u32::MAX {
+        logging::gap!((), "unit grenades: a dropped item {definition:#x} was not made");
+    }
+}
+
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 2] = [&points::UNIT_GRENADE_START, &points::UNIT_GRENADE_PICKUP];
+pub const REPLACED: [&points::Point; 3] =
+    [&points::UNIT_GRENADE_START, &points::UNIT_GRENADE_PICKUP, &points::UNIT_PROFILE_APPLY];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
@@ -486,5 +672,8 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw()
         .implement_async(&points::UNIT_GRENADE_PICKUP, LABEL, |cx| -> EntryFuture { Box::pin(pickup_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_PROFILE_APPLY, LABEL, |cx| -> EntryFuture { Box::pin(profile_entry(cx)) })
         .replaces_guest();
 }
