@@ -914,8 +914,11 @@ impl Feature for GruntCarryGlue {
             })
             // Last, inside the noclip hold, the Forge body's park and the
             // editor bots' host: their moves land first and the carry's
-            // place is what the tick starts from.
+            // place is what the tick starts from. Inside sim-metrics too: its
+            // seed and drill words are written before the carry's re-entered
+            // tick, and its tally sees the tick as the harness gave it.
             .last()
+            .after_feature(crate::sim_glue::FEATURE)
             .after_feature(crate::cheats::FEATURE)
             .after_feature(crate::feature_ids::FORGE)
             .after_feature(crate::editor_bots::host::FEATURE);
