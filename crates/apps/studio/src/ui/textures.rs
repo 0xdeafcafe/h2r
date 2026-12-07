@@ -1830,7 +1830,7 @@ fn adjust_picture(dl: &Paint, k: AdjustKind, a: [f32; 2], b: [f32; 2], tint: [f3
             dl.add_gradient(a, b, [black, white, white, black]);
             for f in [0.2, 0.8] {
                 let x = a[0] + w * f;
-                dl.add_triangle([x, b[1] - 6.0], [x + 4.0, b[1]], [x - 4.0, b[1]], theme::ACCENT);
+                dl.add_poly(&[[x, b[1] - 6.0], [x + 4.0, b[1]], [x - 4.0, b[1]]], theme::ACCENT);
             }
         }
         AdjustKind::Hsv => {
@@ -2498,7 +2498,7 @@ fn paint_pix(ui: &Ui, dl: &Paint, g: Pix, centre: [f32; 2], colour: [f32; 4], li
         }
         Pix::Bucket => {
             line(&[[-6.0, -1.0], [-1.0, -6.0], [4.0, -1.0], [-1.0, 4.0], [-6.0, -1.0]], 1.5);
-            dl.add_triangle(p(-6.0, -1.0), p(4.0, -1.0), p(-1.0, 4.0), colour);
+            dl.add_poly(&[p(-6.0, -1.0), p(4.0, -1.0), p(-1.0, 4.0)], colour);
             dl.add_circle(p(5.5, 3.5), 1.8, colour).build();
         }
         Pix::Dropper => {
@@ -2619,7 +2619,7 @@ fn paint_pix(ui: &Ui, dl: &Paint, g: Pix, centre: [f32; 2], colour: [f32; 4], li
                 let v = t(x, y);
                 p(v[0], v[1])
             };
-            dl.add_triangle(q(-1.5, -5.0), q(-1.5, 5.0), q(-7.0, 0.0), colour);
+            dl.add_poly(&[q(-1.5, -5.0), q(-1.5, 5.0), q(-7.0, 0.0)], colour);
             line(&[t(1.5, -5.0), t(7.0, 0.0), t(1.5, 5.0), t(1.5, -5.0)], 1.5);
         }
         Pix::TurnRight | Pix::TurnLeft | Pix::Turn180 => {
