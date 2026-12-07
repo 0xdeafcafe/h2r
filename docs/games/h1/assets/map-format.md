@@ -121,7 +121,7 @@ What the converters key by path misses on a made-up path, so they match the cont
 
 | Path-keyed | On a protected map |
 |---|---|
-| a vehicle's drive counterpart (`rebuild::DRIVE_COUNTERPARTS`) | its type and flags against the retail vehicles (`rebuild::drive_counterpart_by_data`, [objects-build.md](../objects/objects-build.md#vehicles)). Yoyorast Island V2's nine: four `0xcd1` warthogs, a ghost, a banshee, a scorpion, and two jeeps (`0x18d1`, `0x81`) that take Halo 1's only jeep, the warthog |
+| a vehicle's seat counterpart (`rebuild::SEAT_COUNTERPARTS`) | its type and flags against the retail vehicles (`rebuild::seat_counterpart_by_data`, [objects-build.md](../objects/objects-build.md#vehicles)). Yoyorast Island V2's nine: four `0xcd1` warthogs, a ghost, a banshee, a scorpion, and two jeeps (`0x18d1`, `0x81`) that take Halo 1's only jeep, the warthog |
 | the multiplayer player biped (`convert::halo1::player_biped`) | not path-keyed: the globals' multiplayer unit reference by datum, as Halo 1's spawn reads it. Yoyorast Island V2's globals (an intact `matg`, tag 2227) name tag 802, a `ztpt` read as `bipd`, through a stale name address |
 | a biped's and a weapon's Halo 2 counterpart (`rebuild::COUNTERPARTS`, `convert::TEMPLATES`), a scripted prop (`scripted_props`) | still by path: no content match yet |
 

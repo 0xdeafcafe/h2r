@@ -113,9 +113,68 @@ pub fn h1_type(name: &str) -> Option<u16> {
         .map(|&(_, t)| t)
 }
 
+/// The Halo 2 global material each Halo 1 type is converted to, by type:
+/// the converter's pairs (`h1_convert::materials::MATERIALS`, the first 32
+/// rows), the other way from [`H2_MATERIAL_TYPES`]. Every name is one of
+/// the base's global materials.
+pub const H2_GLOBAL_MATERIALS: [&str; 32] = [
+    "tough_terrain_dirt",
+    "tough_terrain_sand",
+    "hard_terrain_stone",
+    "soft_terrain_snow",
+    "tough_organic_wood",
+    "hard_metal_thin",
+    "hard_metal_thin",
+    "hard_metal_thick",
+    "tough_inorganic_rubber",
+    "brittle_glass",
+    "energy_shield_thick_for",
+    "soft_organic_flesh_grunt",
+    "hard_metal_thick_cov_hunter",
+    "soft_organic_flesh_hunter",
+    "soft_organic_flesh_elite",
+    "soft_organic_flesh_jackal",
+    "energy_shield_thick_cov_jackal",
+    "soft_organic_flesh",
+    "energy_shield_thin",
+    "tough_floodflesh_combatform",
+    "tough_floodflesh_carrierform",
+    "hard_metal_thin_hum_masterchief",
+    "energy_shield_thin_hum_masterchief",
+    "tough_inorganic_armor_hum",
+    "soft_organic_flesh_human",
+    "hard_metal_thin_for_sentinel",
+    "hard_metal_thin_for_monitor",
+    "tough_inorganic_plastic",
+    "liquid_thin_water",
+    "soft_organic_plant_leafy",
+    "energy_shield_thin_cov_elite",
+    "hard_terrain_ice",
+];
+
+/// The Halo 2 global material a Halo 1 material type (a mass point
+/// record's `+0x70`) is converted to; `None` for -1 and for a type past
+/// the 32 rows.
+pub fn h2_material(t: i16) -> Option<&'static str> {
+    usize::try_from(t).ok().and_then(|i| H2_GLOBAL_MATERIALS.get(i)).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_names_its_converted_material_and_none_names_nothing() {
+        assert_eq!(h2_material(DIRT as i16), Some("tough_terrain_dirt"));
+        assert_eq!(h2_material(ICE as i16), Some("hard_terrain_ice"));
+        assert_eq!(h2_material(-1), None);
+        assert_eq!(h2_material(32), None);
+        // The names read back to a type of the same substance where the
+        // keyword table names one.
+        assert_eq!(h1_type(h2_material(STONE as i16).unwrap()), Some(STONE));
+        assert_eq!(h1_type(h2_material(SNOW as i16).unwrap()), Some(SNOW));
+        assert_eq!(h1_type(h2_material(WATER as i16).unwrap()), Some(WATER));
+    }
 
     #[test]
     fn names_map_by_the_first_matching_keyword() {

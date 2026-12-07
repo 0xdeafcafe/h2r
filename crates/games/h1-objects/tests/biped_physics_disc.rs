@@ -141,22 +141,19 @@ fn the_converted_cyborgs_physics_against_the_chiefs() {
     let h = defs::from_built(hd, &hl.root).unwrap();
     let p = reference(&h, "physics_model").and_then(|p| local(&c.tree, p));
 
-    // Halo 1's jump apex and fall heights under Halo 2's gravity: the
-    // cyborg's 0.07 per tick is 2.394 world units per second (apex 0.687),
-    // and each landing threshold is Halo 1's times sqrt(1 / GRAVITY_RATIO).
+    // Halo 1's jump and landing thresholds as Halo 1 holds them: the
+    // cyborg's 0.07 per tick is 2.1 world units per second, and Halo 1's
+    // gravity is applied at run time (`h1_sim::gravity`).
     let ours_word = |path: &str| match r.bytes(path, 4) {
         Some(b) => f32::from_le_bytes(b[..4].try_into().unwrap()),
         None => panic!("{path}"),
     };
     let jump = ours_word("jump_velocity");
-    assert!((jump - 2.394).abs() < 0.002, "jump velocity {jump}");
-    let apex = jump * jump / (2.0 * 4.1712594);
-    assert!((apex - 0.687).abs() < 0.003, "apex {apex}");
-    let factor = h1_objects::rebuild::gravity_speed_factor();
+    assert!((jump - 2.1).abs() < 1e-5, "jump velocity {jump}");
     for (path, at) in h1_objects::rebuild::BIPED_LANDING {
         let src = h1_objects::h1::Unit::read(&h1, &t).unwrap();
         let h = f32::from_bits(src.biped_words.iter().find(|x| x.0 == *at).unwrap().1);
-        assert_eq!(ours_word(path), h * factor, "{path}");
+        assert_eq!(ours_word(path).to_bits(), h.to_bits(), "{path}");
     }
 
     // Every converted body's flags, motion and `+0x1e` are the Chief's.

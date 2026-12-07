@@ -82,11 +82,6 @@ pub const BARREL_WORDS: &[(&str, usize)] = &[
     ("age_generated_per_round", 0xbc), // battery age per round
 ];
 
-/// The `proj` gravity scales. Halo 2's gravity is 1 / `GRAVITY_RATIO`
-/// times Halo 1's, so each is Halo 1's scale times `GRAVITY_RATIO`: a
-/// grenade's arc and a bullet's drop (scale 1) are Halo 1's.
-pub const PROJECTILE_GRAVITY: [&str; 2] = ["air_gravity_scale", "water_gravity_scale"];
-
 /// `proj` words from Halo 1 by offset (S, V2; the removed template path's rows):
 /// (path, Halo 1 `proj` offset, per tick to per second). Halo 1 keeps
 /// speeds per tick ([`crate::convert::TICKS_PER_SECOND`]).
@@ -99,6 +94,8 @@ pub const PROJECTILE_WORDS: &[(&str, usize, bool)] = &[
     ("timer", 0x1bc, false), // timer, from
     ("timer+0x4", 0x1c0, false), // timer, to
     ("minimum_velocity", 0x1c4, true),  // minimum velocity
+    // The gravity scales as Halo 1 holds them: the world's gravity is
+    // scaled to Halo 1's at run time (`h1_sim::gravity`).
     ("air_gravity_scale", 0x1cc, false), // air gravity scale
     ("air_damage_range", 0x1d0, false), // air damage range, from
     ("air_damage_range+0x4", 0x1d4, false), // air damage range, to
@@ -864,11 +861,6 @@ pub fn projectile(
             (f32::from_bits(u32_at(b, *at)) * crate::convert::TICKS_PER_SECOND).to_bits()
         } else {
             u32_at(b, *at)
-        };
-        let w = if PROJECTILE_GRAVITY.contains(path) {
-            (f32::from_bits(w) * crate::rebuild::GRAVITY_RATIO).to_bits()
-        } else {
-            w
         };
         word(&mut r, path, w)?;
     }

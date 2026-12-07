@@ -109,7 +109,7 @@ not the weapon ([models.md](../models.md), "Animation sounds").
 | `19c`..`1a8` | AI perception radius, collision radius, arming time, danger radius | S, V1 (grenades) |
 | `1bc` | f32x2 timer | S |
 | `1c4` / `1c8` | minimum velocity / maximum range | S, V1 (equal to the H2 template's on bullets) |
-| `1cc` `1d0` `1d8` `1dc` | air gravity scale, air damage range, water gravity scale, water damage range | S, V1. Both gravity scales are written times `GRAVITY_RATIO` (`arsenal::PROJECTILE_GRAVITY`), so arcs and bullet drop are Halo 1's under Halo 2's gravity (`projectile_gravity_keeps_halo1s_arc`) |
+| `1cc` `1d0` `1d8` `1dc` | air gravity scale, air damage range, water gravity scale, water damage range | S, V1. Both gravity scales are copied as Halo 1 holds them; Halo 1's gravity is applied at run time (`h1_sim::gravity`, [physics.md](../../physics.md#gravity); `projectile_gravity_scales_are_halo1s`) |
 | `1e4` `1e8` `1ec` | initial velocity, final velocity, guided angular velocity, **per tick** | S; V1 (bullet values are a thirtieth of a plausible per-second speed) |
 | `1f0` `1f4` `204` `214` `224` | i16 detonation noise, detonation started, flyby sound, attached detonation damage, impact damage | V1 |
 | `240` | material responses (`0xa0`, 33 on every projectile) | V1 |

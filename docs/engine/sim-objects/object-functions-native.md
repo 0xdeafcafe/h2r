@@ -37,6 +37,12 @@ sequenceDiagram
 | Decode | `Export::read` hands a marked export's whole data (at most `MAX_DATA`) to `Natives::decode`; the first decoder that claims the bytes by content returns an `Arc<dyn NativeFunction>` | once per definition per map |
 | Evaluate | `Eval::value_at` calls `native_export` for an export whose `native` is `Some` | one `Option` test per export for everything else |
 | Host | `NativeCall`: `tick` (`game_time +8`), `import(i)` (export `i`'s `+4` name through `0x00108d90`, 0 for an unknown name), `export(i)` (export `i` evaluated, inside the depth guard), `state`/`set_state` (one `native::State` per handle in `Library.states`) | per call |
+
+An export's import (`+4`) and turn-off name go through the type handlers
+only (`0x00108d90`, from `0x000ba8c0` and `0x000baac7`), so a Halo
+2-shaped function cannot read another export as its input. A carried
+function reads an ordinary input export through `import(i)` and a vehicle
+input export, which another native function answers, through `export(i)`.
 | Every tick | a function whose `every_tick` is true is remembered by handle once it answers (`Library.ticking`); `Library::tick`, called by `engine::sim_objects::functions::arm::tick` from the tick driver's close (`sim_bridge::tick::WorldSeam::enter`, row `RECORD_AFTER`), evaluates those objects; one that no longer answers leaves the set | one empty-set test a tick; one pass a tick per such object |
 
 The shadow arm (`engine::sim_objects::functions::arm`) answers a call the
@@ -48,7 +54,8 @@ evaluates the header's unknown type to 0.
 
 | Piece | What |
 |---|---|
-| Converter (`h1_objects::functions::carry`) | each output Halo 2's shapes cannot express, whose inputs have Halo 2 imports and whose kinds Halo 1 has tables for, becomes export `a_out`..`d_out` with `EXPORT_FLAG` and data `h1_contract::functions::Program`: the function's index, the four input exports (`a_in`..`d_in`, an identity blob of the input's import), and the object's four functions (carried record, a Halo 2 export, or none). The note says `carried for Halo 1's evaluator (<why>)` |
+| Converter (`h1_objects::functions::carry`) | each output Halo 2's shapes cannot express, whose inputs have Halo 2 imports or are vehicle inputs and whose kinds Halo 1 has tables for, becomes export `a_out`..`d_out` with `EXPORT_FLAG` and data `h1_contract::functions::Program`: the function's index, the four input exports (`a_in`..`d_in`, an identity blob of the input's import, or a vehicle input), a mask of the inputs that are vehicle inputs (`+0x13`, `Program::native_inputs`), and the object's four functions (carried record, a Halo 2 export, or none). The note says `carried for Halo 1's evaluator (<why>)` |
+| Vehicle inputs (`h1_objects::functions::vehicle_input`) | a function that reads a vehicle source is always carried: the source is Halo 1's own number (H1 `0x35a70`), and Halo 2's names for the sources compute others. Its input export `a_in`..`d_in` has `EXPORT_FLAG`, import `zero` and data `h1_contract::functions::Input` (magic `H1VI`, the slot at `+0x11`); `h1_sim::functions::VehicleInput` answers it with the vehicle step's published input (`h1_sim::outputs::read(handle).inputs[slot]`, 0 with none), active when above 0 |
 | Record | `h1_contract::functions::Record`: `0x4c` bytes, Halo 1's element `+0x00..+0x3c` and its stored inverses `+0x138..+0x144` |
 | Evaluator (`h1_sim::functions`) | `evaluate` is Halo 1's per-function body (`0x0008bd50`, steps in the table below); `Carried::value` runs the object's carried functions in order once per tick and keeps their outputs and active bits in the state; an object with an accumulator (flag bit 1) asks for every tick |
 | Waves | Halo 1's waves 3, 5, 7, 9 and 11 differ from Halo 2's tables and are always carried; waves 2, 4, 6, 8 and 10 convert to Halo 2 periodic blobs at frequency `0.7 / period` (`h1_objects::functions::HALO2_WAVES`, `PHASE_RATE`), Halo 1's 25.6 table entries a unit of phase |
@@ -79,8 +86,10 @@ Halo 1's body, in order (H1 XBE addresses):
   current tick; Halo 1 reads a later function's output from the last tick.
 - A carried pass that declines (an import fault, depth) leaves the state as
   it was.
-- A function kind past 11, a map past 5, a slot past 8 or an input with no
-  Halo 2 import stays a named refusal.
+- A function kind past 11, a map past 5, a slot past 8 or a unit, weapon,
+  device or object input with no Halo 2 import stays a named refusal.
+- A vehicle input reads 0 until the Halo 1 vehicle step has published the
+  object's inputs, and on a vehicle no Halo 1 step runs.
 
 ## Evidence
 
@@ -92,11 +101,18 @@ Halo 1's body, in order (H1 XBE addresses):
   `only_an_accumulator_asks_for_every_tick`; the `h1_sim::functions`
   tests (`small_door_b_is_a_sawtooth_of_the_delay_mapped_by_table_1`,
   `small_door_c_adds_the_position_to_b_and_scales_to_fit`,
-  `holo_sphere_c_is_six_steps_of_a_wave_times_the_power`).
+  `holo_sphere_c_is_six_steps_of_a_wave_times_the_power`,
+  `a_vehicle_input_export_reads_the_published_input`,
+  `a_carried_function_reads_a_vehicle_input_from_its_export`);
+  `a_vehicle_input_round_trips_and_is_no_programme` (`h1_contract`);
+  `a_vehicle_input_function_is_carried_with_a_vehicle_input_export`,
+  `halo1_functions_become_halo2_functions_by_their_inputs` (`h1_objects`).
 
 ## Not verified
 
 - a50 and d20 small doors and a50's holo control sphere in a game run.
+- A vehicle's carried functions (the warthog's engine and taillights, the
+  pelican's loops) against Halo 1 in a game run.
 - That a tool reading the marked data (Studio's checks) accepts a header of
   no Halo 2 type.
 

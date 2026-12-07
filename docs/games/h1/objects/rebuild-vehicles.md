@@ -18,7 +18,8 @@ Evidence labels: **E** engine code, **V** checked on the disc, **D** a choice.
 |---|---|
 | Header, physics | object header (type, bounds, model chain, predicted resources); physics model from Halo 1's collision ([rebuild.md](rebuild.md#physics-models-from-halo-1-h1_objectsphysics-rebuildphysics_model)); camera field of view |
 | Type, flags | vehicle type (Halo 1 `vehi +0x2f4`, `u16`); flags' low half (Halo 1 `+0x2f0`) |
-| Drive | seats, unit weapons, powered mass points, speeds and accelerations (cache values per tick times 30 and 900 into seconds, `rebuild::vehicle_with_tuning`), ground contact, gravity and slope words of Halo 1's `phys` |
+| Movement | none in the `vehi`: Halo 1's step moves it from its `h1mv` entry ([physics.md](../physics.md)); see "Movement" below |
+| Seats, weapons | seats (prompts from the counterpart's, `rebuild::vehicle_with_counterpart`), unit weapons |
 | References | unit weapons are the converted Halo 1 weapons, whose barrels spend no rounds ([objects-build-weapons.md](objects-build-weapons.md#vehicle-weapons-built)); attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
 
 ### Seats
@@ -100,73 +101,32 @@ Halo 1's rate at any speed, or the player's where Halo 1's is zero.
 Retail's driver seats against these, every other seat field, and the
 proof: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#look-rates).
 
-### Friction and hover points (`+0x2f0`, `+0x2e8`)
+### Movement
 
-Halo 1's counterparts are the `phys` mass points with a powered mass point:
-the warthog's four tires, the ghost's hull and two wings, matching the
-Halo 2 warthog's four friction points and ghost's three hover points. Each
-becomes a marker of the converted model (`Converter::powered_points`, added
-before the `mode` converts; the asset stage adds the same markers to the
-stored `mode`, [asset-store.md](../asset-store.md#assets-into-the-store)),
-named as the mass point (`tire_front_left`), at its position in its node's
-space. V: Halo 1's mass point positions are in object space.
+A converted vehicle moves by Halo 1's step, from the `h1mv` entry its mark
+names (`Converter::movement_entry`); a vehicle the step cannot run fails to
+convert (`Converter::unit`). So the `vehi` holds no drive of its own:
 
-Powered mass points become markers of the converted model (`Converter::powered_points`)
-and friction or hover points. Every point rides node 0 at its Halo 1 position
-with no rotation; a gripping point takes the root node's collision region.
-Friction points are written in the engine's order (`rebuild::friction_order`):
-left and right alternating, front to back, left first, and each takes the
-counterpart point of its index's tuning.
-
-| Engine (E) | Reads the order as | Halo 1's own order gave |
-|---|---|---|
-| wheel update `0xf1f80` (warthog) | each point's flags: bit 2 steers it, bit 3 counter-steers; the retail front pair holds bit 2 | the back tires (listed first) the steering pair's flags, the front ones the hand brake's |
-| tread update `0xf1cd0` (scorpion) | index parity: even points one tread, odd the other; retail even points are left | two points of each side on each tread: no turn |
-
-A wheeled vehicle's body holds its wheel
-nodes above the hull's lowest point (`convert::held_wheels`), the converted
-scorpion holds its treads and the converted warthog leaves its tires out, as
-retail. Rules, retail measurements and the proof tests:
-[reference](notes/2026-12-05-rebuild-vehicles-reference.md#friction-and-hover-points-0x2f0-0x2e8).
-
-#### The physics element's phantom (`+0x2f8`)
-
-The engine builds a vehicle's phantom only when the physics element's flags
-(`+0x3c`) have bit 0, and a hover point lifts only through that phantom: its
-ray is cast down from the point and clipped to the phantom's box (`+0x48`).
-
-| Vehicle | Phantom the converter writes |
+| Field | Written |
 |---|---|
-| Friction points | bits 0 and 1 (`0x3`, as the retail warthog and scorpion); one sphere per point in Halo 1's order, the box around them (`write_vehicle_phantom`) |
-| Hover points | the counterpart's flags with bit 0; no spheres; the box holds every point's cube of half side its longest ray, `(1 + bank_lift) * (height + radius)` (`rebuild::hover_reach`, `write_hover_phantom`), so the ray stays inside however the vehicle leans |
-| Neither (a flier, a turret) | none: flags 0, shape indices -1 (`TURRET_PHYSICS_ROLE`) |
+| Maximum forward and reverse speed, wheel circumference | Halo 1's (`+0x2f8`, `+0x2fc` times 30, `+0x310`; `rebuild::VEHI_POSE_WORDS`): the divisors Halo 2's vehicle pose weighs the step's pose words by ([physics.md](../physics.md#outputs-to-animation-and-effects)); they drive nothing |
+| Accelerations, steering, engine, ground and gravity words | the definition's defaults |
+| Friction points (`+0x2f0`), hover points (`+0x2e8`), powered seats (`unit +0x1b8`), control | none |
+| Physics elements (`+0x2f8`) | one, the turret's role (`TURRET_PHYSICS_ROLE`): flags 0, no phantom box or spheres |
+| Gears | two coasting gears for a wheeled or tread vehicle (types 0 and 1): Halo 2's update reads gear 0 or 1 (`0xef40d`, `0xf152c`) when the type control is a named gap ([physics.md](../physics.md#whats-left)) |
+| Flight words | a scripted flier's 11 (`rebuild::scripted_flight`), so recorded controls play through Halo 2's flying update until the flying slice |
 
-Engine addresses and retail boxes:
-[reference](notes/2026-12-05-rebuild-vehicles-reference.md#the-physics-elements-phantom-0x2f8).
+Halo 1's powered mass points become markers of the converted model on node 0
+at their Halo 1 positions (`convert::powered_markers`, added before the
+`mode` converts; the asset stage adds the same markers to the stored `mode`,
+[asset-store.md](../asset-store.md#assets-into-the-store)). V: Halo 1's mass
+point positions are in object space. The converted graph's suspension names
+them (`GraphOptions::mass_point_markers`). The Havok body holds every
+collision node, wheels and treads included: object contacts are Havok's.
 
-### Control, gears, contacts
-
-Control mode 2 selects Halo 2's differential controller; engine gears are two
-six-float torque curves; contact points come in Halo 1 mass-point order with
-the counterpart point's tuning ([Drive counterparts](role-audit.md#native-engine-fields)).
-Rows and addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#control-gears-contacts).
-
-### Powered seats (`unit +0x1b8`)
-
-A vehicle takes its counterpart's powered seats (`rebuild::UNIT_POWERED_SEATS`,
-copied by `copy_drive`). The unit update raises the driver's power (object
-`+0x25c`) toward 1 over the seat's rise time while the vehicle has a
-driver, and lowers it over the fall time when it has none.
-
-```
-powered seat ─▶ driver power +0x25c ─┬▶ hover thrust   (0xf3010)
-                                     ├▶ hover lift     (point scale, 0x206559)
-                                     └▶ banshee flight (0xf4800)
-```
-
-With no element the power stays 0: a hover vehicle neither lifts nor
-thrusts, whoever drives it. Every retail counterpart holds one element.
-Addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#powered-seats-unit-0x1b8).
+The counterpart (`rebuild::SEAT_COUNTERPARTS`, `seat_counterpart`) gives the
+seats' prompts, HUD, AI role, built-in gunner and entry speed, and nothing
+else.
 
 ### Camera tracks (seat `+0x74`, `rebuild::SEAT_CAMERA_TRACKS`)
 
@@ -199,10 +159,9 @@ warthog's three driving words agree with Halo 2's exactly. Evidence:
 
 Test names and what each checks: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#proof).
 
-Only a game run shows: driving, hovering, flying, standing on the Halo 1
-collision hull, boarding (seat labels as modes, entry markers) and rider
-poses. If driving fails, suspect the marker instances' region and
-permutation bytes and the friction material.
+Only a game run shows: standing on the Halo 1 collision hull, boarding
+(seat labels as modes, entry markers) and rider poses. Driving is Halo 1's
+step ([physics.md](../physics.md)).
 
 ## Bipeds from definitions (`h1_objects::rebuild::biped`)
 
@@ -224,9 +183,9 @@ elbows as limited hinges, every other joint a ragdoll joint. Fields,
 addresses and joint rules: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#character-shapes-and-physics-model).
 
 `rebuild::BIPED_WORDS` carries turning, landing time, camera height, slope,
-flying and aim assist from Halo 1; jump and landing speeds are scaled by
-`rebuild::gravity_speed_factor` (1.14) so Halo 1's apex and fall heights hold
-under Halo 2's gravity. Flags carry by name (`BIPED_FLAG_BITS`,
+flying and aim assist from Halo 1; jump and landing speeds are Halo 1's,
+the jump per tick times 30, and Halo 1's gravity is applied at run time
+([physics.md](../physics.md#gravity)). Flags carry by name (`BIPED_FLAG_BITS`,
 `BIPED_PHYSICS_BITS`), and a field with no Halo 1 source is never left at the
 definition's zero (`BIPED_DECLARED`, `BIPED_NODES`). Rules and figures:
 [reference](notes/2026-12-05-rebuild-vehicles-reference.md#words-flags-and-fields).
@@ -251,15 +210,10 @@ marine's shield shader and damage sections.
 | Large vehicle islands fall back with "LIFO block does not fit" | open, see [rebuild.md](rebuild.md#whats-left) | `crates/engine/sim-havok/src/island_solve.rs` |
 | Seat bit 15 (open/close animation state) never set | not built; no Halo 1 source | `rebuild::SEAT_OPENS` |
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
-| Ghost hovering and driving on the hover phantom and the driver's power | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom`, `rebuild::UNIT_POWERED_SEATS` |
-| Halo 1's own powered seats | not read; the counterpart's are written | `rebuild::copy_drive` |
 | A seated player's look turning (and so look-to-steer) in a game run | built (`seat_rate_bounds`), not yet seen in a game run (re-import, then board the warthog, scorpion and ghost and turn with the right stick) | `rebuild::seat_rate_bounds` |
 | Seat rider sway and listener: `turnover_time`, `acceleration_range`, `seat_action_acceleration_scale`, `listener_blend` | 0 on every rebuilt seat; the retail warthog driver holds 0.65, (0.05, 0.05, 0.0357), 1.0, 0.6. They feed the rider's acceleration pose (`0x000d1080`), not the look | `rebuild::vehicle` |
-| Warthog and scorpion steering in a game run | built (`friction_order`), not yet seen in a game run (re-import, then drive and turn both) | `rebuild::friction_order` |
-| `vehicle_flags` high half | Halo 1's low half only: the retail warthog adds bits 17 and 20, the scorpion 19 and 20. Bit 17 lets the hand-brake state (`+0x348` bit 5, `0xef4f0`) set, which the friction points' hand-brake bit (bit 4) needs (`0x205be0`) | `rebuild::vehicle` |
 | AI riders' grenade throw | the marine, elite and grunt graphs still bind `throw_grenade` in their seat modes; the player's cyborg does not | `h1_assets::models::jmad` |
 | The ghost's `specific_type` (`+0x218`) and `vehicle_flags` bit 20 | the converted ghost holds 0 and Halo 1's low half; the retail ghost holds 1 and bit 20. `0xf1320` gates a type 4 with `specific_type` 1 when the object's `+0x10a` bit 2 is set; bit 20 is read at `0x115676` | `rebuild::vehicle` |
-| Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |
 | Seat HUD, unit HUD, damage | null: no converted Halo 1 tag. A seat that holds the vehicle's weapon draws that weapon's seated HUD ([vehicle weapons](objects-build-weapons.md#vehicle-weapons-built)) | `rebuild::vehicle` |
 | Biped `unhi` HUDs, `actv` | not carried | `rebuild::biped` |

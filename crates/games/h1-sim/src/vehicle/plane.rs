@@ -16,7 +16,7 @@
 //! | torque | `0x38d45..0x38e10` | the turn from the plane's frame to (facing, level) as an axis and angle (`0xb68b0`, `0xb6210`, `0xb5b40`, `0xb6620`, `0xb42c0`); the spin toward the angle over 30 ticks, the difference times `radius^2 mass 0.05` |
 //! | power | `0x38e24..0x38e69` | the force and torque times the driver's power |
 //! | physics | `0x38e6d` | `0x84d40` with no powered inputs, the force and the torque |
-//! | thrusters | `0x38e7a`, `0x37080` | the effect at the `hover thrusters` and `jet thrusters` markers: a named gap ([`THRUSTERS`]) |
+//! | thrusters | `0x38e7a`, `0x37080` | the effect at the `hover thrusters` and `jet thrusters` markers, held or not ([`super::thrusters::plane`]) |
 //!
 //! Chains run at the executable's 53-bit precision (`crate::physics`,
 //! "Arithmetic").
@@ -27,11 +27,6 @@ use crate::physics::entry::{self, Inputs};
 use crate::physics::integrate::object_flag;
 use crate::physics::{GRAVITY, ld, st};
 use crate::state::vehicle_flag;
-
-/// `0x37080`: the effect `vehi +0x3ec` at the `hover thrusters` and `jet
-/// thrusters` markers, scaled by the lift and thrust words; it changes no
-/// physics word.
-pub const THRUSTERS: &str = "the Halo 1 plane thrusters' effects (0x37080, the `hover thrusters` and `jet thrusters` markers) are not ported (docs/games/h1/physics.md, slice 17)";
 
 /// The vehicle flag bit (object `+0x424`) that holds a plane where it is
 /// (`0x38b0c`; no writer in `0x39450`, **S**: a script's).
@@ -62,6 +57,8 @@ pub fn plane(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
     if p.state.flags & HELD != 0 {
         // `0x38b16`: the records zeroed, as the update's fresh ones are.
         p.records.fill(Default::default());
+        // `0x38b36` jumps to `0x38e72`: the thrusters still run.
+        super::thrusters::run_plane(p);
         return Ok(p.flags & object_flag::MASK);
     }
     let pose = *p.pose;
@@ -151,5 +148,7 @@ pub fn plane(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
         &mut *p.records,
         &mut *p.world,
     )?;
+    // `0x38e7a`: the thrusters' effects (`0x37080`).
+    super::thrusters::run_plane(p);
     Ok(motion.flags)
 }

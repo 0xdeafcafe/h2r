@@ -97,6 +97,8 @@ mod at {
     pub const RAMP_RATE: u32 = 0x0045_dc10;
     pub const RAMP_FLOOR: u32 = 0x0045_dbcc;
     pub const RAMP_DOWN: u32 = 0x0045_dbfc;
+    /// The physics constants record; gravity is its first float.
+    pub const PHYSICS_CONSTANTS: u32 = 0x0051_e9c4;
 }
 
 const NONE: u32 = u32::MAX;
@@ -191,7 +193,21 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
 
     // The physics block and what it hands the body and the out block.
     let state_at = body.wrapping_add(0x3dc);
+    // A game's factor on the world's gravity for its biped (the gravity
+    // seam): the character physics reads the physics constants' gravity
+    // (`[[51e9c4]]`, in `1ec690` at `1ece19`), so the scaled value stands
+    // in that word for this one call and the world's is put back after.
+    let factor = crate::gravity::factor(h.read_u32(body));
+    let gravity = (factor != 1.0).then(|| {
+        let cell = h.read_u32(at::PHYSICS_CONSTANTS);
+        let world = h.read_u32(cell);
+        h.write_u32(cell, crate::gravity::apply(f32::from_bits(world), factor).to_bits());
+        (cell, world)
+    });
     call!("movement step physics 1e55d0", GuestCall::new(a::PHYSICS).eax(s(0x30)).args([state_at, out]));
+    if let Some((cell, world)) = gravity {
+        h.write_u32(cell, world);
+    }
     let (v0, v1, v2) = (h.read_u32(s(0x48)), h.read_u32(s(0x4c)), h.read_u32(s(0x50)));
     h.write_u32(body.wrapping_add(0x70), v0);
     h.write_u32(body.wrapping_add(0x74), v1);

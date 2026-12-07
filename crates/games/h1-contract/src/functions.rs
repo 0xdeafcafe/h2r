@@ -13,14 +13,21 @@
 //! |---|---|
 //! | `+0x00` | a Halo 2 function header Halo 2 answers 0 for: type [`HALO2_KIND`] (no Halo 2 type; `0x0013b390` answers 0), range 0 to 0 |
 //! | `+0x0c` | [`MAGIC`] `H1FN` |
-//! | `+0x10` | `u8` [`VERSION`], `u8` the export's function (0 to 3), `u8` the functions' count, `u8` 0 |
-//! | `+0x14` | four `u16`: for Halo 1's inputs A to D, the index in `obje +0x64` of the export whose import (`+4`) is that input's Halo 2 name, or [`NO_EXPORT`] (reads 0) |
+//! | `+0x10` | `u8` [`VERSION`], `u8` the export's function (0 to 3), `u8` the functions' count, `u8` the inputs read from a vehicle input export (bit `k` input `k`, [`Program::native_inputs`]) |
+//! | `+0x14` | four `u16`: for Halo 1's inputs A to D, the index in `obje +0x64` of the export whose import (`+4`) is that input's Halo 2 name (or, with its bit at `+0x13`, the vehicle input export whose own value it is), or [`NO_EXPORT`] (reads 0) |
 //! | `+0x1c` | four `u16`: for Halo 1's functions 0 to 3, [`CARRIED`] (its [`Record`] follows), the index of the Halo 2 export that converts it, or [`NO_EXPORT`] (none) |
 //! | `+0x24` | each carried function's [`Record`], [`RECORD_LEN`] bytes, in function order |
 //!
 //! A [`Record`] is Halo 1's function element (`obje +0x15c`, `0x168` bytes)
 //! as the evaluator `0x0008bd50` reads it: bytes `0x00..0x3c`, then the four
 //! words the tag build computes at `0x138..0x148`.
+//!
+//! A vehicle input is an export (`a_in` to `d_in`) with [`EXPORT_FLAG`]
+//! whose data is [`Input::encode`]'s: the same Halo 2 header, [`INPUT_MAGIC`]
+//! `H1VI` at `+0x0c`, then `u8` [`VERSION`] and `u8` the input (0 to 3) at
+//! `+0x10`. Its value is Halo 1's vehicle function export `0x35a70` for that
+//! input, as the vehicle's step publishes it (`h1_sim::outputs`): what a
+//! Halo 1 vehicle's object writes at `+0xd4 + 4 * input`.
 
 /// `obje +0x64` element flags bit 31: `sim_objects::functions::native::NATIVE`.
 pub const EXPORT_FLAG: u32 = 1 << 31;
@@ -43,6 +50,10 @@ pub const RECORD_LEN: usize = 0x4c;
 pub const FUNCTIONS: usize = 4;
 /// Bytes of one Halo 1 function element (`obje +0x158` block).
 pub const ELEMENT_LEN: usize = 0x168;
+/// `+0x0c` of a vehicle input's data ([`Input`]).
+pub const INPUT_MAGIC: [u8; 4] = *b"H1VI";
+/// Bytes of a vehicle input's data.
+pub const INPUT_LEN: usize = HEADER_LEN + 4;
 
 /// One Halo 1 object function, as the evaluator `0x0008bd50` reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -205,6 +216,9 @@ pub struct Program {
     pub index: u8,
     /// Inputs A to D: the export whose import names it, or `None` (0).
     pub inputs: [Option<u16>; FUNCTIONS],
+    /// Bit `k`: input `k`'s export is a vehicle input ([`Input`]), read
+    /// as the export's own value rather than its import's.
+    pub native_inputs: u8,
     /// The object's functions, at most [`FUNCTIONS`].
     pub functions: Vec<Source>,
 }
@@ -217,6 +231,7 @@ impl Program {
         b[0x10] = VERSION;
         b[0x11] = self.index;
         b[0x12] = self.functions.len() as u8;
+        b[0x13] = self.native_inputs & 0xf;
         for i in self.inputs {
             b.extend(i.unwrap_or(NO_EXPORT).to_le_bytes());
         }
@@ -244,6 +259,7 @@ impl Program {
         }
         let index = data[0x11];
         let count = usize::from(data[0x12]);
+        let native_inputs = data[0x13] & 0xf;
         if count > FUNCTIONS || usize::from(index) >= count {
             return None;
         }
@@ -262,7 +278,44 @@ impl Program {
                 i => Source::Export(i),
             });
         }
-        matches!(functions[usize::from(index)], Source::Carried(_)).then_some(Program { index, inputs, functions })
+        matches!(functions[usize::from(index)], Source::Carried(_)).then_some(Program {
+            index,
+            inputs,
+            native_inputs,
+            functions,
+        })
+    }
+
+    /// Whether input `k` (0 to 3) is read from a vehicle input export.
+    pub fn native_input(&self, k: usize) -> bool {
+        k < FUNCTIONS && self.native_inputs >> k & 1 != 0
+    }
+}
+
+/// A vehicle input export's data: Halo 1's vehicle input `slot` (A to D,
+/// 0 to 3), the value `0x35a70` writes at object `+0xd4 + 4 * slot`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub slot: u8,
+}
+
+impl Input {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut b = vec![0u8; INPUT_LEN];
+        b[0] = HALO2_KIND;
+        b[0xc..0x10].copy_from_slice(&INPUT_MAGIC);
+        b[0x10] = VERSION;
+        b[0x11] = self.slot;
+        b
+    }
+
+    /// The input in `data`, or `None` when the bytes are not one.
+    pub fn decode(data: &[u8]) -> Option<Input> {
+        if data.len() < INPUT_LEN || data[0] != HALO2_KIND || data[0xc..0x10] != INPUT_MAGIC || data[0x10] != VERSION {
+            return None;
+        }
+        let slot = data[0x11];
+        (usize::from(slot) < FUNCTIONS).then_some(Input { slot })
     }
 }
 
@@ -304,6 +357,7 @@ mod tests {
         let p = Program {
             index: 1,
             inputs: [Some(4), None, Some(5), None],
+            native_inputs: 0b100,
             functions: vec![Source::Export(0), Source::Carried(small_door_b()), Source::None],
         };
         let b = p.encode();
@@ -320,5 +374,21 @@ mod tests {
         other[0xc] = b'X';
         assert_eq!(Program::decode(&other), None);
         assert_eq!(Program::decode(&b[..b.len() - 1]), None);
+        assert!(p.native_input(2) && !p.native_input(0));
+    }
+
+    #[test]
+    fn a_vehicle_input_round_trips_and_is_no_programme() {
+        let i = Input { slot: 2 };
+        let b = i.encode();
+        assert_eq!(b.len(), INPUT_LEN);
+        assert_eq!(b[0], HALO2_KIND);
+        assert!(b[4..0xc].iter().all(|&x| x == 0), "range 0 to 0");
+        assert_eq!(Input::decode(&b), Some(i));
+        assert_eq!(Program::decode(&b), None);
+        let p = Program { index: 0, inputs: [None; 4], native_inputs: 0, functions: vec![Source::Carried(small_door_b())] };
+        assert_eq!(Input::decode(&p.encode()), None);
+        // An input past D is not one.
+        assert_eq!(Input::decode(&Input { slot: 4 }.encode()), None);
     }
 }

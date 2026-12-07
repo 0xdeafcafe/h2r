@@ -181,7 +181,7 @@ Tests: [objects-tests.md](objects-tests.md#tests).
 |---|---|---|
 | Weapons lie detached in the world while their unit is seated | open (2026-12-05 play test) | seated unit's weapon attach; [rebuild-vehicles.md](rebuild-vehicles.md) |
 | Vitality and damage modifiers | no Halo 2 home: `coll` body and shield vitality stay out; the template's damage info stays (`hlmt` damage layout not reviewed) | `coll +08`, `+cc` |
-| Unit and vehicle tuning | vehicles use H1 seat data and mass points on the counterpart's drive ([role-audit.md](role-audit.md#native-engine-fields)); `bipd` tuning not read | `rebuild::DRIVE_COUNTERPARTS` |
+| Unit and vehicle tuning | vehicles move by Halo 1's step from the `h1mv` entry ([physics.md](../physics.md)); seat prompts and roles are the counterpart's ([role-audit.md](role-audit.md#native-engine-fields)) | `rebuild::SEAT_COUNTERPARTS` |
 | Weapon ready time, chamber time, charging (plasma pistol); scope masks | not converted; the weapon panel and crosshairs are in [hud.md](../../h1-runtime/hud.md#weapon-huds) | `weap +338` |
 | Projectile material responses, non-health powerup and grenade type values | the template's | `proj +240`, `eqip +308` |
 | Grenade throwing | the converted grenade projectiles are built; `h1_convert::globals` writes the globals' grenade block | `crates/games/h1-convert/src/globals.rs` |

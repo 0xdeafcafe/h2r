@@ -893,7 +893,6 @@ fn rebuilt_vehicle_is_the_definition_with_seats_and_the_turret_role() {
         vehicle_type: ROLE_VEHICLE_TYPE as u16,
         flags: 0xdead_00c0,
         weapons: &[weapon],
-        points: &[],
         attachments: &[],
         functions: &[],
         creation_effect: None,
@@ -1525,7 +1524,7 @@ fn biped_carries_each_source_word_and_leaves_unmapped_fields_at_default() {
         BIPED_WORDS
             .iter()
             .all(|w| !crate::rebuild::BIPED_LANDING.iter().any(|l| l.0 == w.0)),
-        "landing velocities take the gravity factor, not the plain copy"
+        "the landing thresholds are their own table, each word copied once"
     );
     assert!(matches!(r.at("unit.powered_seats"), Some(Val::Block(entries)) if entries.is_empty()));
     let Some(Val::Block(pr)) = r.at("unit.obje.predicted_resources") else {
@@ -1617,41 +1616,17 @@ fn float_word(r: &tags::defs::Record, path: &str) -> f32 {
     f32::from_le_bytes(r.bytes(path, 4).unwrap()[..4].try_into().unwrap())
 }
 
-/// Halo 2's gravity is 1 / `GRAVITY_RATIO` times Halo 1's. The cyborg's
-/// 0.07 per tick is 2.1 world units per second under Halo 1's gravity;
-/// the rebuilt jump is 2.394 and rises to the same 0.687 under Halo 2's.
+/// The jump and the landing thresholds are Halo 1's, unscaled by any
+/// gravity: the cyborg's 0.07 a tick is 2.1 world units a second, and the
+/// landing words are copied as they are. Halo 1's gravity is applied at
+/// run time (`h1_sim::gravity`), so the jump rises to Halo 1's apex.
 #[test]
-fn jump_reaches_halo1s_apex_under_halo2_gravity() {
-    use crate::rebuild::{GRAVITY_RATIO, SOURCE_GRAVITY};
-    let r = biped_with_fall_words(0.07, [0.0; 3]);
-    let jump = float_word(&r, "jump_velocity");
-    assert!((jump - 2.394).abs() < 0.002, "{jump}");
-    let h2_gravity = SOURCE_GRAVITY / GRAVITY_RATIO;
-    let (h1_apex, h2_apex) = (
-        2.1f32 * 2.1 / (2.0 * SOURCE_GRAVITY),
-        jump * jump / (2.0 * h2_gravity),
-    );
-    assert!((h1_apex - h2_apex).abs() < 1e-4, "{h1_apex} against {h2_apex}");
-    assert!((h2_apex - 0.687).abs() < 0.003, "{h2_apex}");
-}
-
-/// A landing speed is sqrt(2 g h): the same fall height lands at Halo 1's
-/// speed times sqrt(1 / `GRAVITY_RATIO`) under Halo 2's gravity, and
-/// the words are not scaled by the tick rate.
-#[test]
-fn landing_thresholds_keep_halo1s_fall_heights() {
-    use crate::rebuild::{GRAVITY_RATIO, SOURCE_GRAVITY};
+fn jump_and_landing_words_are_halo1s() {
     let from = [0.1f32, 0.18, 0.4];
     let r = biped_with_fall_words(0.07, from);
-    let h2_gravity = SOURCE_GRAVITY / GRAVITY_RATIO;
+    assert_eq!(float_word(&r, "jump_velocity"), 30.0 * 0.07f32);
     for ((path, _), v) in crate::rebuild::BIPED_LANDING.iter().zip(from) {
-        let got = float_word(&r, path);
-        let (h1_height, h2_height) = (
-            v * v / (2.0 * SOURCE_GRAVITY),
-            got * got / (2.0 * h2_gravity),
-        );
-        assert!((h1_height - h2_height).abs() < 1e-6, "{path}: {h1_height} against {h2_height}");
-        assert!(got > v, "{path}");
+        assert_eq!(float_word(&r, path).to_bits(), v.to_bits(), "{path}");
     }
 }
 
@@ -2294,12 +2269,14 @@ fn assert_carried(f: crate::h1::Function, inputs: &crate::h1::FunctionInputs, wh
 }
 
 /// The warthog's functions: its inputs from the unit (A, driver's seat
-/// power) and the vehicle (B jump, C engine hack); each output is its
-/// input through Halo 1's bounds, and the engine turns off with A's
-/// input, which Halo 2's handlers answer (an export name they don't).
+/// power) and the vehicle (B jump, C engine hack). A unit input converts
+/// to Halo 2's import through Halo 1's bounds; a vehicle input is Halo 1's
+/// own number (H1 0x35a70), so B and C are carried and read it through
+/// the vehicle input exports `b_in` and `c_in` (`functions::vehicle_input`).
 #[test]
 fn halo1_functions_become_halo2_functions_by_their_inputs() {
     use crate::functions::*;
+    use h1_contract::functions::EXPORT_FLAG;
     use tags::effects::function::Function;
     let inputs = crate::h1::FunctionInputs {
         object: [0; 4],
@@ -2328,21 +2305,29 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
         s.iter().map(|s| (s.import.as_str(), s.export.as_str(), s.turn_off_with.as_str(), s.flags)).collect::<Vec<_>>(),
         [
             ("driver_seat_power", "a_out", "", 0),
-            ("jump", "b_out", "", 0),
-            ("engine_hack", "c_out", "driver_seat_power", 4),
+            ("zero", "b_out", "", EXPORT_FLAG),
+            ("zero", "c_out", "", EXPORT_FLAG),
             ("zero", "d_out", "", 0),
         ]
     );
+    // The carried ones read B and C through the vehicle input exports,
+    // and C turns off with A's export, which Halo 1's evaluator reads.
+    let c = s[2].carried.as_ref().unwrap();
+    assert_eq!(c.inputs, [None, Some("b_in".to_string()), Some("c_in".to_string()), None]);
+    assert_eq!(c.native_inputs, 0b110);
+    assert_eq!(c.functions[0], CarriedSource::Export("a_out".into()));
+    assert_eq!(s[2].links, [vehicle_input(1), vehicle_input(2)]);
     // Each blob, mapped onto its range, is Halo 1's bounding.
     let eval = |data: &[u8], x: f32| {
         let f = Function::parse(data).unwrap();
         let y = f.evaluate(x, 0.0);
         f.range[0] + (f.range[1] - f.range[0]) * y
     };
+    // Scale to fit [0.2, 0.6].
+    let fit = bounded_for_test(2, [0.2, 0.6]);
     for x in [0.0, 0.3, 1.0] {
         assert_eq!(eval(&s[0].data, x), x);
-        // Scale to fit [0.2, 0.6].
-        assert!((eval(&s[1].data, x) - (0.2 + 0.4 * x)).abs() < 1e-6);
+        assert!((eval(&fit, x) - (0.2 + 0.4 * x)).abs() < 1e-6);
     }
     // Clip to [0.25, 0.75], and clip and normalise.
     let clip = bounded_for_test(0, [0.25, 0.75]);
@@ -2409,25 +2394,37 @@ fn additive_and_switched_functions_are_carried() {
 }
 
 /// The Ghost's engine loop: Halo 1's engine output (B, the vehicle's
-/// engine hack) turns off with A (the driver's seat power). Halo 2 looks
-/// a turn-off name up in the type handlers only (0x000baac7 calls
-/// 0x00108d90), so the converted name is A's import, never an export:
-/// with `a_out` the engine function was always 0 and the loop silent.
+/// engine hack) turns off with A (the driver's seat power). The engine
+/// hack is Halo 1's own number, so B is carried, reading it through
+/// `b_in`, and Halo 1's evaluator reads A's active bit through `a_out`.
+/// A function that converts and turns off with A: Halo 2 looks a turn-off
+/// name up in the type handlers only (0x000baac7 calls 0x00108d90), so
+/// the converted name is A's import, never an export: with `a_out` the
+/// function was always 0 and the loop silent.
 #[test]
 fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
-    use crate::functions::{OUTPUT_NAMES, convert, primary_scale, turn_off_import};
-    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], vehicle: [0, 35, 0, 0], ..Default::default() };
+    use crate::functions::{CarriedSource, OUTPUT_NAMES, convert, primary_scale, turn_off_import};
+    let ghost = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], vehicle: [0, 35, 0, 0], ..Default::default() };
     let seat = h1_function(1, 0, [0.0, 1.0]);
     let mut engine = h1_function(2, 0, [0.0, 1.0]);
     engine.flags = 4;
     engine.turn_off_with = 0;
     let mut notes = Vec::new();
+    let got = convert(&[seat.clone(), engine.clone()], &ghost, &mut notes);
+    let b = got[1].as_ref().unwrap();
+    let c = b.carried.as_ref().unwrap();
+    assert_eq!((c.native_inputs, &c.functions[0]), (0b10, &CarriedSource::Export("a_out".into())));
+    assert!(notes[0].contains("vehicle source 35"), "{notes:?}");
+    assert_eq!(primary_scale(2, &got).unwrap(), "b_out");
+
+    // The same switch on a unit input converts, naming A's import.
+    let inputs = crate::h1::FunctionInputs { unit: [1, 3, 0, 0], ..Default::default() };
+    let mut notes = Vec::new();
     let got = convert(&[seat.clone(), engine.clone()], &inputs, &mut notes);
     assert!(notes.is_empty(), "{notes:?}");
     let b = got[1].as_ref().unwrap();
-    assert_eq!((b.import.as_str(), b.turn_off_with.as_str()), ("engine_hack", "driver_seat_power"));
+    assert_eq!((b.import.as_str(), b.turn_off_with.as_str()), ("aiming_change", "driver_seat_power"));
     assert!(!OUTPUT_NAMES.contains(&b.turn_off_with.as_str()));
-    assert_eq!(primary_scale(2, &got).unwrap(), "b_out");
 
     // Normalised bounds from 0 keep the input's active flag.
     let mut normalised = seat.clone();
@@ -2819,6 +2816,7 @@ fn small_door_and_holo_sphere_carry_halo_1s_records() {
             Some(Program {
                 index,
                 inputs: [Some(2), None, Some(3), None],
+                native_inputs: 0,
                 functions: vec![Source::Export(0), Source::Carried(door[1]), Source::Carried(door[2]), Source::Export(5)],
             })
         );
@@ -2902,7 +2900,8 @@ fn waves_halo_2_has_not_are_carried_and_the_rest_run_at_halo_1s_rate() {
 
 /// An input with no Halo 2 import names its object type and Halo 1
 /// source; a vehicle's source comes before its unit's, an unset type's
-/// before the object's base. An output that didn't convert carries its
+/// before the object's base. A vehicle input is Halo 1's own number, so
+/// its function is carried. An output that didn't convert carries its
 /// reason to the attachment that names it.
 #[test]
 fn unconverted_inputs_name_their_type_and_source() {
@@ -2920,7 +2919,7 @@ fn unconverted_inputs_name_their_type_and_source() {
     let fs = [h1_function(1, 0, [0.0, 1.0]), h1_function(2, 0, [0.0, 1.0]), h1_function(3, 0, [0.0, 1.0])];
     let got = crate::functions::convert(&fs, &inputs, &mut Vec::new());
     assert_eq!(got[0].as_ref().unwrap_err(), "input 1 (unit source 7) has no Halo 2 import");
-    assert_eq!(got[1].as_ref().unwrap().import, "jump");
+    assert!(got[1].as_ref().unwrap().carried.is_some());
     assert_eq!(got[2].as_ref().unwrap_err(), "input 3 (object source 9) has no Halo 2 import");
     let weapon = crate::h1::FunctionInputs { weapon: [9, 0, 0, 0], ..Default::default() };
     let got = crate::functions::convert(&fs[..1], &weapon, &mut Vec::new());
@@ -2928,6 +2927,31 @@ fn unconverted_inputs_name_their_type_and_source() {
         primary_scale(1, &got).unwrap_err(),
         "output 1's function did not convert: input 1 (weapon source 9) has no Halo 2 import"
     );
+}
+
+/// A function that reads a vehicle input, even one whose Halo 2 name is
+/// not proven (source 13, walk), is carried and reads Halo 1's own value
+/// (H1 0x35a70, published by the vehicle step) through a vehicle input
+/// export: marked [`EXPORT_FLAG`], importing `zero`, its data
+/// `h1_contract::functions::Input`, and the carried function's data marks
+/// that input native (`Program::native_input`).
+#[test]
+fn a_vehicle_input_function_is_carried_with_a_vehicle_input_export() {
+    use h1_contract::functions::{EXPORT_FLAG, Input, Program};
+    let inputs = crate::h1::FunctionInputs { vehicle: [0, 13, 0, 0], ..Default::default() };
+    let mut notes = Vec::new();
+    let got = crate::functions::convert(&[h1_function(2, 0, [0.0, 1.0])], &inputs, &mut notes);
+    assert!(notes[0].contains("input 2 is vehicle source 13"), "{notes:?}");
+    let records = crate::functions::records(got);
+    assert_eq!(
+        records.iter().map(|r| (r.import.as_str(), r.export.as_str(), r.flags)).collect::<Vec<_>>(),
+        [("zero", "a_out", EXPORT_FLAG), ("zero", "b_in", EXPORT_FLAG)]
+    );
+    assert_eq!(Input::decode(&records[1].data), Some(Input { slot: 1 }));
+    assert_eq!(Program::decode(&records[1].data), None);
+    let program = Program::decode(&records[0].data).unwrap();
+    assert_eq!(program.inputs, [None, Some(1), None, None]);
+    assert!(program.native_input(1) && !program.native_input(0));
 }
 
 /// Halo 1's weapon sources 6, 15 and 16 (the energy sword's dynamic
@@ -3304,65 +3328,6 @@ fn the_reserve_maximum_is_the_total_less_the_loaded() {
     assert_eq!(reserve_maximum(4, 8), 0);
 }
 
-/// A vehicle's wheels are the nodes its gripping powered mass points ride
-/// and the nodes under them; hover points (the ghost's) and points on the
-/// root are not wheels.
-#[test]
-fn wheel_nodes_are_the_gripping_points_nodes_and_below() {
-    use crate::h1::{MassPoint, POWERED_GROUND_FRICTION, Physics};
-    let node = |name: &str, parent: i16| h1_assets::models::h1::Node {
-        name: name.into(),
-        next_sibling: -1,
-        first_child: -1,
-        parent,
-        translation: [0.0; 3],
-        rotation: [0.0, 0.0, 0.0, 1.0],
-        distance_from_parent: 0.0,
-    };
-    // hull, suspension, engine (under the suspension), tire (under the
-    // engine), a gun on the hull.
-    let nodes = [
-        node("hull", -1),
-        node("suspension", 0),
-        node("engine", 1),
-        node("tire", 2),
-        node("gun", 0),
-    ];
-    let point = |powered: i16, model_node: i16| MassPoint {
-        name: String::new(),
-        powered_mass_point: powered,
-        model_node,
-        mass: 1.0,
-        density: 1.0,
-        position: [0.0; 3],
-        radius: 0.25,
-    };
-    let phys = |flags: u32, points: Vec<MassPoint>| Physics {
-        mass: 1.0,
-        center_of_mass: [0.0; 3],
-        density: 1.0,
-        gravity_scale: 1.0,
-        moments: [1.0; 3],
-        powered_mass_points: 2,
-        powered_flags: vec![flags, 0],
-        antigravity: Vec::new(),
-        mass_points: points,
-    };
-    let wheel_nodes = crate::convert::wheel_nodes;
-    // The warthog's way: the gripping point rides the tire.
-    let warthog = phys(POWERED_GROUND_FRICTION, vec![point(-1, 0), point(0, 3), point(1, 4)]);
-    assert_eq!(wheel_nodes(&warthog, &nodes), vec![3]);
-    // The scorpion's: on the suspension, so everything under it too.
-    let tank = phys(POWERED_GROUND_FRICTION, vec![point(0, 1)]);
-    assert_eq!(wheel_nodes(&tank, &nodes), vec![1, 2, 3]);
-    // The ghost's antigravity points do not grip.
-    let hover = phys(1 << 6, vec![point(0, 3)]);
-    assert!(wheel_nodes(&hover, &nodes).is_empty());
-    // A gripping point on the root leaves the body whole.
-    let root = phys(POWERED_GROUND_FRICTION, vec![point(0, 0)]);
-    assert!(wheel_nodes(&root, &nodes).is_empty());
-}
-
 /// A weapon fires Halo 1's effects: each barrel takes its own trigger's
 /// firing effects (firing, misfire, empty) in order, with the damage the
 /// parts give, and a barrel whose trigger has none gets none (before
@@ -3458,55 +3423,6 @@ fn a_weapon_fires_and_reloads_with_halo1_s_effects() {
     assert_eq!(target(&r, "pickup_sound"), None);
 }
 
-/// A wheel's pieces are cut at the hull's lowest point and what is left
-/// is one piece; a wheel wholly under it gives none; a hull of no pieces
-/// (an infinite floor) holds no wheel.
-#[test]
-fn held_wheels_keep_what_is_above_the_floor() {
-    use crate::convert::held_wheels;
-    // An axis box, lo..hi.
-    let cube = |lo: [f64; 3], hi: [f64; 3]| {
-        let mut planes = Vec::new();
-        for a in 0..3 {
-            let mut n = [0.0; 3];
-            n[a] = 1.0;
-            planes.push((n, -hi[a]));
-            n[a] = -1.0;
-            planes.push((n, lo[a]));
-        }
-        crate::physics::hull(&planes).unwrap()
-    };
-    let tread = vec![
-        cube([-1.0, 0.5, -0.5], [0.0, 1.0, 0.5]),
-        cube([0.0, 0.5, -0.5], [1.0, 1.0, 0.5]),
-    ];
-    let sunk = vec![cube([-1.0, -1.0, -0.5], [1.0, -0.5, -0.1])];
-    let held = held_wheels(&[tread, sunk], 0.0);
-    assert_eq!(held.len(), 1, "the sunk wheel gives nothing");
-    let (lo, hi) = held[0].vertices.iter().fold(
-        ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
-        |(mut lo, mut hi), v| {
-            for a in 0..3 {
-                lo[a] = lo[a].min(v[a]);
-                hi[a] = hi[a].max(v[a]);
-            }
-            (lo, hi)
-        },
-    );
-    for (got, want) in lo
-        .iter()
-        .zip([-1.0, 0.5, 0.0])
-        .chain(hi.iter().zip([1.0, 1.0, 0.5]))
-    {
-        assert!((got - want).abs() < 1e-3, "{lo:?}..{hi:?}");
-    }
-    assert!((held[0].volume - 0.5).abs() < 1e-3, "{}", held[0].volume);
-    let one = cube([0.0, 0.0, -1.0], [1.0, 1.0, 1.0]).above(0.25).unwrap();
-    assert!((one.volume - 0.75).abs() < 1e-4);
-    assert!(cube([0.0; 3], [1.0; 3]).above(2.0).is_none());
-    assert!(held_wheels(&[vec![cube([0.0; 3], [1.0; 3])]], f32::INFINITY).is_empty());
-}
-
 /// A rebuilt seat's gunner role is Halo 1's alone: the role word's player
 /// gunner bit (`0x000cc810` makes a seat with it, ridden by a player, the
 /// vehicle's gunner) is dropped, so a driver seat whose role word carries
@@ -3590,15 +3506,14 @@ fn a_fixture_changes_the_light_emission_and_keeps_the_shape() {
     );
 }
 
-/// Every projectile's gravity scales are Halo 1's times `GRAVITY_RATIO`, so
-/// its fall under Halo 2's gravity is Halo 1's: a bullet (scale 1) keeps
-/// Halo 1's drop and a grenade (scale 1.5, water 0.5) its arc.
+/// Every projectile's gravity scales are Halo 1's word for word: the
+/// world's gravity is scaled to Halo 1's at run time (`h1_sim::gravity`),
+/// so a bullet (scale 1) keeps Halo 1's drop and a grenade (scale 1.5,
+/// water 0.5) its arc.
 #[test]
-fn projectile_gravity_keeps_halo1s_arc() {
+fn projectile_gravity_scales_are_halo1s() {
     use tags::defs::{self, Defs};
-    use crate::rebuild::{GRAVITY_RATIO, SOURCE_GRAVITY};
     let d = Defs::builtin().group(map::FourCC(*b"proj")).unwrap();
-    let h2_gravity = SOURCE_GRAVITY / GRAVITY_RATIO;
     for (air, water) in [(1.0f32, 1.0f32), (1.5, 0.5), (0.0, 0.0)] {
         let mut b = [0u8; crate::h1::PROJ_SIZE];
         b[0x1cc..0x1d0].copy_from_slice(&air.to_le_bytes());
@@ -3651,245 +3566,134 @@ fn projectile_gravity_keeps_halo1s_arc() {
         let r = defs::from_built(d, &root).unwrap();
         for (path, h1_scale) in [("air_gravity_scale", air), ("water_gravity_scale", water)] {
             let got = f32::from_le_bytes(r.bytes(path, 4).unwrap()[..4].try_into().unwrap());
-            assert_eq!(got, h1_scale * GRAVITY_RATIO, "{path}");
-            assert!(
-                (got * h2_gravity - h1_scale * SOURCE_GRAVITY).abs() < 1e-4,
-                "{path}: the pull is Halo 1's"
-            );
+            assert_eq!(got.to_bits(), h1_scale.to_bits(), "{path}");
         }
     }
 }
 
-/// A Halo 1 vehicle built on a counterpart's drive: the drive spans and
-/// gears are the counterpart's word for word; the model, bounding sphere,
-/// seats and the points' markers, regions and radii stay Halo 1's.
-/// `friction` picks the point kind; the counterpart holds `theirs` points.
-fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-    path: &str,
-    kind: u16,
-    friction: bool,
-    ours: usize,
-    theirs: usize,
-) {
-    use crate::rebuild::{
-        DRIVE_SPANS, Point, UNIT_POWERED_SEATS, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_SEATS,
-        VehicleSpec,
-    };
+/// A Halo 1 vehicle moves by Halo 1's physics (its `h1mv` entry), so a
+/// counterpart gives its seats and nothing of its drive: every drive field
+/// stays the definition's default, it holds no friction or hover points
+/// and no powered seats, its one physics element is the turret's, and a
+/// wheeled or tracked vehicle holds two coasting gears (Halo 2's update
+/// reads gear 0 or 1 when the type control is a named gap). The model,
+/// bounds and seats stay Halo 1's.
+#[test]
+fn a_converted_vehicle_takes_no_drive_from_its_counterpart() {
+    use crate::rebuild::{TURRET_PHYSICS_ROLE, VEHI_GEARS, VEHI_PHYSICS, VEHI_SEATS, VehicleSpec};
     use tags::defs::{self, Defs, Val};
     let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
-    // The counterpart: every named drive field holds its own number.
-    let mut drive = defs::default_record(def);
-    drive.set("vehicle_type", Val::Enum(kind.into())).unwrap();
-    for (i, name) in [
-        "maximum_forward_speed",
-        "speed_acceleration",
-        "steering_scale",
-        "maximum_left_slide",
-        "engine_moment",
-        "seat_entrance_acceleration_scale",
-        "thrust_multiplier",
-        "ground_depth",
-        "gravity_scale",
-        "vehicle_physics_radius",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        drive.set(name, Val::Float(1.5 + i as f32)).unwrap();
-    }
-    let gear = def.child(VEHI_GEARS).unwrap();
-    let gears = (0..3)
-        .map(|i| {
-            let mut g = defs::default_record(gear);
-            g.set("speed_ratio", Val::Float(i as f32 - 0.5)).unwrap();
-            g
-        })
-        .collect();
-    drive.set(VEHI_GEARS, Val::Block(gears)).unwrap();
-    // One powered seat, as every retail counterpart holds.
-    let powered = def.child(UNIT_POWERED_SEATS).unwrap();
-    let mut seat_power = defs::default_record(powered);
-    seat_power.set("driver_power_rise_time", Val::Float(0.75)).unwrap();
-    seat_power.set("driver_power_fall_time", Val::Float(1.25)).unwrap();
-    drive.set(UNIT_POWERED_SEATS, Val::Block(vec![seat_power])).unwrap();
-    let block = if friction { VEHI_FRICTION } else { VEHI_HOVER };
-    let point = def.child(block).unwrap();
-    let their_points = (0..theirs)
-        .map(|i| {
-            let mut p = defs::default_record(point);
-            p.set("radius", Val::Float(9.0)).unwrap();
-            if friction {
-                p.set("fraction_of_total_mass", Val::Float(1.0 / theirs as f32)).unwrap();
-                p.set("flags", Val::Flags(0x26 + i as u32)).unwrap();
-            } else {
-                p.set("antigrav_strength", Val::Float(2.0 + i as f32)).unwrap();
-                p.set("antigrav_height", Val::Float(0.5 - 0.05 * i as f32)).unwrap();
-            }
-            p
-        })
-        .collect();
-    drive.set(block, Val::Block(their_points)).unwrap();
-    drive.set("anti_gravity_bank_lift", Val::Float(0.7)).unwrap();
-    let seat_def = def.child(VEHI_SEATS).unwrap();
-    let mut their_seat = defs::default_record(seat_def);
-    their_seat.set("flags", Val::Flags(crate::rebuild::SEAT_DRIVER)).unwrap();
-    drive.set(VEHI_SEATS, Val::Block(vec![their_seat])).unwrap();
+    for (kind, gears) in [(0u16, 2usize), (1, 2), (4, 0), (5, 0)] {
+        // The counterpart: drive fields, gears, points and a powered seat
+        // of its own, and one driver seat.
+        let mut counterpart = defs::default_record(def);
+        counterpart.set("vehicle_type", Val::Enum(kind.into())).unwrap();
+        for (i, name) in ["maximum_forward_speed", "steering_scale", "engine_moment", "ground_depth"]
+            .into_iter()
+            .enumerate()
+        {
+            counterpart.set(name, Val::Float(1.5 + i as f32)).unwrap();
+        }
+        let gear = def.child(VEHI_GEARS).unwrap();
+        let theirs = (0..3).map(|_| defs::default_record(gear)).collect();
+        counterpart.set(VEHI_GEARS, Val::Block(theirs)).unwrap();
+        for block in ["friction_points", "anti_gravity_points", "unit.powered_seats"] {
+            let e = defs::default_record(def.child(block).unwrap());
+            counterpart.set(block, Val::Block(vec![e])).unwrap();
+        }
+        let mut their_seat = defs::default_record(def.child(VEHI_SEATS).unwrap());
+        their_seat.set("flags", Val::Flags(crate::rebuild::SEAT_DRIVER)).unwrap();
+        their_seat.set("enter_seat_string", Val::text("driver prompt")).unwrap();
+        counterpart.set(VEHI_SEATS, Val::Block(vec![their_seat])).unwrap();
 
-    let obj = crate::h1::Object {
-        texture_override: 0,
-        object_type: 1,
-        acceleration_scale: 0.0,
-        flags: 0,
-        bounding_radius: 0.9,
-        bounding_offset: [0.0, 0.0, 0.45],
-        model: None,
-        animation: None,
-        collision: None,
-        physics: None,
-        modifier_shader: None,
-        creation_effect: None,
-        attachments: Vec::new(),
-        widgets: Vec::new(),
-        change_colours: Vec::new(),
-    };
-    let seat = crate::h1::Seat {
-        camera_angles: [0; 5],
-        rates: [0; 2],
-        flags: 0x1d,
-        label: "driver".into(),
-        marker: "driver".into(),
-        camera_marker: "camera".into(),
-        camera_tracks: Vec::new(),
-    };
-    let markers = vec!["driver".to_string(), "camera".to_string()];
-    let seats = [crate::rebuild::seat_names(&seat, &markers)];
-    // Friction points already in the engine's order (left and right
-    // alternating, front to back: `friction_order` keeps it).
-    let points: Vec<_> = (0..ours)
-        .map(|i| Point {
-            sphere: if friction {
-                [-((i / 2) as f32), if i % 2 == 0 { 1.0 } else { -1.0 }, -2.0, 0.25 + i as f32]
-            } else {
-                [i as f32, 1.0, -2.0, 0.25 + i as f32]
-            },
-            hover: !friction,
-            marker: format!("h1 {path} {i}"),
-            region: format!("h1 region {i}"),
-            region_index: i as i16,
-        })
-        .collect();
-    let hlmt = map::TagId(0xe001_0002);
-    let root = crate::rebuild::vehicle_with_tuning(
-        &VehicleSpec {
-            source: &[],
-            references: &[],
-            object: &obj,
-            bounds: None,
-            hlmt: Some(hlmt),
-            seats: &seats,
-            predicted: &[],
-            camera_field_of_view: 1.0,
-            vehicle_type: kind,
+        let obj = crate::h1::Object {
+            texture_override: 0,
+            object_type: 1,
+            acceleration_scale: 0.0,
             flags: 0,
-            weapons: &[],
-            points: &points,
-            attachments: &[],
-            functions: &[],
+            bounding_radius: 0.9,
+            bounding_offset: [0.0, 0.0, 0.45],
+            model: None,
+            animation: None,
+            collision: None,
+            physics: None,
+            modifier_shader: None,
             creation_effect: None,
-        },
-        None,
-        Some(&drive),
-    )
-    .unwrap();
-    let got = defs::from_built(def, &root).unwrap();
-
-    // The drive is the counterpart's, field for field.
-    let at = |r: &defs::Record, name: &str| r.fields.iter().position(|f| f.0 == name).unwrap();
-    for (first, last) in DRIVE_SPANS {
-        for i in at(&got, first)..=at(&got, last) {
-            assert_eq!(got.fields[i], drive.fields[i], "{path}: {}", got.fields[i].0);
-        }
-    }
-    assert_eq!(got.at(VEHI_GEARS), drive.at(VEHI_GEARS), "{path}: gears");
-    // The driver's power rises by the counterpart's powered seat: with
-    // none it stays 0, and a hover vehicle neither lifts nor thrusts.
-    assert_eq!(got.at(UNIT_POWERED_SEATS), drive.at(UNIT_POWERED_SEATS), "{path}: powered seats");
-    assert!(matches!(got.at(UNIT_POWERED_SEATS), Some(Val::Block(b)) if b.len() == 1), "{path}");
-    assert_eq!(got.at("vehicle_type"), Some(&Val::Enum(kind.into())));
-
-    // The model, bounds, seats and points are Halo 1's.
-    assert_eq!(got.at("unit.obje.bounding_radius"), Some(&Val::Float(0.9)));
-    assert_eq!(
-        got.at("unit.obje.model"),
-        Some(&Val::Ref { group: 0, target: tags::defs::Target::Id(hlmt) }),
-        "{path}: model"
-    );
-    assert_eq!(got.at(&format!("{VEHI_SEATS}[0].seat_marker_name")), Some(&Val::text("driver")));
-    assert_eq!(got.at(&format!("{VEHI_SEATS}[0].camera_marker_name")), Some(&Val::text("camera")));
-    // A counterpart with no points of the kind (a flier) holds itself up
-    // with its controller, and Halo 1's points are left out.
-    if theirs == 0 {
-        assert!(
-            matches!(got.at(block), Some(Val::Block(b)) if b.is_empty())
-                || matches!(got.at(block), Some(Val::Unresolved { count: 0, .. })),
-            "{path}"
-        );
-    }
-    for (i, p) in points.iter().enumerate().filter(|_| theirs != 0) {
-        assert_eq!(got.at(&format!("{block}[{i}].marker_name")), Some(&Val::text(&p.marker)), "{path}");
-        assert_eq!(got.bytes(&format!("{block}[{i}].radius"), 4), Some(p.sphere[3].to_le_bytes().to_vec()), "{path}");
-        if friction {
-            assert_eq!(got.at(&format!("{block}[{i}].region_name")), Some(&Val::text(&p.region)));
-            assert_eq!(
-                got.bytes(&format!("{block}[{i}].region_index"), 4),
-                Some((i as u32).to_le_bytes().to_vec())
-            );
-            // One for one, a point's tuning is its counterpart's; else
-            // the mass is shared equally.
-            let mass = if ours == theirs { 1.0 / theirs as f32 } else { 1.0 / ours as f32 };
-            assert_eq!(got.at(&format!("{block}[{i}].fraction_of_total_mass")), Some(&Val::Float(mass)));
-            let source = if ours == theirs { i } else { i * theirs / ours };
-            assert_eq!(got.at(&format!("{block}[{i}].flags")), Some(&Val::Flags(0x26 + source as u32)));
-        } else {
-            let source = if ours == theirs { i } else { i * theirs / ours };
-            let strength = 2.0 + source as f32;
-            assert_eq!(got.at(&format!("{block}[{i}].antigrav_strength")), Some(&Val::Float(strength)));
-        }
-    }
-    // Hover points lift only through the phantom (bit 0) whose box holds
-    // each point's longest ray in any lean: the point, (1 + bank lift) *
-    // (height + radius) every way. A flier's, with no hover points, has none.
-    let word = |at: u32| {
-        let b = got.bytes(&format!("phantom_shapes[0].@{at:#x}"), 4).unwrap();
-        u32::from_le_bytes(b[..4].try_into().unwrap())
-    };
-    let flags = word(crate::rebuild::PHANTOM_FLAGS);
-    if !friction && theirs != 0 {
-        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 1, "{path}: phantom");
-        let bound = |axis: u32, hi: u32| f32::from_bits(word(crate::rebuild::PHANTOM_BOX + axis * 8 + hi * 4));
-        let tightest = |axis: usize, hi: bool| {
-            points.iter().enumerate().map(|(i, p)| {
-                let source = if ours == theirs { i } else { i * theirs / ours };
-                let reach = 1.7 * (0.5 - 0.05 * source as f32 + p.sphere[3]);
-                if hi { p.sphere[axis] + reach } else { p.sphere[axis] - reach }
-            }).fold(if hi { f32::NEG_INFINITY } else { f32::INFINITY }, |a, b| if hi { a.max(b) } else { a.min(b) })
+            attachments: Vec::new(),
+            widgets: Vec::new(),
+            change_colours: Vec::new(),
         };
-        for axis in 0..3u32 {
-            assert!((bound(axis, 0) - tightest(axis as usize, false)).abs() < 1e-5, "{path}: box min {axis}");
-            assert!((bound(axis, 1) - tightest(axis as usize, true)).abs() < 1e-5, "{path}: box max {axis}");
+        let seat = crate::h1::Seat {
+            camera_angles: [0; 5],
+            rates: [0; 2],
+            flags: 0x1d,
+            label: "driver".into(),
+            marker: "driver".into(),
+            camera_marker: "camera".into(),
+            camera_tracks: Vec::new(),
+        };
+        let markers = vec!["driver".to_string(), "camera".to_string()];
+        let seats = [crate::rebuild::seat_names(&seat, &markers)];
+        let hlmt = map::TagId(0xe001_0002);
+        let root = crate::rebuild::vehicle_with_counterpart(
+            &VehicleSpec {
+                source: &[],
+                references: &[],
+                object: &obj,
+                bounds: None,
+                hlmt: Some(hlmt),
+                seats: &seats,
+                predicted: &[],
+                camera_field_of_view: 1.0,
+                vehicle_type: kind,
+                flags: 0,
+                weapons: &[],
+                attachments: &[],
+                functions: &[],
+                creation_effect: None,
+            },
+            None,
+            Some(&counterpart),
+        )
+        .unwrap();
+        let got = defs::from_built(def, &root).unwrap();
+        let fresh = defs::default_record(def);
+
+        // No drive: the definition's defaults.
+        for name in ["maximum_forward_speed", "steering_scale", "engine_moment", "ground_depth", "control"] {
+            assert_eq!(got.at(name), fresh.at(name), "type {kind}: {name}");
         }
-        assert_eq!(word(crate::rebuild::PHANTOM_SPHERE_COUNT), 0, "{path}: no spheres");
-    } else if !friction {
-        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 0, "{path}: a flier has no phantom");
-    }
-    // Nothing of the Halo 1 drive is left: no source gravity or contact
-    // data in the phantom, no direct-drive engine word.
-    assert_ne!(got.bytes("engine_moment", 4), Some(u32::from_le_bytes(*b"H1dd").to_le_bytes().to_vec()));
-    if friction {
-        // Where the removed Halo 1 contact and power data sat.
-        for at in [0x180u32, 0x288] {
-            assert_eq!(got.bytes(&format!("phantom_shapes[0].@{at:#x}"), 4), Some(vec![0; 4]), "{path}");
+        let empty = |block: &str| {
+            matches!(got.at(block), Some(Val::Block(b)) if b.is_empty())
+                || matches!(got.at(block), Some(Val::Unresolved { count: 0, .. }))
+        };
+        for block in ["friction_points", "anti_gravity_points", "unit.powered_seats"] {
+            assert!(empty(block), "type {kind}: {block}");
         }
+        match got.at(VEHI_GEARS) {
+            Some(Val::Block(b)) => assert_eq!(b.len(), gears, "type {kind}: gears"),
+            _ => assert_eq!(gears, 0, "type {kind}: gears"),
+        }
+        assert!(matches!(got.at(VEHI_PHYSICS), Some(Val::Block(b)) if b.len() == 1), "type {kind}: physics");
+        for (q, w) in TURRET_PHYSICS_ROLE {
+            let at = format!("{VEHI_PHYSICS}[0].{q}");
+            assert_eq!(got.bytes(&at, 4), Some(w.to_le_bytes().to_vec()), "type {kind}: {q}");
+        }
+        for at in [0x3cu32, 0x6c] {
+            let at = format!("{VEHI_PHYSICS}[0].@{at:#x}");
+            assert_eq!(got.bytes(&at, 4), Some(vec![0; 4]), "type {kind}: no phantom box or spheres");
+        }
+
+        // The seats take the counterpart's prompt; the rest is Halo 1's.
+        assert_eq!(got.at("vehicle_type"), Some(&Val::Enum(kind.into())));
+        assert_eq!(got.at("seats[0].enter_seat_string"), Some(&Val::text("driver prompt")));
+        assert_eq!(got.at("unit.obje.bounding_radius"), Some(&Val::Float(0.9)));
+        assert_eq!(
+            got.at("unit.obje.model"),
+            Some(&Val::Ref { group: 0, target: tags::defs::Target::Id(hlmt) }),
+        );
+        assert_eq!(got.at(&format!("{VEHI_SEATS}[0].seat_marker_name")), Some(&Val::text("driver")));
+        assert_eq!(got.at(&format!("{VEHI_SEATS}[0].camera_marker_name")), Some(&Val::text("camera")));
     }
 }
 
@@ -4027,127 +3831,55 @@ fn d_has(d: &tags::defs::StructDef, path: &str) -> bool {
 
 /// Each Halo 1 vehicle's path picks its counterpart.
 #[test]
-fn drive_counterparts_are_named_per_vehicle() {
-    use crate::rebuild::drive_counterpart;
+fn seat_counterparts_are_named_per_vehicle() {
+    use crate::rebuild::seat_counterpart;
     let warthog: &[&str] = &["objects\\vehicles\\warthog\\warthog"];
     for path in [
         "vehicles\\warthog\\warthog",
         "vehicles\\rwarthog\\rwarthog",
         "vehicles\\rocket_warthog\\rocket_warthog",
     ] {
-        assert_eq!(drive_counterpart(path), Some(warthog), "{path}");
+        assert_eq!(seat_counterpart(path), Some(warthog), "{path}");
     }
     for path in ["vehicles\\ghost\\ghost_mp", "vehicles\\ghost\\ghost"] {
         assert_eq!(
-            drive_counterpart(path),
+            seat_counterpart(path),
             Some(&["objects\\vehicles\\ghost\\ghost_mp", "objects\\vehicles\\ghost\\ghost"][..]),
             "{path}"
         );
     }
     assert_eq!(
-        drive_counterpart("vehicles\\scorpion\\scorpion_mp"),
+        seat_counterpart("vehicles\\scorpion\\scorpion_mp"),
         Some(&["objects\\vehicles\\scorpion\\scorpion_mp", "objects\\vehicles\\scorpion\\scorpion"][..])
     );
     assert_eq!(
-        drive_counterpart("vehicles\\banshee\\banshee"),
+        seat_counterpart("vehicles\\banshee\\banshee"),
         Some(&["objects\\vehicles\\banshee\\banshee"][..])
     );
     assert_eq!(
-        drive_counterpart("vehicles\\wraith\\wraith"),
+        seat_counterpart("vehicles\\wraith\\wraith"),
         Some(&["objects\\vehicles\\wraith\\wraith"][..])
     );
     // Props a recorded or cutscene animation moves take none.
     for path in ["vehicles\\banshee\\banshee_oldplayback", "vehicles\\scorpion\\scorpion_cinematic"] {
-        assert_eq!(drive_counterpart(path), None, "{path}");
+        assert_eq!(seat_counterpart(path), None, "{path}");
     }
-    assert_eq!(drive_counterpart("vehicles\\pelican\\pelican"), None);
+    assert_eq!(seat_counterpart("vehicles\\pelican\\pelican"), None);
 }
 
-/// The warthog and rocket warthog: four wheels, the H2 warthog's four
-/// friction points.
+/// The rocket warthog's path matches its own row before the warthog's.
 #[test]
-fn warthog_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\warthog\\warthog",
-        1,
-        true,
-        4,
-        4,
-    );
-}
-
-/// The ghost: three hover points, the H2 ghost's three.
-#[test]
-fn ghost_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\ghost\\ghost_mp",
-        4,
-        false,
-        3,
-        3,
-    );
-}
-
-/// The scorpion: eight tread points of Halo 1 on the twelve of Halo 2's,
-/// each taking the tuning at the same fraction of the list.
-#[test]
-fn scorpion_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\scorpion\\scorpion_mp",
-        0,
-        true,
-        8,
-        12,
-    );
-}
-
-/// The banshee: the H2 banshee is a flier with no hover points, so none of
-/// Halo 1's three are written and its controller flies it.
-#[test]
-fn banshee_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\banshee\\banshee",
-        5,
-        false,
-        3,
-        0,
-    );
-}
-
-/// The wraith: Halo 1's hover points on the H2 wraith's six, each taking
-/// the tuning at the same fraction of the list.
-#[test]
-fn wraith_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\wraith\\wraith",
-        4,
-        false,
-        4,
-        6,
-    );
-}
-
-/// The rocket warthog is the warthog's drive with Halo 1's own model and
-/// points: its path matches its own row before the warthog's.
-#[test]
-fn rocket_warthog_drive_is_the_counterparts_and_the_rest_halo_1s() {
-    use crate::rebuild::DRIVE_COUNTERPARTS;
+fn the_rocket_warthogs_seats_pair_by_its_own_row() {
+    use crate::rebuild::SEAT_COUNTERPARTS;
     let row = |path: &str| {
         let path = path.to_ascii_lowercase().replace('_', " ");
-        DRIVE_COUNTERPARTS
+        SEAT_COUNTERPARTS
             .iter()
             .position(|(words, _)| words.iter().all(|w| path.contains(w)))
             .unwrap()
     };
-    assert_eq!(DRIVE_COUNTERPARTS[row("vehicles\\rwarthog\\rwarthog")].0, ["rwarthog"]);
-    assert_eq!(DRIVE_COUNTERPARTS[row("vehicles\\rocket_warthog")].0, ["rocket warthog"]);
-    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
-        "vehicles\\rwarthog\\rwarthog",
-        1,
-        true,
-        4,
-        4,
-    );
+    assert_eq!(SEAT_COUNTERPARTS[row("vehicles\\rwarthog\\rwarthog")].0, ["rwarthog"]);
+    assert_eq!(SEAT_COUNTERPARTS[row("vehicles\\rocket_warthog")].0, ["rocket warthog"]);
 }
 
 /// A protected map's vehicle has a made-up path, so its counterpart comes
@@ -4156,28 +3888,28 @@ fn rocket_warthog_drive_is_the_counterparts_and_the_rest_halo_1s() {
 /// scorpion, and two jeeps whose flags no retail vehicle has).
 #[test]
 fn a_protected_vehicle_takes_its_counterpart_by_type_and_flags() {
-    use crate::rebuild::{DriveMatch, drive_counterpart, drive_counterpart_by_data};
+    use crate::rebuild::{CounterpartMatch, seat_counterpart, seat_counterpart_by_data};
     let path = "protected\\yoyorast island v2\\vehi\\1187";
-    assert_eq!(drive_counterpart(path), None);
-    let by = |t, f| drive_counterpart_by_data(t, f).unwrap();
-    let warthog = drive_counterpart("vehicles\\warthog\\warthog").unwrap();
-    assert_eq!(by(1, 0xcd1), (warthog, DriveMatch::Retail("vehicles\\warthog\\warthog")));
-    assert_eq!(by(4, 0x29c5).0, drive_counterpart("ghost").unwrap());
-    assert_eq!(by(4, 0x28c5).0, drive_counterpart("wraith").unwrap());
-    assert_eq!(by(5, 0x1984).0, drive_counterpart("banshee").unwrap());
-    assert_eq!(by(0, 0x8d1).0, drive_counterpart("scorpion").unwrap());
+    assert_eq!(seat_counterpart(path), None);
+    let by = |t, f| seat_counterpart_by_data(t, f).unwrap();
+    let warthog = seat_counterpart("vehicles\\warthog\\warthog").unwrap();
+    assert_eq!(by(1, 0xcd1), (warthog, CounterpartMatch::Retail("vehicles\\warthog\\warthog")));
+    assert_eq!(by(4, 0x29c5).0, seat_counterpart("ghost").unwrap());
+    assert_eq!(by(4, 0x28c5).0, seat_counterpart("wraith").unwrap());
+    assert_eq!(by(5, 0x1984).0, seat_counterpart("banshee").unwrap());
+    assert_eq!(by(0, 0x8d1).0, seat_counterpart("scorpion").unwrap());
     // Halo 1's only jeep, tank and fighter fit by type.
-    assert_eq!(by(1, 0x18d1), (warthog, DriveMatch::OnlyOfType("vehicles\\warthog\\warthog")));
+    assert_eq!(by(1, 0x18d1), (warthog, CounterpartMatch::OnlyOfType("vehicles\\warthog\\warthog")));
     assert_eq!(by(1, 0x81).1.retail(), "vehicles\\warthog\\warthog");
-    assert_eq!(by(5, 0x1804).0, drive_counterpart("banshee").unwrap());
+    assert_eq!(by(5, 0x1804).0, seat_counterpart("banshee").unwrap());
     // Two scouts: other flags name both. No retail boat.
-    let err = drive_counterpart_by_data(4, 0x1).unwrap_err();
+    let err = seat_counterpart_by_data(4, 0x1).unwrap_err();
     assert!(err.contains("ghost") && err.contains("wraith"), "{err}");
-    let err = drive_counterpart_by_data(2, 0).unwrap_err();
+    let err = seat_counterpart_by_data(2, 0).unwrap_err();
     assert!(err.contains("no retail Halo 1 vehicle has type 2"), "{err}");
     // Each retail row's path takes its own counterpart.
-    for &(_, _, p) in crate::rebuild::RETAIL_DRIVES {
-        assert!(drive_counterpart(p).is_some(), "{p}");
+    for &(_, _, p) in crate::rebuild::RETAIL_VEHICLES {
+        assert!(seat_counterpart(p).is_some(), "{p}");
     }
 }
 
@@ -4206,7 +3938,7 @@ fn seat_vehicle(
     use crate::rebuild::{VEHI_SEATS, VehicleSpec};
     use tags::defs::{self, Defs, Val};
     let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
-    let drive = counterpart.map(|seats| {
+    let record = counterpart.map(|seats| {
         let mut d = defs::default_record(def);
         d.set("vehicle_type", Val::Enum(1)).unwrap();
         let seat_def = def.child(VEHI_SEATS).unwrap();
@@ -4258,7 +3990,7 @@ fn seat_vehicle(
             crate::rebuild::seat_names(&seat, &[])
         })
         .collect();
-    let root = crate::rebuild::vehicle_with_tuning(
+    let root = crate::rebuild::vehicle_with_counterpart(
         &VehicleSpec {
             source: &[],
             references: &[],
@@ -4271,13 +4003,12 @@ fn seat_vehicle(
             vehicle_type: 1,
             flags: 0,
             weapons: &[],
-            points: &[],
             attachments: &[],
             functions: &[],
             creation_effect: None,
         },
         None,
-        drive.as_ref(),
+        record.as_ref(),
     )
     .unwrap();
     defs::from_built(def, &root).unwrap()
@@ -4535,4 +4266,47 @@ fn a_seat_with_no_enter_marker_gets_halo_1s_entry_point() {
     let mut names: Vec<String> = model.markers.iter().map(|m| m.name.clone()).collect();
     names.extend(got.iter().map(|m| m.name.clone()));
     assert_eq!(crate::rebuild::seat_names(&seats[1], &names).enter_marker, "driver enter");
+}
+
+/// A unit Halo 1's movement step cannot run fails its own conversion: its
+/// movement error leaves the tree's list (so the store records the unit's
+/// error, not an entry key), and only that unit's.
+#[test]
+fn a_unit_the_movement_step_cannot_run_is_its_own_error() {
+    use crate::convert::refused_movement;
+    let mut errors = vec![
+        ("vehicles\\ghost\\ghost".to_string(), "other".to_string()),
+        ("vehicles\\odd\\odd".to_string(), "unknown type word 9".to_string()),
+    ];
+    assert_eq!(refused_movement(&mut errors, "vehicles\\warthog\\warthog"), None);
+    assert_eq!(errors.len(), 2);
+    assert_eq!(refused_movement(&mut errors, "vehicles\\odd\\odd").as_deref(), Some("unknown type word 9"));
+    assert_eq!(errors, vec![("vehicles\\ghost\\ghost".to_string(), "other".to_string())]);
+    assert_eq!(refused_movement(&mut errors, "vehicles\\odd\\odd"), None);
+}
+
+/// The pose's words come from Halo 1's `vehi`: the speeds a tick's times
+/// 30, the wheel circumference as it is; a source too short for them
+/// leaves the defaults.
+#[test]
+fn a_vehicles_pose_words_are_halo_1s() {
+    use crate::rebuild::{VEHI_POSE_WORDS, pose_words};
+    use tags::defs::{self, Defs};
+    let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
+    let mut source = vec![0u8; 0x314];
+    for (at, value) in [(0x2f8, 0.5f32), (0x2fc, 0.25), (0x310, 2.0)] {
+        source[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut r = defs::default_record(def);
+    pose_words(&mut r, &source).unwrap();
+    let want = [15.0f32, 7.5, 2.0];
+    for (&(field, _, _), want) in VEHI_POSE_WORDS.iter().zip(want) {
+        assert_eq!(r.bytes(field, 4), Some(want.to_le_bytes().to_vec()), "{field}");
+    }
+    let mut short = defs::default_record(def);
+    pose_words(&mut short, &source[..0x2f8]).unwrap();
+    let fresh = defs::default_record(def);
+    for &(field, _, _) in VEHI_POSE_WORDS {
+        assert_eq!(short.bytes(field, 4), fresh.bytes(field, 4), "{field}");
+    }
 }

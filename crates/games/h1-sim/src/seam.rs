@@ -13,8 +13,11 @@
 //! | the body | [`StepHost::body`], [`StepHost::control`] | the rigid body and the driver's control |
 //! | reconcile | | [`reconcile::reconcile`] |
 //! | the step | [`StepHost::with_structure`] | [`crate::vehicle::step`] over [`Structure`] |
+//! | the markers | [`StepHost::markers`] | the `hover thrusters` markers (and a plane's `jet thrusters`), for a definition that names a thruster effect ([`crate::vehicle::thrusters`]) |
 //! | the hand-off | [`StepHost::set_body`] | [`reconcile::hand_off`] |
-//! | the tail's gaps | [`StepHost::note_gap`] | each callee the step skipped |
+//! | the events | [`StepHost::event`] | each sound, damage, effect, blur change and animation update the step hands back, in order |
+//! | the outputs | | the function export ([`crate::vehicle::export`]) and the suspension, travel and blur, published by handle ([`crate::outputs`]) |
+//! | the structure's gaps | [`StepHost::note_gap`] | a structure query that could not read |
 //!
 //! A biped's tick is the same shape: the store and its entry, the host's
 //! motion ([`StepHost::motion`]) as the step's frame, the step
@@ -31,17 +34,18 @@ use h1_contract::physics::entry::Read;
 use h1_contract::physics::h2_materials;
 use sim_collision::{Fault, GuestRead};
 use sim_objects::movement::{Kind, MovementModel};
-use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost, StructureView};
+use sim_objects::steps::{self, Marker, MovementStep, MovementSteps, Step, StepHost, StructureView};
 use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
 
 use crate::features::Error;
 use crate::lookup::{self, LookupError};
+use crate::outputs::{self, Outputs};
 use crate::reconcile;
-use crate::state::{Body, H1Object};
+use crate::state::{Body, H1Object, vehicle_flag};
 use crate::store::{self, Missing, run};
 use crate::structure::Structure;
-use crate::vehicle::{Control, Input, Outcome};
+use crate::vehicle::{Control, Input, Outcome, export};
 use crate::world::World;
 use crate::{H1Store, biped};
 
@@ -194,6 +198,12 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     let head = host.body(object).ok_or(NO_BODY)?;
     let control = host.control(object).unwrap_or_default();
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
+    // `0x36d20` looks the markers up only for a definition with a thruster
+    // effect.
+    let markers = if read.tail.effect { host.markers(object, THRUSTERS).unwrap_or_default() } else { Vec::new() };
+    // `0x37080`, the plane's, also asks for its jet thrusters (`0x1f7578`).
+    let is_plane = read.vehicle.as_ref().is_some_and(|v| v.kind == h1_contract::physics::vehicle::Type::Plane);
+    let jet = if read.tail.effect && is_plane { host.markers(object, JET_THRUSTERS).unwrap_or_default() } else { Vec::new() };
 
     let mut answer = None;
     let mut errors = Vec::new();
@@ -204,7 +214,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
             Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
         world.intact = view.intact;
         world.vehicle_limits = view.vehicle_limits;
-        answer = Some(tick(&mut h1o, &read, &head, &control, &mut world));
+        answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &jet, &mut world));
         if let Some(e) = world.take_error() {
             errors.push(match e {
                 Error::Gap(why) => why,
@@ -219,8 +229,11 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
         (true, Some((Outcome::Unported(why), _))) => return Err(why),
         (true, Some((Outcome::Ran(tail), placed))) => (tail, placed),
     };
-    for why in errors.into_iter().chain(tail.gaps) {
+    for why in errors {
         host.note_gap(why);
+    }
+    for e in &tail.events {
+        host.event(object, e);
     }
     if let Some(b) = placed {
         host.set_body(object, &b);
@@ -287,15 +300,23 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     Ok(())
 }
 
+/// The marker name `0x36d20` asks for (`0x1f75a8`).
+pub const THRUSTERS: &str = "hover thrusters";
+/// The second marker name `0x37080` asks for (`0x1f7578`).
+pub const JET_THRUSTERS: &str = "jet thrusters";
+
 /// One tick of the vehicle `h1o`, whose entry is `read`, over `world`:
 /// the host's body `head` reconciled with its pose, the step with the
-/// driver's `control`, and the body the host is handed (`None` for an
-/// attached vehicle, whose parent places it).
+/// driver's `control` and the thrusters' `markers`, the outputs published
+/// ([`publish`]), and the body the host is handed (`None` for an attached
+/// vehicle, whose parent places it).
 pub fn tick(
     h1o: &mut H1Object,
     read: &Read,
     head: &steps::Body,
     control: &steps::Control,
+    markers: &[Marker],
+    jet: &[Marker],
     world: &mut dyn World,
 ) -> (Outcome, Option<steps::Body>) {
     let phys = read.phys.as_ref();
@@ -316,13 +337,34 @@ pub fn tick(
             ai: control.ai,
         },
         attached: head.attached,
+        markers: markers.to_vec(),
+        jet_markers: jet.to_vec(),
     };
     let outcome = run(h1o, read, &input, world);
+    if let Outcome::Ran(_) = outcome {
+        publish(h1o, read);
+    }
     let placed = match (&outcome, h1o.pose, head.attached) {
         (Outcome::Ran(_), Some(target), false) => Some(reconcile::hand_off(head, &target, phys)),
         _ => None,
     };
     (outcome, placed)
+}
+
+/// Publishes the vehicle `h1o`'s outputs ([`outputs`]): the function
+/// inputs its definition's export (`0x35a70`) makes of the tick's state,
+/// a slot whose source is 0 keeping what it last held, and its
+/// suspension, travel and blur.
+pub fn publish(h1o: &H1Object, read: &Read) {
+    let (Body::Vehicle(v), Some(pose), Some(words)) = (&h1o.body, h1o.pose.as_ref(), read.vehicle.as_ref()) else {
+        return;
+    };
+    let previous = outputs::read(h1o.handle).map_or([0.0; 4], |o| o.inputs);
+    let inputs = export::export(v, pose, h1o.flags, words, previous);
+    outputs::publish(
+        h1o.handle,
+        Outputs { inputs, suspension: v.suspension, travel: v.travel, blur: v.flags & vehicle_flag::BLUR != 0 },
+    );
 }
 
 /// The agent API's reading of a Halo 1 object (`h1`): its vehicle state.

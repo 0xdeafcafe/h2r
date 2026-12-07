@@ -4,10 +4,12 @@
 //!
 //! `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle)'`
 //!
-//! The interpreter runs the whole update with the callees the port leaves
-//! as named gaps answered ([`oracle::TAIL`]: the common tail, the at-rest
-//! checks, the animation, the blur change and the rider damage) and the
-//! globals it reads zeroed.
+//! The interpreter runs the whole update, its common tail included, with
+//! the game's services the port hands the host as events answered
+//! ([`oracle::TAIL`]: the sounds, damage, effects, blur and animation) and
+//! the globals it reads zeroed; the port reads the same globals
+//! ([`oracle::tags::tail`]). The tail's own words are
+//! `tests/h1_oracle_vehicle_tail.rs`'s.
 //!
 //! | Case | Compares |
 //! |---|---|
@@ -62,7 +64,7 @@ fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     let mut b = Vec::with_capacity(VEHICLE_LEN);
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
-    b.extend([v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+    b.extend([v.air_ticks, v.flip_kind, v.flip_ticks, v.ground_ticks]);
     for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1], v.travel[2]] {
         b.extend(f.to_bits().to_le_bytes());
     }
@@ -75,10 +77,10 @@ fn vehicle_from(b: &[u8], points: usize) -> VehicleState {
     VehicleState {
         flags: u16::from_le_bytes([b[0], b[1]]),
         rest_ticks: i16::from_le_bytes([b[2], b[3]]),
-        tail_ticks: b[4],
+        air_ticks: b[4],
         flip_kind: b[5],
         flip_ticks: b[6],
-        spare: b[7],
+        ground_ticks: b[7],
         speed: f(8),
         slide: f(12),
         turn: f(16),
@@ -121,6 +123,8 @@ fn full(map: &str, tag: &str, start: Pose, seed: impl Fn(&mut VehicleState), tic
     let phys = tags::phys(&m, tag);
     let words = tags::vehicle(&m, tag);
     let materials = tags::materials(&m);
+    let falling = [0u8; oracle::FALLING_LEN];
+    let tail_words = tags::tail(&m, tag, &falling);
     let mut scene = Scene::new(image, &m, tag, start, Plane::ground(0.0), TICK_CONTROL);
     let mut world = h1_sim::world::Plane::ground(0.0);
 
@@ -143,8 +147,8 @@ fn full(map: &str, tag: &str, start: Pose, seed: impl Fn(&mut VehicleState), tic
         if let Err(e) = scene.update() {
             panic!("{tag}: tick {tick}: 0x39450 on the interpreter: {e}");
         }
-        let input = Input { control: c, attached: false };
-        let tail = match vehicle::step(&mut object, &words, Some(&phys), &materials, &input, &mut world) {
+        let input = Input { control: c, ..Input::default() };
+        let tail = match vehicle::step(&mut object, &words, &tail_words, Some(&phys), &materials, &input, &mut world) {
             Outcome::Ran(t) => t,
             Outcome::Unported(why) => panic!("{tag}: tick {tick}: the port: {why}"),
         };
@@ -162,12 +166,12 @@ fn full(map: &str, tag: &str, start: Pose, seed: impl Fn(&mut VehicleState), tic
         if tick % 20 == 0 || tick + 1 == ticks {
             let p = object.pose.unwrap();
             say(format!(
-                "{tag} tick {tick:3}: pos {:?} vel {:?} up {:?} flags {flags:#x} physics {} gaps {}",
+                "{tag} tick {tick:3}: pos {:?} vel {:?} up {:?} flags {flags:#x} physics {} events {}",
                 p.position,
                 p.velocity,
                 p.up,
                 tail.physics,
-                tail.gaps.len()
+                tail.events.len()
             ));
         }
     }

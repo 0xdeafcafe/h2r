@@ -7,7 +7,10 @@ use h1_contract::physics::vehicle::{Type, Vehicle};
 
 use crate::physics::Pose;
 use crate::state::{Body, H1Object, VehicleState, vehicle_flag};
-use crate::vehicle::{self, Control, Input, Outcome, Tail, gap, hover, plane};
+use h1_contract::physics::tail::TailWords;
+use sim_objects::steps::{Marker, StepEvent};
+
+use crate::vehicle::{self, Control, Input, Outcome, Tail, plane};
 use crate::world::Plane;
 
 fn words(kind: Type) -> Vehicle {
@@ -108,12 +111,12 @@ fn flown(throttle: f32, degrees: f32, power: f32) -> Input {
     let r = degrees.to_radians();
     Input {
         control: Control { throttle: [throttle, 0.0], facing: [r.cos(), r.sin(), 0.0], power: [power, 0.0], ..Control::default() },
-        attached: false,
+        ..Input::default()
     }
 }
 
 fn tick(o: &mut H1Object, kind: Type, phys: &Phys, input: &Input) -> Tail {
-    match vehicle::step(o, &words(kind), Some(phys), &[], input, &mut Plane::ground(0.0)) {
+    match vehicle::step(o, &words(kind), &TailWords::default(), Some(phys), &[], input, &mut Plane::ground(0.0)) {
         Outcome::Ran(t) => t,
         Outcome::Unported(why) => panic!("the {kind:?} ran: {why}"),
     }
@@ -134,14 +137,47 @@ fn kinds() -> [(Type, Phys); 3] {
 }
 
 #[test]
-fn every_flying_type_runs_and_names_its_thrusters_before_the_tail() {
+fn every_flying_type_runs_with_no_gap_and_no_thruster_effect_without_one() {
     for (kind, phys) in kinds() {
         let mut o = craft(5.0);
         let t = tick(&mut o, kind, &phys, &flown(0.0, 0.0, 1.0));
         assert!(t.physics, "{kind:?}");
-        let thrusters = if kind == Type::Plane { plane::THRUSTERS } else { hover::THRUSTERS };
-        assert_eq!(t.gaps[0], thrusters, "{kind:?}");
-        assert_eq!(&t.gaps[1..4], &[gap::SUSPENSION, gap::FLIPPED, gap::FUNCTIONS], "{kind:?}");
+        // No thruster effect named (`vehi +0x3ec`), no graph, no sounds:
+        // the tail asks the host for nothing.
+        assert!(t.events.is_empty(), "{kind:?} {:?}", t.events);
+    }
+}
+
+/// A thruster marker 1 above the ground pointing down, and the effect named.
+fn thrusting(kind: Type, phys: &Phys) -> Tail {
+    let mut o = craft(5.0);
+    let down = Marker { position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, -1.0] };
+    let input = Input { markers: vec![down], jet_markers: vec![down], ..flown(0.0, 0.0, 1.0) };
+    let tail = TailWords { effect: true, ..TailWords::default() };
+    match vehicle::step(&mut o, &words(kind), &tail, Some(phys), &[], &input, &mut Plane::ground(0.0)) {
+        Outcome::Ran(t) => t,
+        Outcome::Unported(why) => panic!("the {kind:?} ran: {why}"),
+    }
+}
+
+#[test]
+fn the_thrusters_play_the_effect_where_their_rays_meet_the_ground() {
+    for (kind, phys) in kinds() {
+        let t = thrusting(kind, &phys);
+        let effects: Vec<_> = t.events.iter().filter(|e| matches!(e, StepEvent::Effect { .. })).collect();
+        // The plane's `0x37080` turns its rays by at most 15 degrees and
+        // reaches at least 2 units: both its hover and its jet marker hit.
+        // The banshee's `0x36d20` draws its angle from 0 to 15 radians
+        // and reaches 1 unit: its ray may miss.
+        if kind == Type::Plane {
+            assert_eq!(effects.len(), 2, "{kind:?} {:?}", t.events);
+        } else {
+            assert!(effects.len() <= 1, "{kind:?} {:?}", t.events);
+        }
+        for e in effects {
+            let StepEvent::Effect { position, scale, .. } = e else { unreachable!() };
+            assert!(position[2].abs() < 1e-5 && *scale > 0.0 && *scale <= 1.0, "{kind:?} {e:?}");
+        }
     }
 }
 
@@ -214,7 +250,7 @@ fn the_planes_lift_word_eases_to_its_share_and_the_thrust_word_is_zero_at_rest()
     let phys = phys(4.0, false);
     for (crouch, jump, share) in [(false, false, 0.75), (true, false, 0.25), (false, true, 1.0)] {
         let mut o = craft(5.0);
-        let input = Input { control: Control { crouch, jump, ..flown(0.0, 0.0, 1.0).control }, attached: false };
+        let input = Input { control: Control { crouch, jump, ..flown(0.0, 0.0, 1.0).control }, ..Input::default() };
         tick(&mut o, Type::Plane, &phys, &input);
         assert_eq!(state(&o).hover, f32::from_bits(0x3d4c_cccd), "the first step, 0.05");
         for _ in 0..25 {
@@ -235,7 +271,7 @@ fn a_held_plane_runs_no_physics() {
     let before = pose(&o);
     let t = tick(&mut o, Type::Plane, &phys, &flown(1.0, 90.0, 1.0));
     assert!(!t.physics);
-    assert_eq!(t.gaps[0], plane::THRUSTERS);
+    assert!(t.events.is_empty(), "{:?}", t.events);
     assert_eq!(pose(&o), before);
     assert_eq!(state(&o).hover, 0.0);
     assert!(state(&o).flags & vehicle_flag::BRAKE == 0);
@@ -248,8 +284,8 @@ fn an_ai_banshee_is_not_pitched_by_the_fixed_gun_pitch() {
     w.fixed_gun_pitch = 0.3;
     let run = |ai: bool| {
         let mut o = craft(5.0);
-        let input = Input { control: Control { ai, ..flown(0.0, 0.0, 1.0).control }, attached: false };
-        match vehicle::step(&mut o, &w, Some(&phys), &[], &input, &mut Plane::ground(0.0)) {
+        let input = Input { control: Control { ai, ..flown(0.0, 0.0, 1.0).control }, ..Input::default() };
+        match vehicle::step(&mut o, &w, &TailWords::default(), Some(&phys), &[], &input, &mut Plane::ground(0.0)) {
             Outcome::Ran(_) => pose(&o),
             Outcome::Unported(why) => panic!("{why}"),
         }

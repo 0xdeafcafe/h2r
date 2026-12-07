@@ -27,8 +27,10 @@
 //! two values, steps of a wave times an input, a wobble, an accumulator) is
 //! carried: the output's export holds Halo 1's records and `h1_sim::functions`
 //! evaluates them with Halo 1's formulas ([`carry`], `h1_contract::functions`).
+//! So is every function that reads a vehicle source: it reads Halo 1's own
+//! value through a vehicle input export ([`vehicle_input`]).
 
-use h1_contract::functions::{EXPORT_FLAG, Program, Record, Source};
+use h1_contract::functions::{EXPORT_FLAG, Input, Program, Record, Source};
 use tags::effects::function::{Function, FunctionType};
 
 use crate::h1;
@@ -110,7 +112,9 @@ pub fn unit_import(source: u16) -> Option<&'static str> {
 /// `0x000f6d10`), and the retail warthog's taillights scale by `jump`
 /// where Halo 1's by its source 12. A name the handler doesn't compare
 /// outright (it searches its names as a tree) is left out, empty here:
-/// a name nothing evaluates would turn its attachments off.
+/// a name nothing evaluates would turn its attachments off. The names
+/// compute Halo 2's numbers, not Halo 1's: a converted function that reads
+/// a vehicle source is carried and reads Halo 1's value ([`reads_vehicle`]).
 pub fn vehicle_import(source: u16) -> Option<&'static str> {
     const NAMES: [&str; 36] = [
         "speed_absolute",
@@ -262,6 +266,32 @@ pub fn input_import(inputs: &h1::FunctionInputs, slot: usize) -> Option<&'static
     }
 }
 
+/// Whether Halo 1 reads input `slot` from the vehicle's function export
+/// (`0x35a70`, a vehicle source at `vehi +0x31c`). A function that reads one
+/// is carried ([`carry`]) and reads Halo 1's own value through a vehicle
+/// input export ([`vehicle_input`]): Halo 2's names for the sources
+/// ([`vehicle_import`]) compute other numbers, and an export's import
+/// (`+4`) reaches only the type handlers (`0x00108d90`, from `0x000ba8c0`),
+/// never another export.
+pub fn reads_vehicle(inputs: &h1::FunctionInputs, slot: usize) -> bool {
+    input_source(inputs, slot).0 == "vehicle"
+}
+
+/// The export ([`INPUT_NAMES`] `slot`) a carried function reads Halo 1's
+/// vehicle input `slot` through: marked [`EXPORT_FLAG`], its data
+/// `h1_contract::functions::Input`, its value the vehicle step's published
+/// input (`h1_sim::functions::VehicleInput`). Its import is `zero`, which a
+/// path that does not know the mark reads.
+pub fn vehicle_input(slot: usize) -> FunctionSpec {
+    FunctionSpec {
+        flags: EXPORT_FLAG,
+        import: "zero".into(),
+        export: INPUT_NAMES[slot].into(),
+        data: Input { slot: slot as u8 }.encode(),
+        ..Default::default()
+    }
+}
+
 /// One converted function: the `obje +0x64` element's fields.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FunctionSpec {
@@ -299,6 +329,9 @@ pub struct Carried {
     /// Inputs A to D: the [`INPUT_NAMES`] export that reads it, or `None`
     /// (an input Halo 1 never writes: 0).
     pub inputs: [Option<String>; 4],
+    /// Bit `k`: input `k`'s export is a vehicle input ([`vehicle_input`]),
+    /// read as its own value (`Program::native_inputs`).
+    pub native_inputs: u8,
     /// The object's functions: carried, the export that converts it, or none.
     pub functions: Vec<CarriedSource>,
 }
@@ -339,6 +372,7 @@ pub fn records(converted: impl IntoIterator<Item = Result<FunctionSpec, String>>
         let program = Program {
             index: c.index,
             inputs: c.inputs.map(|n| n.and_then(|n| at(&out, &n))),
+            native_inputs: c.native_inputs,
             functions: c
                 .functions
                 .iter()
@@ -434,7 +468,7 @@ fn carriable(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<(), String
             0 | 5..=8 => {}
             1..=4 => {
                 let i = usize::from(slot - 1);
-                if input_import(inputs, i).is_none() {
+                if !reads_vehicle(inputs, i) && input_import(inputs, i).is_none() {
                     let (kind, source) = input_source(inputs, i);
                     return Err(format!("input {slot} ({kind} source {source}) has no Halo 2 import"));
                 }
@@ -498,9 +532,15 @@ fn carry(
         }
     }
     // An input Halo 1 never writes reads 0 with no export (`input_import`'s
-    // `zero`).
+    // `zero`); a vehicle input reads Halo 1's own value ([`vehicle_input`]).
     let mut links = Vec::new();
+    let mut native_inputs = 0u8;
     let names: [Option<String>; 4] = std::array::from_fn(|i| {
+        if used[i] && reads_vehicle(inputs, i) {
+            links.push(vehicle_input(i));
+            native_inputs |= 1 << i;
+            return Some(INPUT_NAMES[i].to_string());
+        }
         let import = input_import(inputs, i).filter(|&name| used[i] && name != "zero")?;
         links.push(FunctionSpec {
             import: import.into(),
@@ -544,6 +584,7 @@ fn carry(
             carried: Some(Carried {
                 index: k as u8,
                 inputs: names.clone(),
+                native_inputs,
                 functions: sources.clone(),
             }),
             ..Default::default()
@@ -770,6 +811,14 @@ fn constant(f: &h1::Function, value: f32, k: usize) -> FunctionSpec {
 fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, String> {
     if let Some(shape) = shape_past_a_wave(f) {
         return Err(format!("a shape past a wave scaled by an input: {shape}"));
+    }
+    if let k @ 1..=4 = f.scale_function_by
+        && reads_vehicle(inputs, usize::from(k - 1))
+    {
+        let (_, source) = input_source(inputs, usize::from(k - 1));
+        return Err(format!(
+            "input {k} is vehicle source {source}, Halo 1's own number (H1 0x35a70), which no Halo 2 import computes"
+        ));
     }
     let import = match f.scale_function_by {
         0 => "one",
