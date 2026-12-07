@@ -190,6 +190,9 @@ fn spec_of(p: &P) -> Result<Spec, agent_proto::RpcError> {
 /// `place.scatter`.
 fn scatter_call(app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
+    // `item.tag` names a tag of the open map: its document is read here, not
+    // left to the next frame.
+    app.sync_tags();
     let item = item_of(app, p)?;
     let region = area_of(app, p)?;
     let spec = spec_of(p)?;
