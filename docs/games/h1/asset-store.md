@@ -373,8 +373,9 @@ an image's size is known only once built.
 A level is a scenario, its BSPs and lightmaps, and the few tags only it has,
 as loose tags naming `halo1\` keys ([asset-store-levels.md](asset-store-levels.md)).
 The import converts a source's assets, then its objects, then its level. A
-level whose closure reaches an errored or missing key is not listed and the
-import names the error.
+level whose closure reaches an errored or missing key, or a Halo 1 sound,
+string list or sky without its payload, is not listed and the import names
+the error.
 
 ## Assets into the store
 
