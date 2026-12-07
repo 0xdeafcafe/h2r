@@ -10,6 +10,8 @@ description = "Halo 1's tag layouts and script slots as the converter writes and
 hs.workspace = true
 # The font a weapon glyph set patches (`weapons`).
 font = { path = "../../formats/font" }
+# The glyph set, its file and the drawing of grenades, shared with the other games.
+weapon-glyph.workspace = true
 
 [lints]
 workspace = true

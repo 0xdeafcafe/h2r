@@ -557,7 +557,7 @@ fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
 
-mod editor;
+pub(crate) mod editor;
 mod forge;
 pub(crate) mod theater;
 

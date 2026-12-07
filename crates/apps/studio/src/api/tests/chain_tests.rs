@@ -220,7 +220,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     }
     // The labels the row shows name the tools too; the removed tag-type
     // tabs do not.
-    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Map tags"}))["level_tab"], "tags");
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))["level_tab"], "tags");
     for gone in ["Scenario", "Bitmaps", "Models", "HUD", "Animations"] {
         assert_eq!(
             code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": gone}))),

@@ -83,7 +83,7 @@ impl Provider for Interact {
             def(m::CLIPBOARD_CLEAR, "Empty the clipboard", "{}", CLIP, "{}"),
             def(
                 m::DROP_CHECK,
-                "What a drag would do if let go here, or why it is refused: the window's drop highlight and its refusal line. A tag drops on a reference field (set), the viewport (placed from the level's palettes) or a list of references (added); files drop on the window (a .wav, .png or model .yaml is imported, a .h2variant opens as a variant, a map, disc image or folder opens as the source); a list element drops on another of its list (moved there); a placement drops on a Scene row of its block (moved there) or on its own layer (shown). Nothing is edited",
+                "What a drag would do if let go here, or why it is refused: the window's drop highlight and its refusal line. A tag drops on a reference field (set), the viewport (placed from the level's palettes) or a list of references (added); files drop on the window (a .wav, .png or model .yaml is imported, a .h2variant is refused (game types are .rules scripts), a map, disc image or folder opens as the source); a list element drops on another of its list (moved there); a placement drops on a Scene row of its block (moved there) or on its own layer (shown). Nothing is edited",
                 DROP,
                 r#"{"ok":"boolean","does":"string|null","why":"string|null (the refusal)"}"#,
                 r#"{"payload":{"tag":"tag:weap:objects\\test\\blaster"},"target":{"viewport":[1,2,3]}}"#,
@@ -159,7 +159,7 @@ fn clipboard(app: &App) -> Value {
 fn perform(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, RpcError> {
     app.perform(action, discard).map_err(|r| match r {
         Refused::Unsaved(_) => err(code::UNSAVED, r.to_string()),
-        Refused::Failed(e) if e.starts_with("no map") => err(code::NO_DOCUMENT, e),
+        Refused::Failed(e) if e.starts_with("no map") || e.starts_with("no scenario") => err(code::NO_DOCUMENT, e),
         Refused::Failed(e) => err(code::REFUSED, e),
     })
 }

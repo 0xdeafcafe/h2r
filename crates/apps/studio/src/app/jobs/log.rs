@@ -100,6 +100,12 @@ pub(super) struct Log {
     pub diagnostics: Vec<Diagnostic>,
     // Report one log IO error through the ring even if the disk is full.
     dirty: bool,
+    /// The newest error line the job's own output printed, the newest
+    /// other line it wrote to stderr, and the newest error the editor
+    /// itself added (the exit status): what a failed job says.
+    last_error: Option<String>,
+    last_stderr: Option<String>,
+    last_system: Option<String>,
 }
 
 impl Log {
@@ -112,12 +118,35 @@ impl Log {
             diagnostics_changed: false,
             diagnostics: Vec::new(),
             dirty: false,
+            last_error: None,
+            last_stderr: None,
+            last_system: None,
         }
+    }
+
+    /// Why a job failed, in one line: the last error its output printed,
+    /// else the last line it wrote to stderr, else the editor's own (the
+    /// exit status). `None` while the log holds none of these.
+    pub fn reason(&self) -> Option<&str> {
+        self.last_error
+            .as_deref()
+            .or(self.last_stderr.as_deref())
+            .or(self.last_system.as_deref())
     }
 
     pub fn line(&mut self, stream: &'static str, text: String) {
         self.ring.push(stream, text);
         let line = self.ring.lines.back().unwrap();
+        let trimmed = line.text.trim();
+        if !trimmed.is_empty() {
+            match (line.stream, line.diagnostic()) {
+                ("system", Some(Severity::Error)) => self.last_system = Some(trimmed.to_owned()),
+                ("system", _) => {}
+                (_, Some(Severity::Error)) => self.last_error = Some(trimmed.to_owned()),
+                ("stderr", _) => self.last_stderr = Some(trimmed.to_owned()),
+                _ => {}
+            }
+        }
         if let Some(severity) = line.diagnostic() {
             self.diagnostics.push(Diagnostic {
                 seq: line.seq,
@@ -198,6 +227,33 @@ mod tests {
         assert_eq!(context.len(), 16);
         assert_eq!(context[0]["text"], "maps/x:9: error: missing input");
         assert_eq!(context[1]["text"], "step 0");
+    }
+
+    fn log() -> Log {
+        Log::new(tempfile::NamedTempFile::new().unwrap().reopen().unwrap())
+    }
+
+    #[test]
+    fn a_failed_job_says_the_error_its_output_printed() {
+        let mut log = log();
+        assert_eq!(log.reason(), None);
+        log.line("stdout", "baking BSP 0".into());
+        log.line("stderr", "Error: range 0x80186424 + 0xb0 is outside this tag's payload".into());
+        log.line("stderr", "  caused by: tag 3".into());
+        log.line("system", "error: h2 exited with exit status: 1".into());
+        assert_eq!(log.reason(), Some("Error: range 0x80186424 + 0xb0 is outside this tag's payload"));
+    }
+
+    #[test]
+    fn with_no_error_line_the_last_stderr_line_is_the_reason() {
+        let mut log = log();
+        log.line("stderr", "cannot open the disc".into());
+        log.line("stdout", "done?".into());
+        log.line("system", "error: h2 exited with exit status: 1".into());
+        assert_eq!(log.reason(), Some("cannot open the disc"));
+        let mut quiet = self::log();
+        quiet.line("system", "error: h2 exited with exit status: 1".into());
+        assert_eq!(quiet.reason(), Some("error: h2 exited with exit status: 1"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Voice cloning: new lines in a game character's voice
 
-Status: Partly built. The dataset builder, the jobs, the provider and the API are built and tested on invented maps and a fake sidecar; the Python sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
-Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Process`), `crates/apps/studio/sidecar/voice_clone.py`, `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `api/voice_clone.rs`, `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_clone/tests.rs`.
+Status: Partly built. The dataset builder, the jobs, the provider, the API and the sound editor's New line (setup chain, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the Python sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
+Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Process`), `crates/apps/studio/sidecar/voice_clone.py`, `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
 Switch: none.
 
 Studio makes new dialogue in the voice of a game character (Master Chief,
@@ -149,18 +149,92 @@ line nearest 7 s, else the longest line with text up to 12 s).
 - Agent API: `voice.characters`, `voice.dataset.build`,
   `voice.dataset.status`, `voice.clone.train`, `voice.clone.say`
   ([agent-api.md](agent-api/agent-api.md), "Voices").
+- Agent API: new lines, `voice.newline.*` (agent-api-media.md, "New lines").
 - Agent API: the batch, `voice.say_batch`, `voice.batch.status`,
   `voice.batch.run`, `voice.batch.save` (agent-api.md, "Voices").
 - The voice document (`Doc::Voice`; a row of the Browser's **Voices** kind
   or of the command bar): the announcer's Fish Audio voice says one line;
   a character's clone says a batch, in the flow below. The dataset, the
   fine-tune and the model's jobs are its **Setup** pane. **New line** in a
-  sound's **Lines** pane (`ui/sound.rs`) runs `App::sound_new_line`: one
-  batch row whose target is that sound, said by the voice its path maps to
-  ([studio-flow.md](studio-flow.md), "Voices and the announcer").
+  sound's **Lines** pane (`ui/voices/new_line.rs`) starts a draft
+  (`App::new_line_start`, above) for the voice its path maps to
+  ([studio-flow.md](studio-flow.md), "Voices and the announcer"). A batch row
+  that targets the sound (`App::sound_new_line`, `voice.say_batch`'s `tag`)
+  still shows in the pane.
 - `voice::sidecar::Launcher` and `Sidecar` are the seam the tests replace
   (`voice::fake::FakeLauncher`); `voice::dataset::LineSource` the one the
   dataset builder reads through (`voice::fake::FakeLines`).
+
+## New lines
+
+A **new line** is the whole job of "give this character a line the disc
+does not have", from the sound editor's **Lines** pane (a dialogue
+sound, or a character's voice) or from the Chat
+([agent-api-media.md](agent-api/agent-api-media.md), "New lines").
+
+```text
+ Lines pane                      draft (app/new_line.rs)
+┌───────────────────────────┐
+│ Voice [Cortana: ready   v]│   pick from every character, each with its
+│ Scene [ the hangar ...   ]│   state: not trained | training | ready
+│ [Write with Chat]         │-> Chat (Rush session) -> voice.newline.offer
+│  ( ) Hangar's hot, Chief. │   variants; click one to say it
+│ [Generate]                │-> 3 takes: other reference, other pace
+│  Take 1 ▁▃▇▅▂  Play Keep  │   waveform, Play, Keep, Again
+└───────────────────────────┘
+ Keep -> sound item (new tag) + subtitle in dialogue/new-lines.json
+         of the edit target package
+```
+
+1. **The voice.** The picker lists every character with its state
+   (`App::new_line_voices`): `ready` is a fine-tuned voice (or a backend
+   that clones from a reference alone, `qwen3-tts`, with its dataset);
+   `training` is a setup running; `not trained` is the rest. A voice with
+   a dataset and no fine-tune can still say a line; the picker says it is
+   not fine-tuned.
+2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`):
+   one chain over the jobs above, one step per frame, shown inline as
+   `Step 2 of 4: writing out the text of the clips 12 of 40`: (1) the
+   dataset from the open disc, (2) the Whisper's text for the clips with
+   none, (3) the local model's install, (4) the fine-tune. A step that
+   was already done (a built dataset, an installed model, a fine-tune) is
+   passed at once. A failure stops the chain with why and **Try again**
+   starts it from the top; the fine-tune's refusal for too little speech
+   (under 10 minutes) is one such stop, and `min_minutes` lowers it. The
+   chain needs the disc open for step 1. Everything runs on this Mac.
+3. **The line.** Typed, or written by the Chat: **Write with Chat**
+   (`voice.newline.write`) sends one message into the Chat's Rush session
+   (`rush session send`) with the character's name, the scene the user
+   typed and the sound's tag path, and asks it to answer with
+   `voice.newline.offer`. **No dataset line, subtitle or audio is in that
+   message**: the disc's text and sound stay on the machine (the owner's
+   rule). The variants are listed in the pane; clicking one makes it the
+   text.
+4. **Takes.** **Generate** (`voice.newline.generate`) queues three takes of
+   the text with the clone, each from another reference line of the
+   dataset (`new_line::references`: the clone's own pick, then the next
+   nearest to 7 s) at pace 1.0, 0.94 and 1.06, so the three differ in
+   delivery. Each is a line as `voice.clone.say` makes it (cached,
+   trimmed, brought to the character's loudness, never played). A take
+   that fails fails alone. The pane draws each waveform; **Play** is the
+   audition, **Again** asks the model again, not the cache.
+5. **Keep** (`voice.newline.keep`, the pane's **Keep**) writes into the
+   edit target package (the picker opens when there is none, and the Keep
+   goes on once one is chosen): a `sound` item with a new tag beside the
+   sound the line started from (`new_line::new_tag`:
+   `<folder>\<character>_new_<first words>_<4 hex of the text>`, or
+   `sound\dialog\<character>`), as `voice.batch.save` writes one; and
+   the line's subtitle (default the text said) as an entry
+   `{tag, character, text, subtitle, beside}` of the package's data item
+   `dialogue/new-lines.json`. Keeping again updates both. The cloned line
+   ships in the package like any sound; the dataset and weights never
+   enter it (`check_committable`).
+6. **A batch** (`voice.newline.batch`): lines pasted or a CSV
+   (`new_line::parse_csv`) become one draft each with its takes.
+
+The subtitle record is data: no build reads it yet, so the game does not
+show the subtitle (see Not verified).
+
 
 ## The batch
 
@@ -211,6 +285,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 
 - The filters, the resampler, the manifest, the reference pick and the
   build over invented maps: **Test** `voice/dataset/tests.rs`.
+- New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the tag and CSV rules: **Test** `app/new_line.rs`.
 - The jobs, the install on first use, the clone's line and loudness, the
   fine-tune record: **Test** `api/voice_clone/tests.rs` (fake sidecar).
 - The sidecar protocol and the install stamp: **Test** `voice/tests.rs`
@@ -221,6 +296,8 @@ traceback is cut to its last line, and the whole text stays in the API's
 
 ## Not verified
 
+- New lines on a real disc: the setup chain's four steps in a row, the three takes' sound, the Chat's reply through a real Rush session.
+- That the game shows a kept line's subtitle: nothing reads `dialogue/new-lines.json` yet, and a `strings` override can only change a string the map has.
 - The folders and speaker codes of `CHARACTERS` against a disc.
 - That subtitle string ids are named as their sounds, and how many lines
   pair that way.

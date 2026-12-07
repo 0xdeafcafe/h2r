@@ -157,7 +157,7 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
-    let document = session.map_name().ok_or("open a map first")?;
+    let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     let mut level = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
@@ -283,7 +283,7 @@ pub(super) fn write_copy(
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     scenario_edit::save::save_as(
         session.source().ok_or("no map source")?,
-        session.scenario().ok_or("open a map first")?,
+        session.scenario().ok_or("open a scenario first")?,
         &file,
     )
     .map_err(|e| format!("writing {}: {e}", file.display()))?;
@@ -324,11 +324,18 @@ pub struct Launch {
     pub hold: bool,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
+    /// A film to replay in place of the level: `h2 theater play <film>
+    /// --editor`, the film's game on its own map
+    /// (docs/apps/studio/films.md, "The film player").
+    pub film: Option<PathBuf>,
 }
 
 impl Launch {
     /// The program, its arguments and the environment it adds.
     pub fn command(&self) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+        if let Some(film) = &self.film {
+            return self.film_command(film);
+        }
         let mut args = vec![
             "play".to_owned(),
             self.disc.display().to_string(),
@@ -382,6 +389,34 @@ impl Launch {
         if self.editor {
             // The game is Studio's: it ends when this process goes
             // (docs/apps/studio/game-view.md, "Own mode").
+            env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
+        }
+        (self.h2.clone(), args, env)
+    }
+
+    /// `h2 theater play`: the film player in a window Studio holds. It plays
+    /// the film from its game start (the film names its map) and answers
+    /// `theater.*` and `render.picture.*` on the socket.
+    fn film_command(&self, film: &Path) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+        let mut args = vec![
+            "theater".to_owned(),
+            "play".to_owned(),
+            film.display().to_string(),
+            "--disc".to_owned(),
+            self.disc.display().to_string(),
+            "--data".to_owned(),
+            self.data.display().to_string(),
+            "--socket".to_owned(),
+            self.socket.display().to_string(),
+        ];
+        if self.editor {
+            args.push("--editor".to_owned());
+            if let Some([w, h]) = self.size {
+                args.extend(["--editor-size".to_owned(), format!("{w}x{h}")]);
+            }
+        }
+        let mut env = vec![(agent_proto::ENV.to_owned(), self.socket.display().to_string())];
+        if self.editor {
             env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
         }
         (self.h2.clone(), args, env)
@@ -731,6 +766,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -777,6 +813,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -823,6 +860,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (_, args, env) = l.command();
         assert!(!args.iter().any(|a| a == "--window"), "{args:?}");
@@ -848,6 +886,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -882,6 +921,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -917,6 +957,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: true,
             walkthrough: false,
+            film: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -944,6 +985,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");
@@ -988,6 +1030,41 @@ mod tests {
         )));
         req.kind = Kind::Campaign;
         assert!(req.set_variant(&text).is_err());
+    }
+
+    /// A film launch is the theater player in the window Studio holds, on
+    /// the film's socket: no level, no map override, no edits.
+    #[test]
+    fn a_film_launch_is_the_theater_player_held_by_studio() {
+        let l = Launch {
+            h2: "/b/h2".into(),
+            disc: "/discs/halo2.iso".into(),
+            data: "/tmp/data".into(),
+            level: "lockout".into(),
+            socket: "/c/film.sock".into(),
+            map_dir: Some("/tmp/never".into()),
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+            hold: false,
+            walkthrough: false,
+            film: Some("/d/films/auto-1.h2film".into()),
+        };
+        let (prog, args, env) = l.command();
+        assert_eq!(prog, PathBuf::from("/b/h2"));
+        assert_eq!(
+            args,
+            [
+                "theater", "play", "/d/films/auto-1.h2film", "--disc", "/discs/halo2.iso", "--data", "/tmp/data",
+                "--socket", "/c/film.sock", "--editor", "--editor-size", "1280x720",
+            ]
+        );
+        assert!(env.iter().any(|(k, v)| k == agent_proto::ENV && v == "/c/film.sock"));
+        assert!(env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV));
+        assert!(!env.iter().any(|(k, _)| k == "H2_MAP_DIR"), "a film plays its own map");
     }
 
     #[test]

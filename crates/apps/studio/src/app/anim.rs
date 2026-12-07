@@ -437,7 +437,7 @@ impl Loaded {
                 base_nodes,
                 model: None,
                 notes: vec![
-                    "no model of this map uses this graph: the transforms are the animation's own channels"
+                    "no model of this scenario uses this graph: the transforms are the animation's own channels"
                         .to_owned(),
                 ],
             });

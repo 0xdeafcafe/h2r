@@ -15,7 +15,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::environment::{self as env, CycleKind};
-use crate::app::{clouds, world_tag};
+use crate::app::{clouds, sky3d, world_tag};
 
 const GET: MethodDef = def(
     m::ENV_GET,
@@ -41,11 +41,19 @@ const SUN: MethodDef = def(
     r#"{"yaw":200.0,"pitch":15.0}"#,
 );
 
+const SKY: MethodDef = def(
+    m::ENV_SKY,
+    "The map's sky, the Environment tool's Sky section (docs/apps/studio/light-lens.md, \"Original sky or 3D sky\"): `choice` original|3d (the 3D sky is the level's existing skybox rebuilt as 3D bodies: the sun sets behind them and they are lit by the live sun; the original sky is untouched and a map switches back at any time; the first 3D choice on a map reads the bodies from the level's sky model, its ring, one planet and one moon where it paints them), `body` (`{index, yaw?, pitch?, size?, distance_km?, tilt?, colour?}`: a sphere's centre yaw and pitch, angular radius `size`, distance in km and band lean `tilt`; the ring's spin axis yaw and lean `tilt`, band width overhead `size` and radius `distance_km`; degrees), `resurvey` (true: read the bodies from the level's sky again, over the edited ones) and `save` (last: the map's environment through the store, as env.set's `save`). No params reads it. Studio's viewport draws the change at once; each change is one Cmd+Z step. Answers `sky` (`choice`, `bodies` each with its `index`, `kind` ring|planet|moon, fields, `source` (the sky model's shader it was read from) and `ranges`, `dirty`, `drawn`), `survey` (what the level's sky reads as now: `bodies`, `said`, or `error`), `said` and `saved_to`. REFUSED with no level open and for 3d on a level whose sky has no ring, planet or moon; INVALID_PARAMS for a field out of range or a body that is not there",
+    r#"{"choice?":"original|3d","body?":"{index,yaw?,pitch?,size?,distance_km?,tilt?,colour?}","resurvey?":"boolean","save?":"boolean"}"#,
+    r#"{"sky":"{choice,bodies:[{index,kind,yaw,pitch,size,distance_km,tilt,colour,source,ranges}],dirty,drawn}","survey":"{bodies,said}|{error}","said":"string|null","saved_to":"string|null"}"#,
+    r#"{"choice":"3d","body":{"index":1,"pitch":4.0}}"#,
+);
+
 pub struct EnvApi;
 
 impl Provider for EnvApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SET, SUN]
+        vec![GET, SET, SUN, SKY]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -53,6 +61,7 @@ impl Provider for EnvApi {
             m::ENV_GET => Some(Ok(env::json(app, Instant::now()))),
             m::ENV_SET => Some(set(app, &P(params))),
             m::ENV_SUN => Some(sun(app, &P(params))),
+            m::ENV_SKY => Some(sky(app, &P(params))),
             _ => None,
         }
     }
@@ -213,4 +222,30 @@ fn sun(app: &mut App, p: &P) -> Reply {
     v["path_hour"] = json!(dragged.hour);
     v["sent"] = dragged.sent.map_or(Value::Null, |s| s.json());
     Ok(v)
+}
+
+fn sky(app: &mut App, p: &P) -> Reply {
+    use sky_light::environment::SkyChoice;
+    env::ensure(app).map_err(refused)?;
+    let choice = match p.opt_str("choice")? {
+        None => None,
+        Some(t) => Some(SkyChoice::parse(t).ok_or_else(|| err(code::INVALID_PARAMS, format!("choice is original or 3d, not {t:?}")))?),
+    };
+    let mut said = None;
+    if p.bool("resurvey")? {
+        said = Some(sky3d::resurvey(app).map_err(refused)?);
+    }
+    if let Some(c) = choice {
+        said = Some(sky3d::choose(app, c).map_err(refused)?);
+    }
+    if let Some(b) = p.get("body") {
+        let index = b.get("index").and_then(Value::as_u64).ok_or_else(|| err(code::INVALID_PARAMS, "body.index is the body's place in sky.bodies"))?;
+        sky3d::set_body(app, index as usize, b).map_err(|why| err(code::INVALID_PARAMS, why))?;
+    }
+    let saved_to = if p.bool("save")? { Some(env::save(app).map_err(refused)?) } else { None };
+    let survey = match sky3d::survey(app) {
+        Ok((bodies, notes)) => json!({"bodies": sky_light::sky3d::json(&bodies), "said": notes}),
+        Err(why) => json!({"error": why}),
+    };
+    Ok(json!({"sky": sky3d::json(app), "survey": survey, "said": said, "saved_to": saved_to}))
 }

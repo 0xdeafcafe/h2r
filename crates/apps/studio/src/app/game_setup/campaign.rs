@@ -1,4 +1,4 @@
-//! The Campaigns page of the Game types workspace
+//! The Campaigns page of the Game setup document
 //! (docs/apps/studio/game-setup.md, "Campaigns"): a campaign is its missions
 //! in play order, each a level of any game the store holds (Halo 1, 2 or
 //! 3), with the difficulty it starts on, its skulls, its co-op seats and

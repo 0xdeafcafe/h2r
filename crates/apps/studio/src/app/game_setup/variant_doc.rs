@@ -1,5 +1,5 @@
 //! The map variant a Firefight or Siege setup saves as
-//! (docs/apps/studio/game-setup.md, "Saved as a map variant"): a Forge
+//! (docs/apps/studio/game-setup.md, "Interfaces"): a Forge
 //! document over the open map whose ops place the setup's marks and label
 //! the base entries it names, with the setup's recipes and wave set. The
 //! marks are written as Forge's own marker placing writes them

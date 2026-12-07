@@ -1,7 +1,9 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Clouds is the
+//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Sky leads
+//! with the map's **Original sky | 3D sky** choice and the 3D sky's bodies
+//! (`ui::light_sky3d`). Clouds is the
 //! Clouds editor inline (`ui::clouds_editor::inline`). Every value
 //! is set by dragging something that looks like it
 //! (docs/apps/studio/design-standards.md, "Visual tools"): a bar's fill, a
@@ -25,7 +27,7 @@ use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 
-const SAVE_TITLE: &str = "Save to map###light-save-review";
+const SAVE_TITLE: &str = "Save to scenario###light-save-review";
 
 /// Which save the review shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +173,13 @@ pub fn draw(
             }
         }
         Tab::Sky | Tab::Fog | Tab::Bounce => {
+            // The Sky section leads with the map's sky: the original, or
+            // the 3D sky and its bodies.
+            if st.tab == Tab::Sky
+                && let Some(said) = super::light_sky3d::draw(ui, app)
+            {
+                st.said = Some(said);
+            }
             let groups = st.tab.groups();
             let mut any = false;
             for group in groups {
@@ -233,8 +242,34 @@ fn head(ui: &Ui, app: &mut App) {
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
     ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
-    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
-        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    dynamic_line(ui, app);
+}
+
+/// Dynamic's bounce-light line: quiet while a bake runs, a warning with
+/// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
+pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
+    let Some(line) = app.pairing.engine.dynamic_line() else { return };
+    controls::readout(ui, &line.text, line.failed.then_some(theme::WARN));
+    if !line.failed {
+        return;
+    }
+    if ui.small_button("Retry##bounce-retry") {
+        app.pairing.engine.retry_bake();
+    }
+    ui.set_item_tooltip("Bake the bounce light again");
+    ui.same_line();
+    if ui.small_button("Log##bounce-log") {
+        ui.open_popup("bounce-bake-log");
+    }
+    ui.set_item_tooltip("The last lines of the bake's output");
+    if let Some(_popup) = ui.begin_popup("bounce-bake-log") {
+        let log = app.pairing.engine.bake_log();
+        if log.is_empty() {
+            ui.text_disabled("The bake wrote no output.");
+        }
+        for l in log {
+            ui.text(l);
+        }
     }
 }
 
@@ -436,7 +471,7 @@ fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
 /// beside the item it writes.
 fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
-    let tip = "Save to map\u{2026} Writes the sky and atmosphere fields to this map's content/sky item; shows the change first";
+    let tip = "Save to scenario\u{2026} Writes the sky and atmosphere fields to this scenario's content/sky item; shows the change first";
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
     if controls::icon_tool(ui, &save) {
         let e = &app.pairing.engine;

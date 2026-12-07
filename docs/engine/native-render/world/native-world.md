@@ -372,7 +372,7 @@ and these constants (hardware numbering, D3D register + 96):
 
 - `c[4..11]` are `0x00012fa0`'s block for the camera, as the frame graph sets them (`ViewInputs::with_game_view_block`, `program::game_view_block`): the view basis with its `w` lanes, the eye with 767.8125, and the viewport mapping.
 
-The editor's view is built by `native_view::editor_view_inputs` and gives every component of `c[0..17]` (`program::GAME_VIEW_GIVEN`). It loads the layers and layer 3 with that mask (`layers_load::load_with`, `layers_load::load_layer3`). A pass whose vertex program reads a component outside a host's mask is refused, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`); a camera alone gives `program::CAMERA_GIVEN`.
+The editor's view is built by `native_view::editor_view_inputs` and gives every component of `c[0..17]` (`program::GAME_VIEW_GIVEN`). It loads the layers with that mask (`layers_load::load_with`), and layer 3 with it when the Shader tab or a scene read asks (`layers_load::load_layer3`); the World view draws the game's layer 3 ([level-world.md](level-world.md)). A pass whose vertex program reads a component outside a host's mask is refused, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`); a camera alone gives `program::CAMERA_GIVEN`.
 
 The offline structure load takes two tables from the source's retail
 `default.xbe`.

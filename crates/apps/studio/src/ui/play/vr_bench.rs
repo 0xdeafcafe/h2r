@@ -83,8 +83,8 @@ impl super::PlayUi {
             }
         }
         let mut speed = self.play.bench.speed as f32;
-        ui.set_next_item_width(160.0);
-        if ui.slider_config("Speed##vr-bench-speed", 0.25, 2.0).build(&mut speed) {
+        let bar = crate::theme::ValueBar { label: "", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
+        if controls::value_row(ui, "vr-bench-speed", "Speed", &mut speed, bar, super::vr_editor::LABEL_W) {
             self.play.request(R::Bench(BenchOp::Source {
                 mode: SourceMode::Replay,
                 file: None,
@@ -115,9 +115,11 @@ impl super::PlayUi {
         }
         let mut hold = pair.get(pair.active);
         let mut patch = HoldPatch::default();
+        // The number sits beside its bar, not under the thumb.
         let slide = |ui: &Ui, label: &str, lo: f32, hi: f32, v: &mut f32| -> bool {
-            ui.set_next_item_width(220.0);
-            ui.slider_config(label, lo, hi).build(v)
+            let (name, id) = label.split_once("##").unwrap_or((label, label));
+            let bar = crate::theme::ValueBar { label: "", lo, hi, decimals: 2, unit: "" };
+            controls::value_row(ui, id, name, v, bar, super::vr_editor::LABEL_W + 32.0)
         };
         if slide(ui, "Support reach, full (m)##vr-bench-in", 0.0, 0.4, &mut hold.support_in_m) {
             patch.support_in_m = Some(hold.support_in_m);

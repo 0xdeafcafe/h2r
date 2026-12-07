@@ -18,6 +18,7 @@ audio = { path = "../../platform/audio", default-features = false }
 h1-contract.workspace = true
 h1-tags.workspace = true
 font = { path = "../../formats/font" }
+weapon-glyph.workspace = true
 lewton.workspace = true
 
 [dev-dependencies]

@@ -221,6 +221,11 @@ pub(crate) fn opened_with_registry(
     app.session.build_scenes = false;
     app.tags = TagDoc::new(registry);
     app.dispatch(Action::OpenSource(path.clone()));
+    // These fixtures are full blocks: growing is on by default in the
+    // editor, so the tests that look at a full block turn it off (and the
+    // ones that grow turn it on).
+    app.session.set_allow_growth(false);
+    app.tags.allow_growth = false;
     (app, path, src)
 }
 
@@ -1027,7 +1032,7 @@ fn an_import_resolves_references_by_name_and_refuses_what_the_map_lacks() {
     }
     let e = bundles::import(&mut app.tags, &lacking, other, &ImportOptions::default())
         .unwrap_err();
-    assert!(e.contains("this map has no itmc:objects\\test\\nothing"), "{e}");
+    assert!(e.contains("this scenario has no itmc:objects\\test\\nothing"), "{e}");
     assert_eq!(app.tags.undo_len(), steps);
     assert_eq!(fields(&app)["speed"], json!(3.0));
 
@@ -1172,7 +1177,7 @@ fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
     assert_eq!(app.browsing(), Some("shared"));
     assert_eq!(app.tool, ToolKind::Tags);
     assert_eq!(app.loaded_map(), Some("example"));
-    assert_eq!(fields(&app)["speed"], json!(5.0), "the open map keeps its edits");
+    assert_eq!(fields(&app)["speed"], json!(5.0), "the open scenario keeps its edits");
 }
 
 #[test]

@@ -37,6 +37,8 @@ pub struct Attached {
     pub depth: wgpu::TextureView,
     pub depth_format: wgpu::TextureFormat,
     pub size: (u32, u32),
+    /// The Lighting row the frame draws under (the graph's own).
+    pub lighting: native_render::Lighting,
 }
 
 /// What a host draws on the level's attachments.
@@ -52,6 +54,30 @@ pub trait LevelLayer: Send {
     /// the graph's constants for the scene's camera (fog rows included).
     /// Returns how many draws it made.
     fn draw(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, camera: &RenderCamera, view: &ViewInputs) -> usize;
+
+    /// The layer's work as a game stage records it, from the graph's own
+    /// attachments (the uploads arena, the Lighting, the sampled targets):
+    /// a layer that is the game's stage (the world's
+    /// `native_render::level_world::GameWorldDraw`) answers here. `None`
+    /// draws through [`Self::draw`].
+    fn record(&mut self, _t: &ExternalAttachments, _camera: &RenderCamera, _view: &ViewInputs) -> Option<StageWork> {
+        None
+    }
+
+    /// The pass the layer is, as the game's stage of it says
+    /// (`Stage::pass`): the sky's is `Pass::Sky`, which the clouds' sky
+    /// cube replays (`Walk::sky_cube`) and `render.toggle pass.sky` skips.
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        None
+    }
+
+    /// Whether the frame draws the layer again in its mirrors and the
+    /// clouds' sky cube faces (`Stage::mirrors`), through [`Self::draw`]
+    /// with the mirrored view's constants: a layer that mirrors draws from
+    /// `view`, not `camera` (the frame's).
+    fn mirrors(&self) -> bool {
+        false
+    }
 }
 
 /// A layer shared between the host that holds its state and the frames
@@ -91,8 +117,30 @@ impl Stage for LayerStage {
         self.name
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        self.layer.lock().unwrap_or_else(|e| e.into_inner()).pass()
+    }
+
+    fn mirrors(&self) -> bool {
+        self.layer.lock().unwrap_or_else(|e| e.into_inner()).mirrors()
+    }
+
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.drawn(t, view)
+    }
+
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        if let Some(work) = self.layer.lock().unwrap_or_else(|e| e.into_inner()).record(t, &self.camera, view) {
+            return work;
+        }
         self.layer.lock().unwrap_or_else(|e| e.into_inner()).note(&t.device, &t.queue);
+        self.drawn(t, view)
+    }
+}
+
+impl LayerStage {
+    /// The layer's [`LevelLayer::draw`] on `t` for `view`, as commands.
+    fn drawn(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let (layer, camera, view) = (Arc::clone(&self.layer), self.camera, *view);
         let on = Attached {
             device: t.device.clone(),
@@ -102,6 +150,7 @@ impl Stage for LayerStage {
             depth: t.depth.clone(),
             depth_format: t.depth_format,
             size: t.size,
+            lighting: t.lighting,
         };
         StageWork::Encoded(ExternalEncoded {
             ranges: 1,
@@ -220,9 +269,11 @@ mod tests {
 /// look.
 pub struct LevelFrame {
     pub camera: RenderCamera,
-    /// The opaque slot's layers, in order: the sky, the world, then the objects.
+    /// The opaque slot's layers, in order: the world, then the objects.
     pub opaque: Vec<Shared>,
-    /// The after-lights slot's layers, in order: the world's later layers.
+    /// The after-lights slot's layers, in order: the world's later layers,
+    /// then the sky (the game's objects' late run, `ViewSlot::Late`, which
+    /// draws the sky where nothing nearer was drawn).
     pub after_lights: Vec<Shared>,
     pub look: Look,
 }

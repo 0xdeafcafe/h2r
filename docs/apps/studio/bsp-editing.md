@@ -4,7 +4,7 @@ Status: Partly built. Tested on the invented level map only; no game run has loa
 Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
-The Map home's Geometry tool edits the structure BSP's own render geometry in
+The Scenario home's Geometry tool edits the structure BSP's own render geometry in
 the World, like Blender's edit mode: click a cluster to open it and pick
 its face, edge or vertex, then move, extrude, delete or merge. Each edit
 is one Modeling op (`MeshOp`, [modeling.md](../../tools/mesh-edit/modeling.md)),
@@ -86,6 +86,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
+| Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
 
 An area picked in the grid but not open shows its kind badge, the
 collision view and **Edit geometry** (`ui::bsp_edit::closed`).
@@ -156,7 +157,7 @@ compiler refuses undoes the drag and the reason is the error line.
 `lightmap_stale` counts faces with the `LIGHTMAP_STALE` flag, faces with
 no source face (new) and faces with a corner whose position changed. The
 tool says "Needs rebake: N faces" with **Bake in Environment**, which opens the
-Map home's Environment tool ([light-lens.md](light-lens.md)).
+Scenario home's Environment tool ([light-lens.md](light-lens.md)).
 
 ### Saving
 
@@ -224,4 +225,5 @@ view; without it the call reads it.
 ## Related
 
 [modeling.md](../../tools/mesh-edit/modeling.md),
-[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md).
+[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md),
+[bsp-surgery.md](bsp-surgery.md).

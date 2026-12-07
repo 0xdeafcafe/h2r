@@ -152,10 +152,11 @@ fn deleting_the_lower_index_first_would_move_the_higher_so_the_higher_goes_first
 fn duplicating_many_copies_in_place_selects_the_copies_and_respects_room() {
     let (_t, mut ed) = open("duplicate");
     ed.select_many(vec![W0, W1]);
-    // The fixture's blocks are full: growth is off.
+    // The fixture's blocks are full: with growth off, they stay so.
+    ed.set_allow_growth(false);
     assert_eq!(
         ed.duplicate_selection_refusal(),
-        Some(crate::GROWTH_REFUSAL)
+        Some(crate::GROWTH_OFF)
     );
     assert!(ed.duplicate_selection().is_err());
     ed.set_allow_growth(true);

@@ -74,6 +74,22 @@ pub enum Op {
     Encounters(Box<crate::encounters::Encounters>),
 }
 
+impl Op {
+    /// Whether the op can need tag memory a save appends: an add, a
+    /// resize or an encounters rewrite. Sets, removals, areas and labels
+    /// never do.
+    pub fn can_grow(&self) -> bool {
+        matches!(
+            self,
+            Op::Add { .. }
+                | Op::VolumeAdd { .. }
+                | Op::BspLink(_)
+                | Op::Data { .. }
+                | Op::Encounters(_)
+        )
+    }
+}
+
 /// A user action: one or more operations, undone as one step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {

@@ -69,51 +69,6 @@ fn listed_navigation_is_bound_to_its_destination_and_mode() {
     );
 }
 
-#[test]
-fn chat_prefix_returns_the_chat_providers_status() {
-    let dir = Temp::new("command-chat");
-    let mut app = app(&dir);
-    let mut api = Api::new();
-    let q = "? where is the viewport";
-    let rows = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":q}));
-    let rows = rows["entries"].as_array().unwrap();
-    assert_eq!(rows.len(), 1);
-    let e = api
-        .call(
-            &mut app,
-            m::COMMAND_RUN,
-            json!({"query":q, "id":rows[0]["id"]}),
-        )
-        .unwrap_err();
-    assert_eq!(e.code, code::NOT_YET);
-    assert_eq!(e.data.unwrap()["method"], m::AI_ASK);
-
-    struct Chat;
-    impl Provider for Chat {
-        fn methods(&self) -> Vec<MethodDef> {
-            vec![def(
-                m::AI_ASK,
-                "Ask chat",
-                r#"{"prompt":"string"}"#,
-                "{}",
-                "null",
-            )]
-        }
-
-        fn call(&mut self, _: &mut App, method: &str, params: &Value) -> Option<Reply> {
-            (method == m::AI_ASK).then(|| Ok(json!({"received": params["prompt"]})))
-        }
-    }
-    api.register(Box::new(Chat));
-    let result = call(
-        &mut api,
-        &mut app,
-        m::COMMAND_RUN,
-        json!({"query":q, "id":rows[0]["id"]}),
-    );
-    assert_eq!(result["result"]["received"], "where is the viewport");
-}
-
 /// With a tag open, `command.list` puts its fields first, best match
 /// first: a label before a path or value; nested list fields carry their
 /// crumbs; a reference matches by the referenced tag's name; `=` keeps

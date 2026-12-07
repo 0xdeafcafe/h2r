@@ -43,6 +43,22 @@ pub(crate) mod page;
 
 use briefs::{cut_brief, sources};
 pub(crate) use briefs::{find_brief, is_reference_data};
+
+/// An image brief for an asset: the cards named, or the approved ones for
+/// an image. `None` when no card went in.
+pub(crate) fn image_brief(
+    app: &mut crate::App,
+    cards: Option<Vec<String>>,
+) -> Result<Option<reference_kit::brief::Brief>, agent_proto::RpcError> {
+    let mut ask = serde_json::json!({"for": "image"});
+    if let Some(c) = cards {
+        ask["cards"] = serde_json::json!(c);
+    }
+    let cut = briefs::cut_brief(app, &P(&ask))?;
+    let sha = cut["sha256"].as_str().unwrap_or_default().to_owned();
+    let brief = find_brief(app, &sha)?;
+    Ok((!brief.cards.is_empty()).then_some(brief))
+}
 use measure::{measure, sample, survey};
 
 const LIST: MethodDef = def(

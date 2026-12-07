@@ -181,7 +181,7 @@ fn editor(e: Editor, label: &'static str) -> EditorRow {
 fn editor_label(e: Editor) -> &'static str {
     match e {
         Editor::FieldPanel => "Fields",
-        Editor::Scenario => "Map",
+        Editor::Scenario => "Scenario",
         Editor::Modeling => "Model",
         Editor::Textures => "Textures",
         Editor::Audition => "Sound",
@@ -586,6 +586,7 @@ impl super::App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.asset()),
             Doc::Package => self.package_document.id().map(|id| format!("package:{id}")),
             Doc::Voice => self.voices.doc.as_ref().map(|v| format!("voice:{v}")),
+            Doc::GameSetup => None,
             Doc::Forge => self.forge_variants.open.as_ref().map(|open| open.asset()),
             Doc::Tag(id) => tag(id),
             Doc::Map => self.session.scenario().and_then(|s| tag(s.tag)),
@@ -599,14 +600,6 @@ impl super::App {
                     let file = path.file_name()?.to_string_lossy();
                     item_id(&set(), ItemKind::Rules, script_key(&file))
                 })
-            }
-            Doc::Variant => {
-                let editor = self.variants.as_ref()?;
-                if let Some(path) = editor.package_source() {
-                    return item_at_path(&set(), ItemKind::Variant, path);
-                }
-                let name = ::variants::panel::strip_icon(&editor.current()?.name());
-                item_id(&set(), ItemKind::Variant, &name)
             }
             Doc::Playlists => {
                 let path = self.hoppers.path()?;

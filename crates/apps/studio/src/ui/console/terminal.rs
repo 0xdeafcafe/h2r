@@ -1,5 +1,5 @@
 //! One PTY for the Studio window: the interactive shell, or a program such
-//! as the Rush chat's `rush open` ([`Program`]). Its reader consumes output
+//! as the Chat's `rush open` or a Rush sign-in ([`Program`]). Its reader consumes output
 //! even when another scope is open. Only the visible terminal child
 //! receives input.
 mod backend;
@@ -76,6 +76,11 @@ impl Terminal {
 
     pub(super) fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// Its program has exited (a sign-in that finished).
+    pub(super) fn exited(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.exit.is_some())
     }
 
     pub(super) fn blur(&mut self) {

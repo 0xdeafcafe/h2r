@@ -220,6 +220,30 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     assert!(share(&full) > share(&thin), "more coverage, more cloud in the picture: {full} {thin}");
 }
 
+/// An item with no `clds` tag in the open map draws at once: Add clouds
+/// puts the source's layer in force with no build, and a field edited in
+/// the yaml on disk is the layer the next frame draws.
+#[test]
+fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
+    use crate::app::clouds;
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-cloud-yaml");
+    let (mut app, mut api) = ready(&t);
+    let sky = sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let drawn = clouds::drawn(&mut app).expect("the layer draws with no build");
+    assert_eq!(clouds::find(&mut app).unwrap().doc, None, "the open map holds no clds tag");
+    let file = sky.join("tags/example.clds.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let was = format!("  coverage: {:?}\n", drawn.coverage);
+    assert!(text.contains(&was), "{was:?} in {text}");
+    std::fs::write(&file, text.replace(&was, "  coverage: 0.25\n")).unwrap();
+    // The stamp is the file's mtime: make sure it moves on coarse clocks.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    assert_eq!(clouds::drawn(&mut app).unwrap().coverage, 0.25, "the yaml's edit is the layer drawn");
+}
+
 /// `clouds.style` puts a style on the map's `clds` tag (refused on a map
 /// with none; an unknown name is named), the save writes its shape into
 /// the source, and `clouds.render` draws the layer in 3D as a PNG whose
@@ -447,4 +471,93 @@ fn a_world_edit_changes_the_world_the_sky_reads_and_undo_changes_it_back() {
     assert_eq!(day_cycle::world().kind, day_cycle::Kind::Planet, "Cmd+Z puts the old world back in the sky");
     app.dispatch(crate::app::Action::Redo);
     assert_eq!(day_cycle::world().kind, day_cycle::Kind::Ring);
+}
+
+/// `env.sky`: the map's sky is the original until chosen; the 3D sky reads
+/// its ring, one planet and one moon from the level's own sky model (a
+/// fourth sphere is left), is in Studio's renderer at once, edits a body
+/// by its fields, saves with the map's environment and switches back with
+/// the bodies kept. A level whose sky names no body refuses the 3D sky.
+#[test]
+fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
+    use native_render::{day_cycle, sky_bodies};
+    use scenario_edit::scene::{Image, Mesh, Scene, SceneSky, SkyPart};
+    let t = Temp::new("env-sky");
+    let (mut app, mut api) = ready(&t);
+    let unit = |v: [f32; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|c| c / l)
+    };
+    // An arch about +x, a planet quad low in the west, a moon, and a third
+    // sphere the sky has no place for.
+    let arch: Vec<[f32; 3]> = (0..=36)
+        .flat_map(|i| {
+            let e = (i as f32 * 5.0).to_radians();
+            [unit([0.015, e.cos(), e.sin()]), unit([-0.015, e.cos(), e.sin()])]
+        })
+        .collect();
+    let quad = |c: [f32; 3], h: f32| -> Vec<[f32; 3]> {
+        [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
+    };
+    let white = Image { width: 2, height: 2, rgba: vec![200; 16] };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0) };
+    let scene = Scene {
+        textures: vec![white],
+        sky: Some(SceneSky {
+            name: "coagulation".into(),
+            mesh: Mesh::default(),
+            clear: [0.0; 3],
+            parts: vec![
+                part(r"skies\coag\shaders\coag_ring", arch),
+                part(r"skies\coag\shaders\coag_moon", quad([-1.0, 0.0, 0.1], 0.15)),
+                part(r"skies\coag\shaders\coag_moon2", quad([0.0, -1.0, 0.5], 0.03)),
+                part(r"skies\coag\shaders\coag_moon3", quad([0.0, 1.0, 0.5], 0.01)),
+                part(r"skies\coag\shaders\coag_cloudcover", quad([0.0, 0.0, 1.0], 0.9)),
+            ],
+        }),
+        ..Scene::default()
+    };
+    app.session.set_scene_for_tests(scene);
+
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({}));
+    assert_eq!(v["sky"]["choice"], "original", "the original sky is the default");
+    assert_eq!(v["survey"]["bodies"].as_array().unwrap().len(), 3, "{v}");
+
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"choice": "3d"}));
+    let kinds: Vec<&str> = v["sky"]["bodies"].as_array().unwrap().iter().map(|b| b["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["ring", "planet", "moon"], "{v}");
+    assert_eq!(v["sky"]["bodies"][1]["source"], r"skies\coag\shaders\coag_moon", "the larger sphere is the planet");
+    assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
+    assert!(day_cycle::sky_3d() && sky_bodies::placed().len() == 3, "in Studio's renderer at once");
+    let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
+    assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");
+
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"body": {"index": 1, "pitch": 4.0, "size": 9.0}}));
+    assert_eq!((v["sky"]["bodies"][1]["pitch"].clone(), v["sky"]["bodies"][1]["size"].clone()), (json!(4.0), json!(9.0)));
+    for bad in [json!({"body": {"index": 1, "size": 99.0}}), json!({"body": {"index": 7, "yaw": 0.0}}), json!({"choice": "flat"})] {
+        assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"save": true}));
+    assert!(v["saved_to"].as_str().unwrap().ends_with("example.json"));
+    assert_eq!(v["sky"]["dirty"], false);
+
+    // Read again by a fresh section: saved with the map's environment.
+    app.pairing.environment = Default::default();
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["sky"]["choice"], "3d");
+    assert_eq!(v["sky"]["bodies"][1]["pitch"], 4.0);
+
+    // Back to the original: nothing drawn, the bodies kept for next time.
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"choice": "original"}));
+    assert_eq!(v["sky"]["drawn"], false);
+    assert_eq!(v["sky"]["bodies"].as_array().unwrap().len(), 3);
+    assert!(!day_cycle::sky_3d());
+
+    // A level whose sky paints no body keeps its original sky.
+    app.session.set_scene_for_tests(Scene::default());
+    app.pairing.environment = Default::default();
+    std::fs::remove_file(sky_light::environment::path(&app.data_root(), "example")).unwrap();
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"choice": "3d"}))), code::REFUSED);
+    day_cycle::set_sky_3d(false);
+    sky_bodies::set_bodies(&[]);
 }

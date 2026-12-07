@@ -364,13 +364,13 @@ impl Play {
             return Some("not paired".into());
         }
         if self.own_game() && self.package_preview.is_some() {
-            return Some("previewing the built package. Start the open map to send live edits.".into());
+            return Some("previewing the built package. Start the open scenario to send live edits.".into());
         }
         if let Err(why) = self.require_method(hot::EDIT_MAP) {
             return Some(why);
         }
         let Some(open) = app.loaded_map() else {
-            return Some("no map is open".into());
+            return Some("no scenario is open".into());
         };
         match self.map_match(app) {
             MapMatch::Different => return Some(format!("the game runs {}, the editor has {open}", self.map().unwrap_or("?"))),
@@ -1116,8 +1116,8 @@ impl Play {
         }
         // What the copy holds of the geometry, taken before the save.
         let raw = raw_sync::RawBaseline::of_copy(app);
-        let level = app.loaded_map().ok_or("open a map first")?;
-        let scenario = app.session.scenario().ok_or("open a map first")?;
+        let level = app.loaded_map().ok_or("open a scenario first")?;
+        let scenario = app.session.scenario().ok_or("open a scenario first")?;
         let before_epoch = self.edits.epoch.ok_or("waiting for the loaded map epoch")?;
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));

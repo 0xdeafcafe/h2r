@@ -4,9 +4,11 @@ Status: Partly built. Studio edits and saves all four; the game does not yet rea
 Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits), `ui/game_setup.rs` (pages and panels), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup/*.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-Game setup is four editors. Two are pages of the Game types workspace,
-next to Variants: **Skulls** (skull sets) and **Campaigns** (ordered
-missions of any game). Two are tools of the Map home, next to Encounters:
+Game setup is four editors. Two are pages of the Game setup document
+(`Doc::GameSetup`), which draws over the Engine bench as the game type
+script does: **Skulls** (skull sets) and **Campaigns** (ordered missions
+of any game). Content > Skulls and Content > Campaigns open it on that
+page. Two are tools of the Map home, next to Encounters:
 **Firefight** and **Siege**. Each one saves to the edit target as content.
 A skull set and a campaign are `data` items. A Firefight or Siege setup is
 a map variant of the open map. Every control sends one
@@ -14,10 +16,10 @@ a map variant of the open map. Every control sends one
 same edits through the same functions.
 
 ```
-Game types                                          Map home tool rail
+Game setup document                                 Map home tool rail
 +-----------+---------------------+-------------+   +---+----------------+
-| Variants  |  Skull cards        |  Inspector  |   |   | Firefight      |
-| Skulls  <-|  [skull][skull]...  |  switch     |   | O | Save  Overlay  |
+|Skulls|Camp|  Skull cards        |  Inspector  |   |   | Firefight      |
+|           |  [skull][skull]...  |  switch     |   | O | Save  Overlay  |
 | Campaigns |  Ours               |  effect     |   | S | Places         |
 |           |  [skull][skull]...  |  dials      |   | E | Crates         |
 | set name  |                     |             |   | F | Team and lives |
@@ -33,7 +35,9 @@ Game types                                          Map home tool rail
 The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
 index 15 (`content::skull_set::KEYS`). A card paints the skull in its
-tier's colour, gold or silver. Single-click selects a card;
+tier's colour, gold or silver.
+
+Single-click selects a card;
 double-click turns it on or off. The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
 (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
@@ -65,11 +69,14 @@ gravity_scale = 0.3
 
 A campaign lists its missions in play order. Each mission is a level of
 Halo 1, 2 or 3 that `levels.list` finds (`App::campaign_levels`). **Add
-mission...** picks one, grouped by game. Drag a row to reorder. The
-inspector sets the mission's difficulty, co-op seats, skulls, starting
+mission...** picks one, grouped by game. Drag a row to reorder.
+
+The inspector sets the mission's difficulty, co-op seats, skulls, starting
 location and end trigger volume. **Play from here** opens the mission's
 level. Once it is open, it asks for the editor's own game on it
-(`App::campaign_play`). The campaign is the manifest the game's picker
+(`App::campaign_play`).
+
+The campaign is the manifest the game's picker
 reads ([campaign-picker.md](../../games/h1-runtime/campaign-picker.md)),
 saved at `campaigns/<key>/campaign.toml`. A mission's settings are
 optional `[[level]]` fields (`LevelInfo::check_setup`):
@@ -112,10 +119,13 @@ opens.
 **Plan from map** runs the layout recipe of `siege.layout` over the open
 map. The phase strip then shows one column per phase, with the final
 assault last. Each column counts its sites, attack and defend spawns and
-gates. Picking a phase lists the map's flags as site chips, or in the
+gates.
+
+Picking a phase lists the map's flags as site chips, or in the
 final assault the goal picker. It also lists the starting locations as
-attack and defend chips, and the gates that open in that phase. **Selection
-as a gate** adds the selected crate, machine, scenery or vehicle.
+attack and defend chips, and the gates that open in that phase.
+
+**Selection as a gate** adds the selected crate, machine, scenery or vehicle.
 **Save** writes `map-variants/<map>/siege.h2mapvariant`. It holds labels
 on the map's own entries (`siege_site`, `siege_goal`, `siege_attack`,
 `siege_defend`, `siege_barrier`, each numbered by phase), as the built-in

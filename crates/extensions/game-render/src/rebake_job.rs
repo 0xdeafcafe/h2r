@@ -262,7 +262,7 @@ pub(crate) fn running() -> bool {
 }
 
 /// Whether `map`'s BSP `bsp` draws retail lightmaps while its rebake runs
-/// (`relight::load_bundle`).
+/// (`relight::level_bake`).
 pub(crate) fn holds_retail(map: &str, bsp: u16) -> bool {
     job(|j| j.holds(map, bsp))
 }

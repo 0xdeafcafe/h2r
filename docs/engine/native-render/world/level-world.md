@@ -1,0 +1,122 @@
+# The game's world with no guest
+
+Status: Partly built. The world's layer 3, our lightmap bundle with its live bounce, the no-bake path and the structure's cutout casters are one path for the game and Studio; the Halo 1 and Halo 3 looks, the shader levels past the first, the objects as scene instances and the GPU cull stay the game's alone.
+Code: `crates/engine/native-render/src/level_world.rs` (`Layer3Compiler::compile`, `sky_sun`, `Baked`, `install_light`, `GameWorld::read`, `GameWorld::upload`, `GameWorldDraw::encoded`, `sun_frame`, `encoded_world`), `crates/engine/native-render/src/cutouts.rs` (`world_cutouts`, `pass_cutout`), `crates/engine/level-light/src/relight.rs` (`level_bake`, `live_beside`). Callers: `crates/extensions/game-render/src/native_world_glue.rs` (`material_programs`, `load_ready`, `WorldPass::record`, `WorldPass::sun_frame`), `crates/tools/scenario-edit/src/native_view.rs` (`NativeLoad::read`, `NativeLoad::take_bake`, `NativeWorld::new`, `NativeWorld::from_game`, `record_phase`), `crates/tools/scenario-edit/src/session.rs` (`Session::retake_bakes`). Tests: `crates/engine/level-frame/tests/studio_game_parity.rs`; the disc test `scenario_edit::native_view::tests::disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers`.
+Switch: none.
+
+The world's layer 3 as the game builds and draws it, read from the map file
+alone, so a host with no game (Studio's World view) draws the game's
+picture, not a look of its own. It sits between the map's shader tags and
+`GpuWorld`'s material programs. The rule that must hold: for one level,
+camera and look, Studio's view and the game's world stage give the same
+pixels.
+
+## How it works
+
+```text
+ map file ── load::load_world ──> World, shaders, per-vertex placements
+                │
+                v
+ GameWorld::read            Layer3Materials::group, then each material at level 0
+                │           Layer3Compiler::compile under program::bundle_scope
+                │           (the lit pass with the lightmap arm), part_fit, keep_draws
+                │           sky_sun: the sun the level's sky names (no-bake path)
+                │           cutouts::world_cutouts: the structure's alpha-tested casters
+                v
+ level_bake                 the BSP's state hash, the newest bundle of it (.h2lm),
+                │           the live bounce beside it (.h2lb) -> Baked or none
+                v
+ GameWorld::upload          ProgramSet::with_layered, install_light:
+                │             a bundle binds (first sun, live bounce), else install_sky
+                │           RoofField published (Dynamic's sky term),
+                │           GpuWorld::with_programs, attach_sun (cutouts only with no bundle)
+                v
+ GameWorldDraw::encoded     select_unculled, animate, prepare, selection_draws_bound
+                            under the Lighting row, sun_frame, world_commands
+```
+
+| Piece | The game | Studio's World view |
+|---|---|---|
+| A material's program | `material_programs` calls `Layer3Compiler::compile` for each H2 material and level | `GameWorld::read` calls it at level 0 |
+| The sky's sun | `level_world::sky_sun` in `load_ready` | the same, in `GameWorld::read` |
+| The bake | `relight::level_bake` in `load_ready` (data root, store checkout, the rebake's hold) | `NativeLoad::take_bake` with the same roots (`session::BakeRoots`); a finished background bake calls `Session::retake_bakes` and the view uploads again |
+| Upload | `ProgramSet`, the families, the relight, `install_light`, `attach_sun` | `GameWorld::upload`: `ProgramSet`, `install_light`, `attach_sun`; cutout casters when no bundle binds, as the game |
+| The no-bake fade | `nobake::Fade` in `GpuWorld::sun_frame` when a world with a live bounce follows no-bake frames | the same `GpuWorld::sun_frame` |
+| The sun each frame | `WorldPass::sun_frame` (the view's lights, the casters) around `level_world::sun_frame` | `level_world::sun_frame` with no casters or lights |
+| The pass | `encoded_world` with the GPU cull's early and late packets | `world_commands` with every selected part, no cull |
+
+Studio's `NativeWorld` in the Game mode is the upload; its later layers
+(1, 5, 7, 8, 15, 20) are set on the same `GpuWorld`, as the game's layers
+glue sets them. Layer 1 draws into Studio's own accumulation target, which
+the world's texture-accumulating programs sample. The level frame
+(`level-frame`) runs the stages in the game's slots, so the graph's sun,
+clouds, volumes, shadows and post are the game's.
+
+## Our bake
+
+One loader for both hosts: `level_light::relight::level_bake` takes the
+BSP's state hash (`lightmap_state::expected_state`), loads the newest
+bundle of it (`load_bundle`, [gpu-lightmaps.md](../lighting/gpu-lightmaps.md)),
+and the live bounce written beside it (`live_beside`,
+[live-bounce.md](../lighting/live-bounce.md)). It answers retail while a
+rebake holds the BSP. `install_light` then binds the bundle with its first
+sun and live bounce, or, with none bound, the sky groups and the sky's
+sun. The structure's cutout casters (`cutouts::world_cutouts`) go to the
+cascades only on the no-bake path; a bundle's sun is baked with solid
+casters, so the game and Studio both give solid ones with a bundle.
+
+## Rules and limits
+
+- One compile: a material's layer-3 program is `Layer3Compiler::compile`'s
+  in both hosts. Studio has no translated layer-3 base look of its own; the
+  base look (`native_view::base_set`) draws only the editor's Flat,
+  Lightmap only and Collision values, and the Game value of a world none of
+  whose materials compile (an invented level with no templates), named in
+  `view.stats` (`base_look.fallback`).
+- What a host with no game refuses, by cause, in the BSP's
+  `parts_refused` (`layer 3: ...`): a material whose pass does not compile,
+  a part its program does not take, a batch that cannot take the sky term.
+- A bundle that does not bind, or a BSP whose lightmap pages are unread,
+  draws the no-bake path and names why in `parts_refused` (`our bake is
+  refused, the no-bake path draws (...)`); `view.stats` gives each BSP's
+  `bake` (`source`, `why`, `state`, `live_bounce`).
+- Studio reads layer 3 at map load only into `GameWorld`; the translated
+  layer-3 set (`NativeLayers::layer3`) is read when the Shader tab or a
+  scene read asks for it (`read_for_scene(.., with_layer3)`).
+- Not shared yet: the Halo 1 and Halo 3 families (game crates), shader
+  levels 1 to 7, the objects as scene instances (Studio's objects draw by
+  its own layers, receive no cascades and cast no shadow), local lights,
+  decals, decorators and water through the game's stages, the GPU cull and
+  occlusion, the mirrors and stereo.
+
+## Parity
+
+`studio_game_parity.rs` draws an invented floor through the game's world
+stage (`GameWorldDraw::encoded` on the graph's attachments) and through
+Studio's `NativeWorld` (`record_worlds` in the level frame's world stage) at
+one camera and look, and asserts that at most one pixel in a thousand
+differs.
+
+| Test | What it holds |
+|---|---|
+| `studios_view_draws_the_games_picture_of_the_level` | an unlit invented floor, game and Studio within 1/1000 |
+| `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour, under Dynamic with an invented bundle the bundle's light; game and Studio within 1/1000 in both |
+| `the_sky_models_pixels_survive_dynamic` | Studio's sky stage (`Pass::Sky`, after lights) with an invented red box sky under Dynamic: the top of the frame stays the sky's, the floor stays the floor |
+
+Not covered: an object casting a shadow, since objects are not scene
+instances in Studio. The disc test checks that Ascension's world compiles
+its accumulation consumers and draws.
+
+## Not verified
+
+The tests were written in a lane that could not run them. Not shown by a
+run: Studio's picture of a retail map beside the game's at one camera (the
+agent calls are in [frame.md](../../../apps/studio/frame.md), "One World"),
+the cost of the game's world in Studio's frame, and the sky on coagulation.
+
+## Related
+
+[native-world.md](native-world.md), [native-world-materials.md](native-world-materials.md),
+[dynamic-live-gi.md](../lighting/dynamic-live-gi.md) ("No bake"),
+[frame.md](../../../apps/studio/frame.md) ("One World"),
+[the level frame spike](../notes/2026-12-07-level-frame-spike.md).

@@ -292,6 +292,9 @@ pub enum Request {
     PlayerMoveRefused(super::feedback::MoveContext, String),
     /// Block-out's Play here: the player to the World camera's ground point.
     PlayHere,
+    /// The film player (`play::film`, docs/apps/studio/films.md): start the
+    /// session on a film, or drive the film it plays.
+    Film(crate::app::films::FilmOp),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -310,9 +313,9 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
                 Some("a playtest is already in progress")
             }
-            Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),
+            Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
-                Some("open a map first, and wait for the game link and any playtest to finish")
+                Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
                 if !link.own.as_ref().is_some_and(|o| o.forge && o.running) =>
@@ -398,6 +401,8 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// The picture pane's size, asked of the own game (`play::pane_size`).
+    pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
     pub input: super::input::Capture,
     /// The sample shown this editor frame, shared by the viewport and API.
@@ -471,6 +476,7 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            pane: Default::default(),
             input: Default::default(),
             shown: None,
             path: Default::default(),

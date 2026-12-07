@@ -252,7 +252,9 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
         .iter()
         .map(|t| t["doc"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["item:items:0", "item:items:1"]);
+    // A script and a variant item both open the one script editor, whose
+    // tab takes the id of the item opened last.
+    assert_eq!(ids, ["item:items:1"]);
     assert_eq!(tabs["front"], "item:items:1");
     assert_eq!(tabs["tabs"][0]["kind"], "rules");
 
@@ -269,7 +271,7 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
         &mut api,
         &mut agent,
         m::SHELL_FOCUS,
-        json!({"doc": "item:items:0"}),
+        json!({"doc": "item:items:1"}),
     );
     assert_eq!(agent.front_doc(), Some(Doc::Rules));
 
@@ -309,11 +311,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let viewport = panel(&got, "viewport");
     assert_eq!(viewport["state"], "empty");
     assert_eq!(viewport["title"], "Viewport");
-    assert_eq!(viewport["text"], "Open a map to get started");
+    assert_eq!(viewport["text"], "Open a scenario to get started");
     assert_eq!(viewport["action"]["id"], "open_source");
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
-    assert_eq!(panel(&got, "game")["text"], "No game paired: open a map, then start or pair a game");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
     assert_eq!(panel(&got, "problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {

@@ -230,44 +230,6 @@ if [[ -f "$h1" ]]; then
     --do 'click Halo 1 (its own; click Convert to Halo 2; move 1500,900; sleep 3000' --crop 'win:###inspector' --crop-height 330
 fi
 
-## Game variants
-
-# The list, a built-in, and a copy.
-detail variants-list --tool variants --variant 3 --crop 'win:###variants-list'
-shot variants-builtin --tool variants --variant 3
-detail variants-copy --tool variants --variant 3 --crop 'win:###variants-settings' --crop-height 110
-shot variants-edit --tool variants --variant 3 --copy-variant "Swords Night"
-# Each settings page on its own.
-page() { detail "variants-page-$1" --tool variants --variant "$2" --page "$3" --crop "$3" --crop-height "$4"; }
-page match 3 'Match options' 172
-page slayer 3 'Slayer options' 110
-page player 3 'Player options' 300
-page weapons 3 'Weapon options' 270
-page vehicles 3 'Vehicle options' 240
-page teams 3 'Team options' 260
-page oddball 9 'Oddball options' 270
-page king 14 'King of the Hill options' 220
-page juggernaut 19 'Juggernaut options' 270
-page ctf 21 'Capture the Flag options' 255
-page assault 24 'Assault options' 290
-page territories 28 'Territories options' 170
-# A setting's help on hover.
-detail variants-help --tool variants --variant 3 --do 'hover ##setting-2@-200,12' \
-  --crop 'Match options' --crop '##setting-12' --crop 'win:##Tooltip'
-# Two settings changed on a copy: the changes summary.
-changed=(--tool variants --variant 3 --copy-variant "Swords Night"
-  --do 'click ##setting-2; click win:##Combo@60,80; click ##setting-17; click win:##Combo@60,14')
-detail variants-changes "${changed[@]}" --crop 'win:###variants-inspector' --crop-height 330
-# Renamed, then saved: it joins the Saved list.
-detail variants-rename --tool variants --variant 3 --copy-variant "Swords Night" \
-  --do 'click ##variant-name; key end; key backspace*20; type Lockout Swords' --crop 'win:###variants-settings' --crop-height 110
-detail variants-saved "${changed[@]}" --do 'click File; click Save' --crop 'win:###variants-list' --crop-height 200
-# Export's hover help, and pasting a portable variant.
-detail variants-export --tool variants --variant 3 --copy-variant "Swords Night" --do 'hover Export...' \
-  --crop 'win:###variants-inspector' --crop 'win:##Tooltip' --crop-height 160
-detail variants-import --tool variants --variant 3 --do 'click Paste a portable variant' \
-  --crop 'win:###variants-inspector' --crop-height 470
-
 ## Playlists
 
 detail hopper-list --tool playlists --hopper default --playlist 2 --crop 'win:###playlists-list'

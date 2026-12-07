@@ -1,0 +1,286 @@
+//! BSP surgery on a structure's clusters (docs/apps/studio/bsp-surgery.md):
+//! a piece snipped off a cluster to a new instanced definition with its
+//! placements, or moved or copied within the structure, every step
+//! checked by the seal checker and the level collision.
+//!
+//! The rule: a step leaves the structure with no open edge and no
+//! non-manifold edge it did not have (`mesh_edit::seal`, over every open
+//! cluster of the structure), with its level collision rebuilt when the
+//! structure is in step, or it is refused whole and changes nothing. A
+//! refusal keeps the edges that would have opened
+//! ([`GeometrySession::surgery_refusal`]) for the World to draw.
+//!
+//! A snipped definition lives in the session's undo state until it is
+//! saved; growing the structure's definition and placement blocks is not
+//! built, so a save with one is refused by name ([`SNIPPED_SAVE_REFUSAL`]).
+
+use std::sync::Arc;
+
+use collision_build::from_render::{FromRender, from_render};
+use map::TagId;
+use mesh_edit::seal::{Seal, seal};
+use mesh_edit::{Affine, Mesh, MeshOp, SnipTo};
+
+use super::{Error, GeometrySession};
+use crate::target::{Target, TargetKind};
+
+/// Why a save with a snipped instance is refused.
+pub const SNIPPED_SAVE_REFUSAL: &str = "a piece snipped to an instance is not saved yet: the structure's instanced geometry blocks do not grow (bsp-surgery.md, slice 6); undo the snip or snip it within the structure";
+
+/// One placement of a snipped definition, as Halo 2 holds one
+/// (`tags::structure::InstancedGeometryInstance`): a uniform scale, an
+/// orthonormal basis (forward, left, up) and a position. A point `p` of
+/// the definition is at `position + scale * (p.x forward + p.y left +
+/// p.z up)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub scale: f32,
+    pub basis: [[f32; 3]; 3],
+    pub position: [f32; 3],
+}
+
+impl Placement {
+    /// At `position`, unturned, scale 1.
+    pub fn at(position: [f32; 3]) -> Placement {
+        Placement { scale: 1.0, basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], position }
+    }
+
+    /// A definition point in the world.
+    pub fn apply(&self, p: [f32; 3]) -> [f32; 3] {
+        let mut out = self.position;
+        for (axis, &c) in self.basis.iter().zip(&p) {
+            for k in 0..3 {
+                out[k] += self.scale * c * axis[k];
+            }
+        }
+        out
+    }
+
+    /// This placement moved by `matrix` about its position: the linear
+    /// part turns and scales the basis, the translation moves it. Refused
+    /// unless the result is rigid with one scale, as the format holds it.
+    pub fn moved(&self, matrix: [[f32; 4]; 3]) -> Result<Placement, String> {
+        let xf = Affine { rows: matrix };
+        let axes = self.basis.map(|a| xf.apply_vector(a.map(|c| c * self.scale)));
+        placement(axes, add(self.position, [matrix[0][3], matrix[1][3], matrix[2][3]]))
+    }
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A placement from three scaled axes, if they are orthogonal, one
+/// length and right-handed.
+fn placement(axes: [[f32; 3]; 3], position: [f32; 3]) -> Result<Placement, String> {
+    const RIGID: &str = "an instance moves rigidly with one scale: no shear, no stretch along one axis, no mirror";
+    let len = axes.map(|a| dot(a, a).sqrt());
+    let scale = len[0];
+    if scale <= 1e-6 || len.iter().any(|&l| (l - scale).abs() > 1e-3 * scale) {
+        return Err(RIGID.into());
+    }
+    let basis = axes.map(|a| a.map(|c| c / scale));
+    let ortho = [(0, 1), (1, 2), (0, 2)].iter().all(|&(i, j)| dot(basis[i], basis[j]).abs() < 1e-3);
+    let [f, l, u] = basis;
+    let cross = [f[1] * l[2] - f[2] * l[1], f[2] * l[0] - f[0] * l[2], f[0] * l[1] - f[1] * l[0]];
+    if !ortho || dot(cross, u) <= 0.0 {
+        return Err(RIGID.into());
+    }
+    Ok(Placement { scale, basis, position })
+}
+
+/// A move by `translate` and a turn of `rotate` degrees about the up
+/// axis, as the Geometry tool's numeric fields give it.
+pub fn move_matrix(translate: [f32; 3], rotate: f32) -> [[f32; 4]; 3] {
+    let mut m = Affine::rotate([0.0, 0.0, 1.0], rotate.to_radians()).rows;
+    for (k, row) in m.iter_mut().enumerate() {
+        row[3] = translate[k];
+    }
+    m
+}
+
+/// A piece snipped to a new instanced definition: its mesh about its
+/// pivot (the foot's centre is the origin), the cluster it came from and
+/// its placements in the structure.
+#[derive(Clone, Debug)]
+pub struct Snipped {
+    pub structure: TagId,
+    pub from: Target,
+    pub mesh: Arc<Mesh>,
+    pub placements: Vec<Placement>,
+}
+
+/// Where a snip puts the piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnipKind {
+    /// A new instanced definition and a placement; the hole capped.
+    Instance,
+    /// Moved (or with `copy`, copied) within the cluster.
+    Structure { copy: bool },
+}
+
+/// What a snip made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snip {
+    /// The piece moved or copied within the structure.
+    Structure,
+    /// A new definition (index among the session's snipped ones) and its
+    /// first placement.
+    Instance { definition: usize, placement: usize },
+}
+
+impl GeometrySession {
+    /// The seal of `structure` over its open clusters, as edited.
+    pub fn sealed(&self, structure: TagId) -> Seal {
+        self.sealed_with(structure, None)
+    }
+
+    /// [`Self::sealed`] with cluster `with.0`'s mesh as `with.1`.
+    fn sealed_with(&self, structure: TagId, with: Option<(Target, &Mesh)>) -> Seal {
+        let meshes: Vec<&Mesh> = self
+            .open_targets()
+            .into_iter()
+            .filter(|t| t.tag == structure && t.kind == TargetKind::Cluster)
+            .filter_map(|t| match with {
+                Some((w, m)) if w == t => Some(m),
+                _ => self.mesh(t).map(|m| &**m),
+            })
+            .collect();
+        seal(&meshes)
+    }
+
+    /// The edges the last refused surgery would have opened or made
+    /// non-manifold, until the next surgery.
+    pub fn surgery_refusal(&self) -> Option<&Seal> {
+        self.surgery_refusal.as_ref()
+    }
+
+    /// The pieces snipped to instances, every structure's.
+    pub fn snipped(&self) -> &[Snipped] {
+        &self.state.snipped
+    }
+
+    /// `ops` on cluster `t` as one undo step, refused whole unless the
+    /// structure stays sealed ([`Self::sealed`]); then as
+    /// [`Self::apply`], the level collision rebuilt in step. `allowed`
+    /// non-manifold edges may be added (a copied piece's own).
+    pub fn apply_sealed(&mut self, t: Target, ops: &[MeshOp], allowed: usize) -> Result<(), Error> {
+        self.seal();
+        self.surgery_refusal = None;
+        if t.kind != TargetKind::Cluster {
+            return Err(Error::Refused { target: t.id(), reason: "surgery works on a structure's cluster".into() });
+        }
+        let mut mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
+        if let Err((i, e)) = mesh.apply_all(ops) {
+            self.refuse_rim(t, &ops[..i]);
+            return Err(if ops.len() == 1 { Error::Mesh(e) } else { Error::Op(i, e) });
+        }
+        let before = self.sealed(t.tag);
+        let added = self.sealed_with(t.tag, Some((t, &mesh))).added_since(&before, allowed);
+        if !added.is_sealed() {
+            let reason = format!(
+                "the structure would not stay sealed: {} open and {} non-manifold edges it does not have now; nothing changed",
+                added.open.len(),
+                added.non_manifold.len()
+            );
+            self.surgery_refusal = Some(added);
+            return Err(Error::Refused { target: t.id(), reason });
+        }
+        self.apply(t, ops, None).map(|_| ())
+    }
+
+    /// After a kernel refusal of a snip: the rim that would have opened,
+    /// from the mesh with the ops before the failing one.
+    fn refuse_rim(&mut self, t: Target, done: &[MeshOp]) {
+        let Some(mesh) = self.mesh(t) else { return };
+        let mut m = Mesh::clone(mesh);
+        if m.apply_all(done).is_err() {
+            return;
+        }
+        if let Ok((foot, hole)) = m.snip_rim() {
+            let mut open = hole;
+            open.extend(foot);
+            self.surgery_refusal = Some(Seal { open, non_manifold: Vec::new() });
+        }
+    }
+
+    /// Snip the selected faces of cluster `t` (BSP surgery): to a new
+    /// instanced definition placed where the piece stood and then moved by
+    /// `matrix`, the hole capped; or within the structure, moved (or
+    /// copied) by `matrix`. One undo step; refused whole, with the reason
+    /// and the edges, unless the structure stays sealed.
+    pub fn snip(&mut self, t: Target, kind: SnipKind, matrix: [[f32; 4]; 3]) -> Result<Snip, Error> {
+        self.seal();
+        self.surgery_refusal = None;
+        let mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
+        let refused = |reason: String| Error::Refused { target: t.id(), reason };
+        match kind {
+            SnipKind::Structure { copy } => {
+                let allowed = if copy { mesh.piece().map_or(0, |(p, _)| seal(&[&p]).non_manifold.len()) } else { 0 };
+                let to = if copy { SnipTo::Copy } else { SnipTo::Move };
+                self.apply_sealed(t, &[MeshOp::Snip { to, matrix, pivot: None }], allowed)?;
+                Ok(Snip::Structure)
+            }
+            SnipKind::Instance => {
+                let (piece, pivot) = match mesh.piece() {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.refuse_rim(t, &[]);
+                        return Err(Error::Mesh(e));
+                    }
+                };
+                let own = seal(&[&piece]);
+                if !own.is_sealed() {
+                    let reason = format!(
+                        "the piece does not close into a definition: {} open and {} non-manifold edges",
+                        own.open.len(),
+                        own.non_manifold.len()
+                    );
+                    self.surgery_refusal = Some(own);
+                    return Err(refused(reason));
+                }
+                let export = piece.export();
+                let polygons = from_render(&export.positions, &export.triangles, &[], &FromRender::default());
+                collision_build::build(&polygons)
+                    .map_err(|e| refused(format!("the piece's own collision does not compile: {e}")))?;
+                let at = Placement::at(pivot).moved(matrix).map_err(refused)?;
+                self.apply_sealed(t, &[MeshOp::Snip { to: SnipTo::Remove, matrix: Affine::IDENTITY.rows, pivot: None }], 0)?;
+                // The same undo step as the cluster's edit: `apply` took
+                // the snapshot before it.
+                self.state.snipped.push(Snipped { structure: t.tag, from: t, mesh: Arc::new(piece), placements: vec![at] });
+                Ok(Snip::Instance { definition: self.state.snipped.len() - 1, placement: 0 })
+            }
+        }
+    }
+
+    /// Move placement `placement` of snipped definition `definition` by
+    /// `matrix` about its position, or with `copy`, place a copy so moved.
+    /// One undo step; the placement's index.
+    pub fn place(&mut self, definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool) -> Result<usize, Error> {
+        let d = self.state.snipped.get(definition).ok_or_else(|| Error::NoTarget(format!("snipped definition {definition}")))?;
+        let refused = |reason: String| Error::Refused { target: d.from.id(), reason };
+        let old = d.placements.get(placement).ok_or_else(|| refused(format!("no placement {placement}")))?;
+        let new = old.moved(matrix).map_err(refused)?;
+        self.seal();
+        let before = self.state.clone();
+        self.undo.record(before);
+        let d = &mut self.state.snipped[definition];
+        let at = if copy {
+            d.placements.push(new);
+            d.placements.len() - 1
+        } else {
+            d.placements[placement] = new;
+            placement
+        };
+        self.rev += 1;
+        Ok(at)
+    }
+}
+
+#[cfg(test)]
+#[path = "surgery_tests.rs"]
+mod tests;

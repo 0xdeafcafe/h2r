@@ -1229,6 +1229,22 @@ pub struct SceneSky {
     pub mesh: Mesh,
     /// Linear RGB behind the model ([`sky_clear`]).
     pub clear: [f32; 3],
+    /// The model's parts by shader, for the 3D sky's survey
+    /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "The bodies
+    /// from the level's own sky"): where each is painted and its picture.
+    pub parts: Vec<SkyPart>,
+}
+
+/// One shader's share of a sky model: the directions of its vertices
+/// from the model's origin (the eye) and the picture it draws.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkyPart {
+    /// The shader's tag name.
+    pub shader: String,
+    /// Unit directions of its vertices.
+    pub directions: Vec<[f32; 3]>,
+    /// Its base map, an index into [`Scene::textures`].
+    pub texture: Option<usize>,
 }
 
 /// `sky +0x10`: flags; bit 5 says the clear colour at [`SKY_CLEAR`]
@@ -1745,7 +1761,8 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                 gaps.push(format!("{name}: its model {mode} {why}"));
                 continue;
             };
-            self.scene.sky = Some(SceneSky { name, mesh, clear });
+            let parts = self.sky_parts(mode);
+            self.scene.sky = Some(SceneSky { name, mesh, clear, parts });
             self.scene.sky_gap = None;
             return;
         }
@@ -1754,6 +1771,48 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
         } else {
             gaps.join("; ")
         });
+    }
+
+    /// A sky model's drawn parts grouped by shader ([`SkyPart`]): each
+    /// vertex's direction from the origin and the shader's base map.
+    fn sky_parts(&mut self, mode: TagId) -> Vec<SkyPart> {
+        let Ok(geo) = RenderModelGeometry::read(self.map, mode, self.raw) else {
+            return Vec::new();
+        };
+        let shaders: Vec<TagId> = geo.materials.iter().map(|m| m.shader.id).collect();
+        let mut by: Vec<(TagId, Vec<[f32; 3]>)> = Vec::new();
+        for si in geo.default_sections() {
+            let Some(section) = geo.sections.get(si) else { continue };
+            let v = &section.vertices;
+            for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+                let shader = shaders.get(usize::from(part.material)).copied().unwrap_or(TagId::NULL);
+                let at = match by.iter().position(|(s, _)| *s == shader) {
+                    Some(i) => i,
+                    None => {
+                        by.push((shader, Vec::new()));
+                        by.len() - 1
+                    }
+                };
+                for t in section.geometry.part_triangles(part) {
+                    for i in t {
+                        if let Some(p) = v.positions.get(usize::from(i)) {
+                            let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                            if l > 1e-6 {
+                                by[at].1.push([p[0] / l, p[1] / l, p[2] / l]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        by.into_iter()
+            .map(|(shader, mut directions)| {
+                directions.dedup();
+                let name = self.map.tag(shader).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{shader}"));
+                let texture = self.look(shader).0.texture;
+                SkyPart { shader: name, directions, texture }
+            })
+            .collect()
     }
 
     fn model_mesh(&mut self, mode: TagId) -> Option<Mesh> {

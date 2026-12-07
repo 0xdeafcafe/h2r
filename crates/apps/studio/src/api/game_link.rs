@@ -99,8 +99,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_VR,
-        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; filled only while the view is open or a record runs)",
-        r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
+        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture); `capture {view: wide}` shows one wide picture from the head's centre eye instead, a fisheye by default, with `fov_deg` (90 to 200, default 150), `projection` (fisheye|stereographic|panini|rectilinear), `size` ([width, height], default [2560, 1440]), `level` (default true) and `hud` (default false), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; filled only while the view is open or a record runs)",
+        r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
     ),
@@ -344,7 +344,12 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 }
                 "capture" => match p.opt_str("view")?.unwrap_or("eyes") {
                     v @ ("eyes" | "left" | "right") => VrOp::Capture(v.to_owned()),
-                    _ => return Err(err(code::INVALID_PARAMS, "view is eyes, left or right")),
+                    // A setting left out is the wide shot's default, whatever the
+                    // Screenshot menu holds, so a call means the same everywhere.
+                    "wide" => VrOp::CaptureWide(
+                        crate::play::vr::WideSettings::default().with_args(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?,
+                    ),
+                    _ => return Err(err(code::INVALID_PARAMS, "view is eyes, left, right or wide")),
                 },
                 "recordings" => VrOp::Recordings,
                 "replay" => VrOp::Replay(p.str("file")?.to_owned()),

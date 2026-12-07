@@ -7,6 +7,8 @@ description = "Halo 3's tag layouts as the store and a built map hold them"
 
 [dependencies]
 map.workspace = true
+# The glyph set, its file and the grenades drawn in code, shared with the other games.
+weapon-glyph.workspace = true
 
 [lints]
 workspace = true

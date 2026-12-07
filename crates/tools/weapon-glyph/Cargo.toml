@@ -1,0 +1,14 @@
+[package]
+name = "weapon-glyph"
+description = "Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The font a glyph set patches.
+font = { path = "../../formats/font" }
+
+[lints]
+workspace = true

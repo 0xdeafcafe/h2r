@@ -1,4 +1,4 @@
-//! The Skulls page of the Game types workspace (docs/apps/studio/game-setup.md,
+//! The Skulls page of the Game setup document (docs/apps/studio/game-setup.md,
 //! "Skulls"): every skull, the engine's fifteen and our own six, as a card
 //! with its switch and what it does, and the open skull set
 //! (`content::skull_set`): which skulls it turns on and the dials of our

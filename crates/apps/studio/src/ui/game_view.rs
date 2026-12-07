@@ -59,9 +59,11 @@ impl GameViewUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         wipe: Option<&mut f32>,
+        still: bool,
     ) {
         let now = Instant::now();
         if app.pairing.picture.is_none() {
+            app.pairing.pane.want(None, now);
             self.line.clear();
             self.uploaded = None;
             ui.text_disabled("Start a game to see its picture.");
@@ -71,7 +73,7 @@ impl GameViewUi {
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.poll(now);
         let stats = picture.stats(now);
-        self.line = line(&stats);
+        self.line = line(&stats, still);
         match &stats.state {
             State::Failed(why) => {
                 crate::ui::states::failed(ui, "The game's picture did not open", why);
@@ -101,8 +103,13 @@ impl GameViewUi {
             let avail = ui.content_region_avail();
             let aspect = w as f32 / h as f32;
             let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
-            let wide = avail[0].min((avail[1] - info_height) * aspect).max(1.0);
-            let size = [wide, wide / aspect];
+            let room = [avail[0], (avail[1] - info_height).max(1.0)];
+            // The game renders at the pane's pixels; until a frame of that
+            // size arrives the old one is letterboxed, never stretched.
+            let scale = ui.io().display_framebuffer_scale();
+            app.pairing.pane.want(Some([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]), now);
+            let size = crate::play::pane_size::letterbox(room, [w, h]);
+            let wide = size[0];
             let mut origin = ui.cursor_screen_pos();
             origin[0] += (avail[0] - wide).max(0.0) * 0.5;
             ui.set_cursor_screen_pos(origin);
@@ -129,7 +136,6 @@ impl GameViewUi {
             let camera = comparison_pose.or_else(|| app.pairing.view.drawn().map(|p| p.camera(aspect)));
             let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                 .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
-            let scale = ui.io().display_framebuffer_scale();
             app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
                 pixels: [(size[0] * scale[0]).round() as u32, (size[1] * scale[1]).round() as u32],
                 eye: pointer.map(|p| p.camera.eye()),
@@ -146,7 +152,9 @@ impl GameViewUi {
             State::Open => theme::OK,
             _ => theme::WARN,
         };
-        ui.text_colored(colour, &self.line);
+        if !self.line.is_empty() {
+            ui.text_colored(colour, &self.line);
+        }
     }
 
     /// The newest eye capture as a texture, uploaded when its `rev` changes.
@@ -525,8 +533,12 @@ fn press_pointer(app: &mut App, viewport: &mut ViewportView, pointer: &Pointer, 
 }
 
 /// The line under the picture: its size and rate, or how long it has been
-/// still.
-pub fn line(stats: &Stats) -> String {
+/// still. A game that is `still` (paused, or kept warm) shows its last frame
+/// and says nothing: no frames are meant to come.
+pub fn line(stats: &Stats, still: bool) -> String {
+    if still && matches!(stats.state, State::Open | State::Stalled) {
+        return String::new();
+    }
     let size = stats
         .size
         .map_or_else(String::new, |[w, h]| format!("{w}x{h} · "));

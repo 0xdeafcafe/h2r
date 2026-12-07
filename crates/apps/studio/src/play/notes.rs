@@ -66,7 +66,8 @@ pub fn missing_line(only_live_edits: bool) -> &'static str {
 pub fn names_a_method(text: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
         .any(|word| {
-            let mut parts = word.split('.');
+            // A sentence's full stop is not part of the name.
+            let mut parts = word.trim_end_matches('.').split('.');
             let first = parts.next().unwrap_or("");
             let rest: Vec<&str> = parts.collect();
             !rest.is_empty()

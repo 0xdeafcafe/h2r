@@ -481,6 +481,8 @@ fn an_edit_that_does_not_fit_changes_nothing_and_says_which() {
 fn a_longer_stream_needs_growth_and_is_handed_to_the_save_as_a_grown_pair() {
     let t = Temp::new("recordings-grow");
     let mut app = open(scripts::scripted_source(&t.0, true), &t);
+    // Growing is on by default: the refusal is the owner's switch.
+    app.session.set_allow_growth(false);
     let mut api = Api::new();
     let grow = json!({"name": "arrive", "events": [
         {"op": "insert", "index": 0, "kind": 2, "delay": 1, "fields": {"value": 5}},

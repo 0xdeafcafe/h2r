@@ -139,7 +139,7 @@ impl JobRunner<'_> {
 
 impl Runner for JobRunner<'_> {
     fn start(&mut self, piece: &Piece) -> Result<u64, String> {
-        let ask = self.ask(piece).ok_or("no map is open")?;
+        let ask = self.ask(piece).ok_or("no scenario is open")?;
         self.0.light_bake_start(ask)
     }
 
@@ -193,7 +193,7 @@ impl App {
     /// Reads the open map's bake inputs and where each BSP's bundle stands.
     pub fn light_bake_scan(&self, map: &str) -> Result<Scan, String> {
         use level_packs::lightmap_recipe as recipe;
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut open = source.open().map_err(|e| format!("reading the map: {e}"))?;
         let data = self.data_root();
         let file = self.light_bake.store.read(map, &data)?;

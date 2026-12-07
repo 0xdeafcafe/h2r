@@ -930,6 +930,7 @@ dependencies = [
  "h1-tags",
  "h3-render",
  "h3-sim",
+ "h3-tags",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -4357,6 +4358,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "weapon-glyph",
  "xiso",
 ]
 
@@ -4558,6 +4560,7 @@ version = "0.1.0"
 dependencies = [
  "font",
  "hs",
+ "weapon-glyph",
 ]
 
 [[package]]
@@ -4750,6 +4753,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
+ "weapon-glyph",
  "wgpu",
  "xiso",
 ]
@@ -4801,6 +4805,7 @@ name = "h3-tags"
 version = "0.1.0"
 dependencies = [
  "map",
+ "weapon-glyph",
 ]
 
 [[package]]
@@ -5849,12 +5854,15 @@ name = "level-frame"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content-hash",
  "frame-scene",
  "frame-types",
  "gfx",
+ "level-packs",
  "map",
  "native-render",
  "scenario-edit",
+ "shaders",
  "sky-clouds",
  "wgpu",
 ]
@@ -9156,6 +9164,7 @@ dependencies = [
  "content-hash",
  "game-markers",
  "gfx",
+ "level-light",
  "map",
  "mopp",
  "native-render",
@@ -10456,6 +10465,7 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "film",
  "firefight",
  "firefight-kit",
  "font",
@@ -12051,6 +12061,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "weapon-glyph"
+version = "0.1.0"
+dependencies = [
+ "font",
+]
+
+[[package]]
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
@@ -13043,6 +13060,7 @@ dependencies = [
  "vfs",
  "vr-grip",
  "vr-tuning",
+ "weapon-glyph",
 ]
 
 [[package]]

@@ -1,0 +1,112 @@
+//! The own game renders at the picture pane's pixel size
+//! (docs/apps/studio/game-view.md, "The picture's size").
+//!
+//! The panel reports the pixels it has for the picture each frame
+//! ([`Fit::want`]). Once the size has held for [`SETTLE`] it is sent to the
+//! game as `host.window.resize` ([`Fit::step`]), so a resize drag sends one
+//! call, not one a frame. Until a frame of the new size arrives the panel
+//! keeps the old one at its own aspect, letterboxed ([`letterbox`]): it is
+//! never stretched.
+
+use std::time::{Duration, Instant};
+
+use agent_proto::host_window::{MAX_SIDE, MIN_SIDE, method};
+use serde_json::json;
+
+use serde_json::Value;
+
+use super::Play;
+use super::link::Purpose;
+use super::stage::Link;
+use crate::App;
+
+/// How long the pane keeps one size before the game is asked for it.
+pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// What the pane wants and what the game was told.
+#[derive(Debug, Default)]
+pub struct Fit {
+    wanted: Option<[u32; 2]>,
+    since: Option<Instant>,
+    /// The pairing and size the game was last asked for.
+    sent: Option<(u64, [u32; 2])>,
+}
+
+impl Fit {
+    /// The pane's size in pixels this frame, or `None` while no picture is
+    /// drawn. A size outside what the window takes is clamped.
+    pub fn want(&mut self, px: Option<[u32; 2]>, now: Instant) {
+        let px = px.map(|[w, h]| [w.clamp(MIN_SIDE, MAX_SIDE), h.clamp(MIN_SIDE, MAX_SIDE)]);
+        if px != self.wanted {
+            self.wanted = px;
+            self.since = px.map(|_| now);
+        }
+    }
+
+    /// The size the game is to render at, once it has held: the call, if
+    /// one is due.
+    pub fn due(&self, pairing: u64, now: Instant) -> Option<[u32; 2]> {
+        let (px, since) = (self.wanted?, self.since?);
+        (now.saturating_duration_since(since) >= SETTLE && self.sent != Some((pairing, px))).then_some(px)
+    }
+
+    /// Sends the size when it is due. Whether a call went.
+    pub fn step(&mut self, game: &mut dyn Link, pairing: u64, now: Instant) -> Result<bool, String> {
+        let Some([width, height]) = self.due(pairing, now) else {
+            return Ok(false);
+        };
+        game.call(method::RESIZE, json!({"width": width, "height": height}))?;
+        self.sent = Some((pairing, [width, height]));
+        Ok(true)
+    }
+
+    /// The game is gone: the next one is told the size.
+    pub fn forget(&mut self) {
+        self.sent = None;
+    }
+}
+
+/// The largest rectangle of the frame's shape inside `avail`: its aspect is
+/// the frame's, whatever the pane's.
+pub fn letterbox(avail: [f32; 2], frame: [u32; 2]) -> [f32; 2] {
+    let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
+    let wide = avail[0].min(avail[1] * aspect).max(1.0);
+    let high = wide / aspect;
+    // A frame of the pane's own shape fills it to the pixel, not to the
+    // rounding of the division.
+    let snap = |v: f32, to: f32| if (v - to).abs() < 1e-3 { to } else { v };
+    [snap(wide, avail[0]), snap(high, avail[1])]
+}
+
+/// The real game's link: the call goes to the link's thread and its answer
+/// is not held up for.
+struct Queued<'a>(&'a Play);
+
+impl Link for Queued<'_> {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.0.call(method, params, Purpose::Control("size"));
+        Ok(Value::Null)
+    }
+}
+
+impl Play {
+    /// Once a frame: the pane's size, asked of the own game when it is a
+    /// game Studio started that can resize its window.
+    pub(super) fn drive_pane_size(&mut self, app: &mut App) {
+        let up = self.is_paired()
+            && self.child_endpoint.is_some()
+            && self.endpoint() == self.child_endpoint.as_ref()
+            && self.own_game.as_ref().is_some_and(|(_, editor)| *editor)
+            && self.has_method(method::RESIZE);
+        if !up {
+            app.pairing.pane.forget();
+            return;
+        }
+        if let Err(why) = app.pairing.pane.step(&mut Queued(self), self.pairing_id, Instant::now()) {
+            app.error(why);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

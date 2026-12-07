@@ -306,7 +306,7 @@ fn script_rows(app: &mut App) -> Vec<Problem> {
             target: format!("{title}:{}", p.line),
             path: None,
             asset: asset.clone(),
-            tool: Some(ToolKind::Variants),
+            tool: Some(ToolKind::Playlists),
             field: None,
             at: Some((p.line, p.col)),
         })
@@ -525,7 +525,7 @@ impl App {
         }
         if let Some((line, col)) = p.at {
             // A script finding: the editor, with the cursor on the line.
-            self.dispatch(Action::SetTool(ToolKind::Variants));
+            self.dispatch(Action::FocusDoc(Doc::Rules));
             let rows = rules_edit::problems(&self.rules.text, &self.rules.analysis.diagnostics);
             if let Some(row) = rows.iter().find(|r| r.line == line && r.col == col) {
                 self.rules.want_cursor = Some(row.at);

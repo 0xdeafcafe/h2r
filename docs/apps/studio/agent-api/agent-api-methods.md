@@ -45,8 +45,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
 | `map` | `new {name, kind?, replace?}`: File > New map, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
 | `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
-| `variant` | `list`, `get` (with `script`), `set {setting \| option, value}`, `rename`, `copy`, `export`, `import`, `delete` |
-| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant` |
+| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
@@ -65,7 +64,6 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `check` | `run {what?, target?}`: every content check in one list ([Content checks](agent-api-media.md#content-checks)); `sweep {kind, subject, over?, tier, views?, out?, workers?}`, `sweep.result {id, wait_ms?}`, `sweep.kinds`: one check over many items as a job ([agent-api-sweep.md](agent-api-sweep.md)) |
 | `image` | `generate {prompt, references, bitmap?, image?, size?, alpha?, out?, from?, review?, brief?}`, `result {id?}`, `apply {id}`, `accept {id, save?}`, `discard {id}`: a picture made for a bitmap image from a prompt and the references the user picks ([Generating images](agent-api-media.md#generating-images)) |
 | `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
-| `chat` | `send {text, auto?}`, `history {since?}`, `stop`, `approve {allow}`: the Chat panel, a model driving Studio through these methods ([Chat](agent-api-media.md#chat)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
@@ -145,26 +143,6 @@ Notes on some:
   game, with the game paused (the call answers on its next tick) or with a
   game that does not list `hs.eval`. The Scripts tab's expression box sends
   the same call.
-- **Variants of a script.** `doc.open {variant: {script: <starter>}}` (a
-  `rules.get` starter's name, or `open` for the script in the script
-  window) opens a new, unsaved variant of it: the record
-  `variants::portable::record_for` builds. `variant.get`'s `script` is
-  `null` for a record naming none, `{prefix, found: false}` when the
-  editor lacks the script, else `{name, about, scoring_carrier, options,
-  quick}`: each option has `index`, `name`, `label`, `description`,
-  `kind` (`bool`, `int`, `enum`), `value`, `text`, `default` and `quick`,
-  and each `quick` row `label`, `option` and `text`. `variant.set
-  {option, value}` sets one option by its name in the script (a bool as
-  0 or 1, an enum's value as its position from the option's low end); a
-  run of edits to one option is one `doc.undo` step. An unknown option
-  or a value out of range is `INVALID_PARAMS`, a built-in `REFUSED`.
-- **Suggested map variants.** `variant.maps` lists this machine's map
-  variants a game variant may suggest (`{map, name, base, variant,
-  source}`, by map and name). `variant.export {path, maps: [variant id]}`
-  writes a version-2 file whose `maps` are those, in that order, and
-  answers how many; an id not on the list is `INVALID_PARAMS`, and more than
-  eight, or a record that names a script, is refused by name. Without `maps` the file is
-  the version-1 text.
 - **Game type scripts.** `rules.*` drive the one script the Game type
   script window shows (`app/rules_edit.rs`). Each answers its state:
   `title`, `path`, `dirty`, `problems` (each `line`, `col` from 1,
@@ -831,8 +809,8 @@ Notes on some:
 ## Where the owner looks
 
 `view.aim` (`api/aim.rs`) reads where the viewport looks, changing
-nothing. The Chat panel puts its answer in the model's context every
-step ([Chat](agent-api-media.md#chat)).
+nothing: what "here" means when the owner asks the [Chat](../studio-chat.md)
+to place something.
 
 | Field | What it is |
 |---|---|

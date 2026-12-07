@@ -42,9 +42,240 @@ pub struct SkyDraw {
     indices: wgpu::Buffer,
     batches: Vec<(Range<u32>, wgpu::BindGroup, Blend)>,
     transparent: bool,
+    /// The sky camera's group layout: a stage draw binds a camera of its
+    /// view's own ([`SkyDraw::stage`]).
+    layout: wgpu::BindGroupLayout,
+    /// The sky's uniforms but for the camera (its clear colour, the
+    /// backdrop), which a stage draw's camera is put into.
+    base: Uniforms,
+    /// The stage draw's own targets and the composite's pipelines, kept
+    /// across frames by the viewport.
+    stage: Arc<Mutex<SkyStage>>,
+}
+
+/// What the sky's stage draw keeps between frames ([`SkyDraw::stage`]):
+/// a colour and depth of its own a size, and the composite's pipelines by
+/// the attachments' formats.
+#[derive(Default)]
+pub struct SkyStage {
+    targets: HashMap<(u32, u32), SkyTarget>,
+    composite: Option<(wgpu::ShaderModule, wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
+}
+
+struct SkyTarget {
+    /// [`COLOR_FORMAT`]: the sky's pipelines draw it.
+    draw: wgpu::TextureView,
+    /// The same texels without the sRGB decode, for a gamma target.
+    raw: wgpu::TextureView,
+    depth: wgpu::TextureView,
+}
+
+/// The composite of the sky's own picture onto a frame: a triangle over
+/// the view at the far plane, depth-tested against the frame's depth with
+/// no write, so it lands only where nothing nearer was drawn (the game's
+/// sky draws there under its depth clamp, `native_objects_glue::sky`).
+const SKY_COMPOSITE: &str = r#"
+@group(0) @binding(0) var sky: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    return vec4<f32>(p, 1.0, 1.0);
+}
+@fragment fn fs(@builtin(position) q: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(sky, vec2<i32>(q.xy), 0);
+}
+"#;
+
+/// The sky camera of a view the frame graph gives a stage
+/// ([`native_render::program::ViewInputs`]: its view-projection rows
+/// `c[0]`, `c[1]` and `c[3]`), as [`Camera::sky_view_proj`] makes one for
+/// the editor's camera: the rows without their translation (the sky is
+/// about the eye), the depth `1 - SKY_NEAR / d` of the view depth `d`, and
+/// the gradient's rays (`right`, `up`, `forward` with `lens` 1, 1: the
+/// ray through a point of the view is `forward + right x + up y`). `None`
+/// for rows that do not invert.
+pub fn sky_camera(view: &native_render::program::ViewInputs) -> Option<(crate::geometry::Mat4, [[f32; 4]; 3])> {
+    let c = &view.constants;
+    let row = |i: usize| [c[i][0], c[i][1], c[i][2]];
+    let (x, y, w) = (row(0), row(1), row(3));
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let det = dot(x, cross(y, w));
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    // The inverse of the rows x, y, w has the columns y×w, w×x, x×y over
+    // the determinant: a point (ndc x, ndc y, 1) of the view goes back to
+    // its direction.
+    let col = |v: [f32; 3]| [v[0] / det, v[1] / det, v[2] / det, 0.0];
+    let rays = [col(cross(y, w)), col(cross(w, x)), col(cross(x, y))];
+    // The view depth's scale in the w row's units.
+    let scale = dot(w, w).sqrt();
+    let rows = [
+        [x[0], x[1], x[2], 0.0],
+        [y[0], y[1], y[2], 0.0],
+        [w[0], w[1], w[2], -crate::geometry::SKY_NEAR * scale],
+        [w[0], w[1], w[2], 0.0],
+    ];
+    let view_proj = std::array::from_fn(|col| std::array::from_fn(|r| rows[r][col]));
+    Some((view_proj, rays))
 }
 
 impl SkyDraw {
+    /// Draws the sky as a stage of the game's frame, where the game draws
+    /// it (its objects' late run, `Pass::Sky`: after the world's layers,
+    /// before the transparents): the backdrop and the model into a colour
+    /// and depth of its own from `view`'s camera ([`sky_camera`]), then
+    /// that picture over `color` where `depth` holds the far plane alone.
+    /// The same draw serves the frame's mirrors and the clouds' sky cube
+    /// faces, each with its own view. Returns how many draws it made.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: (u32, u32),
+        view: &native_render::program::ViewInputs,
+    ) -> usize {
+        let Some((view_proj, [right, up, forward])) = sky_camera(view) else { return 0 };
+        if size.0 == 0 || size.1 == 0 {
+            return 0;
+        }
+        let uniforms = Uniforms { view_proj, right, up, forward, lens: [1.0, 1.0, 0.0, 0.0], ..self.base };
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("scenario viewport sky stage camera"),
+            contents: bytemuck::bytes_of(&uniforms),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scenario viewport sky stage camera"),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        });
+        let mut stage = lock(&self.stage);
+        let stage = &mut *stage;
+        // A view of another size (a cube face, a mirror) keeps its own.
+        if stage.targets.len() > 4 && !stage.targets.contains_key(&size) {
+            stage.targets.clear();
+        }
+        let target = stage.targets.entry(size).or_insert_with(|| {
+            let extent = wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 };
+            let raw_format = COLOR_FORMAT.remove_srgb_suffix();
+            let colour = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("scenario viewport sky stage"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[raw_format],
+            });
+            let depth = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("scenario viewport sky stage depth"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            SkyTarget {
+                draw: colour.create_view(&Default::default()),
+                raw: colour.create_view(&wgpu::TextureViewDescriptor { format: Some(raw_format), ..Default::default() }),
+                depth: depth.create_view(&Default::default()),
+            }
+        });
+        self.encode_with(encoder, &target.draw, &target.depth, wgpu::LoadOp::Clear(wgpu::Color::BLACK), false, &bind);
+        let (module, bgl, layout) = stage.composite.get_or_insert_with(|| {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("scenario viewport sky composite"),
+                source: wgpu::ShaderSource::Wgsl(SKY_COMPOSITE.into()),
+            });
+            let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("scenario viewport sky composite"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("scenario viewport sky composite"),
+                bind_group_layouts: &[Some(&bgl)],
+                immediate_size: 0,
+            });
+            (module, bgl, layout)
+        });
+        let pipeline = stage.pipelines.entry((color_format, depth_format)).or_insert_with(|| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("scenario viewport sky composite"),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(color_format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
+        // A gamma target takes the encoded texels as they are; an sRGB one
+        // the decoded, which it encodes again.
+        let source = if color_format.is_srgb() { &target.draw } else { &target.raw };
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scenario viewport sky composite"),
+            layout: bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) }],
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scenario viewport sky composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    stencil_ops: depth_format
+                        .has_stencil_aspect()
+                        .then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        1 + self.batches.len()
+    }
+
     /// Draws the sky over `color`, in a pass of its own whose depth is its
     /// own (the model at infinity). With `keep_depth` the depth is cleared
     /// again for the level and stored (a frame the host owns); without it
@@ -58,6 +289,19 @@ impl SkyDraw {
         depth: &wgpu::TextureView,
         load: wgpu::LoadOp<wgpu::Color>,
         keep_depth: bool,
+    ) {
+        self.encode_with(enc, color, depth, load, keep_depth, &self.bind);
+    }
+
+    /// [`Self::encode`] with the sky camera's group `bind`.
+    fn encode_with(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        keep_depth: bool,
+        bind: &wgpu::BindGroup,
     ) {
         let attachments = [Some(wgpu::RenderPassColorAttachment {
             view: color,
@@ -78,7 +322,7 @@ impl SkyDraw {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(0, bind, &[]);
             // The editor's backdrop with the tag's colour above the
             // horizon, under the model.
             pass.set_pipeline(&self.gradient);
@@ -143,7 +387,7 @@ pub struct HostedBase<'a> {
 mod day_light;
 mod gameplay_batches;
 
-pub use day_light::{DayLight, ratio as day_ratio};
+pub use day_light::{DayLight, live as day_live, ratio as day_ratio};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and
@@ -1046,6 +1290,10 @@ pub struct Viewport {
     /// The sky's camera ([`Camera::sky_view_proj`]) and its bind group.
     sky_uniforms: wgpu::Buffer,
     sky_bind: wgpu::BindGroup,
+    /// The sky camera's group layout and the sky stage's kept targets
+    /// ([`SkyDraw::stage`]).
+    sky_layout: wgpu::BindGroupLayout,
+    sky_stage: Arc<Mutex<SkyStage>>,
     opaque: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
@@ -1504,6 +1752,8 @@ impl Viewport {
             sky_add,
             sky_uniforms,
             sky_bind,
+            sky_layout: bgl.clone(),
+            sky_stage: Default::default(),
             opaque,
             mask,
             translucent,
@@ -2166,25 +2416,39 @@ impl Viewport {
             0,
             bytemuck::bytes_of(&Uniforms {
                 view_proj: camera.sky_view_proj(aspect),
-                eye: [0.0, 0.0, 0.0, 1.0],
                 right: w(r),
                 up: w(u),
                 forward: w(f),
                 lens: [(camera.fov_y * 0.5).tan(), aspect, 0.0, 0.0],
-                // The sky is not fogged or sunlit: it is its own light.
-                sun: AtmosphereUniforms::NONE.sun,
-                sun_color: AtmosphereUniforms::NONE.sun_color,
-                // The backdrop drawn behind the sky model reads its colour
-                // here (fog_range.w 1); the sky shaders do not fog.
-                fog_color: {
-                    let c = self.scene.as_ref().map_or([0.0; 3], |s| s.sky_clear);
-                    [c[0], c[1], c[2], 0.0]
-                },
-                fog_range: [0.0, 0.0, 0.0, 1.0],
-                // Below the horizon: the map's fog, not the dark ground.
-                backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
+                ..self.sky_base()
             }),
         );
+    }
+
+    /// The sky's uniforms but for its camera: no eye (the sky is about
+    /// it), no fog or sun (it is its own light), the clear colour the
+    /// backdrop draws behind the model.
+    fn sky_base(&self) -> Uniforms {
+        Uniforms {
+            view_proj: [[0.0; 4]; 4],
+            eye: [0.0, 0.0, 0.0, 1.0],
+            right: [0.0; 4],
+            up: [0.0; 4],
+            forward: [0.0; 4],
+            lens: [0.0; 4],
+            // The sky is not fogged or sunlit: it is its own light.
+            sun: AtmosphereUniforms::NONE.sun,
+            sun_color: AtmosphereUniforms::NONE.sun_color,
+            // The backdrop drawn behind the sky model reads its colour
+            // here (fog_range.w 1); the sky shaders do not fog.
+            fog_color: {
+                let c = self.scene.as_ref().map_or([0.0; 3], |s| s.sky_clear);
+                [c[0], c[1], c[2], 0.0]
+            },
+            fog_range: [0.0, 0.0, 0.0, 1.0],
+            // Below the horizon: the map's fog, not the dark ground.
+            backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
+        }
     }
 
     /// The viewport's passes over the target, on `enc` (which holds the
@@ -2598,6 +2862,9 @@ impl Viewport {
             indices: sky.indices.clone(),
             batches: sky.batches.clone(),
             transparent: self.layers.transparent_geometry,
+            layout: self.sky_layout.clone(),
+            base: self.sky_base(),
+            stage: Arc::clone(&self.sky_stage),
         })
     }
 

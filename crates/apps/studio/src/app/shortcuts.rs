@@ -288,7 +288,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("P"), X::Global, C::Palette, "Quick open"),
     shell(cmd("K"), X::Global, C::CommandBar, "Command bar: go to anything, run any command"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
-    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(cmd("Q"), X::Global, C::Quit, "Quit"),
     shell(cmd("Z"), X::Global, C::Undo, "Undo"),

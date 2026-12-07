@@ -784,7 +784,7 @@ after a second and the pad adjust after 250 ms, so a bench re-posts before each
 `session.step`.
 
 `vr.capture {view, out?, max_px?}` writes the eye targets as a PNG at their own size:
-`view` is `eyes` (both side by side, the default), `left` or `right`. `out` is
+`view` is `eyes` (both side by side, the default), `left` or `right`, or `wide` (below). `out` is
 the path (default `frames/vr-<pid>-<n>.png` in the agent cache). `max_px`
 shrinks it by the least whole factor (each pixel the mean of its block,
 `vr_capture::shrink`) that brings its longer side to at most that many pixels,
@@ -810,6 +810,39 @@ ask still armed, put back, or in a read that never answers (an eye stream that
 reconnected while it was read) is forgotten then, and an ask past its 15 s is
 answered by the next frame that meets it rather than read. Neither keeps a
 later capture out.
+
+**`view: "wide"`** is one wide picture from the head, for sharing: no two eyes
+and no headset lens. The game draws a cube from the middle of the eyes and
+remaps it to a projection, so the picture is not an eye of the headset.
+
+| Param | Meaning |
+|---|---|
+| `fov_deg` | the angle across the picture's width, 90 to 200 (default 150); at most 170 for `panini` and `rectilinear`, which stretch without bound toward 180 |
+| `projection` | `fisheye` (equisolid, `sin(theta / 2)`; the default), `stereographic` (`tan(theta / 2)`), `panini` (distance 1) or `rectilinear` |
+| `size` | `[width, height]`, each side 16 to 8192 and at most 2^25 pixels in all (default `[2560, 1440]`) |
+| `level` | default true: the head's roll is taken out and the horizon is level; false keeps the roll |
+| `hud` | default false: the HUD's world panel is left out; true draws it |
+| `out` | the path, as for the eye views. `max_px` is for the eye views and is refused here |
+
+The wide params on an eye view are refused by name
+(`VrCaptureParams::wide`). The reply adds `fov_deg` and `projection` to the
+eye views' fields, with `present` 0 and the `epoch` and `pose_id` of the pose
+the cube was drawn from. The method is `UNAVAILABLE` with no pose held and,
+named, in a build whose renderer has installed no cube drawer (a build with no
+GPU renderer).
+
+| Step | Where |
+|---|---|
+| Faces to draw: those the picture reaches (`wide::faces_needed`), each `wide::face_edge` texels square so the picture's middle is not blurred | `crates/extensions/game-vr/src/vr_wide.rs`, `crates/extensions/agent-proto-vr/src/wide.rs` |
+| Draw: each needed face is one immersive frame whose two eyes are the face's camera (`HeadAxes::face` at the centre eye, `wide::quat_of_axes`, a 90 degree square lens, no pitch limit, the head's own view in a cutscene), claimed on one scene in turn ([`wide_face`](../../engine/native-render/world/wide-shot.md)); the renderer drawer is `vr_wide::NativeFaces`, installed with the VR methods (`vr_wide::install_native`) | `crates/engine/native-render/src/wide_face.rs`, `crates/engine/render-bridge/src/scene_step.rs`, `crates/extensions/game-vr/src/frame_writer.rs` |
+| Remap each pixel to its direction (`Lens::unproject`), sample the cube with a bilinear read (`CubeFaces::sample`), write the PNG | a thread of its own, `vr_wide::arm` |
+| One shot at a time; the reply comes by 30 s (`vr_wide::WAIT`) | `vr_wide::poll` |
+
+The directions are in the head's frame (x right, y up, z forward); a picture's
+plane has the horizontal edge at 1 and the same scale vertically, so a pixel
+`(i, j)` of `w` by `h` is `((i + 0.5 - w/2) / (w/2), (h/2 - j - 0.5) / (w/2))`.
+The tests in `wide.rs` check each projection's edges against the field,
+direction to pixel and back, and the cube's seams.
 
 `vr.rig {bones?}` (read) answers what hand aim decided on its newest tick and
 how the frame was drawn. World units unless named `_m`.
@@ -842,6 +875,7 @@ h2 agent vr.pose.set '{"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":
 h2 agent session.step '{"ticks":2}'
 h2 agent vr.rig
 h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
+h2 agent vr.capture '{"view":"wide","fov_deg":150,"projection":"fisheye","out":"/tmp/wide.png"}'
 ```
 
 #### `vr.body`: the own body as the extract posed it

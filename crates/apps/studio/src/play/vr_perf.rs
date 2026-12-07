@@ -198,6 +198,18 @@ impl Perf {
         self.push_at(now.saturating_duration_since(epoch).as_millis() as u64, status);
     }
 
+    /// A window already full: `statuses` half a second apart, ending now,
+    /// so the polls that follow continue its clock (the frame shots).
+    #[cfg(test)]
+    pub(crate) fn seed(&mut self, now: Instant, statuses: &[VrStreamStatus]) {
+        let span = Duration::from_millis(500 * statuses.len().saturating_sub(1) as u64);
+        self.epoch = Some(now.checked_sub(span).unwrap_or(now));
+        self.touch(now);
+        for (i, s) in statuses.iter().enumerate() {
+            self.push_at(i as u64 * 500, s);
+        }
+    }
+
     pub(super) fn push_at(&mut self, t_ms: u64, status: &VrStreamStatus) {
         while self.entries.front().is_some_and(|e| t_ms.saturating_sub(e.t_ms) > WINDOW_MS) {
             self.entries.pop_front();

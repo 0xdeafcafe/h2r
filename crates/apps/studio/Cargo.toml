@@ -1,6 +1,6 @@
 [package]
 name = "studio"
-description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists"
+description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame",
+    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -160,6 +160,8 @@ xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
+# Films & Screenshots reads the film header (docs/apps/studio/films.md).
+film = { path = "../../live/film", optional = true }
 # Home's content sections (src/app/content_sources.rs): the disc folder's
 # scan, and the installer `h2 ark` runs, as a console job.
 cmd-import = { path = "../cmd-import", optional = true }
@@ -201,8 +203,7 @@ plan-gen = { path = "../../tools/plan-gen", optional = true }
 # its orientation applied (app/plan_draft.rs; docs/apps/studio/concepts.md).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 dev-texture = { path = "../../formats/dev-texture", optional = true }
-# The map variants on this machine a game variant may suggest
-# (`forge::files::variants::suggestable`; src/api/variants.rs).
+# Forge map variants (src/app/forge_variants.rs).
 forge = { workspace = true, optional = true }
 # AI ground built over the open map (src/app/ground.rs): GM1's build.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }

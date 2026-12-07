@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["native-preview"]
 # The Studio viewport and its material/model preview.
-native-preview = ["dep:native-render", "dep:shaders", "dep:scene-extract", "dep:xbe"]
+native-preview = ["dep:native-render", "dep:shaders", "dep:scene-extract", "dep:xbe", "dep:level-light", "level-light/gpu"]
 
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
@@ -31,6 +31,9 @@ xbe = { workspace = true, optional = true }
 xiso.workspace = true
 # The Studio viewport uses the native renderer for the level and models.
 native-render = { path = "../../engine/native-render", optional = true }
+# Our bake of a BSP as the game's loader takes it (native_view.rs,
+# `NativeLoad::take_bake`: `level_light::relight::level_bake`).
+level-light = { path = "../../engine/level-light", default-features = false, optional = true }
 # The screen fog pass's ported setup over the view's words
 # (scene_extract::fog_screen, render.rs).
 scene-extract = { path = "../../engine/scene-extract", optional = true }

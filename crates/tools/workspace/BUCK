@@ -136,6 +136,7 @@ workspace_test(
         "//crates/tools/bitmap-edit:bitmap-edit",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
     ],
     named_deps = {
         "game": "//crates/extensions/game-core:game-core",
@@ -194,6 +195,7 @@ workspace_test(
         "//crates/tools/bitmap-edit:bitmap-edit",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":workspace",
     ],
     named_deps = {
@@ -253,6 +255,7 @@ workspace_test(
         "//crates/tools/bitmap-edit:bitmap-edit",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":workspace",
     ],
     named_deps = {

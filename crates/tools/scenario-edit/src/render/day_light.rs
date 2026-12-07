@@ -39,13 +39,22 @@ pub struct DayLight {
 pub const AMBIENT_SHARE: f32 = 0.45;
 pub const SUN_SHARE: f32 = 0.55;
 
+/// The light a surface with normal `n` takes now, in the shares of a lit
+/// texel: the sky's `A * ambient` and the sun's `S * light * max(n.l, 0)`.
+/// The ratio is this over what the bake holds, so a ratio alone says
+/// nothing of which surface is the brighter.
+pub fn live(day: &DayLight, n: [f32; 3]) -> [f32; 3] {
+    let now = (n[0] * day.to_light[0] + n[1] * day.to_light[1] + n[2] * day.to_light[2]).max(0.0);
+    std::array::from_fn(|i| AMBIENT_SHARE * day.ambient[i] + SUN_SHARE * day.light[i] * now)
+}
+
 /// The ratio one surface takes (the shader's, for tests and readers):
 /// `n` its normal.
 pub fn ratio(day: &DayLight, n: [f32; 3]) -> [f32; 3] {
-    let dot = |a: [f32; 3], b: [f32; 3]| (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).max(0.0);
-    let then = AMBIENT_SHARE + SUN_SHARE * dot(n, day.tag_to_sun);
-    let now = dot(n, day.to_light);
-    std::array::from_fn(|i| ((AMBIENT_SHARE * day.ambient[i] + SUN_SHARE * day.light[i] * now) / then).clamp(0.0, 2.0))
+    let tag = (n[0] * day.tag_to_sun[0] + n[1] * day.tag_to_sun[1] + n[2] * day.tag_to_sun[2]).max(0.0);
+    let then = AMBIENT_SHARE + SUN_SHARE * tag;
+    let live = live(day, n);
+    std::array::from_fn(|i| (live[i] / then).clamp(0.0, 2.0))
 }
 
 #[repr(C)]

@@ -2,7 +2,7 @@
 //! identity waiting for a code stays pending, and the wrapped
 //! XOnlineTaskContinue opens our screen once for that controller, with
 //! the pending result kept. No XBE or game build; the screen open is a
-//! stand-in override at 0x149f1e that records its arguments.
+//! stand-in override at the screen's loader that records its arguments.
 use boot::signin_screen;
 use live_hle::{Hle, LiveConfig, NetworkConfig, ServerOptions, entries::ENTRIES};
 use runtime::{
@@ -20,7 +20,6 @@ const OUT: u32 = DATA + 0x1000;
 const USERS: u32 = DATA + 0x2000;
 const SERVICES: u32 = DATA + 0x4000;
 const FRAME: u32 = 0x600f00;
-const OPEN_SCREEN: u32 = 0x0014_9f1e;
 
 fn call(rt: &Arc<Runtime>, ctx: &mut ExecCtx, name: &str, args: &[u32]) -> (u32, u32) {
     let e = ENTRIES.iter().find(|e| e.name == name).unwrap();
@@ -84,26 +83,30 @@ fn a_waiting_sign_in_opens_the_prompt_once_and_stays_pending() {
     let mut dispatch = Dispatch::default();
     live_hle::register(&mut dispatch, &hle).unwrap();
     let opened = Arc::new(Mutex::new(Vec::new()));
-    {
-        let opened = Arc::clone(&opened);
-        dispatch.register_override(OPEN_SCREEN, "test: open screen", move |cpu, ctx, _| {
-            let rt = Arc::clone(ctx.runtime());
-            let m = rt.memory();
-            opened
-                .lock()
-                .unwrap()
-                .push((m.u32(cpu.esp + 4)?, m.u32(cpu.esp + 8)?));
-            cpu.eax = 0xdead;
-            cpu.ebx = 0;
-            m.ret(cpu, 8)
-        });
-    }
     let rt = Runtime::new(guest, dispatch);
     let mut registry = hooks::Registry::new(hooks::Switches::defaults());
     assert!(signin_screen::install(&rt, &mut registry, Some(&hle)).unwrap());
     let plan = registry.build(&hooks::Base).unwrap();
     let _installed = plan.install(&rt).unwrap();
     let loader = boot::list_class::loader_of(signin_screen::SCREEN).expect("the class is built");
+    {
+        let opened = Arc::clone(&opened);
+        rt.edit_dispatch(|d| {
+            d.register_override(loader, "test: open screen", move |cpu, ctx, _| {
+                let rt = Arc::clone(ctx.runtime());
+                let m = rt.memory();
+                // The request on the stack: the mask at +2, the loader at +0x1c.
+                let request = m.u32(cpu.esp + 4)?;
+                opened
+                    .lock()
+                    .unwrap()
+                    .push((m.u32(request)? >> 16, m.u32(request + 0x1c)?));
+                cpu.eax = 0xdead;
+        cpu.ebx = 0;
+                m.ret(cpu, 4)
+            });
+        });
+    }
 
     let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);
     for (name, args) in [

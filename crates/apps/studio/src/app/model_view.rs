@@ -862,7 +862,7 @@ impl App {
     /// and for a map the Tags tool only browses.
     fn writable_hlmt(&self, setup: &Setup) -> Result<TagId, String> {
         if self.browsing().is_some() {
-            return Err("this map is browsed read-only: open it to edit its variants".into());
+            return Err("this scenario is browsed read-only: open it to edit its variants".into());
         }
         setup
             .target

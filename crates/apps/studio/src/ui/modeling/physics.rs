@@ -38,7 +38,7 @@ impl Panel {
             .find(|t| Some(t.id) == self.tag)
             .or_else(|| tags.clone().next())
         else {
-            crate::ui::states::empty(ui, "This map has no physics models of its own");
+            crate::ui::states::empty(ui, "This scenario has no physics models of its own");
             return;
         };
         let mut picked = tag.id;

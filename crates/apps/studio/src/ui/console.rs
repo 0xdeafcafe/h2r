@@ -1,9 +1,9 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
 //! Each scope docks its own window. See docs/apps/studio/studio-console.md.
-//! The Rush chat (`chat`) is a second PTY in the same pane, closed until
-//! View > Rush chat opens it (docs/apps/studio/studio-rush-chat.md).
+//! The Chat (`chat`) is a second PTY in the same pane, closed until
+//! View > Chat opens it (docs/apps/studio/studio-chat.md).
 
-mod chat;
+pub(crate) mod chat;
 mod completion;
 mod form;
 mod log;
@@ -54,7 +54,7 @@ impl ConsoleUi {
         self.chat.is_open()
     }
 
-    /// Open the Rush chat and show its tab.
+    /// Open the Chat and show its tab.
     pub fn open_chat(&mut self) {
         self.chat.open();
         self.chat_shown = true;
@@ -63,7 +63,7 @@ impl ConsoleUi {
         self.focus = 3;
     }
 
-    /// Close the Rush chat's view. Its session keeps running.
+    /// Close the Chat's view. Its session keeps running.
     pub fn close_chat(&mut self) {
         self.chat.close();
         self.chat_shown = false;
@@ -158,8 +158,18 @@ impl ConsoleUi {
                         self.selected = Some(id);
                         self.reveal = None;
                     }
+                    let reason = job["reason"].as_str().filter(|_| state == "failed");
                     if ui.is_item_hovered() {
-                        ui.tooltip_text(format!("#{id} {label}: {state}"));
+                        match reason {
+                            Some(why) => ui.tooltip_text(format!("#{id} {label}: failed: {why}\nClick to open its log")),
+                            None => ui.tooltip_text(format!("#{id} {label}: {state}")),
+                        }
+                    }
+                    if let Some(why) = reason {
+                        // The failure under its row, as far as the pane is
+                        // wide; the log it came from is the click.
+                        let room = ui.content_region_avail()[0];
+                        ui.text_disabled(fit_width(ui, why, room));
                     }
                 }
             });
@@ -176,8 +186,7 @@ impl ConsoleUi {
                 self.chat_tabs(ui, app);
             }
             if self.chat.is_open() && self.chat_shown {
-                let _font = ui.push_font(fonts.terminal);
-                self.chat.draw(ui, app);
+                self.chat.draw(ui, app, fonts);
                 self.shell_focused = self.chat.focused();
             } else {
                 let _font = ui.push_font(fonts.terminal);
@@ -210,7 +219,7 @@ impl ConsoleUi {
             self.chat_shown = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Start a new Rush session; the current one keeps running in Rush");
+            ui.tooltip_text("Start a new chat; the current one keeps running in Rush");
         }
         ui.same_line();
         if controls::action(ui, "Close chat", "console-chat-close") {
@@ -220,4 +229,19 @@ impl ConsoleUi {
             ui.tooltip_text("Close the chat view; the Rush session keeps running");
         }
     }
+}
+
+/// `text` cut with an ellipsis to fit `room` points.
+fn fit_width(ui: &Ui, text: &str, room: f32) -> String {
+    if ui.calc_text_size(text)[0] <= room {
+        return text.to_owned();
+    }
+    let mut cut: String = text.to_owned();
+    while cut.pop().is_some() {
+        let probe = format!("{}\u{2026}", cut.trim_end());
+        if ui.calc_text_size(&probe)[0] <= room {
+            return probe;
+        }
+    }
+    "\u{2026}".to_owned()
 }

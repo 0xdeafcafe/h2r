@@ -29,7 +29,7 @@ impl Mesh {
     /// A face on `cycle`, wound so that edges already used by one face are
     /// run against that face's direction, with corners from the faces
     /// beside it and its flat normal.
-    fn add_fill_face(&mut self, cycle: Vec<VertId>) -> Result<FaceId, MeshError> {
+    pub(crate) fn add_fill_face(&mut self, cycle: Vec<VertId>) -> Result<FaceId, MeshError> {
         let n = cycle.len();
         if n < 3 {
             return Err(MeshError::Degenerate);

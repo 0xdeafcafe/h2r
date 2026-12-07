@@ -32,6 +32,7 @@ pub mod hud;
 pub mod kinds;
 pub mod live;
 pub mod image_gen;
+pub mod asset_maker;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -40,6 +41,7 @@ mod library;
 pub mod loading;
 mod navigation;
 pub mod level_catalog;
+pub mod store_levels;
 pub mod map_cards;
 pub mod map_pack;
 pub mod map_text;
@@ -53,6 +55,7 @@ pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
 pub mod geometry_kind;
+pub mod bsp_surgery;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
@@ -66,6 +69,7 @@ pub mod sky_tags;
 pub mod world_tag;
 pub mod environment;
 pub mod environment_undo;
+pub mod sky3d;
 pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
@@ -82,12 +86,16 @@ pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
 pub mod game_setup;
+pub mod encounters_live;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
 pub mod fx;
 pub mod font_edit;
+/// Films and screenshots: the browser, the film player and the screenshot
+/// viewer's document (docs/apps/studio/films.md).
+pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod shader_override;
@@ -118,7 +126,7 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
-pub mod rush_chat;
+pub mod chat_session;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
@@ -132,6 +140,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
+pub mod new_line;
 pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -158,12 +167,11 @@ pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use ui_screens::{Pick, UiScreens};
 
 use editor_core::map_groups::MapGroup;
-use editor_core::{MapPack, MapSource, Status, variant_sources};
+use editor_core::{MapPack, MapSource, Status};
 use hopper_edit::HopperSession;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::{BlockKind, MapSource as EditSource, Session};
-use variants::panel::Origin;
-use variants::{GameType, GameVariant, SettingId, VariantEditor};
+use variants::GameVariant;
 
 /// The log keeps at most this many lines.
 pub const LOG_LIMIT: usize = 500;
@@ -172,7 +180,6 @@ pub const LOG_LIMIT: usize = 500;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ToolKind {
     Scenario,
-    Variants,
     Playlists,
     /// Our native game screens, drawn and stepped offline
     /// (docs/extensions/game/ui-builder.md).
@@ -192,11 +199,10 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 8] = [
+    pub const ALL: [ToolKind; 7] = [
         ToolKind::Scenario,
         ToolKind::Tags,
         ToolKind::Scripts,
-        ToolKind::Variants,
         ToolKind::Playlists,
         ToolKind::UiScreens,
         ToolKind::Hud,
@@ -205,7 +211,6 @@ impl ToolKind {
     pub fn title(self) -> &'static str {
         match self {
             ToolKind::Scenario => "Scenario",
-            ToolKind::Variants => "Game variants",
             ToolKind::Playlists => "Playlists",
             ToolKind::UiScreens => "UI Screens",
             ToolKind::Hud => "HUD",
@@ -274,6 +279,8 @@ pub enum Action {
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
     SaveVoiceClip { file: PathBuf, clip: String },
+    /// **Keep** on a take of a new line: its sound goes to the edit target.
+    KeepNewLine { draft: u64, take: usize },
     /// **Export map...**: write the edited map as a whole `.map` file.
     SaveMapAs(PathBuf),
     /// The answer to the first-edit picker.
@@ -483,6 +490,12 @@ pub enum Action {
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
+    OpenFilms,
+    /// A film in the player, its session started.
+    OpenFilm(PathBuf),
+    /// A screenshot in the viewer.
+    OpenShot(PathBuf),
     PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
@@ -560,47 +573,6 @@ pub enum Action {
     /// Undo or redo in a tab's own undo stack.
     UndoDoc(Doc),
     RedoDoc(Doc),
-
-    // Game variants.
-    /// Open a list entry (a built-in or a save).
-    OpenVariant(Origin),
-    /// Start a new, unsaved variant of a game type with its defaults.
-    NewVariant(GameType),
-    /// Start a new, unsaved variant of the script with this source: the
-    /// record `variants::portable::record_for` builds.
-    NewVariantFromScript(String),
-    /// Set option `.0` (its index in the IR) of the script the open
-    /// variant names to `.1`: one undo step.
-    SetScriptOption(usize, i32),
-    /// Copy the open built-in under a name (built-ins are read-only).
-    CopyBuiltin(String),
-    SetVariantName(String),
-    SetSetting(SettingId, i32),
-    /// Set one row of the script settings table on the open variant
-    /// (`variants::panel::VariantEditor::set_row`): the `hx` extras are
-    /// edited as these rows.
-    SetVariantRow(String, i32),
-    /// Set the weapon of ours the open variant gives as its starting
-    /// (false) or secondary (true) weapon: an id of
-    /// `variants::ext_weapons::TABLE`, 0 for the record's own
-    /// (`VariantEditor::set_other_weapon`).
-    SetVariantWeapon(bool, u16),
-    /// Write the open variant to the save storage.
-    SaveVariant,
-    /// Back to the variant as last loaded or saved.
-    RevertVariant,
-    /// Delete the open saved variant.
-    DeleteVariant,
-    /// Write the open variant as a portable `.h2variant` file.
-    ExportVariant(PathBuf),
-    /// The same, suggesting these map variants
-    /// (`VariantEditor::export_current_with`): a version-2 file with
-    /// `maps`. None suggested is `ExportVariant`.
-    ExportVariantWith(PathBuf, Vec<variants::portable::MapSuggestion>),
-    /// Open a portable `.h2variant` file as a new, unsaved variant.
-    ImportVariantFile(PathBuf),
-    /// The same, from pasted text.
-    ImportVariantText(String),
 
     // UI Screens.
     /// Show a screen of ours in a state, or a retail screen.
@@ -695,8 +667,6 @@ pub enum Action {
     ExportPlaylist(PathBuf),
     /// Give a playlist entry a game variant (one undo step).
     SetEntryVariant(usize, usize, Box<GameVariant>),
-    /// Open a playlist entry's variant in the variant tool, as a new copy.
-    EditEntryVariant(usize, usize),
     /// Add a `.h2variant` file to the entries' variant picker.
     LoadVariantFile(PathBuf),
     /// Re-read the saved variants for the picker.
@@ -750,12 +720,6 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::OpenVariant(o) if app.variant_origin() != Some(o) => dirty(ToolKind::Variants),
-            Action::NewVariant(_)
-            | Action::NewVariantFromScript(_)
-            | Action::ImportVariantFile(_)
-            | Action::ImportVariantText(_)
-            | Action::EditEntryVariant(..) => dirty(ToolKind::Variants),
             Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
                 dirty(ToolKind::Playlists)
             }
@@ -763,7 +727,7 @@ impl Action {
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // The script's text stays in the editor when its tab closes.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
-            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::SourceAsset(_)) => None,
+            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::GameSetup | Doc::SourceAsset(_)) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
         }
@@ -810,8 +774,13 @@ pub struct App {
     fly_speed: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Rush chat's session id, kept in the workspace (`app::rush_chat`).
-    rush_chat: Option<String>,
+    /// The Chat's listener beside it, the socket the Chat's session is
+    /// given (`app::chat_session`).
+    chat_socket: Option<PathBuf>,
+    /// The Chat's session id, kept in the workspace (`app::chat_session`).
+    chat_session: Option<String>,
+    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
+    chat_outbox: Vec<String>,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -819,10 +788,6 @@ pub struct App {
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, ToolKind)>,
-    /// The game variant editor, built from the source when first shown.
-    pub variants: Option<VariantEditor>,
-    /// The source path the variant editor was built for.
-    variants_for: Option<Option<PathBuf>>,
     /// The runtime data root (`--data`); `None` is the default one.
     data_root: Option<PathBuf>,
     /// The bots' nav mesh and spots loading for the open map
@@ -880,6 +845,9 @@ pub struct App {
     /// The Halo 1 map shown read-only, and its name.
     h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
+    /// The store level shown (`halo3_guardian`), when the open level came from
+    /// the tag store (`app::store_levels`).
+    store_loaded: Option<String>,
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
@@ -914,6 +882,8 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    /// Films & Screenshots (docs/apps/studio/films.md).
+    pub films: films::Films,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
@@ -960,6 +930,8 @@ pub struct App {
     pub areas: bsp_areas::BspAreas,
     /// The BSP tab's settings (`app::bsp_edit`).
     pub bsp: bsp_edit::BspEdit,
+    /// BSP surgery's settings (`app::bsp_surgery`).
+    pub surgery: bsp_surgery::Surgery,
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
@@ -985,11 +957,10 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
+    pub maker: crate::asset_maker::Maker,
     /// The art bible's cards and picks (`app::reference`).
     pub reference: reference::Reference,
-    /// The Chat panel's session: history, the turn running, the approval
-    /// asked (`ai::session`, `api/chat.rs`).
-    pub chat: crate::ai::session::ChatSession,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -1080,12 +1051,12 @@ impl App {
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             agent_socket: None,
-            rush_chat: None,
+            chat_socket: None,
+            chat_session: None,
+            chat_outbox: Vec::new(),
             session: Session::new(),
             loads: Default::default(),
             pending: None,
-            variants: None,
-            variants_for: None,
             data_root: None,
             bot_nav: Default::default(),
             ground: Default::default(),
@@ -1116,6 +1087,7 @@ impl App {
             h1_map_groups: HashMap::new(),
             h1_view: None,
             h1_loaded: None,
+            store_loaded: None,
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),
@@ -1132,6 +1104,7 @@ impl App {
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            films: films::Films::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -1152,6 +1125,7 @@ impl App {
             modeling: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
+            surgery: Default::default(),
             inspect_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
@@ -1164,8 +1138,8 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            maker: Default::default(),
             reference: Default::default(),
-            chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1206,7 +1180,6 @@ impl App {
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
-        self.variants_for = None;
         self.refresh_packages();
     }
 
@@ -1279,7 +1252,6 @@ impl App {
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
             ToolKind::Scenario => self.session.is_dirty(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.is_dirty()),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -1302,10 +1274,6 @@ impl App {
     pub fn pending_tool(&self) -> Option<ToolKind> {
         self.pending.as_ref().map(|(_, t)| *t)
     }
-    /// Where the open variant came from.
-    pub fn variant_origin(&self) -> Option<&Origin> {
-        self.variants.as_ref().and_then(|e| e.origin())
-    }
     /// The active tool can undo or redo: the document `Self::undo_target`
     /// names (a tag tab in front, the bitmap on the Textures canvas), else
     /// the tool's own stack.
@@ -1324,7 +1292,6 @@ impl App {
                 self.modeling.session.can_undo()
             }
             ToolKind::Scenario => self.session.can_undo(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.can_undo()),
             ToolKind::Playlists => self.hoppers.can_undo(),
             ToolKind::UiScreens => self.ui_can_undo_redo(false),
             ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_undo()),
@@ -1347,7 +1314,6 @@ impl App {
                 self.modeling.session.can_redo()
             }
             ToolKind::Scenario => self.session.can_redo(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.can_redo()),
             ToolKind::Playlists => self.hoppers.can_redo(),
             ToolKind::UiScreens => self.ui_can_undo_redo(true),
             ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_redo()),
@@ -1363,6 +1329,9 @@ impl App {
     }
     pub fn set_agent_socket(&mut self, socket: Option<PathBuf>) {
         self.agent_socket = socket;
+    }
+    pub fn set_chat_socket(&mut self, socket: Option<PathBuf>) {
+        self.chat_socket = socket;
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed
@@ -1390,11 +1359,6 @@ impl App {
     pub(crate) fn document_caption(&self) -> Option<String> {
         let what = match self.tool {
             ToolKind::Scenario => self.loaded.clone(),
-            ToolKind::Variants => self
-                .variants
-                .as_ref()
-                .and_then(|e| e.current())
-                .map(|v| variants::panel::strip_icon(&v.name())),
             ToolKind::Playlists => self.hoppers.is_open().then(|| {
                 self.hoppers
                     .path()
@@ -1442,8 +1406,17 @@ impl App {
             line.debug = true;
         }
     }
+    /// An error line. The same text twice in a row (a background step that
+    /// retries and meets the same refusal) is one line, not many. The
+    /// repeat still counts as logged, so [`Self::perform`] sees the
+    /// refusal of an action that meets the same one twice.
     pub fn error(&mut self, msg: impl Into<String>) {
-        self.push(Status::Error(msg.into()), false);
+        let status = Status::Error(msg.into());
+        if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
+            self.logged += 1;
+            return;
+        }
+        self.push(status, false);
     }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
@@ -1496,7 +1469,7 @@ impl App {
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
-            && matches!(tool, ToolKind::Variants | ToolKind::Playlists)
+            && tool == ToolKind::Playlists
             && self.edit_target().is_none()
         {
             self.pending = Some((action, tool));
@@ -1508,7 +1481,6 @@ impl App {
             Answer::Discard => self.close_tool(tool),
             Answer::Save => match tool {
                 ToolKind::Scenario => self.run(Action::Save),
-                ToolKind::Variants => self.run(Action::SaveVariant),
                 ToolKind::Playlists => self.run(Action::SaveHopper),
                 ToolKind::Hud => self.error("save the HUD edits with Save as..."),
                 ToolKind::UiScreens => {
@@ -1522,7 +1494,6 @@ impl App {
             Answer::SaveAs(path) => match tool {
                 ToolKind::Scenario => self.run(Action::SaveMapAs(path)),
                 ToolKind::Playlists => self.run(Action::SaveHopperAs(path)),
-                ToolKind::Variants => self.run(Action::SaveVariant),
                 ToolKind::Hud => self.run(Action::HudSaveAs(path)),
                 ToolKind::Textures => self.run(Action::SaveMapAs(path)),
                 ToolKind::UiScreens | ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
@@ -1544,11 +1515,6 @@ impl App {
                 self.loaded = None;
                 self.saved_path = None;
                 self.forget_library_state();
-            }
-            ToolKind::Variants => {
-                if let Some(e) = &mut self.variants {
-                    e.close();
-                }
             }
             ToolKind::Playlists => self.hoppers.close(),
             ToolKind::Hud => self.hud = HudTool::default(),
@@ -1592,7 +1558,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1642,11 +1608,11 @@ impl App {
                     self.saved_path = Some(path);
                 }
             }
-            Action::SaveVariant | Action::SaveHopper if self.edits.uses_target() => {
+            Action::SaveHopper if self.edits.uses_target() => {
                 self.save_to_target(action);
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
-            | Action::SaveVoiceClip { .. } => self.save_to_target(action),
+            | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
@@ -1803,7 +1769,7 @@ impl App {
                     self.pairing.environment.picked = None;
                 }
                 if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
-                    return self.error(format!("no {} {} on this map", p.kind(), p.index()));
+                    return self.error(format!("no {} {} on this scenario", p.kind(), p.index()));
                 }
                 let before = self.nav_location();
                 self.session.select_nav(pick);
@@ -1947,6 +1913,9 @@ impl App {
                     scope: frame::Scope::Everywhere,
                 });
             }
+            Action::OpenFilms => self.open_films(),
+            Action::OpenFilm(path) => self.open_film(&path),
+            Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
             Action::OpenEngineVr => {
                 self.frame.peek = None;
@@ -2094,11 +2063,11 @@ impl App {
                         self.push_tag_patches();
                         let mut msg = format!("imported {}", report.replaced.join(", "));
                         if !report.skipped.is_empty() {
-                            msg += &format!("; skipped (not in this map): {}", report.skipped.join(", "));
+                            msg += &format!("; skipped (not in this scenario): {}", report.skipped.join(", "));
                         }
                         if report.raw_kept > 0 {
                             msg += &format!(
-                                "; {} resource pointers kept this map's (the bundle's are another map's)",
+                                "; {} resource pointers kept this scenario's (the bundle's are another map's)",
                                 report.raw_kept
                             );
                         }
@@ -2113,24 +2082,6 @@ impl App {
                     }
                     Err(e) => self.error(format!("import: {e}")),
                 }
-            }
-            a @ (Action::OpenVariant(_)
-            | Action::NewVariant(_)
-            | Action::NewVariantFromScript(_)
-            | Action::SetScriptOption(..)
-            | Action::CopyBuiltin(_)
-            | Action::SetVariantName(_)
-            | Action::SetSetting(..)
-            | Action::SetVariantRow(..)
-            | Action::SetVariantWeapon(..)
-            | Action::SaveVariant
-            | Action::RevertVariant
-            | Action::DeleteVariant
-            | Action::ExportVariant(_)
-            | Action::ExportVariantWith(..)
-            | Action::ImportVariantFile(_)
-            | Action::ImportVariantText(_)) => {
-                self.run_variant(a);
             }
             a => self.run_playlist(a),
         }
@@ -2166,10 +2117,6 @@ impl App {
                 }
                 done
             }
-            ToolKind::Variants => self
-                .variants
-                .as_mut()
-                .is_some_and(|e| if undo { e.undo() } else { e.redo() }),
             ToolKind::Playlists => {
                 if undo {
                     self.hoppers.undo()
@@ -2222,7 +2169,6 @@ impl App {
         self.tool = tool;
         match tool {
             ToolKind::Scenario | ToolKind::Package => {}
-            ToolKind::Variants => self.ensure_variants(),
             ToolKind::Playlists => self.refresh_playlist_sources(),
             ToolKind::UiScreens => self.sync_ui_disc(),
             ToolKind::Hud => {}
@@ -2320,7 +2266,7 @@ impl App {
                     self.remember_tag(id, false);
                     Ok(())
                 } else {
-                    Err(format!("no tag {:#010x} in this map", id.0))
+                    Err(format!("no tag {:#010x} in this scenario", id.0))
                 }
             }
             TagAction::Write(w) => self.tags.write(w),
@@ -2368,142 +2314,6 @@ impl App {
             _ => None,
         };
         self.ui_screens.set_disc(disc.as_deref());
-    }
-
-    /// Build the variant editor for the source when there is none, or the
-    /// source changed and the open variant has no unsaved edits.
-    pub fn ensure_variants(&mut self) {
-        let now = self.source.as_ref().map(|s| s.path().to_owned());
-        let stale = self.variants_for.as_ref() != Some(&now);
-        let dirty = self.tool_dirty(ToolKind::Variants);
-        if self.variants.is_some() && !(stale && !dirty) {
-            return;
-        }
-        let (editor, note) =
-            variant_sources::editor(self.source.as_ref(), self.data_root.as_deref());
-        self.variants = Some(editor);
-        self.variants_for = Some(now);
-        if let Some(note) = note {
-            self.info(note);
-        }
-        self.variant_status();
-    }
-
-    /// Log the variant editor's last message.
-    fn variant_status(&mut self) {
-        if let Some((err, msg)) = self.variants.as_mut().and_then(|e| e.take_status()) {
-            if err { self.error(msg) } else { self.info(msg) }
-        }
-    }
-
-    fn run_variant(&mut self, action: Action) -> bool {
-        // The actions that replace the document: its tab loses the
-        // `item:` id it answered (`app::assets::open_item` sets it again
-        // when the item opened it).
-        let replaces = matches!(
-            action,
-            Action::OpenVariant(_)
-                | Action::NewVariant(_)
-                | Action::NewVariantFromScript(_)
-                | Action::CopyBuiltin(_)
-                | Action::ImportVariantFile(_)
-                | Action::ImportVariantText(_)
-                | Action::DeleteVariant
-        );
-        self.ensure_variants();
-        let e = self.variants.as_mut().expect("built");
-        let r: Result<Option<String>, String> = match action {
-            Action::OpenVariant(o) => {
-                e.open_origin(o);
-                Ok(e.current()
-                    .map(|v| format!("opened {}", variants::panel::strip_icon(&v.name()))))
-            }
-            Action::NewVariant(ty) => {
-                e.new_variant(ty);
-                Ok(Some(format!("new {} variant", ty.label())))
-            }
-            Action::NewVariantFromScript(source) => match rules::compile(&source) {
-                Err(err) => Err(format!("the script does not build: {err}")),
-                Ok(ir) => e
-                    .new_from_script(&ir, &[])
-                    .map(|()| Some(format!("new variant of {:?}", ir.header.name)))
-                    .map_err(|err| err.to_string()),
-            },
-            Action::SetScriptOption(index, value) => match e.script_prefix() {
-                None => Err("the open variant names no script".into()),
-                Some(prefix) => match rules_edit::find_script(prefix, &self.rules) {
-                    None => Err(format!(
-                        "this editor does not have the script {} (open it in the script editor)",
-                        rules_edit::hex_prefix(prefix)
-                    )),
-                    Some(ir) => e
-                        .set_script_option(&ir, index, value)
-                        .map(|()| None)
-                        .map_err(|err| err.to_string()),
-                },
-            },
-            Action::CopyBuiltin(name) => e
-                .copy_builtin(&name)
-                .map(|()| Some(format!("copied as {name:?}: save it to keep it")))
-                .map_err(|e| e.to_string()),
-            Action::SetVariantName(name) => {
-                e.set_name(&name).map(|()| None).map_err(|e| e.to_string())
-            }
-            Action::SetSetting(id, v) => e
-                .set_setting(id, v)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SetVariantRow(name, value) => e
-                .set_row(&name, value)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SetVariantWeapon(secondary, id) => e
-                .set_other_weapon(secondary, id)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SaveVariant => e.save().map(|()| None).map_err(|e| e.to_string()),
-            Action::RevertVariant => {
-                e.revert();
-                Ok(Some("reverted".into()))
-            }
-            Action::DeleteVariant => e
-                .delete()
-                .map(|()| Some("deleted the saved variant".into()))
-                .map_err(|e| e.to_string()),
-            Action::ExportVariant(path) => match e.export_current() {
-                None => Err("no variant is open".into()),
-                Some(text) => std::fs::write(&path, text)
-                    .map(|()| Some(format!("exported {}", path.display())))
-                    .map_err(|err| format!("{}: {err}", path.display())),
-            },
-            Action::ExportVariantWith(path, maps) => match e.export_current_with(maps) {
-                None => Err("no variant is open".into()),
-                Some(Err(why)) => Err(why.to_string()),
-                Some(Ok(text)) => std::fs::write(&path, text)
-                    .map(|()| Some(format!("exported {}", path.display())))
-                    .map_err(|err| format!("{}: {err}", path.display())),
-            },
-            Action::ImportVariantFile(path) => std::fs::read_to_string(&path)
-                .map_err(|err| format!("{}: {err}", path.display()))
-                .and_then(|text| e.import(&text).map_err(|err| err.to_string()))
-                .map(|()| Some(format!("imported {}", path.display()))),
-            Action::ImportVariantText(text) => e
-                .import(&text)
-                .map(|()| Some("imported the pasted variant".into()))
-                .map_err(|e| e.to_string()),
-            _ => unreachable!("not a variant action"),
-        };
-        let opened = r.is_ok();
-        if opened && replaces {
-            self.set_tab_item(Doc::Variant, None, None);
-        }
-        match r {
-            Ok(Some(msg)) => self.info(msg),
-            Ok(None) => {}
-            Err(msg) => self.error(msg),
-        }
-        self.variant_status();
-        opened
     }
 
     /// Read the playlist tool's map list and variant choices for the
@@ -2577,23 +2387,6 @@ impl App {
                 )),
                 Err(err) => self.error(format!("entry {}: {err}", e + 1)),
             },
-            Action::EditEntryVariant(h, e) => {
-                let Some(v) = self.hoppers.entry_variant(h, e) else {
-                    self.error("this entry's game variant cannot be read");
-                    return;
-                };
-                self.ensure_variants();
-                let editor = self.variants.as_mut().expect("built");
-                match editor.import(&variants::portable::export(&v)) {
-                    Ok(()) => {
-                        self.tool = ToolKind::Variants;
-                        self.set_tab_item(Doc::Variant, None, None);
-                        self.info(format!("editing a copy of {:?}", v.name()));
-                    }
-                    Err(err) => self.error(format!("cannot open the variant: {err}")),
-                }
-                self.variant_status();
-            }
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
                 match self.hoppers.load_variant_file(&path) {
@@ -2660,8 +2453,7 @@ impl App {
                 }
                 // The other tools read the new source when shown.
                 match self.tool {
-                    ToolKind::Variants => self.ensure_variants(),
-                    ToolKind::Playlists => self.refresh_playlist_sources(),
+                            ToolKind::Playlists => self.refresh_playlist_sources(),
                     ToolKind::UiScreens => self.sync_ui_disc(),
                     ToolKind::Scenario | ToolKind::Hud | ToolKind::Package => {}
                     ToolKind::Tags => self.sync_tags(),

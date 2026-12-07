@@ -1,0 +1,244 @@
+//! A mesh drawn into a weapon glyph: [`orient`] from its markers, [`scale`]
+//! to retail's range, [`glyph`] through [`raster`]'s layers (the rules are
+//! docs/platform/input/button-icons.md, "Drawing a weapon").
+//!
+//! 1. [`orient`]: the view comes from the model's own markers. The barrel
+//!    runs from the hand markers (or `ground point`) to the muzzle marker
+//!    (`primary trigger`, `fire`, `flare`), less its height, and turns to the
+//!    right; up is the model's up (+z), or, for a barrel standing along z,
+//!    the broader horizontal axis. A weapon with no such markers is
+//!    [`Error::NoBarrel`], not a guess. Marker names are matched with case and
+//!    `_` against ` ` ignored, so `primary_trigger` is `primary trigger`.
+//! 2. [`raster`]: the model is drawn side-on at eight times the size into
+//!    depth, part and normal buffers; the layers become the fill, the outline
+//!    and the creases and are averaged to the final size and snapped to the
+//!    retail alpha levels.
+//! 3. [`scale`]: every weapon is drawn at one world scale ([`PX_PER_UNIT`]),
+//!    clamped into retail's height and width range, so a pistol is not as
+//!    tall as the sniper rifle.
+use crate::{Glyph, MAX_HEIGHT, MAX_WIDTH, MIN_HEIGHT};
+
+mod raster;
+#[cfg(test)]
+mod tests;
+
+pub use raster::Shot;
+
+/// Pixels per model unit, for every weapon: the assault rifle's 0.107 tall at
+/// retail's 22 pixels. Halo 1 and Halo 3 models are both in world units.
+pub const PX_PER_UNIT: f32 = 205.0;
+
+/// Why a weapon has no glyph.
+#[derive(Debug)]
+pub enum Error {
+    /// The mesh has no triangles, or no extent across the view.
+    Empty(String),
+    /// No marker says which way the barrel points.
+    NoBarrel(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty(n) => write!(f, "{n}: the model has no triangles"),
+            Self::NoBarrel(n) => write!(
+                f,
+                "{n}: no marker says which way the barrel points (wants primary trigger, fire or flare, and a hand or ground point)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Result alias for this module.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// One triangle: positions, normals and the part it belongs to.
+#[derive(Clone, Copy)]
+pub struct Tri {
+    /// Corner positions, model space.
+    pub p: [[f32; 3]; 3],
+    /// Corner normals.
+    pub n: [[f32; 3]; 3],
+    /// The part, for seams between parts.
+    pub id: u32,
+}
+
+/// A weapon's drawable geometry and markers, in model space.
+pub struct Weapon {
+    /// A name to say in errors and logs.
+    pub label: String,
+    /// The triangles.
+    pub tris: Vec<Tri>,
+    /// Marker name, model-space position.
+    pub markers: Vec<(String, [f32; 3])>,
+}
+
+/// A barrel whose markers' direction has less than this of its length
+/// across the ground is standing on end.
+const HORIZONTAL: f32 = 0.45;
+/// An axis the barrel is within this cosine (32 degrees) of is the barrel.
+const AXIS_COS: f32 = 0.85;
+
+/// The names that mark the muzzle, best first.
+pub const MUZZLE: [&str; 3] = ["primary trigger", "fire", "flare"];
+
+/// Whether marker name `a` is `b`, ignoring case and `_` against ` `.
+fn same_name(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.to_ascii_lowercase().replace('_', " ");
+    norm(a) == norm(b)
+}
+
+/// The camera: `u` is to the right, `v` up and `w` toward the viewer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    /// To the right.
+    pub u: [f32; 3],
+    /// Up.
+    pub v: [f32; 3],
+    /// Toward the viewer.
+    pub w: [f32; 3],
+}
+
+/// The dot product.
+pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `a` less `b`.
+pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// `a` as a unit vector, if it has length.
+pub fn norm(a: [f32; 3]) -> Option<[f32; 3]> {
+    let l = dot(a, a).sqrt();
+    (l > 1e-6).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+/// The cross product.
+pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+impl Weapon {
+    fn marker(&self, name: &str) -> Option<[f32; 3]> {
+        self.markers.iter().find(|m| same_name(&m.0, name)).map(|m| m.1)
+    }
+
+    /// Where the barrel ends.
+    pub fn muzzle(&self) -> Option<[f32; 3]> {
+        MUZZLE.iter().find_map(|n| self.marker(n))
+    }
+
+    /// Where it is held: the mean of the hand markers, else `ground point`.
+    pub fn grip(&self) -> Option<[f32; 3]> {
+        let hands: Vec<_> = self.markers.iter().filter(|m| m.0.to_ascii_lowercase().contains("hand")).collect();
+        if !hands.is_empty() {
+            let n = hands.len() as f32;
+            return Some(std::array::from_fn(|k| hands.iter().map(|m| m.1[k]).sum::<f32>() / n));
+        }
+        self.marker("ground point")
+    }
+
+    fn centre(&self) -> [f32; 3] {
+        let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
+        for t in &self.tris {
+            for p in &t.p {
+                for k in 0..3 {
+                    sum[k] += p[k];
+                }
+                n += 1.0;
+            }
+        }
+        sum.map(|s| s / n.max(1.0))
+    }
+}
+
+/// The view that puts `wp`'s barrel to the right.
+///
+/// The barrel's direction is the muzzle marker less the grip, in the ground
+/// plane. A weapon modelled along an axis (all but one) is looked at along
+/// that axis, the markers deciding its sign; one off every axis by more than
+/// 32 degrees is looked at along that direction itself.
+pub fn orient(wp: &Weapon) -> Result<View> {
+    let (Some(muzzle), Some(grip)) = (wp.muzzle(), wp.grip()) else {
+        return Err(Error::NoBarrel(wp.label.clone()));
+    };
+    let barrel = norm(sub(muzzle, grip)).ok_or_else(|| Error::NoBarrel(wp.label.clone()))?;
+    // Held weapons stand on model z, so the barrel lies in the plane of x
+    // and y, and a hand marker sits below the barrel, not on its line: the
+    // barrel is the markers' direction less its z. A barrel mostly along z
+    // (the flamethrower's) is the markers' own direction.
+    let flat = [barrel[0], barrel[1], 0.0];
+    let (u, standing) = match norm(flat).filter(|_| dot(flat, flat) >= HORIZONTAL * HORIZONTAL) {
+        Some(h) => {
+            // A model modelled along an axis is looked at along that axis,
+            // the markers deciding its sign.
+            let k = if h[0].abs() >= h[1].abs() { 0 } else { 1 };
+            let u = if h[k].abs() >= AXIS_COS {
+                let mut a = [0.0; 3];
+                a[k] = h[k].signum();
+                a
+            } else {
+                h
+            };
+            (u, false)
+        }
+        None => (barrel, true),
+    };
+    // Up: model z; for a barrel standing along z, the horizontal axis with
+    // the more room, on the side the geometry hangs from the muzzle's.
+    let v = if !standing {
+        [0.0, 0.0, 1.0]
+    } else {
+        let spread = |k: usize| {
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for t in &wp.tris {
+                for p in &t.p {
+                    lo = lo.min(p[k]);
+                    hi = hi.max(p[k]);
+                }
+            }
+            hi - lo
+        };
+        let k = if spread(0) >= spread(1) { 0 } else { 1 };
+        let mut a = [0.0; 3];
+        a[k] = 1.0;
+        let a = norm(sub(a, u.map(|c| c * u[k]))).unwrap_or(a);
+        if dot(sub(wp.centre(), muzzle), a) <= 0.0 { a } else { a.map(|c| -c) }
+    };
+    Ok(View { u, v, w: cross(u, v) })
+}
+
+/// The glyph's size in pixels for a model `eu` wide and `ev` tall (model
+/// units): [`PX_PER_UNIT`], held to retail's ranges.
+pub fn scale(eu: f32, ev: f32) -> (usize, usize) {
+    let mut ppu = PX_PER_UNIT.min(MAX_HEIGHT as f32 / ev);
+    ppu = ppu.min(MAX_WIDTH as f32 / eu);
+    let w = (eu * ppu).round().clamp(2.0, MAX_WIDTH as f32) as usize;
+    // A long, low weapon is held to retail's lowest height by drawing it
+    // a little squeezed, not wider than retail's widest.
+    let h = (ev * ppu.max(MIN_HEIGHT as f32 / ev)).round() as usize;
+    (w, h.clamp(MIN_HEIGHT, MAX_HEIGHT))
+}
+
+/// The glyph of `wp`, and a line that says how it was drawn.
+pub fn glyph(wp: &Weapon) -> Result<(Glyph, String)> {
+    let view = orient(wp)?;
+    let shot = raster::shoot(wp, &view)?;
+    let log = format!(
+        "{}: muzzle {:?} grip {:?}; barrel {:?}, up {:?}; model {:.3} x {:.3}; glyph {}x{}",
+        wp.label,
+        wp.muzzle(),
+        wp.grip(),
+        view.u,
+        view.v,
+        shot.eu,
+        shot.ev,
+        shot.w,
+        shot.h
+    );
+    Ok((raster::glyph_of(&shot), log))
+}

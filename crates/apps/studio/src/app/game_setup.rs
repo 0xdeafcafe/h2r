@@ -1,5 +1,5 @@
 //! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets
-//! and campaigns of the Game types workspace, and the Firefight and Siege
+//! and campaigns of the Game setup document (`Doc::GameSetup`), and the Firefight and Siege
 //! tools of the Map home. Each saves as content of the edit target: a
 //! skull set and a campaign as a `data` item, a Firefight or Siege setup as
 //! the open map's map variant (`map-variant` item).
@@ -9,22 +9,20 @@ pub mod siege;
 pub mod skulls;
 pub mod variant_doc;
 
-/// The Game types workspace's pages: the game variants, the skull sets
-/// and the campaigns.
+/// Game setup's pages, one document (`Doc::GameSetup`) on the Engine
+/// bench: the skull sets and the campaigns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SetupPage {
     #[default]
-    Variants,
     Skulls,
     Campaigns,
 }
 
 impl SetupPage {
-    pub const ALL: [Self; 3] = [Self::Variants, Self::Skulls, Self::Campaigns];
+    pub const ALL: [Self; 2] = [Self::Skulls, Self::Campaigns];
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Variants => "Variants",
             Self::Skulls => "Skulls",
             Self::Campaigns => "Campaigns",
         }
@@ -34,8 +32,10 @@ impl SetupPage {
 /// The game setup's state in the App.
 #[derive(Default)]
 pub struct GameSetup {
-    /// The Game types workspace's page.
+    /// The page the document shows.
     pub page: SetupPage,
+    /// The document's tab is open.
+    pub opened: bool,
     pub skulls: skulls::SkullsPage,
     pub campaign: campaign::CampaignEditor,
     pub firefight: firefight::FirefightTool,
@@ -78,6 +78,8 @@ impl super::App {
         let done = match action {
             SetupAction::Page(page) => {
                 self.game_setup.page = page;
+                self.game_setup.opened = true;
+                self.open_doc(super::Doc::GameSetup);
                 Ok(())
             }
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),

@@ -304,7 +304,7 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
         let (package, path) = (p.str("package")?, p.str("path")?);
         app.skulls_open(package, path).map_err(super::packages::refuse)?;
     }
-    app.game_setup.page = crate::app::game_setup::SetupPage::Skulls;
+    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls)));
     Ok(skulls_list(app))
 }
 
@@ -367,13 +367,13 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
             return Err(refused(why));
         }
     }
-    app.game_setup.page = crate::app::game_setup::SetupPage::Campaigns;
+    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
     Ok(app.game_setup.campaign.json())
 }
 
 fn campaign_open(app: &mut App, p: &P) -> Reply {
     app.campaign_open(p.str("package")?, p.str("path")?).map_err(super::packages::refuse)?;
-    app.game_setup.page = crate::app::game_setup::SetupPage::Campaigns;
+    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
     Ok(app.game_setup.campaign.json())
 }
 

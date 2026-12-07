@@ -35,7 +35,7 @@ impl LevelLayer for World {
 
     fn draw(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, camera: &frame_types::RenderCamera, view: &ViewInputs) -> usize {
         let size = [on.size.0, on.size.1];
-        self.0.record(&on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth, on.depth_format, size, camera, view)
+        self.0.record(&on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth, on.depth_format, size, camera, view, on.lighting)
     }
 }
 
@@ -221,7 +221,7 @@ fn the_viewport_shows_the_level_frame_and_the_hour_changes_it() {
             }
         }
         fn draw(&mut self, on: &Attached, e: &mut wgpu::CommandEncoder, c: &frame_types::RenderCamera, v: &ViewInputs) -> usize {
-            NativeWorld::record_worlds(&mut lock(&self.0), self.1, &on.device, &on.queue, e, &on.color, on.color_format, &on.depth, on.depth_format, [on.size.0, on.size.1], c, v)
+            NativeWorld::record_worlds(&mut lock(&self.0), self.1, &on.device, &on.queue, e, &on.color, on.color_format, &on.depth, on.depth_format, [on.size.0, on.size.1], c, v, on.lighting)
         }
     }
 

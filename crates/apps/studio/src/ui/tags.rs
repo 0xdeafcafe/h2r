@@ -218,7 +218,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             icon::MAP,
             Some(Scope::Everywhere),
             format!(
-                "This map: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
+                "This scenario: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
                  Click to apply them to every map that uses the tag ({maps})."
             ),
         ),
@@ -226,14 +226,14 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             icon::LAYERS,
             Some(Scope::Level(m.clone())),
             format!(
-                "All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
+                "All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
                  Click to apply them to {m} only."
             ),
         ),
         (Scope::Everywhere, None) => (
             icon::LAYERS,
             None,
-            format!("All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
+            format!("All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
         ),
     };
     let on = matches!(scope, Scope::Everywhere);
@@ -245,7 +245,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
     // A tag one map alone holds says so: an edit reaches that map only,
     // whatever the scope.
     if let Some(text) = app.sharing_text(key, here.as_deref()).filter(|t| !t.starts_with("shared")) {
-        let label = if text == "This map only" { text } else { format!("Only in {}", &text["only in ".len()..]) };
+        let label = if text == "This scenario only" { text } else { format!("Only in {}", &text["only in ".len()..]) };
         ui.same_line_with_spacing(0.0, 4.0);
         // The head's two asks stand at the right: the mark shows while it clears them.
         if ui.content_region_avail()[0] < theme::caption_width(ui, &label) + 2.0 * theme::BADGE_PAD + 180.0 {
@@ -253,7 +253,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             return;
         }
         theme::badge(ui, theme::DIM, &label);
-        ui.set_item_tooltip("No other map holds this tag: an edit changes this map alone");
+        ui.set_item_tooltip("No other map holds this tag: an edit changes this scenario alone");
     }
 }
 
@@ -592,7 +592,7 @@ fn dedicated_editor(
         ui.button(label)
     };
     if !enabled {
-        ui.set_item_tooltip("This map is open to browse its tags: open it as a map to edit here");
+        ui.set_item_tooltip("This map is open to browse its tags: open it as the scenario to edit here");
     }
     if !clicked {
         return;
@@ -751,7 +751,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     let (uses, used_by) = match st.browser.links(app, tag) {
         disc::DiscLinks::Ready { uses, used_by, incomplete } => {
             if incomplete {
-                waiting = Some("The reference scan of this map is incomplete.".to_owned());
+                waiting = Some("The reference scan of this scenario is incomplete.".to_owned());
             }
             ((uses.len(), disc_rows(uses, false)), (used_by.len(), disc_rows(used_by, true)))
         }
@@ -840,7 +840,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 open = Some((i, g.id, true, false));
             }
             if g.id == "maps" {
-                ui.set_item_tooltip(format!("{} · Click opens this map with the tag selected", row.tip));
+                ui.set_item_tooltip(format!("{} · Click opens this scenario with the tag selected", row.tip));
             } else {
                 ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
             }

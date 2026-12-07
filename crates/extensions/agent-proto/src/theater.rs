@@ -307,6 +307,11 @@ pub struct Play {
 pub struct Speed {
     pub speed: f64,
 }
+
+/// The playback speeds a film player takes (`theater.speed`, `h2 theater
+/// play --speed`): a quarter to eight times realtime. `State::speed_reached`
+/// says when the machine falls behind.
+pub const SPEED_RANGE: std::ops::RangeInclusive<f64> = 0.25..=8.0;
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Seek {

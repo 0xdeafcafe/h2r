@@ -553,6 +553,9 @@ pub struct Shared {
     touched: Arc<[AtomicBool; 7]>,
     /// [`Shared::tick`] is setting the profile's values.
     adopting: Arc<AtomicBool>,
+    /// Theater playback: the film's players stand, so the hook is planned
+    /// (the film's hook digest names it) but never writes.
+    inert: bool,
 }
 
 impl Shared {
@@ -577,6 +580,7 @@ impl Shared {
             reentry: AtomicBool::new(false),
             touched,
             adopting,
+            inert: false,
         }
     }
 
@@ -627,7 +631,7 @@ impl hooks::Feature for Appearance {
         let s = Arc::clone(&self.0);
         b.tick()
             .before("the profile's appearance", move |call| {
-                if s.reentry.load(Ordering::SeqCst) {
+                if s.inert || s.reentry.load(Ordering::SeqCst) {
                     return Ok(hooks::TickFlow::Continue);
                 }
                 let write = {
@@ -669,25 +673,30 @@ async fn publish_and_tick(cx: Cx, s: Arc<Shared>, port: u32, look: Look) -> Resu
 }
 
 /// Adds the feature and `player.appearance`. Without a settings store (a
-/// headless run) neither is added.
+/// headless run) neither is added. Under Theater playback (`playback`) the
+/// feature is planned, as the recording's was, but inert, and the method is
+/// not added.
 pub fn install(
     registry: &mut hooks::Registry,
     agent: Option<&agent::Agent>,
     rt: &Arc<runtime::Runtime>,
     store: Option<Arc<Store>>,
+    playback: bool,
 ) -> anyhow::Result<bool> {
     let Some(store) = store else {
         logging::info!(target: "appearance", "off: no settings store (a headless run)");
         return Ok(false);
     };
-    let shared = Arc::new(Shared::new(store));
+    let mut shared = Shared::new(store);
+    shared.inert = playback;
+    let shared = Arc::new(shared);
     let added = registry
         .add(&Appearance(Arc::clone(&shared)))
         .map_err(|e| anyhow::anyhow!("appearance: {e}"))?;
     if !added {
         logging::info!(target: "appearance", "off: switched off (H2_FEATURES)");
     }
-    if let Some(a) = agent {
+    if let Some(a) = agent.filter(|_| !playback) {
         add_method(a, Arc::clone(rt), Arc::clone(&shared), added);
     }
     Ok(added)

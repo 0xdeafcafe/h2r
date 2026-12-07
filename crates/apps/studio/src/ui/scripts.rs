@@ -7,8 +7,8 @@
 //! save there changed shows under the buttons. **Edit** puts the shown
 //! definition's source in the embedded editor. **Save script** checks it
 //! and writes the local map's script tables (`app::script_edit`), while
-//! **Apply to test** updates the active test explicitly. **Ask AI** makes
-//! a draft edit with a diff and undo.
+//! **Apply to test** updates the active test explicitly. **Ask AI** sends the
+//! definition and the request to the Chat, which edits through `script.*`.
 
 use dear_imgui_rs::{
     InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, Ui,
@@ -132,7 +132,7 @@ pub fn list(
     }
     if shown == 0 {
         ui.text_disabled(if l.entries.is_empty() {
-            "This map has no scripts or globals."
+            "This scenario has no scripts or globals."
         } else {
             "Nothing matches the search."
         });
@@ -384,7 +384,7 @@ fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
     let by =
         |want: fn(Option<NameFrom>) -> bool| (0..count).filter(|&i| want(l.naming.from(i))).count();
     ui.text_disabled(format!(
-        "{} named by this map's scripts · {} by the documentation · {} unnamed",
+        "{} named by this scenario's scripts · {} by the documentation · {} unnamed",
         by(|f| f == Some(NameFrom::Map)),
         by(|f| matches!(f, Some(NameFrom::Doc(_)))),
         by(|f| f.is_none()),
@@ -420,7 +420,7 @@ fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
         ui.text_colored(color, row);
         if ui.is_item_hovered() {
             let mut tip = match from {
-                Some(NameFrom::Map) => "Named by a call in this map's scripts.".to_owned(),
+                Some(NameFrom::Map) => "Named by a call in this scenario's scripts.".to_owned(),
                 Some(NameFrom::Doc(d)) => {
                     let mut t =
                         "Named by the script documentation: its return and parameter types match."
@@ -470,7 +470,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
         Some((l, (_, Ok(doc)))) => {
             if let Some(r) = &l.naming.report {
                 ui.text_disabled(format!(
-                    "{} entries ({} without a fixed signature) · {} agree with this map · {} builtins named",
+                    "{} entries ({} without a fixed signature) · {} agree with this scenario · {} builtins named",
                     r.functions, r.without_signature, r.anchors, r.named
                 ));
                 if !r.disagree.is_empty() {
@@ -649,7 +649,7 @@ fn edit_row(
         {
             x.revision += 1;
         }
-        st.ai.draw(ui, app, entry, x);
+        st.ai.draw(ui, app, entry, x, actions);
         if ui.button("Save script##script-compile") {
             actions.push(Action::Script(ScriptAction::Compile {
                 source: x.text.clone(),

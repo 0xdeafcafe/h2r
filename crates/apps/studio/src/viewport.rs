@@ -340,6 +340,9 @@ pub struct ViewportView {
     vp: Option<Viewport>,
     texture: Option<ExternalTextureId>,
     world_rev: Option<u64>,
+    /// The session's bake revision the native worlds were uploaded at
+    /// (`Session::bake_rev`): a new bake uploads them again.
+    bake_rev: Option<u64>,
     /// The tag document's revision the sun and fog last read.
     sky_rev: Option<u64>,
     /// The geometry session revision the native world last redrew.
@@ -449,6 +452,7 @@ impl ViewportView {
             vp: None,
             texture: None,
             world_rev: None,
+            bake_rev: None,
             sky_rev: None,
             clouds: None,
             cloud_sun: None,
@@ -568,7 +572,15 @@ impl ViewportView {
             vp.set_native(gpu.device, gpu.queue, native);
             vp.set_fog_image(fog_image(app));
             self.world_rev = Some(session.world_rev());
+            self.bake_rev = Some(session.bake_rev());
             self.painted.reset();
+        } else if self.bake_rev != Some(session.bake_rev()) {
+            // A background bake's bundle and live bounce arrived: the
+            // worlds bind them as the game's reload does, and a world that
+            // drew the no-bake path fades to the bounce (`nobake::Fade`).
+            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
+            vp.set_native(gpu.device, gpu.queue, native);
+            self.bake_rev = Some(session.bake_rev());
         }
         // The sky tag's sun and fog, as the document has them: a sun
         // direction written in the field panel moves the viewport's sun
@@ -678,7 +690,7 @@ impl ViewportView {
         // device; the glyphs, overlays and edge smoothing go over it.
         let based = gpu
             .ctx
-            .filter(|_| level::LevelView::applies(app.lighting, vp))
+            .filter(|_| level::LevelView::applies(vp))
             .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px));
         let hosted = based.is_some();
         let resized = match based {
@@ -1229,7 +1241,15 @@ impl ViewportView {
                 let changed = config.build();
                 (over, using) = (gizmo.is_over(), gizmo.is_using());
                 self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
-                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
+                // Alt held as a drag starts in the Geometry tool: BSP
+                // surgery's copy. The mesh stays; the release places the
+                // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
+                let starts = changed && !self.mesh.dragging && self.mesh.copy_drag.is_none();
+                if starts && ui.io().key_alt() && bsp_area::bsp_tab(app) {
+                    self.mesh.copy_drag = Some((before, model));
+                } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
+                    *to = model;
+                } else if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
                     app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
                         target,
                         ops: vec![crate::app::mesh_tool::transform_op(delta)],
@@ -1248,6 +1268,18 @@ impl ViewportView {
             if !self.holds.any() && self.mesh.dragging {
                 self.mesh.dragging = false;
                 app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
+            }
+            if !self.holds.any()
+                && let Some((from, to)) = self.mesh.copy_drag.take()
+            {
+                let pivot = app.modeling.session.mesh(target).and_then(|m| m.snip_pivot().ok());
+                if let Some(matrix) = pivot.and_then(|c| mesh_tool::about_pivot(&from, &to, c)) {
+                    use crate::app::bsp_surgery::SurgeryAction;
+                    app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
+                        to: geometry_edit::SnipKind::Structure { copy: true },
+                        matrix,
+                    })));
+                }
             }
             return (over, using);
         }

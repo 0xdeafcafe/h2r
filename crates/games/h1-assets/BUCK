@@ -52,6 +52,7 @@ workspace_library(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
     ],
 )
 
@@ -83,6 +84,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
     ],
 )
 
@@ -114,6 +116,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":h1-assets",
     ],
 )
@@ -146,6 +149,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":h1-assets",
     ],
 )
@@ -178,6 +182,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":h1-assets",
     ],
 )
@@ -210,6 +215,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":h1-assets",
     ],
 )
@@ -242,6 +248,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/gfx:gfx",
+        "//crates/tools/weapon-glyph:weapon-glyph",
         ":h1-assets",
     ],
 )

@@ -1,6 +1,6 @@
 //! Game setup's pages and tools (docs/apps/studio/game-setup.md): the
-//! Skulls and Campaigns pages of the Game types workspace, beside its
-//! Variants, and the Firefight and Siege tools of the Map home. Every
+//! Skulls and Campaigns pages of the Game setup document on the Engine
+//! bench, and the Firefight and Siege tools of the Map home. Every
 //! control sends an [`Action::GameSetup`]; the agent API's `skulls.*`,
 //! `campaign.*`, `firefight.*` and `siege.*` make the same edits.
 use dear_imgui_rs::Ui;
@@ -80,7 +80,7 @@ fn save_row(ui: &Ui, app: &App, id: &str, dirty: bool, refusal: Option<String>, 
     clicked
 }
 
-/// The page switch at the head of the Game types list.
+/// The page switch at the head of the Game setup list.
 pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let labels: Vec<&str> = SetupPage::ALL.iter().map(|p| p.label()).collect();
     let on = SetupPage::ALL.iter().position(|p| *p == app.game_setup.page).unwrap_or(0);

@@ -1,183 +1,23 @@
-# Editor guide: variants and playlists
+# Editor guide: game type scripts and playlists
 
 Status: Built. The walkthroughs follow the controls in Studio.
 
-Sections 5 and 6 of the editor guide: game variants, game type scripts, and the matchmaking playlists. The index is [editor-guide.md](editor-guide.md).
+Sections 5 and 6 of the editor guide: game type scripts and the matchmaking playlists. The index is [editor-guide.md](editor-guide.md).
 
-## 5. Game variants
+## 5. Game type scripts
 
-A game variant is a set of game settings: the game type (Slayer, CTF and
-so on), its name, and options like the score to win, the time limit and
-the weapons. The game ships with built-in variants, and you can save your
-own. A variant works on any map, so the tool is a workspace of its own,
-not part of a level: open it from the bar's **Game types** menu
-(**Variants**, **Rules script**, **Playlists**), from **Game Types** on
-Home, from the command bar (`Open editor: Game variants`), or open a
-script item from the Browser's **Game types** kind. A level only picks
-the mode its game starts in, under the viewport's **Controls**.
-
-![The Game variants tool with the built-in Swords variant open: the Variants list on the left, its settings in the middle, and its changes from the Slayer defaults on the right](../../../images/editor/variants-builtin.jpg)
-
-- **Variants** (left): a game type list with **New**, then your **Saved**
-  variants and the **Built-in** ones, each with its game type.
-
-  ![The Variants panel: a game type list set to Slayer with New, No saved variants under Saved, and the Built-in variants from Slayer and Team Slayer down, Swords highlighted](../../../images/editor/variants-list.png)
-  
-  *The variant list: none saved yet, and the disc's built-ins.*
-- **Settings** (middle): the variant's name, then its settings grouped as
-  the game groups them. Settings changed from the game type's defaults are
-  in bold. Hover over a setting for its help text and its default.
-
-  ![Match options with a tooltip over Score to Win Round: Points are earned in Slayer for killing other players. This setting determines how many points are needed to win a round. Default: 25](../../../images/editor/variants-help.png)
-  
-  *Hovering a setting shows the game's help text and the default.*
-- **Inspector** (right): **Revert** (back to the variant as
-  last saved), **Delete**, **Export...** and **Import...**; whether the
-  game accepts the variant; and **Changes from the ... defaults**, the
-  list of what differs from the game type's defaults. At the bottom,
-  **Paste a portable variant** takes a shared variant as text.
-
-The settings and built-in variants come from your disc. Without a disc,
-the log says `no disc: using the built-in setting model`, and the
-settings show generic names with plain numbers and checkboxes.
-
-### Make a game variant
-
-From a built-in variant:
-
-1. Click a variant under **Built-in**. Built-ins can't be changed: the
-   settings say **Built-in variant: copy it to edit.**, with a name box.
-
-   ![The top of the Settings panel for the built-in Swords: Built-in variant: copy it to edit., a name box holding Swords copy, and the Copy button](../../../images/editor/variants-copy.png)
-   
-   *A built-in, with the name its copy will get.*
-2. Type a name and click **Copy**. Rename the unsaved copy in its
-   **Name** box.
-
-   ![The Settings panel of the copy, its Name box reading Lockout Swords, marked unsaved](../../../images/editor/variants-rename.png)
-   
-   *The copy, renamed.*
-3. Change its settings. Each change shows under **Changes from the ...
-   defaults**.
-
-   ![The Inspector for the copy: Save, Revert, Delete, Export..., Import..., The game accepts this variant., and Changes from the Slayer defaults (10), starting Score to Win Round: 25 -> 5 and Respawn Time: 5 Seconds -> 3 Seconds](../../../images/editor/variants-changes.png)
-   
-   *Two settings changed on the copy, at the top of the changes list (the rest are Swords' own).*
-4. Click **Save** in the header (or press Cmd+S). Choose or create a
-   package if the edit target is unset. The package contains the
-   portable variant record.
-
-![An editable copy of Swords, named Swords Night, unsaved](../../../images/editor/variants-edit.jpg)
-
-From scratch: pick a game type in the list next to **New**, click
-**New**, give it a name, change what you want and **Save**.
-
-From a game type script: open the **New from script...** list under
-**New** and pick a built-in script, an example, or **The open script**
-(the one in the Game type script window, when it builds). You get an
-unsaved variant with the record the script describes: its game type's
-stock values, the script's `settings` written over them, its name and
-its option defaults
-(`variants::portable::record_for`, the same record the game's list and
-`h2 variants from-script` make).
-
-A variant that names a script has a **Script** section above its
-settings. It shows the script's name and description, how it scores,
-and the Quick Options rows it marks, in order, with this variant's
-values. Each option of the script is a row below, with a checkbox, a
-slider or a list for its kind and the option's help on hover; changing
-one is one undo step, and dragging a slider is one step. A flag beside a
-setting or an option means the script marks it for Quick Options. When
-Studio does not have the script (a variant made from a script of
-someone else's), the section names the script's hash and the settings
-are left as they are; open the script in the Game type script window to
-see its options.
-
-Use **Import...** on a saved `.h2variant` package file to reopen the
-record. The **Saved** list and **Delete** manage variants in the game's
-save storage.
-
-### The settings pages
-
-The settings are grouped in pages, as the game groups them. Click a
-page's title to fold it. Every variant has the common pages (**Match
-options**, **Player options**, **Weapon options**, **Vehicle options**,
-and **Team options** for team games), plus one for its game type. Your
-disc's settings data also has a page it titles `Page 31`; it is shown as
-it is.
-
-![Match options: Number of Rounds 1 Round, Score to Win Round 25, Round Time Limit None, Rounds Reset Map On, Resolve Ties On](../../../images/editor/variants-page-match.png)
-
-***Match options**: rounds, score to win and time limit.*
-
-![Player options: Max Active Players 16, Lives Per Round Unlimited, Respawn Time 5 Seconds, Suicide Penalty 5 Seconds, Shield Type Normal Shields, Motion Sensor On, Active Camo Off, Extra Damage Off, Damage Resistance Off](../../../images/editor/variants-page-player.png)
-
-***Player options**: lives, respawning, shields, sensors and damage.*
-
-![Weapon options for Swords: Starting Weapon Energy Sword and Weapons on Map None in bold, as changed from the defaults](../../../images/editor/variants-page-weapons.png)
-
-***Weapon options**. Bold settings differ from the game type's defaults.*
-
-![Vehicle options: Vehicle Respawn Time, then the primary and secondary light and heavy vehicles and the Banshee](../../../images/editor/variants-page-vehicles.png)
-
-***Vehicle options**.*
-
-![Team options: Team Play, Team Scoring, Team Changing, Friendly Fire and the rest](../../../images/editor/variants-page-teams.png)
-
-***Team options**.*
-
-![Slayer options: Bonus Points, Suicide Point Loss, Death Point Loss](../../../images/editor/variants-page-slayer.png)
-
-***Slayer options**.*
-
-![Capture the Flag options for CTF Classic: Flag Type, Sudden Death, Flag At Home To Score, Flag Touch Return, Flag Reset Time, Slow With Flag, Flag Hit Damage, Damage Resistance](../../../images/editor/variants-page-ctf.png)
-
-***Capture the Flag options**.*
-
-![Assault options for Multi Bomb: Bomb Type, Enemy Bomb Indicator, Sudden Death, Bomb Touch Return, Bomb Reset Time, Bomb Arm Time, Sticky Arming, Slow With Bomb](../../../images/editor/variants-page-assault.png)
-
-***Assault options**.*
-
-![Oddball options: Ball Count, Ball Hit Damage and the rest](../../../images/editor/variants-page-oddball.png)
-
-***Oddball options**.*
-
-![King of the Hill options: Uncontested Hill, Moving Hill and the rest](../../../images/editor/variants-page-king.png)
-
-***King of the Hill options**.*
-
-![Juggernaut options for 2 on 1: Betrayal Point Loss and the rest](../../../images/editor/variants-page-juggernaut.png)
-
-***Juggernaut options**.*
-
-![Territories options for 3 Plots: Territory Count 3 Territories](../../../images/editor/variants-page-territories.png)
-
-***Territories options**.*
-
-### Share a variant
-
-**Export...** writes the open variant to a portable `.h2variant` file.
-To use one you were given, click **Import...** and pick the file, or
-paste its text under **Paste a portable variant** and click **Import the
-pasted text**. It opens as a new, unsaved variant; click **Save** to keep
-it.
-
-
-![The Inspector's buttons with a tooltip under Export...: Write it as a portable .h2variant file to share](../../../images/editor/variants-export.png)
-
-***Export...** writes a `.h2variant` file. (The file itself is picked in your system's save window, not pictured.)*
-
-![The Inspector with Paste a portable variant opened: a text box and Import the pasted text](../../../images/editor/variants-import.png)
-
-***Paste a portable variant** takes a shared variant as text.*
-
-### Game type scripts
+A game type is a script: its rules, options and settings are written in
+the rules language, and the game runs the script on top of the engine.
+Studio's workspace for it opens from the bar's **Game types** menu
+(**Rules script**, **Playlists**), from **Game Types** on Home, or from a script item in the
+Browser's **Game types** kind. A level only picks the mode its game
+starts in, under the viewport's **Controls**.
 
 A game type script is a `.rules` file in the
 [rules language](../../../formats/rules/rules-engine.md#the-language): the game type's
 own rules, run by the game on top of the engine it rides. An open
 script is a document tab in the bar, named for the file, with a `*` while
-it has unsaved edits; the editor shows beside the variant's settings
+it has unsaved edits; the editor fills the workspace
 (`crates/apps/studio/src/ui/game_script.rs`, over
 `crates/apps/studio/src/app/rules_edit.rs`). Closing the tab keeps the
 text for the next open.
@@ -249,7 +89,8 @@ text for the next open.
   `.h2variant` file: the record of the script, its options at their
   defaults, and the script with its source
   (`variants::portable::from_script`, as `h2 variants from-script`
-  does). The script has to build and fit its budget.
+  does). The script has to build and fit its budget. A `.h2variant`
+  you were given ports to a script with `h2 variants port`.
 
 **In game** compiles the script and queues a reload into Studio's own
 game. With **Reload on save** ticked, **Save** (Cmd/Ctrl+S) also requests
@@ -390,11 +231,11 @@ serves before anything is published.
   *The default lineup's 16 playlists, Team Slayer selected.*
 - **Entries** (middle): the playlist's **Title** (at most 15 characters)
   and **Description** (at most 127), then one row per entry: its **Map**,
-  its **Game variant**, an **Edit** button, its **Weight** and the
+  its **Game variant**, its **Weight** and the
   resulting **Chance**, then buttons to move it up or down, duplicate it
   and remove it. **Add an entry** adds a copy of the last.
 
-  ![The Entries panel for Playlist 2, Team Slayer: eight entries from Lockout to Zanzibar, each Team Slayer - Slayer - teams, with Edit, Weight, Chance and the row buttons](../../../images/editor/hopper-entries.png)
+  ![The Entries panel for Playlist 2, Team Slayer: eight entries from Lockout to Zanzibar, each Team Slayer - Slayer - teams, with Weight, Chance and the row buttons](../../../images/editor/hopper-entries.png)
   
   *Team Slayer's entries: map, game variant, weight and chance.*
 - **Inspector** (right): **Start from a preset**, **Variants for the
@@ -448,10 +289,11 @@ entries with them.
 
 ### Give an entry another game variant
 
-Click the entry's **Game variant**. The list has three groups:
+Click the entry's **Game variant**. The list has these groups:
 
 - **Matchmaking**: the variants of the default lineup, each the record of
   a script.
+- **Firefight**: the Firefight sets.
 - **Saved**: variants from the game's save storage that run a script.
   Use **Refresh saved** to update this list.
 - **Files**: `.h2variant` files you loaded this session that run a script:
@@ -461,22 +303,10 @@ Click the entry's **Game variant**. The list has three groups:
 A hopper plays only variants that run a rules script, so the game's
 built-in variants from your disc are not in the list. Pick one, and the
 entry shows it with `(picked)` after it. A variant the game would refuse
-is greyed out; hover over it to see why.
-
-![The first entry's Game variant list open: under Built-in, Slayer - Slayer, Team Slayer - Slayer - teams, Rockets - Slayer, Swords - Slayer and more](../../../images/editor/hopper-variant-picker.png)
-
-*An entry's **Game variant** list, open at **Built-in**.*
-
-
-To change an entry's variant a little, click **Edit** on its row. The Game
-variants tool opens with a copy of it. Change it and **Export...** from
-the variant editor, then load the portable file in the Playlists inspector
-and select it from **Files**.
-
-![The Game variants tool after Edit on a playlist entry: an unsaved copy of the entry's Team Slayer variant open in Settings](../../../images/editor/hopper-edit.jpg)
-
-*After **Edit** on an entry: the Game variants tool, with a copy of that entry's variant.*
-
+is greyed out; hover over it to see why. To give an entry a script you
+are writing, make its variant with **Export game variant...** in the
+script editor and load the file, or call `playlist.entry_variant` with
+`script` (`open` for the script in the editor, or a starter's name).
 
 ### Publish it
 

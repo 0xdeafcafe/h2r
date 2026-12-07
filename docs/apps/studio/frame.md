@@ -19,10 +19,10 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Engine**, **Package** (named for the write target), reload status, and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Maps picker is in the bar's Content menu |
+| Documents | the two homes, then open editors | one strip: the **Scenario** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Maps picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
-| Here | the Map home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
+| Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
+| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
 | Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console |
 
 ## The window
@@ -30,7 +30,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | ⌕ ⌘K  Workspace ▾  Content ▾  Engine ▾  Unsaved content package ▾   • game ▾ |
- | Map  Tags  |  warthog This map   battle_rifle All maps                     |
+ | Scenario  Tags  |  warthog This scenario   battle_rifle All scenarios      |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -50,8 +50,8 @@ tag browser on either side, hide the viewport or Inspector to give the other
 pane the full width, and lock the layout to keep the current arrangement.
 The map and repository each remember their panel position, visibility, and
 lock. While the layout is editable, drag the map divider to set the viewport
-to 75, 50, or 20 percent; beside the Map home's tool panel the drag sets
-the panel's width to the point, and the Map tags column beside a tag has a
+to 75, 50, or 20 percent; beside the Scenario home's tool panel the drag sets
+the panel's width to the point, and the Scenario tags column beside a tag has a
 grip of its own.
 
 The viewport's share follows what is in front of the Bench
@@ -82,17 +82,17 @@ stack use the full work area. The Drawer uses the space above its row when it is
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Map home's tool panel: the rail of tool icons and the tool picked (Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tool panel: the rail of tool icons and the tool picked (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Map tags** shows the tags of the current map: the Map tags
-column beside a tag on the Bench, else the Map home's **Map tags** tool
-([Map tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
+**Content → Scenario tags** shows the tags of the current map: the Scenario tags
+column beside a tag on the Bench, else the Scenario home's **Scenario tags** tool
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
 or the **Tags** tab opens the Tags home while the map stays open; the
-**Map** tab or **Workspace → Return to map** goes back to the scenario.
-In a map Cmd+L shows or hides the Map tags column beside a tag, and
-switches the Map home between **Map tags** and **Outliner** elsewhere;
+**Scenario** tab or **Workspace → Return to scenario** goes back to the scenario.
+In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
+switches the Scenario home between **Scenario tags** and **Outliner** elsewhere;
 outside a map it opens the Tags home.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
@@ -101,7 +101,7 @@ takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
 `chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"", tags?: {types?, text?, uses?}}`
-sets the divider, the home, the Map home's tool, the drawer and the [Map tags](#map-tags) filters; `chain.get`
+sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
 
@@ -134,9 +134,9 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Maps**, **Game types** (rules scripts), **Playlists**, **Strings**, **Games**, then below a rule **Tags**, **Map tags**, **Fonts**); **Engine ▾** (**VR**, **UI**, **HUD**, **Rendering**, **Simulations**, **Benchmarking**); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
+| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Maps**, **Game types** (rules scripts), **Playlists**, **Strings**, **Games**, **Films & Screenshots**, then below a rule **Tags**, **Map tags**, **Fonts**); **Engine ▾** (**VR**, **UI**, **HUD**, **Rendering**, **Simulations**, **Benchmarking**); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
-| Document strip | the **Map** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Map** is on the switch while a map is open; a click on it is the way back to the level from any tag |
+| Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
@@ -180,9 +180,10 @@ Content button) opens the level picker (`ui/chain_row.rs`), built from
 |---|---|
 | Tabs | **Halo 1**, **Halo 2**, **Halo 3** and **Content**, in that order. A tab is drawn only when it has a card: a game's tab when one of its sources is detected or opened, **Content** when a package exists. One tab alone draws no bar. The open level's game is the tab the picker starts on |
 | Groups | in a game's tab, each source's edition (**Xbox**, **Xbox 360**, **Map pack**, **Xbox DLC**, **PC**, **Custom Edition**, in `level_sources::EDITIONS` order) then **Campaign**, **Multiplayer** and **Shared / UI** under it, as `Edition · Kind`. A source the user opened by hand that the disc folder does not hold lists as **Opened · Kind**. **Content** lists the packages under `<data>/maps` (yours, edits of disc maps and converted Halo 1 maps) |
+| One row per level | a level is one card per game and file stem, however many sources hold it: the disc and its installed copy, the Map Pack and the disc, Halo PC and Custom Edition, a source opened by hand and the scanned one. The card opens the best source (installed, then the disc folder, then the opened map; a level Studio cannot read comes last), takes a picture from the others when its own has none, and its tooltip ends `also on: <editions>` (`Tab::merge_duplicates`, `level_catalog::judge`). Cmd+K lists the same one row per level (`app::commands::levels`, detail `also on: ...`), and Recent resolves a level opened from a folded source to the kept card. A package never folds into a disc map |
 | Search | filters every tab by title, file name and a package's map and directory; a tab with no match is not drawn; Enter opens the first card shown |
 | Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
-| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as Home's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so |
+| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as Home's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so. A **Halo 3** level opens from the imported store (`app::store_levels`: the Halo 2 map the game builds for it, read-only in the sense that Save writes a new package); one the store lacks reads `import to open` and its click imports the disc, then opens it; while that runs it is dimmed and reads `importing` ([Halo 3 in Studio](../../games/h3/import.md#in-studio)) |
 | Close level | closes the level and stands in Content |
 
 The sources are the disc folder's (`app::content_sources`, Home's folder),
@@ -212,9 +213,9 @@ right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 
 | Menu | Holds |
 |---|---|
-| **Camera** | Frame map (Home) and Frame selection (F); the fly speed; the mode (Free, Follow player, Player's eyes, Game camera) as segments |
+| **Camera** | Frame scenario (Home) and Frame selection (F); the fly speed; the mode (Free, Follow player, Player's eyes, Game camera) as segments |
 | **View** | Shading as segments; the layer presets; Block-out settings (construction grid, edges, scale guides, plan, grid step) while Block-out is on; X-ray and All labels; then every layer as a switch row in its type's ink with its count, by group. Right-click a placement or volume layer to Solo it; a placement dragged onto a layer's row moves it there |
-| **More** | Find and add (Find placements and BSPs in a narrow pane, Add placement, Add map text, New map tag), then the tools the strip had no room for under Block-out, Select and transform, Precision, Edit and View. A tool's row shows its state (its key, a switch, or its value); Snap, Tool options, Add placement, View, Camera and Brush open their lists over More |
+| **More** | Find and add (Find placements and BSPs in a narrow pane, Add placement, Add map text, New scenario tag), then the tools the strip had no room for under Block-out, Select and transform, Precision, Edit and View. A tool's row shows its state (its key, a switch, or its value); Snap, Tool options, Add placement, View, Camera and Brush open their lists over More |
 | **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
 | **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
@@ -227,7 +228,7 @@ keeps the authored pose on resize and switches to free controls on camera input.
 Other levels open on the play space (`Session::opening_bounds`,
 `Camera::frame_play_clear`).
 
-| | Opening a level | **Frame all**, **Frame map** (Home) |
+| | Opening a level | **Frame all**, **Frame scenario** (Home) |
 |---|---|---|
 | Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
@@ -273,7 +274,7 @@ current) and **Draw BSP switch volume…**, then the area picker. Double-click
 a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the Tags home creates a tag source scoped to all maps.
-**New map tag…** in the viewport’s **More** menu scopes it to the open Halo 2
+**New scenario tag…** in the viewport’s **More** menu scopes it to the open Halo 2
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open the same type and path picker (`ui/new_tag.rs`). Studio writes a tag source
@@ -281,7 +282,7 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Map home keeps the viewport beside a narrow tool panel
+The Scenario home keeps the viewport beside a narrow tool panel
 (`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): a rail of the
 map's tools at the window's edge, one coloured icon a tool, and the tool
 picked beside it under its name. Studio saves the last tool for each level
@@ -292,12 +293,12 @@ in the session.
 | Width | A quarter of the room between 340 and 420 points, plus the 40-point rail; the viewport keeps 260 (`level_panel::width`) |
 | Resize | Drag the divider; the panel keeps 300 to 720 points (`level_panel::dragged`). A share asked for (`chain.layout {here}`, the backtick key) replaces the dragged width |
 | Fold | The rail's icon of the tool shown, or the chevron in the panel's head, folds the panel to the rail; any rail icon opens it on that tool |
-| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Map tags column's width and the tag sheet's aside |
+| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Scenario tags column's width and the tag sheet's aside |
 
 | Tool | In the column |
 |---|---|
 | Outliner | Level dimensions, BSP and face totals, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Map tags | Every tag the map holds, by type ([Map tags](#map-tags)) |
+| Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
 | Playtest | The test's start, its checks and results |
@@ -306,13 +307,13 @@ in the session.
 
 A tool is the map's own. A tag (a bitmap, a model, an animation graph, a
 HUD definition) is not edited in the column: it opens in its editor on
-the Bench, from Map tags or from any reference to it. A block-out brush
+the Bench, from Scenario tags or from any reference to it. A block-out brush
 or a plan mark picked in the viewport takes the column while it is
 picked.
 
 ### Map tags
 
-The **Map tags** tool lists every tag the open map holds
+The **Scenario tags** tool lists every tag the open map holds
 (`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`). The scenario
 tag is one row of it.
 
@@ -321,7 +322,7 @@ tag is one row of it.
 | Groups | One per tag group, with its type glyph, plural name and count, in name order. The first opens on first use; a path filter opens every group with a match |
 | Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
 | Filter | Every word must be in the tag's path, either slash |
-| Row | The path's last part, the group code, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This map only** for a tag no other map holds. A read-only tag's name is dim. Hover shows the full path, type, size and how far the tag reaches (**shared by 4 maps**) |
+| Row | The path's last part, the group code, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A read-only tag's name is dim. Hover shows the full path, type, size and how far the tag reaches (**shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
 | Click | Opens the tag in its editor on the Bench (`chain.open`) in the preview tab ([Opening tags](#opening-tags)); a double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
@@ -337,11 +338,11 @@ filters, and answers the groups
 
 While a tag of the open level (not its scenario) is on the Bench, the same
 list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
-`map_tags_column`, the window `bench-map-tags`): **Map tags** and the count,
-the path filter, the type chips and the groups, sharing the Map tags tool's
+`map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
+the path filter, the type chips and the groups, sharing the Scenario tags tool's
 filters. The tag in front is its selected row. The column shows while the
 Bench keeps 420 points beside it; its close button or Cmd+L hides it, and
-Cmd+L or **Content → Map tags** shows it again.
+Cmd+L or **Content → Scenario tags** shows it again.
 
 ### Opening tags
 
@@ -350,12 +351,12 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Map tags, the Map tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (Scenario tags, the Scenario tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 
 Several tags open as several tabs. A tag's tab carries its type glyph and its
-scope chip, **This map** or **All maps** (`App::tab_scope`), the scope its
+scope chip, **This scenario** or **All scenarios** (`App::tab_scope`), the scope its
 bench edits with ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
@@ -515,6 +516,9 @@ no fonts the table and preview show the tokens and the picker says why.
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
+**Content → Films & Screenshots** opens the browser of the owner's films and
+screenshots, the film player and the screenshot viewer ([films.md](films.md)).
+
 To place editor text, choose **More → Add map text…** in the map viewport
 and click a surface. Text opens **Map annotations** with that position. Save
 the label to show it in the editor viewport. Search the annotations and select
@@ -532,7 +536,7 @@ A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
 them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
 current catalogue it is one file. Browsing by type is the Type filter. It is
-Here on the Tags home. A tag row drags onto the Map tab, which opens the
+Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Fields lens (the header with its path, the
@@ -601,7 +605,7 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Map tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
@@ -745,14 +749,27 @@ or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
-The picture is the game's own renderer's. With the game's Lighting
-(`native_view::Lighting::Game`) and a native world, the sky model, the world
-(layers 1, 5, 7, 8, 15, 20) and the placed objects are stages of a
-`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
-own `wgpu` device (`viewport/level.rs`): the sky model and layer 1 and the
-base in the Opaque slot, the objects after them, the later layers in
-AfterLights, and the graph's sun, clouds, volumes, shadows and post around
-them. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
+The picture is the game's own renderer's, whatever the Lighting menu
+says: with a native world, the sky model, the world and the placed objects
+are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
+draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
+layer 1 and the world in the Opaque slot, the objects after them, the later
+layers (5, 8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as
+the game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
+the clouds' sky cube; it draws in its own target and composites where the
+depth is the far plane), and the graph's sun, clouds, volumes, shadows and
+post around them. In the Game value the world is
+the game's own layer 3: its material programs compiled as the game compiles
+them, our lightmap bundle and its live bounce when the BSP has one (else the sky
+groups with the sun the level's sky names), the cascades with the
+structure's cutout casters
+([level-world.md](../../engine/native-render/world/level-world.md)). The
+bake is the game's choice for the BSP (`level_light::relight::level_bake`
+from the store's checkout and the data root); a finished background bake
+re-reads it (`Session::retake_bakes`) and the world uploads again, with the
+game's no-bake fade. `view.stats` gives each BSP's `bake`; Flat,
+Lightmap only and Collision swap the images the base look draws, in the same
+frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
 off the day's path), the clouds the layer in force (`sky_clouds::get`), the
 Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
 tag's.
@@ -760,13 +777,29 @@ tag's.
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
 depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
-which stay Studio's. What stays on Studio's older path: the Flat, Lightmap
-only and Collision views (editor views, not the game's picture), a map with no
-native world, and a window with no `gfx::GfxContext` (the popped-out Game
-window). Objects are not yet scene instances (no shadows cast or received),
-and lights, decals, decorators, water and the HUD-side post are not drawn:
-the spike's table of what remains is in
-[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+which stay Studio's.
+
+The camera flies (right mouse, WASD) and the sun's
+handle drags over this picture in every state: there is one view, Studio's
+own, and Play is not needed for either. It is drawn at the pane's pixel size
+(the pane's points times the display scale), the lens fitted to that aspect
+(`level_frame::fit_aspect`), so nothing stretches.
+
+What stays on Studio's older path: a map with no native world, and a window with no
+`gfx::GfxContext` (the popped-out Game window). Objects are not yet scene
+instances (no shadows cast or received), and lights, decals, decorators,
+water and the HUD-side post are not drawn: the spike's table of what remains
+is in [the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+
+Studio's picture beside the game's at one camera, by the agent API:
+
+```sh
+h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky
+h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
+h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
 and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or

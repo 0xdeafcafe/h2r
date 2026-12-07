@@ -84,6 +84,20 @@ pub fn block(device: &wgpu::Device, block: LightmapArmBlock) -> wgpu::Buffer {
     )
 }
 
+/// [`block`] that a frame's writes may rewrite: the sky groups' (the
+/// no-bake sun and gain each Dynamic frame) and a bundle page's Dynamic
+/// block (the fade from the no-bake look).
+pub fn block_writable(device: &wgpu::Device, block: LightmapArmBlock) -> wgpu::Buffer {
+    gfx::churn::create_buffer_init(
+        device,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("lightmap arm block (live)"),
+            contents: &block.to_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        },
+    )
+}
+
 /// `block` with `page`'s `shade` layer: its crop's scale and offset from
 /// page coordinates and its size, so the arm shades from the layer. A page
 /// with none (or none for the first sun) keeps `block` as it is, and the
@@ -219,7 +233,8 @@ pub enum LightmapSource {
     Bundle,
     /// Our bundle, its sun cast live by the cascades (Dynamic).
     BundleLive,
-    /// The live sky term alone (Dynamic on a BSP with no bundle of ours:
+    /// Dynamic on a BSP with no bundle of ours: the live sky term and the
+    /// sky's own sun under the cascades (the no-bake path,
     /// `program::ProgramSet::install_sky`).
     Sky,
     /// The relight review's reconstructed pages.

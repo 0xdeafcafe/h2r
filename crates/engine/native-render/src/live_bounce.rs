@@ -274,7 +274,14 @@ pub fn mode_of(dynamic: bool, enabled: bool, alone: bool) -> Mode {
 /// `info[0].zw`, `SunBlock::exposed`): `(gi.exposure, gi.shoulder)` while
 /// the pages hold [`Mode::Live`], else `None` (the arm's light as it is).
 pub fn exposure() -> Option<(f32, f32)> {
-    (mode() == Mode::Live).then(|| (EXPOSURE.get(), SHOULDER.get()))
+    (mode() == Mode::Live).then(exposure_dials).flatten()
+}
+
+/// `gi.exposure` and `gi.shoulder` whatever the mode: the no-bake path
+/// takes them (dynamic-live-gi.md, "No bake"), so the fade to the bounce
+/// keeps the tone curve.
+pub fn exposure_dials() -> Option<(f32, f32)> {
+    Some((EXPOSURE.get(), SHOULDER.get()))
 }
 
 /// A frame starts its walk (`frame_graph`): the passes run at most once
