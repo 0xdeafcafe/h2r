@@ -362,7 +362,8 @@ pub struct VolLight {
     pub axis_near: [f32; 4],
     pub right_slope: [f32; 4],
     pub up_slope: [f32; 4],
-    /// x a cone's far depth, y the local shadow record plus 1 (0 none).
+    /// x a cone's far depth, y the local shadow record plus 1 (never 0:
+    /// [`light_of`] leaves out a light with no record).
     pub info: [f32; 4],
 }
 
@@ -370,14 +371,18 @@ pub struct VolLight {
 /// fits it (`cone_shadows::Cone::of`), its colour A times its intensity,
 /// `record` its local shadow's record (`local_shadows::Published::slot`).
 /// `None` for a light with no volume, a shape that is neither, or no
-/// colour.
+/// colour, and for a light with no local shadow record: the air has no
+/// other test of what a lamp sees, so an unshadowed lamp would light the
+/// air through every wall in its reach (dynamic-live-gi.md, "Lamp
+/// volumes": a lamp inside a base glowing in the air outside it).
 pub fn light_of(light: &Light, record: Option<u32>) -> Option<VolLight> {
+    let record = record?;
     let c = light.candidate.as_ref()?;
     let colour = c.colour_a.map(|x| x * c.intensity.max(0.0));
     if !colour.iter().all(|x| x.is_finite()) || colour.iter().all(|&x| x <= 0.0) {
         return None;
     }
-    let record = record.map_or(0.0, |r| (r + 1) as f32);
+    let record = (record + 1) as f32;
     match c.volume.as_ref()? {
         &LightVolume::Sphere { origin, radius } => (radius.is_finite() && radius > 0.0 && origin.iter().all(|v| v.is_finite())).then(|| VolLight {
             pos_radius: [origin[0], origin[1], origin[2], radius],
@@ -971,17 +976,22 @@ mod tests {
         assert_eq!(l.pos_radius, [5.0, 0.0, 1.0, 3.0]);
         assert_eq!(l.colour_kind, [1.0, 0.5, 2.0, 0.0]);
         assert_eq!(l.info[1], 5.0, "the record plus one");
-        assert_eq!(light_of(&sphere, None).unwrap().info[1], 0.0);
         let cone = candidate(
             Some(LightVolume::Projected { kind: crate::cone_shadows::FRUSTUM, origin: [4.0, 0.0, 1.0], axis: [1.0, 0.0, 0.0], near: 0.1, far: 10.0, far_extent: [2.0, 1.0] }),
             [1.0; 3],
         );
-        let c = light_of(&cone, None).expect("a frustum light is a cone");
+        let c = light_of(&cone, Some(0)).expect("a frustum light is a cone");
         assert_eq!(c.colour_kind[3], 1.0);
+        assert_eq!(c.info[1], 1.0);
         assert!(c.info[0] > c.axis_near[3] && c.pos_radius[3] >= c.info[0]);
         assert!((c.axis_near[0] - 1.0).abs() < 1e-6);
-        assert_eq!(light_of(&candidate(None, [1.0; 3]), None), None);
-        assert_eq!(light_of(&candidate(Some(LightVolume::Sphere { origin: [0.0; 3], radius: 1.0 }), [0.0; 3]), None), None);
+        assert_eq!(light_of(&candidate(None, [1.0; 3]), Some(0)), None);
+        assert_eq!(light_of(&candidate(Some(LightVolume::Sphere { origin: [0.0; 3], radius: 1.0 }), [0.0; 3]), Some(0)), None);
+        // A lamp with no local shadow has nothing to tell the air behind a
+        // wall from the air in front of it, so it lights no air: a lamp
+        // inside a base no longer glows in the air outside its walls.
+        assert_eq!(light_of(&sphere, None), None, "a sphere with no record lights no air");
+        assert_eq!(light_of(&cone, None), None, "a cone with no record lights no air");
     }
 
     #[test]

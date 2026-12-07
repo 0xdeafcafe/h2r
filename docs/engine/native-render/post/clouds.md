@@ -307,7 +307,7 @@ The paint grade, the sky's tint, the crossfade, the haze and the horizon fade ap
 
 ### Halo veils
 
-Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The items over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.35, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.5, `paint_height` 0.6) in a slab 1000 to 1600 units deep, with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
+Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The items over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.35, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.5, `paint_height` 0.45) in a slab 1400 to 2240 units deep, with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
 
 | Preset | Maps | Layer | Shape | Opacity |
 |---|---|---|---|---|
@@ -343,7 +343,7 @@ Studio's level **Light** lens draws every field as a dial on the paired game, li
 | Outskirts | `03a_oldmombasa` | `earth.clouds.yaml` | mostly wispy (0.8) | hazy streaks over the city in a warm late sun: base 550, 300 deep, density 0.03, stretch 3, curl 0.8, shape 3500, detail 450, edge 1, streak 4, thin 0.7, cirrus 0.6 (stretch 8), sun 0.7, base share 0.75, reach 20000, fade 8 degrees, shafts 0.5 |
 | Blood Gulch (Halo 1) | `bloodgulch` | the store's `clouds.yaml`, converted at import | cumulus | Halo 1's `clouds puffy light`: coverage 0.266 from its mask, base 276 (250 over the canyon's top), 187.5 deep, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
 
-Also covered: Terminal (`multiplayer.clouds.yaml`), Metropolis, Regret, Quarantine Zone and `08b_deltacontrol`. Delta Tap (Sanctuary) has no item: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have no item. Every shipped item keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+Also covered: Terminal and Halo 3's Valhalla (`riverworld`, its own cloud meshes drawn beside the procedural weather) (`multiplayer.clouds.yaml`), Metropolis, Regret, Quarantine Zone and `08b_deltacontrol`. Delta Tap (Sanctuary) has no item: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have no item. Every shipped item keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
 
 ## The preview
 

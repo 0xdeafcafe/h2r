@@ -29,7 +29,7 @@ painted_clouds:
 coverage: 0.35
 deck: 1.0
 altitude: 2600.0
-thickness: 1600.0
+thickness: 2240.0
 opacity: 0.5
 
 # Drift across the weather map (world units a second, x and y), how much the
@@ -125,4 +125,4 @@ paint_mean: 0.35
 paint_spread: 1.0
 paint_gain: 1.0
 paint_detail: 0.5
-paint_height: 0.6
+paint_height: 0.45

@@ -868,6 +868,10 @@ pub struct Atmosphere {
     sky_view: (wgpu::Texture, wgpu::TextureView),
     aerial: AerialLut,
     pipes: [wgpu::ComputePipeline; 4],
+    /// Each pipe's group (transmittance, multiple scattering, sky-view,
+    /// aerial): everything they bind is the device's own and kept, so
+    /// they are made once (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    groups: [wgpu::BindGroup; 4],
     state: Mutex<GpuState>,
 }
 
@@ -923,14 +927,33 @@ impl Atmosphere {
             },
         );
         let aerial = lut(device, "atmosphere aerial", (AERIAL_SIZE, AERIAL_SIZE), AERIAL_SIZE);
+        let transmittance = lut(device, "atmosphere transmittance", TRANSMITTANCE_SIZE, 1);
+        let multi = lut(device, "atmosphere multiple scattering", MULTI_SIZE, 1);
+        let sky_view = lut(device, "atmosphere sky-view", SKY_VIEW_SIZE, 1);
+        let pipes = ["cs_transmittance", "cs_multi", "cs_sky_view", "cs_aerial"].map(pipe);
+        let groups = {
+            let [trans, multi_pipe, sky, aerial_pipe] = &pipes;
+            let b = || block.as_entire_binding();
+            let smp = || wgpu::BindingResource::Sampler(&sampler);
+            fn view(v: &wgpu::TextureView) -> wgpu::BindingResource<'_> {
+                wgpu::BindingResource::TextureView(v)
+            }
+            [
+                group(device, "atmosphere transmittance", trans, vec![(0, b()), (4, view(&transmittance.1))]),
+                group(device, "atmosphere multiple scattering", multi_pipe, vec![(0, b()), (1, smp()), (2, view(&transmittance.1)), (4, view(&multi.1))]),
+                group(device, "atmosphere sky-view", sky, vec![(0, b()), (1, smp()), (2, view(&transmittance.1)), (3, view(&multi.1)), (4, view(&sky_view.1))]),
+                group(device, "atmosphere aerial perspective", aerial_pipe, vec![(0, b()), (1, smp()), (2, view(&transmittance.1)), (3, view(&multi.1)), (5, view(&aerial.1))]),
+            ]
+        };
         Self {
             block,
-            transmittance: lut(device, "atmosphere transmittance", TRANSMITTANCE_SIZE, 1),
-            multi: lut(device, "atmosphere multiple scattering", MULTI_SIZE, 1),
-            sky_view: lut(device, "atmosphere sky-view", SKY_VIEW_SIZE, 1),
+            transmittance,
+            multi,
+            sky_view,
             aerial: AerialLut { view: aerial.1, sampler: sampler.clone(), block: aerial_block },
             sampler,
-            pipes: ["cs_transmittance", "cs_multi", "cs_sky_view", "cs_aerial"].map(pipe),
+            pipes,
+            groups,
             state: Mutex::new(GpuState { drawn: None, sky_view: None }),
         }
     }
@@ -969,46 +992,47 @@ impl Atmosphere {
     }
 
     /// Records `planned`: the LUTs that are due, then the view's aerial
-    /// perspective.
-    pub fn record(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, planned: &Planned) {
+    /// perspective, each with its kept group.
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, planned: &Planned) {
         let [trans, multi, sky, aerial] = &self.pipes;
-        let block = self.block.as_entire_binding();
-        let smp = wgpu::BindingResource::Sampler(&self.sampler);
-        let t = wgpu::BindingResource::TextureView(&self.transmittance.1);
-        let m = wgpu::BindingResource::TextureView(&self.multi.1);
+        let [g_trans, g_multi, g_sky, g_aerial] = &self.groups;
         let groups = |(w, h): (u32, u32)| (w.div_ceil(8), h.div_ceil(8));
         if planned.luts {
-            let out = wgpu::BindingResource::TextureView(&self.transmittance.1);
-            dispatch(device, encoder, "atmosphere transmittance", trans, vec![(0, block.clone()), (4, out)], groups(TRANSMITTANCE_SIZE));
-            let out = wgpu::BindingResource::TextureView(&self.multi.1);
-            dispatch(device, encoder, "atmosphere multiple scattering", multi, vec![(0, block.clone()), (1, smp.clone()), (2, t.clone()), (4, out)], groups(MULTI_SIZE));
+            dispatch(encoder, "atmosphere transmittance", trans, g_trans, groups(TRANSMITTANCE_SIZE));
+            dispatch(encoder, "atmosphere multiple scattering", multi, g_multi, groups(MULTI_SIZE));
         }
         if planned.sky_view {
-            let out = wgpu::BindingResource::TextureView(&self.sky_view.1);
-            dispatch(device, encoder, "atmosphere sky-view", sky, vec![(0, block.clone()), (1, smp.clone()), (2, t.clone()), (3, m.clone()), (4, out)], groups(SKY_VIEW_SIZE));
+            dispatch(encoder, "atmosphere sky-view", sky, g_sky, groups(SKY_VIEW_SIZE));
         }
         if planned.aerial {
-            let out = wgpu::BindingResource::TextureView(&self.aerial.view);
-            dispatch(device, encoder, "atmosphere aerial perspective", aerial, vec![(0, block), (1, smp), (2, t), (3, m), (5, out)], groups((AERIAL_SIZE, AERIAL_SIZE)));
+            dispatch(encoder, "atmosphere aerial perspective", aerial, g_aerial, groups((AERIAL_SIZE, AERIAL_SIZE)));
         }
     }
 }
 
-/// One compute pass of `pipe` over `groups` with `entries` bound at group
-/// 0 (the pipeline's own layout: the bindings its entry reads).
-fn dispatch(
+/// `pipe`'s group 0 (the pipeline's own layout: the bindings its entry
+/// reads) with `entries`.
+fn group(
     device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
     label: &str,
     pipe: &wgpu::ComputePipeline,
     entries: Vec<(u32, wgpu::BindingResource<'_>)>,
+) -> wgpu::BindGroup {
+    let entries: Vec<wgpu::BindGroupEntry<'_>> = entries.into_iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource }).collect();
+    gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.get_bind_group_layout(0), entries: &entries })
+}
+
+/// One compute pass of `pipe` over `groups` with `bind` at group 0.
+fn dispatch(
+    encoder: &mut wgpu::CommandEncoder,
+    label: &str,
+    pipe: &wgpu::ComputePipeline,
+    bind: &wgpu::BindGroup,
     groups: (u32, u32),
 ) {
-    let entries: Vec<wgpu::BindGroupEntry<'_>> = entries.into_iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource }).collect();
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &pipe.get_bind_group_layout(0), entries: &entries });
     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: gfx::timing::pass_stamps("atmosphere").compute() });
     pass.set_pipeline(pipe);
-    pass.set_bind_group(0, &bind, &[]);
+    pass.set_bind_group(0, bind, &[]);
     pass.dispatch_workgroups(groups.0, groups.1, 1);
 }
 

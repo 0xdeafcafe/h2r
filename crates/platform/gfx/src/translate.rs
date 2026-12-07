@@ -408,14 +408,22 @@ impl SamplerKey {
     /// (docs/engine/native-render/post/graphics-options.md, "Texture Filtering"): `raise` is
     /// `Some(clamp)` for a stage the caller found plain (an ordinary image
     /// on a plain projective fetch, no `COLORSIGN`), and the clamp is then
-    /// taken only where the guest's min and mag filters are linear with a
-    /// linear mip filter. A guest anisotropy above the clamp is kept.
+    /// taken only where the guest's min and mag filters filter (linear,
+    /// anisotropic, quincunx or gaussian, all linear here) with a filtered
+    /// mip level. A guest anisotropy above the clamp is kept. Halo 2's
+    /// world bump maps are anisotropic at 4 (`MAGFILTER`, `MINFILTER` 3):
+    /// they take the row's clamp as its linear stages do.
     pub fn from_stage_raised(s: &TextureStageState, caps: Capabilities, raise: Option<u16>) -> Self {
         let mut key = Self::translate(s, caps);
         if let Some(clamp) = raise {
-            let linear = |f| f == TextureFilter::Linear;
-            if linear(s.min_filter) && linear(s.mag_filter) && linear(s.mip_filter) {
+            let filtered = |f: TextureFilter| !matches!(f, TextureFilter::None | TextureFilter::Point);
+            if filtered(s.min_filter) && filtered(s.mag_filter) && filtered(s.mip_filter) {
                 key.anisotropy = key.anisotropy.max(clamp.clamp(1, 16));
+                if key.anisotropy > 1 {
+                    // wgpu requires every filter to be linear when anisotropy > 1.
+                    (key.mag, key.min, key.mipmap) =
+                        (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear, wgpu::MipmapFilterMode::Linear);
+                }
             }
         }
         key
@@ -802,6 +810,26 @@ mod tests {
         st.min_filter = TextureFilter::Anisotropic;
         st.max_anisotropy = 16;
         assert_eq!(SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(4)).anisotropy, 16);
+    }
+
+    /// A guest anisotropic stage (Halo 2's world bump maps: filter 3 at
+    /// 4, trilinear) takes a higher clamp of the row, and so does one with
+    /// anisotropy off; a point or missing mip filter still keeps its own.
+    #[test]
+    fn an_anisotropic_stage_takes_the_rows_higher_clamp() {
+        let mut st = linear_stage();
+        (st.mag_filter, st.min_filter, st.max_anisotropy) = (TextureFilter::Anisotropic, TextureFilter::Anisotropic, 4);
+        assert_eq!(SamplerKey::from_stage(&st, Capabilities::ALL).anisotropy, 4, "retail");
+        for (clamp, want) in [(4, 4), (8, 8), (16, 16)] {
+            let k = SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(clamp));
+            assert_eq!(k.anisotropy, want);
+            assert_eq!((k.mag, k.min, k.mipmap), (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear, wgpu::MipmapFilterMode::Linear));
+        }
+        st.max_anisotropy = 1;
+        assert_eq!(SamplerKey::from_stage(&st, Capabilities::ALL).anisotropy, 1);
+        assert_eq!(SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(16)).anisotropy, 16);
+        st.mip_filter = TextureFilter::Point;
+        assert_eq!(SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(16)), SamplerKey::from_stage(&st, Capabilities::ALL));
     }
 
     #[test]
