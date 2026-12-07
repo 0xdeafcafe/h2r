@@ -128,6 +128,16 @@ pub fn tools(methods: &[MethodDef], keep: &dyn Fn(&str) -> bool) -> Vec<ToolDef>
 /// The most tools one chat request carries (OpenAI's limit).
 pub const MAX_TOOLS: usize = 128;
 
+/// The methods of the chat's everyday flows (`api/chat.rs`'s system
+/// prompt says how to use them), first in every request whatever the
+/// scope: where the owner looks, finding and placing content, the time of
+/// day and the clouds, the checks and pictures of a review.
+pub const FLOWS: &[&str] = &[
+    "view.aim", "tag.search", "place.scatter", "tag.read", "scenario.list", "scenario.get", "scenario.select",
+    "view.camera", "view.snapshot", "env.get", "env.set", "clouds.params", "clouds.set",
+    "check.run", "playtest.static", "doc.undo", "session.methods",
+];
+
 /// Methods every chat has first, whatever the scope.
 const CORE: &[&str] = &[
     "session", "shell", "doc", "source", "command", "check", "problems", "review", "edits",
@@ -154,19 +164,21 @@ fn scope_first(scope: &str) -> &'static [&'static str] {
 }
 
 /// The tools of one chat request: every built method but `chat.*`, the
-/// core first, then the namespaces of `scope`, then the rest, at most
-/// [`MAX_TOOLS`]. A model that wants a method the cut left out finds it
-/// with `session.methods`.
+/// [`FLOWS`] first, then the core, then the namespaces of `scope`, then
+/// the rest, at most [`MAX_TOOLS`]. A model that wants a method the cut
+/// left out finds it with `session.methods`.
 pub fn chat_tools(methods: &[MethodDef], scope: &str) -> Vec<ToolDef> {
     let first = scope_first(scope);
     let rank = |name: &str| {
         let space = name.split('.').next().unwrap_or(name);
-        if let Some(i) = CORE.iter().position(|c| *c == space) {
+        if let Some(i) = FLOWS.iter().position(|f| *f == name) {
             i
+        } else if let Some(i) = CORE.iter().position(|c| *c == space) {
+            FLOWS.len() + i
         } else if let Some(i) = first.iter().position(|c| *c == space) {
-            CORE.len() + i
+            FLOWS.len() + CORE.len() + i
         } else {
-            CORE.len() + first.len()
+            FLOWS.len() + CORE.len() + first.len()
         }
     };
     let mut kept: Vec<&MethodDef> = methods

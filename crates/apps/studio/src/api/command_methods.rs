@@ -24,7 +24,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS
             | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
-            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_CHOICES | m::TAG_NAMES
+            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
             | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS
             | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST
@@ -38,7 +38,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS
             | m::GAME_LIST | m::GAME_STATUS | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
-            | m::VIEW_STATS | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
+            | m::VIEW_STATS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
             | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ

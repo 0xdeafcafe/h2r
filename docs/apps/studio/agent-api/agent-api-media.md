@@ -485,13 +485,29 @@ make: undoable (`doc.undo`) and logged (the Log shows `Chat called
 |---|---|---|
 | Session | `ai/session.rs` | History, the one model step in flight, the queued calls, the approval they hold for, usage. Owns no `App`; the worker only streams events back |
 | Driver | `api/chat.rs` | `Api::step_chat`, run between frames by the API's frame hook: takes the panel's requests, reads the model's answer, runs one queued call through `Api::call`, starts the next step once every call has its result |
-| Tools | `ai/tools.rs` | `chat_tools`: every built method but `chat.*`, the shared core first, then the shown scope's namespaces, cut to 128 (OpenAI's limit). `session.methods` lists the rest |
-| Panel, model | `ui/chat.rs`, `ai/chat.rs` | The history, call rows, approval row and input; `H2_CHAT_MODEL`, default `gpt-6.2-sol` ([switches](../../../runtime/switches.md)) |
+| Tools | `ai/tools.rs` | `chat_tools`: every built method but `chat.*`: the everyday flows' methods first (`FLOWS`), then the shared core, then the shown scope's namespaces, cut to 128 (OpenAI's limit). `session.methods` lists the rest |
+| Panel, model | `ui/chat.rs`, `ai/chat.rs` | The history, call rows with their failures and pictures, approval row and input; `H2_CHAT_MODEL`, default `gpt-6.2-sol` ([switches](../../../runtime/switches.md)) |
 
-Each step sends the history under a system message with the context:
-the shown scope, the front document, the selection and the game pairing.
+Each step sends the history under one system message (`system_prompt`,
+`api/chat.rs`), read afresh every step:
+
+| Part | What it says |
+|---|---|
+| Rules | Calls are the owner's commands; read before writing; approval; a failed call's `{"error": {code, message}}` is read, the arguments fixed and the call tried again, and a step that still fails is said plainly; nothing is placed or changed in another's stead unasked |
+| Tools by task (`FLOWS`) | Where the owner looks (`view.aim`, `view.camera`), find content (`tag.search`), place (`place.scatter`, `scenario.*`, `doc.undo`), time of day and sky (`env.*`, `clouds.*`), check and review (`check.run`, `playtest.static`, `view.snapshot`) |
+| How to | The everyday asks, below |
+| Studio now | The shown scope, the front document, the map, the camera (eye, heading, pitch), the aim point and what it is on, the selected placements (all from `view.aim`), the selection and the game pairing |
+
+| Ask | What the model does |
+|---|---|
+| "place 10 halo 3 elites" | Takes the aim point; `tag.search` with the owner's words; the best hit whose `palette` is set; `place.scatter {item: {tag}, area: {circle: {center: aim, radius: 2 + 1.5 * sqrt(n)}}, count: n}`, one undo step; says how many it placed. A thing the level cannot place yet is said plainly, with the closest one it can |
+| "change the time to evening" | `env.set {time: "evening"}`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0, or a clock. With no game paired, `save: true`, which asks first |
+| "more cloudy" | `env.set`'s cloud parameter when `env.get` lists one, else `clouds.params` then `clouds.set {name: coverage}` about 0.2 up or down |
+| "review player spawns" | `scenario.list {block: starting_locations}`, `playtest.static`, `check.run`, a `view.snapshot` of each spawn (at most 8); answers with the count, each spawn and its findings, the totals and what to fix first |
+
 A send takes at most 24 steps; past that the turn stops with an error.
-A tool result is cut to 6000 characters.
+A tool result is cut to 6000 characters. A failed call's result is
+`{"error": {code, message, data}, "hint"}`.
 
 A call asks the owner first when it writes files, exports, or starts or
 pairs a game: its last name part is `save`, `save_as`, `export`,
@@ -503,6 +519,9 @@ or `dump` (writes files), or `start`, `play`, `connect`, `preview`,
 gives the model the result `the owner declined this call`. A model that
 names a `chat.*` method gets a failed result.
 
+A call whose arguments have `save: true` (`env.set`) writes files too
+(`approval_for`, `ai/session.rs`), so it asks first as well.
+
 | Method | Params | Answers |
 |---|---|---|
 | `chat.send` | `text`, `auto?` | `{turn, model, provider}` at once; the turn runs between frames. Refused while a turn runs (`REFUSED`), with no key (`ai.no_key`) |
@@ -511,13 +530,18 @@ names a `chat.*` method gets a failed result.
 | `chat.approve` | `allow` | `{resolved}`: false when no call is held; the call runs at the next frame |
 
 An entry is `{i, role, ...}`: `user`, `assistant` and `notice` have
-`text`; `call` has `id, method, args, state, result, asks`, where `state`
-is `waiting`, `done`, `failed` or `denied`. `pending` is the call that
+`text`; `call` has `id, method, args, state, result, asks, failure,
+images`, where `state` is `waiting`, `done`, `failed` or `denied`,
+`failure` is a failed call's error message in a line (else null) and
+`images` the PNG and JPEG files a done call's result names that exist,
+at most 8 (`images_in`), which the panel draws under the row. `pending` is the call that
 asks: `{id, method, args, asks}`. A failure of the provider (`ai.no_key`,
 `ai.quota`, a dropped stream) is in `error` as `{what, why}`, not a
 refused call; the next send clears it. Tests
 (`api/tests/chat_tests.rs`) run the fake chat provider and drive the
-frames by hand.
+frames by hand; the flow tests (`place_ten_where_the_owner_looks`,
+`change_the_time_to_evening`, `review_player_spawns`) script the model
+of each ask and check the calls it made and what they changed.
 
 ## Content checks
 

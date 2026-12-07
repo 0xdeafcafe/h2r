@@ -136,6 +136,11 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::environment::EnvApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
+    // view.aim: where the owner looks, the Chat's context every turn.
+    api.register(Box::new(super::aim::AimApi));
+    // tag.search: tags by plain words, name, type and game, across every
+    // game's tags.
+    api.register(Box::new(super::tag_search::TagSearch));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
     // studio.perf: the window's frame timing (crate::perf).

@@ -45,6 +45,59 @@ pub const SPEEDS: [(&str, f32); 5] =
 /// time bar to take the hour there; further off, the sun is custom.
 pub const PATH_SNAP_DEGREES: f32 = 3.0;
 
+/// Plain words for a time of day and the hour each means: what `env.set`
+/// takes for `time` besides a number, so "evening" is 18:30.
+pub const TIME_WORDS: [(&str, f32); 14] = [
+    ("dawn", 6.0),
+    ("sunrise", 6.5),
+    ("morning", 9.0),
+    ("midday", 12.0),
+    ("noon", 12.0),
+    ("afternoon", 15.0),
+    ("golden hour", 17.0),
+    ("sunset", 17.5),
+    ("evening", 18.5),
+    ("dusk", 19.5),
+    ("twilight", 19.5),
+    ("night", 22.0),
+    ("midnight", 0.0),
+    ("late night", 2.0),
+];
+
+/// The hour `text` names: a word of [`TIME_WORDS`] ("evening", "at
+/// dusk"), a clock (`18:30`, `6pm`, `6:30 am`) or a number of hours.
+pub fn hour_of(text: &str) -> Option<f32> {
+    let t = text.trim().to_lowercase();
+    let t = t.strip_prefix("at ").unwrap_or(&t).trim();
+    let t = t.strip_prefix("the ").unwrap_or(t).trim();
+    if let Some((_, h)) = TIME_WORDS.iter().find(|(w, _)| *w == t) {
+        return Some(*h);
+    }
+    let (clock, pm) = match (t.strip_suffix("pm"), t.strip_suffix("am")) {
+        (Some(c), _) => (c.trim(), Some(true)),
+        (_, Some(c)) => (c.trim(), Some(false)),
+        _ => (t, None),
+    };
+    let (h, m) = match clock.split_once(':') {
+        Some((h, m)) => (h.trim().parse::<f32>().ok()?, m.trim().parse::<f32>().ok()?),
+        None => (clock.parse::<f32>().ok()?, 0.0),
+    };
+    if !(0.0..60.0).contains(&m) {
+        return None;
+    }
+    let h = match pm {
+        Some(_) if !(1.0..=12.0).contains(&h) => return None,
+        Some(true) if h < 12.0 => h + 12.0,
+        Some(false) if h == 12.0 => 0.0,
+        _ => h,
+    };
+    let hour = h + m / 60.0;
+    (0.0..=24.0).contains(&hour).then_some(hour)
+}
+
+/// The longest cycle the section offers, in minutes (a day of game time).
+pub const PERIOD_MAX: f32 = 24.0 * 60.0;
+
 /// The sub-panels' parameters, by name prefix: each reuses the game's own
 /// dials (`play::look::dials`) whose names start so.
 pub const PANELS: [(&str, &[&str]); 4] = [
@@ -911,6 +964,27 @@ pub fn json(app: &mut App, now: Instant) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_words_and_clocks_name_an_hour() {
+        for (text, hour) in [
+            ("evening", 18.5),
+            ("Evening", 18.5),
+            ("at dawn", 6.0),
+            ("noon", 12.0),
+            ("night", 22.0),
+            ("18:30", 18.5),
+            ("6pm", 18.0),
+            ("6:30 am", 6.5),
+            ("12am", 0.0),
+            ("17.25", 17.25),
+        ] {
+            assert_eq!(hour_of(text), Some(hour), "{text}");
+        }
+        for text in ["tea time", "25", "13pm", "18:75"] {
+            assert_eq!(hour_of(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn the_store_round_trips_a_doc_and_keeps_the_cloud_stores_fields() {

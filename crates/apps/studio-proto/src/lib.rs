@@ -279,6 +279,7 @@ pub mod method {
     pub const TAG_FIELDS: &str = "tag.fields";
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_FIND: &str = "tag.find";
+    pub const TAG_SEARCH: &str = "tag.search";
     pub const TAG_CHOICES: &str = "tag.choices";
     pub const DISC_SEARCH: &str = "disc.search";
     pub const DISC_VALUES: &str = "disc.values";
@@ -561,6 +562,7 @@ pub mod method {
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
+    pub const VIEW_AIM: &str = "view.aim";
     // Halo 1 levels' menu pictures (docs/games/h1/level-cards.md).
     pub const CARD_LIST: &str = "card.list";
     pub const CARD_RENDER: &str = "card.render";
