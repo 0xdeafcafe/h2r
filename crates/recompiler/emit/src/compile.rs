@@ -223,15 +223,15 @@ pub enum Arch {
 /// The environment variable naming the xwin splat (the MSVC CRT and Windows
 /// SDK, `xwin splat --output <dir>`) a Windows module compiles and links
 /// against: `<dir>/crt/include`, `<dir>/sdk/include/ucrt`, and the
-/// matching `lib/` directories. `platform/windows/env.sh` sets it.
+/// matching `lib/` directories. `ship/platform/windows/env.sh` sets it.
 pub const XWIN_ENV: &str = "H2_XWIN";
 
 /// The oldest tvOS the generated module (and the app around it) supports.
-/// The Rust side's `TVOS_DEPLOYMENT_TARGET` must match (platform/tvos).
+/// The Rust side's `TVOS_DEPLOYMENT_TARGET` must match (ship/platform/tvos).
 pub const TVOS_DEPLOYMENT_TARGET: &str = "17.0";
 
 /// The oldest iOS the generated module (and the app around it) supports.
-/// The Rust side's `IPHONEOS_DEPLOYMENT_TARGET` must match (platform/ios).
+/// The Rust side's `IPHONEOS_DEPLOYMENT_TARGET` must match (ship/platform/ios).
 pub const IOS_DEPLOYMENT_TARGET: &str = "17.0";
 
 impl Arch {
@@ -347,7 +347,7 @@ impl Arch {
 
     /// The ELF SONAME is the published basename. For Mach-O, the install name is its own path for macOS
     /// (loaded by path from the output directory), and the framework the
-    /// tvOS and iOS apps embed it in (platform/tvos, platform/ios), which
+    /// tvOS and iOS apps embed it in (ship/platform/tvos, ship/platform/ios), which
     /// it is loaded from.
     pub fn install_name(self, out: &Path) -> OsString {
         match self {
@@ -529,7 +529,7 @@ const LLVM_TOOL_DIRS: &[&str] = &[
 ];
 
 /// An LLVM tool for the Windows target (`lld-link`, `llvm-ar`): from the
-/// directories in `H2_LLD` and `H2_LLVM` (platform/windows/env.sh), then
+/// directories in `H2_LLD` and `H2_LLVM` (ship/platform/windows/env.sh), then
 /// `PATH`, then Homebrew's [`LLVM_TOOL_DIRS`].
 pub fn windows_tool(name: &str) -> Result<PathBuf, Error> {
     llvm_tool(name)

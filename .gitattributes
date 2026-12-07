@@ -6,7 +6,7 @@ docs/images/** filter=lfs diff=lfs merge=lfs -text
 *.jpeg filter=lfs diff=lfs merge=lfs -text
 *.webp filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
-art/announcer/*.wav filter=lfs diff=lfs merge=lfs -text
+content/announcer/*.wav filter=lfs diff=lfs merge=lfs -text
 content/pogo/sounds/*.wav filter=lfs diff=lfs merge=lfs -text
 
 web/public/halo2/room/room.glb filter=lfs diff=lfs merge=lfs -text

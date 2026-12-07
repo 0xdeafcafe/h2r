@@ -52,7 +52,7 @@ package.
 [Bundle kits](../../../../crates/live/host-data/src/bundle/kits.rs) · [Placing a kit](../../../../crates/live/host-data/src/lib.rs)
 
 `--image DIR` adds `libh2game.so` and `libh2game.so.stamp` from `DIR`
-(`deploy/host/build.sh --module` stages them in `deploy/host/stage/image`).
+(`ship/deploy/host/build.sh --module` stages them in `ship/deploy/host/stage/image`).
 A deployed host needs it: without `--out` or `H2_IMAGE`, `h2 host run`
 refuses a bundle with no module.
 [Bundle module](../../../../crates/live/host-data/src/bundle/image.rs) · [The game module](dedicated-host-build.md#the-game-module)
@@ -413,7 +413,7 @@ Setup, from the environment:
 |---|---|
 | `LIVE_FLY_TOKEN` | Fly API token, sent as the bearer on every call. Required. |
 | `LIVE_FLY_APP` | The Fly app the machines live in. Required. |
-| `LIVE_FLY_IMAGE` | The host image each machine runs (the `linux/amd64` image from `deploy/host`). Required. |
+| `LIVE_FLY_IMAGE` | The host image each machine runs (the `linux/amd64` image from `ship/deploy/host`). Required. |
 | `LIVE_FLY_REGION` | Where a lease with no region runs. Default `iad`. |
 | `LIVE_FLY_PUBLIC_IP` | The app's dedicated IPv4 advertised to clients. Required for UDP leases. |
 | `LIVE_FLY_PORTS` | The UDP range lease windows are picked from, as `30000-44000`. Default `30000-44000`. |

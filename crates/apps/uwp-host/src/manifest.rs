@@ -26,8 +26,8 @@ pub const MIN_VERSION: &str = "10.0.17763.0";
 /// The newest SDK it was built against.
 pub const MAX_VERSION_TESTED: &str = "10.0.26100.0";
 
-/// One image the manifest names, as committed in platform/xbox/Assets
-/// (art/app-icon).
+/// One image the manifest names, as committed in ship/platform/xbox/Assets
+/// (content/app-icon).
 #[derive(Debug, Clone, Copy)]
 pub struct Asset {
     /// Path in the package.
@@ -43,7 +43,7 @@ macro_rules! asset {
             path: concat!("Assets/", $name),
             width: $w,
             height: $h,
-            png: include_bytes!(concat!("../../../../platform/xbox/Assets/", $name)),
+            png: include_bytes!(concat!("../../../../ship/platform/xbox/Assets/", $name)),
         }
     };
 }
@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(size("/SplashScreen.png"), Some((1240, 600)));
     }
 
-    /// platform/xbox/Assets holds exactly the images the manifest names.
+    /// ship/platform/xbox/Assets holds exactly the images the manifest names.
     #[test]
     fn the_committed_images_are_the_ones_the_manifest_names() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform/xbox/Assets");

@@ -13,16 +13,16 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/h2just.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
 repo=$work/repo
-mkdir -p "$repo/platform/macos" "$repo/scripts" "$repo/platform/tvos" "$repo/platform/ios" "$repo/platform/windows" "$repo/disc" "$work/bin"
+mkdir -p "$repo/ship/platform/macos" "$repo/scripts" "$repo/ship/platform/tvos" "$repo/ship/platform/ios" "$repo/ship/platform/windows" "$repo/disc" "$work/bin"
 cp "$root/justfile" "$repo/justfile"
 cp "$root/scripts/just.sh" "$repo/scripts/just.sh"
 stub() {
   printf '#!/bin/sh\necho "%s $*"\n' "$2" >"$1"
   chmod +x "$1"
 }
-stub "$repo/platform/macos/install.sh" "macos/install.sh"
-stub "$repo/platform/tvos/build.sh" "tvos/build.sh"
-stub "$repo/platform/ios/build.sh" "ios/build.sh"
+stub "$repo/ship/platform/macos/install.sh" "macos/install.sh"
+stub "$repo/ship/platform/tvos/build.sh" "tvos/build.sh"
+stub "$repo/ship/platform/ios/build.sh" "ios/build.sh"
 stub "$work/bin/cargo" "cargo"
 stub "$work/bin/xcodebuild" "xcodebuild"
 # xcrun: devicectl's device list (one paired Apple TV, one iPhone that is
@@ -87,22 +87,22 @@ expect "bad module value" "module must be build or skip" -- ios module=no
 expect "bare word" "expected key=value, not 'all'" -- tvos all
 expect "unknown key" "unknown argument 'device'" -- tvos device=x
 expect "install needs a filled build" "run \`just tvos\` first" -- tvos-install
-mkdir -p "$repo/platform/tvos/build/h2game.framework" "$repo/platform/ios/build/h2game.framework"
-: >"$repo/platform/tvos/build/h2game.framework/h2game"
-: >"$repo/platform/ios/build/h2game.framework/h2game"
+mkdir -p "$repo/ship/platform/tvos/build/h2game.framework" "$repo/ship/platform/ios/build/h2game.framework"
+: >"$repo/ship/platform/tvos/build/h2game.framework/h2game"
+: >"$repo/ship/platform/ios/build/h2game.framework/h2game"
 expect "the one paired Apple TV is picked" "devicectl device install app --device Living Room" -- tvos-install
 expect "device= is passed through" "platform=tvOS,name=Den" -- tvos-install device=Den
 expect "an unreachable iPhone is not a device" "no paired iOS device is available" -- ios-install
 expect "the launch uses the default bundle id" "launch --console --device Living Room red.forbes.h2recomp.tv" -- tvos-install
-printf 'DEVELOPMENT_TEAM = X\nPRODUCT_BUNDLE_IDENTIFIER = com.example.tv // mine\n' >"$repo/platform/tvos/Local.xcconfig"
+printf 'DEVELOPMENT_TEAM = X\nPRODUCT_BUNDLE_IDENTIFIER = com.example.tv // mine\n' >"$repo/ship/platform/tvos/Local.xcconfig"
 expect "Local.xcconfig's bundle id wins" "Living Room com.example.tv" -- tvos-install
-expect "xbox is guarded until merged" "platform/xbox is not on this checkout yet" -- xbox
-expect "xbox-deploy is guarded until merged" "platform/xbox is not on this checkout yet" -- xbox-deploy ip=10.0.0.2
-mkdir -p "$repo/platform/xbox"
-stub "$repo/platform/xbox/build.sh" "xbox/build.sh"
+expect "xbox is guarded until merged" "ship/platform/xbox is not on this checkout yet" -- xbox
+expect "xbox-deploy is guarded until merged" "ship/platform/xbox is not on this checkout yet" -- xbox-deploy ip=10.0.0.2
+mkdir -p "$repo/ship/platform/xbox"
+stub "$repo/ship/platform/xbox/build.sh" "xbox/build.sh"
 # shellcheck disable=SC2016 # expanded by the stub
-printf '#!/bin/sh\necho "deploy.sh to $H2_XBOX $*"\n' >"$repo/platform/xbox/deploy.sh"
-chmod +x "$repo/platform/xbox/deploy.sh"
+printf '#!/bin/sh\necho "deploy.sh to $H2_XBOX $*"\n' >"$repo/ship/platform/xbox/deploy.sh"
+chmod +x "$repo/ship/platform/xbox/deploy.sh"
 expect "xbox runs build.sh once merged" "xbox/build.sh $disc/halo2.iso --no-module" -- xbox module=skip
 expect "xbox maps=all without a map pack is the disc alone" "xbox/build.sh $disc/halo2.iso --maps all" -- xbox maps=all
 : >"$repo/disc/mappack.iso"

@@ -885,7 +885,7 @@ jobs) put sccache in front of rustc as a measured trial:
 - sccache keys each rustc call by its inputs, so the workspace's own
   crates come from the cache when they have not changed. Swatinem's
   rust-cache does not keep those, which is why the release build of the
-  Linux h2 (`deploy/host/build.sh --h2`) and the wasm builds
+  Linux h2 (`ship/deploy/host/build.sh --h2`) and the wasm builds
   (`bun run wasm`, `scripts/game-web.sh`, `scripts/studio-web.sh`) built
   the whole workspace on every deploy.
 - sccache wraps rustc only. The C compilers (`zig cc` under

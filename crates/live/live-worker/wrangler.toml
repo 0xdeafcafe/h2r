@@ -37,14 +37,14 @@ H2_LIVE_ID = "live.example.net"
 [[containers]]
 class_name = "HostRoom"
 name = "h2-live-local-hosts-small"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 1, memory_mib = 3072, disk_mb = 12000 }
 max_instances = 2
 
 [[containers]]
 class_name = "LargeHostRoom"
 name = "h2-live-local-hosts-large"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 2, memory_mib = 6144, disk_mb = 12000 }
 max_instances = 2
 
@@ -121,14 +121,14 @@ binding = "SCREENSHOT_AI"
 [[env.staging.containers]]
 class_name = "HostRoom"
 name = "h2-live-staging-hosts-small"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 1, memory_mib = 3072, disk_mb = 12000 }
 max_instances = 2
 
 [[env.staging.containers]]
 class_name = "LargeHostRoom"
 name = "h2-live-staging-hosts-large"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 2, memory_mib = 6144, disk_mb = 12000 }
 max_instances = 2
 
@@ -180,14 +180,14 @@ binding = "SCREENSHOT_AI"
 [[env.cutover.containers]]
 class_name = "HostRoom"
 name = "h2-live-hosts-small"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 1, memory_mib = 3072, disk_mb = 12000 }
 max_instances = 2
 
 [[env.cutover.containers]]
 class_name = "LargeHostRoom"
 name = "h2-live-hosts-large"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 2, memory_mib = 6144, disk_mb = 12000 }
 max_instances = 2
 
@@ -235,14 +235,14 @@ binding = "SCREENSHOT_AI"
 [[env.production.containers]]
 class_name = "HostRoom"
 name = "h2-live-hosts-small"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 1, memory_mib = 3072, disk_mb = 12000 }
 max_instances = 2
 
 [[env.production.containers]]
 class_name = "LargeHostRoom"
 name = "h2-live-hosts-large"
-image = "./../../../deploy/host/Dockerfile"
+image = "../../../ship/deploy/host/Dockerfile"
 instance_type = { vcpu = 2, memory_mib = 6144, disk_mb = 12000 }
 max_instances = 2
 

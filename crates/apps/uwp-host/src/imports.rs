@@ -1,4 +1,4 @@
-//! The app-container API check (platform/xbox/build.sh): every function
+//! The app-container API check (ship/platform/xbox/build.sh): every function
 //! the executable and the game module import must be one a UWP app can
 //! call on every Windows 10 device family, the Xbox included, which is
 //! what the Windows SDK's `OneCoreUAP.lib` umbrella library exports. An

@@ -1,6 +1,6 @@
 //! `h2 rules editors [status|install]`: the rules language's editor
 //! extensions (docs/formats/rules/rules-editors.md). `install` puts the VS Code
-//! extension in VS Code (a `.vsix` built in `editors/vscode/`, else the
+//! extension in VS Code (a `.vsix` built in `crates/tools/rules-editors/vscode/`, else the
 //! one on the `editors-latest` release, else one built with npm) and
 //! prints the steps for Zed, which installs a dev extension from its own
 //! command palette only. The one extension serves `.rules` scripts and
@@ -23,7 +23,7 @@ pub const EDITORS_RELEASE: &str = "https://github.com/0xdeafcafe/h2r/releases/do
 pub const VSIX_ASSET: &str = "h2-rules.vsix";
 
 /// The extension's id in VS Code (`publisher.name` in
-/// `editors/vscode/package.json`) and in Zed (`editors/zed/extension.toml`).
+/// `crates/tools/rules-editors/vscode/package.json`) and in Zed (`crates/tools/rules-editors/zed/extension.toml`).
 /// Studio's "Open in editor" looks for the same ids
 /// (`crates/apps/studio/src/app/rules_edit.rs`).
 pub const VSCODE_EXTENSION: &str = "h2recomp.h2-rules";
@@ -37,7 +37,7 @@ const USAGE: &str = "usage: h2 rules editors [status]
   status says whether VS Code and Zed have the extension and whether
   h2 rules lsp and h2 hs lsp start.
   install puts the extension in VS Code with code --install-extension: the
-  newest .vsix in editors/vscode/, else the editors-latest release's, else
+  newest .vsix in crates/tools/rules-editors/vscode/, else the editors-latest release's, else
   one built there with npm (--build builds first). For Zed it prints the
   steps: Zed installs a dev extension from its command palette.";
 
@@ -284,7 +284,7 @@ pub(crate) fn zed_steps(env: &Env) -> String {
         .editors
         .as_ref()
         .map(|e| e.join("zed").display().to_string())
-        .unwrap_or_else(|| "editors/zed in a checkout of h2recomp".to_string());
+        .unwrap_or_else(|| "crates/tools/rules-editors/zed in a checkout of h2recomp".to_string());
     let mut s = String::new();
     if env.zed_extension {
         s.push_str("Zed: the extension is installed. To update it, rebuild it from the Extensions page.\n");

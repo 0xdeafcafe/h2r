@@ -115,7 +115,7 @@ files are `medals/incel.webp` and `@2x` (`web/public/art/medals/`, in
 on Live at `GameEnded`, when the game's HUD has gone to the post-game
 screen, and the superbounce medal line (`superbounce_hud`) shows only that
 mode's awards while it is on. There is an announcer line for it,
-`art/announcer/incel.wav` (an AI-generated placeholder), but the announcer
+`content/announcer/incel.wav` (an AI-generated placeholder), but the announcer
 speaks only the medal lines the HUD shows
 ([audio.md](../../platform/audio/audio.md#our-medals-announcer-lines)), so Incel is
 silent and the clip is not compiled in.

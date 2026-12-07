@@ -82,7 +82,7 @@ Each box has a page: [LIFTER.md](recompiler/README.md),
 
 - **macOS on arm64 and x86-64, rendering through Metal.** The first target.
 - **Apple TV and iPhone/iPad.** tvOS and iOS share the Mac's arm64 and Metal
-  path; the UIKit hosts are in `platform/tvos` and `platform/ios`
+  path; the UIKit hosts are in `ship/platform/tvos` and `ship/platform/ios`
   ([tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md)).
 - **Windows and Xbox in Developer Mode** (x86-64 and DX12). The runtime and
   the generated module cross-compile for Windows from a Mac
@@ -313,7 +313,7 @@ the workspace checks are in
 | `h3-sim` | games | Halo 3 biped movement, shields and damage as a native sim system (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
-| `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from art/app-icon |  |  |
+| `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
@@ -327,7 +327,7 @@ the workspace checks are in
 | `h2-lab` (bin `h2-lab`) | apps | The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `h2-web` (cdylib `h2_web`) | apps | The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md) | [web-play.md](apps/h2-web/web-play.md), [web-intro.md](apps/h2-web/web-intro.md), [web-editor.md](apps/studio-web/web-editor.md) | in progress |
-| `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (platform/tvos, platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |
+| `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |
 | `lift-web` (cdylib `lift_web`) | apps | The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/runtime/web-runtime/web-runtime.md) | [web-runtime.md](runtime/web-runtime/web-runtime.md), [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) | in progress |
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
 | `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists | [editor.md](apps/studio/editor.md) | in progress |

@@ -1,4 +1,4 @@
-//! The Rust half of the tvOS and iOS apps (platform/tvos, platform/ios;
+//! The Rust half of the tvOS and iOS apps (ship/platform/tvos, ship/platform/ios;
 //! docs/apps/h2host/tvos.md, docs/apps/h2host/ios.md).
 //!
 //! The UIKit host creates a full-screen view backed by a `CAMetalLayer`
@@ -25,7 +25,7 @@
 //!   learn whether to aim with the gyro. [`h2host_button`] holds Start or
 //!   Back through a bound key (kept for hosts without the touch pad).
 //!
-//! `platform/apple/h2host.h` declares the same functions for Swift.
+//! `ship/platform/apple/h2host.h` declares the same functions for Swift.
 #![allow(unsafe_code)]
 
 pub mod layout;

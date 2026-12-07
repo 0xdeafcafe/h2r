@@ -1,3 +1,3 @@
-load("//build-support/buck:root_exports.bzl", "root_exports")
+load("//build/buck:root_exports.bzl", "root_exports")
 
 root_exports()

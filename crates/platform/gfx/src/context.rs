@@ -113,7 +113,7 @@ pub enum GpuHost {
     Windows,
     /// The UWP app (Xbox Dev Mode, docs/apps/app/windows.md): DX12 alone, and
     /// no `WGPU_BACKEND`. wgpu's GL backend imports `opengl32.dll`, which an
-    /// Xbox app container lacks: it is delay-loaded (platform/xbox/build.sh)
+    /// Xbox app container lacks: it is delay-loaded (ship/platform/xbox/build.sh)
     /// and must never be called.
     WindowsApp,
     /// Linux and every other Unix: Vulkan alone, so adapter selection cannot

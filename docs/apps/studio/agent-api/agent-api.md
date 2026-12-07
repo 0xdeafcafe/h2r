@@ -317,7 +317,7 @@ states}`; an unknown folder is `INVALID_PARAMS`, retail without a disc
 `ui.pick {screen, state?}` shows one of our screens in a state (default
 its first); `ui.pick {retail, sample?}` shows a retail screen by tag
 name, in its plain sample state or the sample variant `sample` names
-(`variant:` in `assets/ui/retail-samples/`, docs/extensions/game/ui-builder.md
+(`variant:` in `content/ui/retail-samples/`, docs/extensions/game/ui-builder.md
 "Retail screens in a believable state"). It answers `{pick, summary}`;
 `pick` is `{screen, state}` or `{retail}`, with `sample` when one is
 named. An unknown screen or state, a `sample` the screen has no variant

@@ -1,5 +1,0 @@
-filegroup(
-    name = "out_dir",
-    srcs = ["config.rs"],
-    visibility = ["//third-party/rust/..."],
-)

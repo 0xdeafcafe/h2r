@@ -17,11 +17,11 @@
 //!    our own announcer clips' median, and with none readable the
 //!    [`FALLBACK_LUFS`] they were mixed to.
 //! 4. **Save** as 44.1 kHz mono 16-bit PCM, the format of
-//!    `art/announcer/*.wav`, under the data root: never in the checkout.
+//!    `content/announcer/*.wav`, under the data root: never in the checkout.
 //! 5. **Play** it through the Sound tool's audition output.
 //!
 //! [`App::voice_commit`] is the separate, explicit step that copies a line
-//! into `art/announcer/<clip>.wav` for `git add`.
+//! into `content/announcer/<clip>.wav` for `git add`.
 //! [`App::voice_commit_sound`] is the same step into a package: the line
 //! becomes a `sound` item of the edit target (`app::sound_import`), the way
 //! `import.sound` adds a WAV. A path in a character's dataset or fine-tune
@@ -48,7 +48,7 @@ use crate::voice::{
 };
 
 /// What the retail announcer's median loudness was measured at, when no
-/// map is open to measure it from (`art/announcer/README.md`, LUFS).
+/// map is open to measure it from (`content/announcer/README.md`, LUFS).
 pub const FALLBACK_LUFS: f64 = -14.5;
 
 /// Retail lines measured for the target, at most.
@@ -136,7 +136,7 @@ pub enum Playback {
 #[derive(Clone, Debug)]
 pub struct Ready {
     pub clip: String,
-    /// `art/announcer/<clip>.wav`, in the checkout.
+    /// `content/announcer/<clip>.wav`, in the checkout.
     pub repo_path: String,
     /// The line to add to `boot::medal_announcer::CLIPS` when the clip is
     /// a new one.
@@ -227,10 +227,10 @@ fn slug(text: &str) -> String {
     if s.is_empty() { "line".into() } else { s }
 }
 
-/// The checkout's `art/announcer` above `from`, when `from` is in one.
+/// The checkout's `content/announcer` above `from`, when `from` is in one.
 fn find_repo(from: &Path) -> Option<PathBuf> {
     from.ancestors()
-        .find(|d| d.join("art/announcer").is_dir())
+        .find(|d| d.join("content/announcer").is_dir())
         .map(Path::to_path_buf)
 }
 
@@ -448,7 +448,7 @@ impl App {
         };
 
         let ready = clip_id.map(|c| {
-            let repo_path = format!("art/announcer/{c}.wav");
+            let repo_path = format!("content/announcer/{c}.wav");
             let exists = crate::api::sound_measure::our_clips()
                 .iter()
                 .any(|(id, _)| id == &format!("announcer/{c}"));
@@ -548,10 +548,10 @@ impl App {
             )));
         }
         let root = match repo {
-            Some(r) if r.join("art/announcer").is_dir() => r.to_path_buf(),
+            Some(r) if r.join("content/announcer").is_dir() => r.to_path_buf(),
             Some(r) => {
                 return Err(VoiceError::Invalid(format!(
-                    "repo: {} has no art/announcer",
+                    "repo: {} has no content/announcer",
                     r.display()
                 )));
             }
@@ -560,12 +560,12 @@ impl App {
                 .and_then(|d| find_repo(&d))
                 .ok_or_else(|| {
                     VoiceError::Invalid(
-                        "repo: the editor is not in a checkout (no art/announcer above it); pass repo"
+                        "repo: the editor is not in a checkout (no content/announcer above it); pass repo"
                             .into(),
                     )
                 })?,
         };
-        let to = root.join("art/announcer").join(format!("{clip}.wav"));
+        let to = root.join("content/announcer").join(format!("{clip}.wav"));
         let exists = to.exists();
         if exists && !replace {
             return Err(VoiceError::Invalid(format!(
@@ -578,7 +578,7 @@ impl App {
             to,
             Ready {
                 clip: clip.to_owned(),
-                repo_path: format!("art/announcer/{clip}.wav"),
+                repo_path: format!("content/announcer/{clip}.wav"),
                 clips_entry: format!(
                     "(\"{clip}\", include_bytes!(\"../../../../art/announcer/{clip}.wav\")),"
                 ),

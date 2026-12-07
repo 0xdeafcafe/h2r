@@ -22,7 +22,7 @@
 //! [`MAX_QUEUE_MS`] (a stalled client) drops its oldest audio down to
 //! [`KEEP_MS`] before the next frame: the headset hears the present, late
 //! audio is not queued up. The headset keeps its own jitter buffer
-//! (platform/quest/app/src/main/cpp/audio_buf.c) and smooths the rest,
+//! (ship/platform/quest/app/src/main/cpp/audio_buf.c) and smooths the rest,
 //! so this cap is only a backstop above its own limit. The header's rate
 //! is the rate of the tapped blocks (`Output::tap_rate`). A change of the mixer's rate ends the
 //! connection; the client reconnects and reads the new rate.

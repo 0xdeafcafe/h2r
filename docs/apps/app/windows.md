@@ -1,7 +1,7 @@
 # Windows desktop and Xbox Dev Mode
 
 Status: The Windows desktop host targets x86-64 MSVC. Playing a disc through to the menu on a PC still needs hardware verification. The UWP host runs on Xbox Series X in Developer Mode.
-Code: `crates/apps/app/src/shell.rs`, `crates/recompiler/emit/src/compile.rs`, `platform/windows/env.sh`.
+Code: `crates/apps/app/src/shell.rs`, `crates/recompiler/emit/src/compile.rs`, `ship/platform/windows/env.sh`.
 Switch: [switches.md](../../runtime/switches.md).
 
 ## Playing on a PC
@@ -40,7 +40,7 @@ controller input and WASAPI playback need a Windows PC.
 brew install llvm@22 lld@22 xwin
 xwin --accept-license --arch x86_64 --cache-dir "$TMPDIR/xwin-cache" \
   splat --output "$TMPDIR/xwin"          # ~650 MB, plus ~1 GB of downloads
-. platform/windows/env.sh                # run from the repository root
+. ship/platform/windows/env.sh                # run from the repository root
 cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace
 ```
 

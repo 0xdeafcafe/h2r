@@ -145,9 +145,9 @@ h2_bundle_id() {
   printf '%s\n' "${id:-$2}"
 }
 
-# Stops unless platform/xbox is on this checkout.
+# Stops unless ship/platform/xbox is on this checkout.
 h2_xbox() {
-  [ -d platform/xbox ] || h2_die "platform/xbox is not on this checkout yet (the Xbox app is still on its branch)"
+  [ -d ship/platform/xbox ] || h2_die "ship/platform/xbox is not on this checkout yet (the Xbox app is still on its branch)"
 }
 
 h2_size_warning() {

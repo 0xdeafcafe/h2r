@@ -1,6 +1,6 @@
 //! The announcer speaks our medals (docs/platform/audio/audio.md, "Our medals'
 //! announcer lines"): when the HUD shows one of our medal lines
-//! ([`announce`], from `superbounce_hud`), its clip from `art/announcer`
+//! ([`announce`], from `superbounce_hud`), its clip from `content/announcer`
 //! is queued and played the way the game's announcer plays a multi-kill.
 //!
 //! The game's announcer is a queue in guest memory (`announcer_queue`):
@@ -30,52 +30,52 @@ use hud_kit_core::views::superbounce::{MEDALS, Medal};
 pub const FEATURE: &str = "medal-announcer";
 
 /// Our medals, game types and Firefight's lines (docs/formats/firefight/firefight.md,
-/// "The announcer"), by id: the file `art/announcer/<id>.wav`.
+/// "The announcer"), by id: the file `content/announcer/<id>.wav`.
 /// Bounced has none, so it is silent. `incel.wav` is not embedded: no line
 /// in the game shows the Incel medal (docs/extensions/game/teabag.md), so nothing
 /// would speak it.
 pub const CLIPS: [(&str, &[u8]); 41] = [
-    ("superbounce", include_bytes!("../../../../art/announcer/superbounce.wav")),
-    ("double-bounce", include_bytes!("../../../../art/announcer/double-bounce.wav")),
-    ("triple-bounce", include_bytes!("../../../../art/announcer/triple-bounce.wav")),
-    ("quad-bounce", include_bytes!("../../../../art/announcer/quad-bounce.wav")),
-    ("chain-bounce", include_bytes!("../../../../art/announcer/chain-bounce.wav")),
-    ("bouncetacular", include_bytes!("../../../../art/announcer/bouncetacular.wav")),
-    ("monster-bounce", include_bytes!("../../../../art/announcer/monster-bounce.wav")),
+    ("superbounce", include_bytes!("../../../../content/announcer/superbounce.wav")),
+    ("double-bounce", include_bytes!("../../../../content/announcer/double-bounce.wav")),
+    ("triple-bounce", include_bytes!("../../../../content/announcer/triple-bounce.wav")),
+    ("quad-bounce", include_bytes!("../../../../content/announcer/quad-bounce.wav")),
+    ("chain-bounce", include_bytes!("../../../../content/announcer/chain-bounce.wav")),
+    ("bouncetacular", include_bytes!("../../../../content/announcer/bouncetacular.wav")),
+    ("monster-bounce", include_bytes!("../../../../content/announcer/monster-bounce.wav")),
     ("firefight", include_bytes!(concat!(env!("OUT_DIR"), "/firefight.wav"))),
     ("siege", include_bytes!(concat!(env!("OUT_DIR"), "/siege.wav"))),
-    ("new-wave", include_bytes!("../../../../art/announcer/new-wave.wav")),
-    ("wave-complete", include_bytes!("../../../../art/announcer/wave-complete.wav")),
-    ("all-skulls-on", include_bytes!("../../../../art/announcer/all-skulls-on.wav")),
-    ("envy-on", include_bytes!("../../../../art/announcer/envy-on.wav")),
-    ("grunt-birthday-party-on", include_bytes!("../../../../art/announcer/grunt-birthday-party-on.wav")),
-    ("assassins-on", include_bytes!("../../../../art/announcer/assassins-on.wav")),
-    ("thunderstorm-on", include_bytes!("../../../../art/announcer/thunderstorm-on.wav")),
-    ("famine-on", include_bytes!("../../../../art/announcer/famine-on.wav")),
-    ("iwhbyd-on", include_bytes!("../../../../art/announcer/iwhbyd-on.wav")),
-    ("blind-on", include_bytes!("../../../../art/announcer/blind-on.wav")),
-    ("ghost-on", include_bytes!("../../../../art/announcer/ghost-on.wav")),
-    ("black-eye-on", include_bytes!("../../../../art/announcer/black-eye-on.wav")),
-    ("catch-on", include_bytes!("../../../../art/announcer/catch-on.wav")),
-    ("sputnik-on", include_bytes!("../../../../art/announcer/sputnik-on.wav")),
-    ("iron-on", include_bytes!("../../../../art/announcer/iron-on.wav")),
-    ("mythic-on", include_bytes!("../../../../art/announcer/mythic-on.wav")),
-    ("angry-on", include_bytes!("../../../../art/announcer/angry-on.wav")),
-    ("bandana-on", include_bytes!("../../../../art/announcer/bandana-on.wav")),
-    ("round-complete", include_bytes!("../../../../art/announcer/round-complete.wav")),
-    ("set-complete", include_bytes!("../../../../art/announcer/set-complete.wav")),
-    ("bonus-round", include_bytes!("../../../../art/announcer/bonus-round.wav")),
-    ("bonus-round-complete", include_bytes!("../../../../art/announcer/bonus-round-complete.wav")),
-    ("lives-added", include_bytes!("../../../../art/announcer/lives-added.wav")),
-    ("last-life", include_bytes!("../../../../art/announcer/last-life.wav")),
-    ("game-over", include_bytes!("../../../../art/announcer/game-over.wav")),
-    ("skulls-off", include_bytes!("../../../../art/announcer/skulls-off.wav")),
-    ("attack", include_bytes!("../../../../art/announcer/attack.wav")),
-    ("defend", include_bytes!("../../../../art/announcer/defend.wav")),
-    ("final-round", include_bytes!("../../../../art/announcer/final-round.wav")),
-    ("site-captured", include_bytes!("../../../../art/announcer/site-captured.wav")),
-    ("reinforcements", include_bytes!("../../../../art/announcer/reinforcements.wav")),
-    ("round-over", include_bytes!("../../../../art/announcer/round-over.wav")),
+    ("new-wave", include_bytes!("../../../../content/announcer/new-wave.wav")),
+    ("wave-complete", include_bytes!("../../../../content/announcer/wave-complete.wav")),
+    ("all-skulls-on", include_bytes!("../../../../content/announcer/all-skulls-on.wav")),
+    ("envy-on", include_bytes!("../../../../content/announcer/envy-on.wav")),
+    ("grunt-birthday-party-on", include_bytes!("../../../../content/announcer/grunt-birthday-party-on.wav")),
+    ("assassins-on", include_bytes!("../../../../content/announcer/assassins-on.wav")),
+    ("thunderstorm-on", include_bytes!("../../../../content/announcer/thunderstorm-on.wav")),
+    ("famine-on", include_bytes!("../../../../content/announcer/famine-on.wav")),
+    ("iwhbyd-on", include_bytes!("../../../../content/announcer/iwhbyd-on.wav")),
+    ("blind-on", include_bytes!("../../../../content/announcer/blind-on.wav")),
+    ("ghost-on", include_bytes!("../../../../content/announcer/ghost-on.wav")),
+    ("black-eye-on", include_bytes!("../../../../content/announcer/black-eye-on.wav")),
+    ("catch-on", include_bytes!("../../../../content/announcer/catch-on.wav")),
+    ("sputnik-on", include_bytes!("../../../../content/announcer/sputnik-on.wav")),
+    ("iron-on", include_bytes!("../../../../content/announcer/iron-on.wav")),
+    ("mythic-on", include_bytes!("../../../../content/announcer/mythic-on.wav")),
+    ("angry-on", include_bytes!("../../../../content/announcer/angry-on.wav")),
+    ("bandana-on", include_bytes!("../../../../content/announcer/bandana-on.wav")),
+    ("round-complete", include_bytes!("../../../../content/announcer/round-complete.wav")),
+    ("set-complete", include_bytes!("../../../../content/announcer/set-complete.wav")),
+    ("bonus-round", include_bytes!("../../../../content/announcer/bonus-round.wav")),
+    ("bonus-round-complete", include_bytes!("../../../../content/announcer/bonus-round-complete.wav")),
+    ("lives-added", include_bytes!("../../../../content/announcer/lives-added.wav")),
+    ("last-life", include_bytes!("../../../../content/announcer/last-life.wav")),
+    ("game-over", include_bytes!("../../../../content/announcer/game-over.wav")),
+    ("skulls-off", include_bytes!("../../../../content/announcer/skulls-off.wav")),
+    ("attack", include_bytes!("../../../../content/announcer/attack.wav")),
+    ("defend", include_bytes!("../../../../content/announcer/defend.wav")),
+    ("final-round", include_bytes!("../../../../content/announcer/final-round.wav")),
+    ("site-captured", include_bytes!("../../../../content/announcer/site-captured.wav")),
+    ("reinforcements", include_bytes!("../../../../content/announcer/reinforcements.wav")),
+    ("round-over", include_bytes!("../../../../content/announcer/round-over.wav")),
 ];
 
 /// The clip id of `medal`, when it has a clip.
@@ -352,7 +352,7 @@ impl MixerSpeaker {
                             .map(|f| (f, c.data))
                             .map_err(|e| e.to_string())
                     });
-                read.map_err(|e| logging::info!(target: "announcer", "art/announcer/{id}.wav: {e}; it stays silent"))
+                read.map_err(|e| logging::info!(target: "announcer", "content/announcer/{id}.wav: {e}; it stays silent"))
                     .ok()
             })
             .clone()
@@ -367,7 +367,7 @@ impl Speaker for MixerSpeaker {
         let mut buffer = match audio::SoundBuffer::from_data(format, data) {
             Ok(b) => b,
             Err(e) => {
-                logging::info!(target: "announcer", "art/announcer/{id}.wav: {e}");
+                logging::info!(target: "announcer", "content/announcer/{id}.wav: {e}");
                 return false;
             }
         };

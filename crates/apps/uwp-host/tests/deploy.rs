@@ -1,4 +1,4 @@
-//! platform/xbox/deploy.sh and its Device Portal helpers (portal.sh),
+//! ship/platform/xbox/deploy.sh and its Device Portal helpers (portal.sh),
 //! against a stand-in curl and keychain: addresses, the CSRF cookie and
 //! header, the netrc file, the install, poll and launch requests, and the
 //! AUMID lookup. Needs sh, jq, awk and base64; no network.

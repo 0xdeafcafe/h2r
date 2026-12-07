@@ -651,7 +651,7 @@ file in the cache), `levels` and `raw_levels` (as `sound.measure`),
 back), `target` (`lufs`, `from`: `given`, `retail`, `our clips` or
 `fallback`, and `why` when not retail), `verdict` (as `sound.measure`),
 `playback`, and with `clip` a `ready` object: the checkout path
-`art/announcer/<clip>.wav`, the `CLIPS` entry to add, and whether the clip
+`content/announcer/<clip>.wav`, the `CLIPS` entry to add, and whether the clip
 exists. With no key in the Keychain the error is `REFUSED`, its message
 says to add the key with the exact command, and its `data` is
 `{step: "add_key", service, command}`. A bad param is `INVALID_PARAMS`
@@ -675,7 +675,7 @@ weight file never reaches a package.
 
 **`voice.commit {clip, from?, repo?, replace?}`** saves a standalone
 `sound` item in the edit target. An explicit `repo` exports the WAV to
-`art/announcer/<clip>.wav` in that checkout. Use `replace` to overwrite
+`content/announcer/<clip>.wav` in that checkout. Use `replace` to overwrite
 an exported clip. The export's `next` field gives the steps for
 `boot::medal_announcer::CLIPS` and Git. `clip`, `repo` and `replace`
 are refused with `tag`.
@@ -769,7 +769,7 @@ as `sound` items in the edit target or an explicit `package`. A row's
 `tag` or `clip` identifies the item to add or update. A row with neither
 fails with a reason. With neither a target nor a destination the call
 answers `NO_TARGET`. An explicit `repo` exports untagged rows to
-`art/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
+`content/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.
 
 ## Look

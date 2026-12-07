@@ -127,7 +127,7 @@ pub fn refusal(ir: &Ir) -> Option<String> {
     }) {
         return Some(format!(
             "the script plays the announcer line {}, which is not one of ours \
-             (art/announcer/, docs/formats/rules/rules-world-api.md, \"Audio\")",
+             (content/announcer/, docs/formats/rules/rules-world-api.md, \"Audio\")",
             t.path
         ));
     }

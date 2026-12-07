@@ -66,7 +66,7 @@ pub fn should_reassert(
 }
 
 /// The port the Quest app connects to on the headset's own loopback
-/// (`H2QUEST_PORT` in platform/quest/app/src/main/cpp/stream.c).
+/// (`H2QUEST_PORT` in ship/platform/quest/app/src/main/cpp/stream.c).
 pub const APP_PORT: u16 = 8771;
 
 /// The reverse mappings (headset port, this machine's port) the route
@@ -167,7 +167,7 @@ fn keep_route(serial: Option<&str>, port: u16) {
 /// The port the browser's DevTools socket lands on, on this machine.
 const DEVTOOLS_PORT: u16 = 9222;
 
-/// The Quest player app's activity (platform/quest: package
+/// The Quest player app's activity (ship/platform/quest: package
 /// `com.h2recomp.quest`, one `NativeActivity`), as `am start -n` names it.
 pub const APP_ACTIVITY: &str = "com.h2recomp.quest/android.app.NativeActivity";
 
@@ -227,7 +227,7 @@ pub fn launch_app(serial: &str) -> Result<(), String> {
         return Err(format!("am start failed: {}", said.trim()));
     }
     match said.lines().find(|l| l.trim_start().starts_with("Error")) {
-        Some(error) => Err(format!("am start: {} (is the Quest app installed? platform/quest/build.sh)", error.trim())),
+        Some(error) => Err(format!("am start: {} (is the Quest app installed? ship/platform/quest/build.sh)", error.trim())),
         None => Ok(()),
     }
 }

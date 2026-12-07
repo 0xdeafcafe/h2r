@@ -1,4 +1,4 @@
-//! `h2 profile remote` without building the whole `h2` (platform/xbox/xbox.sh
+//! `h2 profile remote` without building the whole `h2` (ship/platform/xbox/xbox.sh
 //! uses it): `cargo run --release -p perf-cli --example remote_profile -- <dump> ...`.
 
 fn main() {

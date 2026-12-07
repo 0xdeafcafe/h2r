@@ -223,7 +223,7 @@ Voices are assets, and making a line is part of editing a sound.
   is not set up says so on the row, and **Open its Setup** opens the voice
   document on Setup. **Save** makes the row a `sound` item of the edit
   target.
-- **The announcer's own clips** (`art/announcer/`, the medal lines) are
+- **The announcer's own clips** (`content/announcer/`, the medal lines) are
   `sound` items of the package that ships them, so they are rows under
   Sounds and open in the same document with the same Lines pane. A line
   with a clip id and no game sound saves as a new item of the edit

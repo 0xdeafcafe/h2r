@@ -350,7 +350,7 @@ fn show_front() {
     }
 }
 
-// The announcer's lines (`announcer/<clip>`, art/announcer/): the game's
+// The announcer's lines (`announcer/<clip>`, content/announcer/): the game's
 // start line, Siege, is the type's own. Attack and Defend open each round
 // for their side, Final Round the last, Site Captured each site that falls,
 // Reinforcements a side's wave and Round Over each round's end.

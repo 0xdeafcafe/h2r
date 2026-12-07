@@ -1671,7 +1671,7 @@ lines (`firefight/hud/banners.rs`, `lines`), spoken through the queue our
 medals use ([audio.md](../../platform/audio/audio.md#our-medals-announcer-lines)). Each
 machine says them from the blob it reads, so a client, a replica and a
 film's playback hear the same ones; split screen says them once. The clips
-are `art/announcer/<id>.wav`, the owner's recordings.
+are `content/announcer/<id>.wav`, the owner's recordings.
 
 | Event | Line (clip) |
 |---|---|

@@ -16,7 +16,7 @@ anyhow.workspace = true
 sha2 = { workspace = true }
 
 [dev-dependencies]
-# Decoding the package images (platform/xbox/Assets) in the manifest tests.
+# Decoding the package images (ship/platform/xbox/Assets) in the manifest tests.
 png = { workspace = true }
 
 # The app itself: Windows only, so the Mac tests stay light.

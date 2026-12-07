@@ -1,6 +1,6 @@
 # app-icon
 
-The app icon for the unbundled Mac windows (`h2 play`, `h2-editor`), built from the art in `art/app-icon`. It is a one-file crate so both apps share one icon, since bare executables have no `.icns` for macOS to show.
+The app icon for the unbundled Mac windows (`h2 play`, `h2-editor`), built from the art in `content/app-icon`. It is a one-file crate so both apps share one icon, since bare executables have no `.icns` for macOS to show.
 
 ## Where it sits
 

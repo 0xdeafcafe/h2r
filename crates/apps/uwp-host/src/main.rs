@@ -11,6 +11,6 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("h2uwp is the Xbox app: build it for Windows (platform/xbox/build.sh)");
+    eprintln!("h2uwp is the Xbox app: build it for Windows (ship/platform/xbox/build.sh)");
     std::process::exit(2);
 }
