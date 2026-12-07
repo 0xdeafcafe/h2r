@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use sim_objects::movement::Kind;
-use sim_objects::steps::{Motion, MovementStep, NoHost, Step, StepHost};
+use sim_objects::steps::{GroundCarry, Motion, MovementStep, NoHost, Step, StepHost};
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Bipd;
 use sim_tags::{Decode, Fault, TagBytes, TagLoc};
@@ -209,6 +209,41 @@ fn a_biped_on_moving_ground_is_carried_with_it() {
     tick(&n, &mut from_rest, UP).unwrap();
     tick(&n, &mut free, UP).unwrap();
     near3(from_rest.velocity, [0, 1, 2].map(|i| free.velocity[i] + ground[i]), 1e-5);
+}
+
+#[test]
+fn the_carry_cap_limits_the_velocity_less_the_move_to_the_reach_and_a_half() {
+    // The reach is |origin + anchor change| = 0: the limit is 0.5. The
+    // velocity less the move (1, 2, 0) is (3, 4, 0), length 5: scaled to 0.5.
+    let c = GroundCarry { moved_to: [1.0, 2.0, 0.0], ..GroundCarry::default() };
+    near3(carry_cap([4.0, 6.0, 0.0], &c), [1.3, 2.4, 0.0], 1e-6);
+    // Inside the limit the velocity is left alone.
+    near3(carry_cap([1.2, 2.1, 0.0], &c), [1.2, 2.1, 0.0], 1e-6);
+}
+
+#[test]
+fn the_carry_cap_limit_grows_with_the_origin_and_the_anchor_change() {
+    // origin (1, 0, 0) + (anchor - last) (1, 0, 2): reach (2, 0, 2), length
+    // sqrt 8; the limit is that plus 0.5. A velocity of 10 along x is capped
+    // there; the move is zero (moved_to is the origin).
+    let c = GroundCarry { origin: [1.0, 0.0, 0.0], moved_to: [1.0, 0.0, 0.0], anchor: [2.0, 0.0, 2.0], anchor_last: [1.0, 0.0, 0.0] };
+    let limit = 8.0f32.sqrt() + 0.5;
+    near3(carry_cap([10.0, 0.0, 0.0], &c), [limit, 0.0, 0.0], 1e-5);
+}
+
+#[test]
+fn a_tick_applies_the_carry_cap_after_the_solve() {
+    let n = numbers();
+    let mut free = motion([0.05, 0.0, 0.0], [0.0; 3]);
+    tick(&n, &mut free, UP).unwrap();
+    let mut capped = Motion { ground_carry: Some(GroundCarry::default()), ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    tick(&n, &mut capped, UP).unwrap();
+    // The solve's velocity is under 0.5, so the cap leaves it.
+    near3(capped.velocity, free.velocity, 0.0);
+    let mut fast = Motion { ground_carry: Some(GroundCarry::default()), ground_velocity: [30.0, 0.0, 0.0], ..motion([0.05, 0.0, 0.0], [30.0, 0.0, 0.0]) };
+    tick(&n, &mut fast, UP).unwrap();
+    // Carried at 30 with no move offset: capped to 0.5 in length.
+    near(length(fast.velocity), 0.5, 1e-5);
 }
 
 #[test]

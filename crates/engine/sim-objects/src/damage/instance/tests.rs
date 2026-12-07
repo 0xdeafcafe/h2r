@@ -411,3 +411,66 @@ fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
         );
     }
 }
+
+/// A registered step that keeps the last hit it was told and answers a
+/// fixed one.
+struct Spy {
+    applied: Applied,
+    seen: Arc<std::sync::Mutex<Option<crate::damage_steps::Strike>>>,
+}
+
+impl crate::damage_steps::DamageStep for Spy {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Biped
+    }
+    fn claims(&self, format: TagFormat) -> bool {
+        format == TagFormat::Halo3
+    }
+    fn apply(&self, _: &dyn TagBytes, strike: &crate::damage_steps::Strike, _: Vitals) -> Result<Applied, crate::damage_steps::Unported> {
+        *self.seen.lock().unwrap() = Some(*strike);
+        Ok(self.applied)
+    }
+    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
+        Err("unused")
+    }
+}
+
+#[test]
+fn the_step_is_told_the_records_hit_material_and_the_depletion_in_progress() {
+    let mut f = Fake::new();
+    let hit = routed(&mut f);
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    f.steps = DamageSteps::default();
+    f.steps.register(Arc::new(Spy { applied: hit, seen: seen.clone() }));
+    // The chain loop copies the section's or marker's word into `+7c`; the
+    // record's word at the time of the hit is what the step reads.
+    f.write_u16(body_of(A) + body::FLAGS, body_flag::SHIELD_EFFECT);
+    f.write_u16(INFO + info::WORD_CE, 7);
+    run(&mut f, A);
+    let strike = seen.lock().unwrap().expect("the step ran");
+    assert!(strike.shield_down);
+    assert_eq!(strike.material, 7);
+}
+
+#[test]
+fn a_depletion_that_asks_for_the_lock_holds_the_shield_stun_at_its_cap() {
+    let mut f = Fake::new();
+    let hit = routed(&mut f);
+    f.steps = DamageSteps::default();
+    f.steps.register(Arc::new(FakeStep {
+        model: MovementModel::Halo3,
+        applied: Applied { shield_lock: true, ..hit },
+        shield: Phase::Idle,
+        body: Phase::Idle,
+    }));
+    run(&mut f, A);
+    assert_eq!(f.read_u16(body_of(A) + body::SHIELD_STUN), SHIELD_LOCK);
+    // Without the lock the step's own stun stays.
+    let mut g = Fake::new();
+    routed(&mut g);
+    run(&mut g, A);
+    assert_eq!(g.read_u16(body_of(A) + body::SHIELD_STUN), 6);
+}
