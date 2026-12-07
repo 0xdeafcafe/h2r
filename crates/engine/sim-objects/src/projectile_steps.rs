@@ -12,7 +12,7 @@
 //! | [`ProjectileStep::detonation`] | before the end-state detonation | the detonation's effects and spawned projectiles, from the moved position |
 //! | [`ProjectileStep::fuse`] | each tick, as the age timer advances | the age timer: held, or run out |
 //! | [`ProjectileStep::follow`] | each tick of a held projectile | the position, carried with the object it stuck to |
-| [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
+//! | [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
 //!
 //! The engine names no game: a step says which [`MovementModel`] key it
 //! serves and claims a definition by its format (rule 5, by content).
