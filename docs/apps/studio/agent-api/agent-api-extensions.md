@@ -282,7 +282,13 @@ the window and the API stay one path.
   `geometry.read` gives the mesh (positions by vertex id, faces, the
   selection); `mesh.*` are `Action::Model(ModelAction::Apply)`, one undo
   step each (`mesh.transform` with a `merge` key joins a drag), and
-  `mesh.apply` replays a `mesh.ops` log as one step. `mesh.sculpt
+  `mesh.apply` replays a `mesh.ops` log as one step. `mesh.select`
+  takes a `mode` first, then `ids` or a world `box` with `op`, or `grow`
+  (more, less, linked). The model editor's `mesh.open {tag, section?}`,
+  `mesh.op {op, ...}`, `mesh.stats` and `mesh.save {package?}` open a
+  render model by name, apply its ops by name, read the live counts and
+  save into the edit target as a `map-patch` item
+  (docs/apps/studio/model-editor.md, "Agent API"). `mesh.sculpt
   {brush, centre | points, radius, strength?, falloff?, height?, axis?,
   detail?}` is one brush stroke (`raise`, `lower`, `smooth`, `flatten`,
   `cut`) as one step and one `sculpt` op: it subdivides where the brush

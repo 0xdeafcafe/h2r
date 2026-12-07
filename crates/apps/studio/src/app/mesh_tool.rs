@@ -211,7 +211,7 @@ const fn shift(key: &'static str) -> Chord {
 
 /// The Blender preset (docs/tools/mesh-edit/modeling.md, "Keys"). A chord matches
 /// only with exactly its modifiers held.
-pub const KEYMAP: [(Chord, ToolKey); 25] = [
+pub const KEYMAP: [(Chord, ToolKey); 27] = [
     (plain("1"), ToolKey::Vert),
     (plain("2"), ToolKey::Edge),
     (plain("3"), ToolKey::Face),
@@ -237,6 +237,8 @@ pub const KEYMAP: [(Chord, ToolKey); 25] = [
     (ctrl("="), ToolKey::More),
     (ctrl("-"), ToolKey::Less),
     (plain("L"), ToolKey::Linked),
+    (shift("N"), ToolKey::RecalcNormals),
+    (alt("N"), ToolKey::Flip),
 ];
 
 impl Chord {

@@ -103,7 +103,11 @@ A crate with no dependencies in the workspace: no `tags`, no `map`, no
 wgpu. It sits in `tools` with the other UI-free editor cores
 ([crate-structure.md](../../dev/crate-structure.md)); it is not a format, so
 not in `formats`. It holds one type, `Mesh`, its operations, and
-`MeshOp`, the operations as values.
+`MeshOp`, the operations as values. The model and level editors share
+two more pieces of it: `modal.rs` (`Modal`, Blender's modal G, R and S
+as a value that ends in one `MeshOp::Transform`) and `inspect.rs`
+(`Mesh::stats`, the live counts, and `Mesh::ids_in_box`, a world-box
+selection).
 
 ### Seam analysis
 
@@ -1001,11 +1005,14 @@ outline in `geometry-edit/src/areas.rs`.
   | A, Alt+A, Ctrl+I | all, none, invert |
   | L, Ctrl+L | linked |
   | Ctrl+=, Ctrl+- | more, less |
+  | Shift+N, Alt+N | `RecalcNormals`, `Flip` |
 
-  Subdivide, Weld, Flip and Recalculate normals are panel buttons. The
-  modal G, R and S (then X, Y, Z to constrain), the delete and normals
-  menus, H and Alt+H, Z shading, the ring select and the *Editor* preset
-  are design. The camera is unchanged (right button to fly; Alt+left
+  Subdivide and Weld are panel buttons. In the level viewport G, R and S
+  pick the gizmo's operation; the model editor's window runs them modal
+  (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
+  [model-editor.md](../../apps/studio/model-editor.md), "Keys"). The
+  delete and normals menus, H and Alt+H, Z shading, the ring select and
+  the *Editor* preset are design. The camera is unchanged (right button to fly; Alt+left
   drag orbits). Textures: B brush, E eraser, S
   clone, G fill, I eyedropper, `[` and `]` size, X swap colours;
   Shift+click a line from the last point, Alt+click moves the clone

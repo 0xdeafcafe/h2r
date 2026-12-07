@@ -438,8 +438,9 @@ the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `a
 and hands its writes to the map's save; `ui/modeling.rs` draws the map
 inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
-`Viewport::set_native_section`. The logic lives in
-`crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
+`Viewport::set_native_section`. A model section in edit mode also opens
+the model editor window (`ui/model_edit.rs`, [model-editor.md](model-editor.md)).
+The logic lives in `crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
 
 ## Code
 
