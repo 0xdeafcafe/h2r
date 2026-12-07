@@ -19,6 +19,7 @@ const LUNGE: Blow = Blow { damage: 3, response: 4 };
 const EMPTY: Blow = Blow { damage: 5, response: 6 };
 const CLANG: Blow = Blow { damage: 7, response: 8 };
 const EFFECT: u32 = 9;
+const COMBO: [Blow; 3] = [Blow { damage: 11, response: 12 }, Blow { damage: 13, response: 14 }, Blow { damage: 15, response: 16 }];
 
 struct Zeros;
 
@@ -48,6 +49,12 @@ fn sword() -> Weap {
     w.clang_melee_damage = TagRef::new(CLANG.damage);
     w.clang_melee_response = TagRef::new(CLANG.response);
     w.clang_effect = TagRef::new(EFFECT);
+    w.n1st_hit_melee_damage = TagRef::new(COMBO[0].damage);
+    w.n1st_hit_melee_response = TagRef::new(COMBO[0].response);
+    w.n2nd_hit_melee_damage = TagRef::new(COMBO[1].damage);
+    w.n2nd_hit_melee_response = TagRef::new(COMBO[1].response);
+    w.n3rd_hit_melee_damage = TagRef::new(COMBO[2].damage);
+    w.n3rd_hit_melee_response = TagRef::new(COMBO[2].response);
     w
 }
 
@@ -95,14 +102,40 @@ fn the_empty_blow_needs_the_flag_no_rounds_and_a_blow() {
 }
 
 #[test]
+fn the_combo_hits_are_read_and_land_by_their_number() {
+    let d = def(|_| {});
+    assert_eq!(d.combo, COMBO);
+    for (i, blow) in COMBO.iter().enumerate() {
+        let hit = MeleeIn { combo: i as u8 + 1, ..MeleeIn::default() };
+        assert_eq!(d.strike(&hit), lands(*blow), "hit {}", i + 1);
+    }
+    assert_eq!(d.strike(&MeleeIn { combo: 0, ..MeleeIn::default() }), lands(PLAYER), "no combo");
+    assert_eq!(d.strike(&MeleeIn { combo: 4, ..MeleeIn::default() }), lands(PLAYER), "past the chain");
+}
+
+#[test]
+fn a_combo_hit_the_weapon_does_not_name_lands_the_player_blow() {
+    let d = def(|w| w.n2nd_hit_melee_damage = TagRef::new(NONE));
+    assert_eq!(d.strike(&MeleeIn { combo: 2, ..MeleeIn::default() }), lands(PLAYER));
+    assert_eq!(d.strike(&MeleeIn { combo: 3, ..MeleeIn::default() }), lands(COMBO[2]));
+}
+
+#[test]
+fn a_lunge_and_the_empty_blow_come_before_a_combo_hit() {
+    let d = def(|w| w.h3_weapon_flags = USE_EMPTY_MELEE);
+    assert_eq!(d.strike(&MeleeIn { lunging: true, combo: 1, ..MeleeIn::default() }), lands(LUNGE));
+    assert_eq!(d.strike(&MeleeIn { empty: true, combo: 1, ..MeleeIn::default() }), lands(EMPTY));
+}
+
+#[test]
 fn a_lunge_comes_before_the_empty_blow() {
     let d = def(|w| w.h3_weapon_flags = USE_EMPTY_MELEE);
-    assert_eq!(d.strike(&MeleeIn { lunging: true, empty: true, struck_in_melee: false }), lands(LUNGE));
+    assert_eq!(d.strike(&MeleeIn { lunging: true, empty: true, ..MeleeIn::default() }), lands(LUNGE));
 }
 
 #[test]
 fn two_meleeing_weapons_clang_and_neither_blow_lands() {
-    let s = MeleeIn { lunging: true, empty: false, struck_in_melee: true };
+    let s = MeleeIn { lunging: true, struck_in_melee: true, ..MeleeIn::default() };
     assert_eq!(def(|_| {}).strike(&s), MeleeOut { blow: Blow::NONE, clang: Some(EFFECT) });
 }
 

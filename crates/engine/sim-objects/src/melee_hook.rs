@@ -1,9 +1,10 @@
 //! What a unit's melee hit does when a game's weapon step runs the weapon
 //! (docs/games/h3/weapon-sim.md, "Melee"). Halo 2's hit test (`0xcf3d0`,
-//! `sim_bridge::sim_melee`) asks [`decide`] once per hit; Halo 2's code then
-//! runs unchanged ([`Hook::Halo2`]), with the step's blow in place of the
-//! weapon's `player_melee_damage` ([`Hook::Blow`]), or not at all
-//! ([`Hook::Cancel`]: the weapon prevents melee, or two blows clang).
+//! `sim_bridge::sim_melee`) asks [`decide`] once per hit, at the point where
+//! it has found its target; Halo 2's code then runs unchanged
+//! ([`Hook::Halo2`]), with the step's blow in place of the damage it chose
+//! ([`Hook::Blow`]), or lands nothing ([`Hook::Cancel`]: the weapon prevents
+//! melee; [`Hook::Clang`]: this strike meets a clanging weapon's).
 //!
 //! The same routing as the trigger loop's ([`WeaponSteps::route`]): a weapon
 //! takes the step when a registered step claims its definition's format and
@@ -23,9 +24,11 @@ pub enum Hook {
     /// Halo 2's code runs with this blow in place of the weapon's player
     /// blow.
     Blow(Blow),
-    /// No hit lands. `effect` is the clang effect to play (a tag datum),
-    /// `None` when the weapon only prevents melee.
-    Cancel { effect: Option<u32> },
+    /// No hit lands: the weapon prevents melee.
+    Cancel,
+    /// No hit lands: the strike clangs against the struck unit's. `effect`
+    /// is the clang effect to play (a tag datum), `None` when it names none.
+    Clang { effect: Option<u32> },
 }
 
 /// The decision for `weapon` (the object handle the step is asked about;
@@ -56,16 +59,16 @@ pub fn decide(
     match ran(step.melee(weapon, strike, host), model, definition) {
         None => Hook::Halo2,
         Some(out) => match out.clang {
-            Some(effect) => Hook::Cancel { effect: (effect != u32::MAX).then_some(effect) },
+            Some(effect) => Hook::Clang { effect: (effect != u32::MAX).then_some(effect) },
             None if out.blow.is_set() => Hook::Blow(out.blow),
-            None => Hook::Cancel { effect: None },
+            None => Hook::Cancel,
         },
     }
 }
 
-/// The two datums to write into the definition's `player_melee_damage` and
-/// `_response` for `blow`, or `None` when they already hold it (Halo 2's
-/// code then reads them as they are).
+/// The two datums to write over the hit's damage and response for `blow`,
+/// or `None` when they already hold it (Halo 2's code then reads them as
+/// they are).
 pub fn swap(current: (u32, u32), blow: Blow) -> Option<(u32, u32)> {
     let want = (blow.damage, blow.response);
     (want != current).then_some(want)
@@ -138,15 +141,15 @@ mod tests {
     #[test]
     fn a_clang_cancels_the_hit_and_names_its_effect() {
         let steps = registry(Ok(MeleeOut { blow: Blow::NONE, clang: Some(0x33) }));
-        assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Cancel { effect: Some(0x33) });
+        assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Clang { effect: Some(0x33) });
         let none = registry(Ok(MeleeOut { blow: Blow::NONE, clang: Some(u32::MAX) }));
-        assert_eq!(run(&none, MovementModel::Halo3, TagFormat::Halo3), Hook::Cancel { effect: None });
+        assert_eq!(run(&none, MovementModel::Halo3, TagFormat::Halo3), Hook::Clang { effect: None });
     }
 
     #[test]
     fn a_prevented_melee_lands_nothing() {
         let steps = registry(Ok(MeleeOut { blow: Blow::NONE, clang: None }));
-        assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Cancel { effect: None });
+        assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Cancel);
     }
 
     #[test]
