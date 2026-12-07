@@ -106,6 +106,12 @@ pub(crate) fn load_bundle(
     expected: &Result<Sha256, String>,
 ) -> Chosen {
     let retail = |why: String| Chosen { bundle: None, source: Source::Retail, why, path: None, bytes: 0 };
+    // A BSP whose rebake runs beside the game draws retail until the bake
+    // ends, under every Lighting value (gpu-lightmaps.md, "Rebake from the
+    // game"): no bundle is installed, so Dynamic takes its no-bundle path.
+    if crate::rebake_job::holds_retail(map, index) {
+        return retail(crate::rebake_job::BAKING_WHY.into());
+    }
     let Some(root) = crate::native_map::data_root() else {
         return retail("no runtime data directory".into());
     };

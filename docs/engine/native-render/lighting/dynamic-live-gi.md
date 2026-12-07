@@ -198,7 +198,7 @@ page units ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
 
 | Emitter | On pixels, direct | Into the solve | Live inputs |
 |---|---|---|---|
-| Sun | the arm: `k' * n.l * S * cloud`, `n` the texel's smooth shading normal and `S` the cascades' tent-filtered lookup per pixel ([live-sun-facing.md](live-sun-facing.md)) | the solve's sun map, times the cloud map at the surfel | direction, `sun.scale`, `k'` |
+| Sun | the arm: `k' * n.l * S * cloud`, `n` the texel's smooth shading normal and `S` the cascades' soft lookup per pixel ([live-sun-facing.md](live-sun-facing.md)) | the solve's sun map, times the cloud map at the surfel | direction, `sun.scale`, `k'` |
 | Sky | `E_sky` in the page | `D_sky` | the sky SH, cloud cover |
 | Placed lights, "lightmaps only" ones too (lightmap mode 2: Coagulation's `mp_sphere_blue`, [note](../notes/2026-12-07-coagulation-interiors-dark.md)) | **lamp taps** in the page: per texel up to 8 of (light, share), the share the bake's exact direct term at unit strength with its traced visibility (`light_bake::placed`) | the traced footprint ([live-gi.md](live-gi.md), "Light sources") | colour, intensity, on or off, the definition's function (flicker) |
 | The same lights' highlights | Vibey's chosen lights for the 16 nearest the eye, diffuse off so nothing counts twice ([vibey-lighting-lights.md](vibey-lighting-lights.md)) | | |
