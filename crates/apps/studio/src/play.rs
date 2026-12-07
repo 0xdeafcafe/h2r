@@ -1171,13 +1171,15 @@ impl Play {
     }
 
     /// Stop: the World returns to the map at once. A game Studio started
-    /// stays loaded and paused for the next Play when "Keep the game loaded
-    /// after Stop" is on; a boot under way, or the setting off, ends it.
+    /// stays loaded for the next Play when "Keep the game loaded after Stop"
+    /// is on (at rest when it offers `sim.mount`, else paused); a boot under
+    /// way, or the setting off, ends it.
     fn stop_request(&mut self, app: &mut App) {
         let state = app.pairing.play_state;
         // A game that rests: Stop unmounts the simulation in place and the
-        // picture returns to the Editor camera, at rest. Nothing is ended.
-        if self.rests() && state != PlayState::Booting {
+        // picture returns to the Editor camera, at rest. Nothing is ended,
+        // unless the setting is off.
+        if app.pairing.keep_game_loaded && self.rests() && state != PlayState::Booting {
             app.pairing.play_state = state.next(WarmEvent::Stop { keep: true });
             self.waiting = Waiting::Idle;
             self.pending_spawn = None;
@@ -1228,7 +1230,7 @@ impl Play {
             .as_ref()
             .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
         let rests = self.rests();
-        if !app.pairing.keep_game_loaded && !rests {
+        if !app.pairing.keep_game_loaded {
             app.log_debug("the kept engine ended: the setting is off");
             self.release_game(app, WarmEvent::Release);
         } else if !on_here {
