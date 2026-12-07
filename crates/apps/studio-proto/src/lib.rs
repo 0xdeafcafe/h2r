@@ -743,6 +743,10 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // The Encounters editor (docs/apps/studio/encounters.md).
+    pub const ENCOUNTERS_LIST: &str = "encounters.list";
+    pub const ENCOUNTERS_SELECT: &str = "encounters.select";
+    pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";

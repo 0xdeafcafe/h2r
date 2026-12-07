@@ -136,7 +136,7 @@ impl Target {
     }
 }
 
-pub(crate) fn name32(raw: &[u8], at: usize) -> String {
+pub fn name32(raw: &[u8], at: usize) -> String {
     let b = &raw[at..at + 32];
     let end = b.iter().position(|&c| c == 0).unwrap_or(32);
     String::from_utf8_lossy(&b[..end]).into_owned()

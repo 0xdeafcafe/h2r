@@ -1,0 +1,386 @@
+//! `encounters.*`: a campaign level's squads, starting locations, zones,
+//! areas, firing positions and orders, read and edited through the
+//! Encounters editor's commands (`app::encounters`,
+//! docs/apps/studio/encounters.md), so an agent's edit is the same undo
+//! step and the same saved bytes as the window's. `ai.*` is the AI
+//! generators' layer; these are the scenario's encounter blocks.
+
+use agent_proto::RpcError;
+use scenario_edit::encounters::{self as enc, EncounterState, Target, Ty, Val, fields};
+use serde_json::{Map, Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::encounters::{EncounterAction, Refusal, fresh_name};
+
+const TARGET: &str = r#"{"kind":"group|squad|start|zone|area|position|order","index":"integer","squad?":"integer (start)","zone?":"integer (area, position)"}"#;
+
+const LIST: MethodDef = def(
+    m::ENCOUNTERS_LIST,
+    "The open level's encounters: squad groups, squads with their starting locations (each with its character and weapon, its own or the squad's), zones with their areas and firing positions, orders with the areas they send squads to, the character and weapon palettes, the selection and the armed place tool. search keeps the squads whose name, character or weapon has every word, and the zones whose name or an area's has. error says why the blocks did not read; a multiplayer map has none",
+    r#"{"search?":"string"}"#,
+    r#"{"groups":"[{index,name,parent,squads:[integer]}]","squads":"[{index,name,group,team,character,weapon,secondary,normal,legendary,zone,order,starts:[{index,name,position,facing,character,weapon,own_character,own_weapon}]}]","zones":"[{index,name,areas:[{index,name,mean,positions:[integer]}],positions:[{index,position,area}]}]","orders":"[{index,name,primary:[{kind,zone,area}],secondary:[{kind,zone,area}]}]","characters":"[{index,tag}]","weapons":"[{index,tag}]","selected":"target|null","placing":"start|position|null","unsaved":"boolean","error?":"string"}"#,
+    "{}",
+);
+
+const SELECT: MethodDef = def(
+    m::ENCOUNTERS_SELECT,
+    "Select an element in the Encounters editor (the viewport's gizmo and the inspector follow it), or clear the selection with target null, and read its fields: each with its value (angles in radians), whether it sits under More, and whether it is read-only",
+    r#"{"target":"target|null"}"#,
+    r#"{"target":"target|null","fields?":"[{name,label,value,folded,read_only,help}]"}"#,
+    r#"{"target":{"kind":"squad","index":0}}"#,
+);
+
+const EDIT: MethodDef = def(
+    m::ENCOUNTERS_EDIT,
+    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions over the ground round area (zone, area, count? 8, spacing? 1.5, seed?). Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
+    r#"{"op":"set|add|remove|fill","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer"}"#,
+    r#"{"target":"target|null","added?":"[target]","unsaved":"boolean"}"#,
+    r#"{"op":"set","target":{"kind":"squad","index":0},"fields":{"normal_count":3}}"#,
+);
+
+/// The Encounters editor's provider.
+pub struct Encounters;
+
+impl Provider for Encounters {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![LIST, SELECT, EDIT]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        match method {
+            m::ENCOUNTERS_LIST => Some(list(app, &P(params))),
+            m::ENCOUNTERS_SELECT => Some(select(app, &P(params))),
+            m::ENCOUNTERS_EDIT => Some(edit(app, &P(params))),
+            _ => None,
+        }
+    }
+}
+
+fn refusal(r: Refusal) -> RpcError {
+    match r {
+        Refusal::Params(why) => err(code::INVALID_PARAMS, why),
+        Refusal::Refused(why) => err(code::REFUSED, why),
+    }
+}
+
+fn state(app: &App) -> Result<&EncounterState, RpcError> {
+    app.encounters().ok_or_else(|| err(code::NO_DOCUMENT, "open a map to see its encounters"))
+}
+
+/// A target as the API writes it.
+pub fn target_json(t: Target) -> Value {
+    match t {
+        Target::Start(s, i) => json!({"kind": "start", "squad": s, "index": i}),
+        Target::Area(z, i) | Target::Position(z, i) => json!({"kind": t.kind(), "zone": z, "index": i}),
+        Target::Group(i) | Target::Squad(i) | Target::Zone(i) | Target::Order(i) => {
+            json!({"kind": t.kind(), "index": i})
+        }
+    }
+}
+
+fn target_of(v: &Value) -> Result<Target, RpcError> {
+    let p = P(v);
+    let index = p.usize("index")?;
+    Ok(match p.str("kind")? {
+        "group" => Target::Group(index),
+        "squad" => Target::Squad(index),
+        "start" => Target::Start(p.usize("squad")?, index),
+        "zone" => Target::Zone(index),
+        "area" => Target::Area(p.usize("zone")?, index),
+        "position" => Target::Position(p.usize("zone")?, index),
+        "order" => Target::Order(index),
+        k => return Err(err(code::INVALID_PARAMS, format!("kind: no kind {k:?} (group, squad, start, zone, area, position, order)"))),
+    })
+}
+
+fn val_json(v: &Val) -> Value {
+    match v {
+        Val::Int(i) => json!(i),
+        Val::Float(f) => json!(f),
+        Val::Vec3(v) => json!(v),
+        Val::Text(t) => json!(t),
+    }
+}
+
+/// `value` as field `name` of `target` takes it.
+fn val_of(target: Target, name: &str, value: &Value) -> Result<Val, RpcError> {
+    let field = fields(target)
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("fields: a {} has no field {name:?}", target.kind())))?;
+    let bad = || err(code::INVALID_PARAMS, format!("fields.{name}: not a value of its kind ({value})"));
+    Ok(match field.ty {
+        Ty::I16 | Ty::U16 | Ty::U32 | Ty::StringId => Val::Int(value.as_i64().ok_or_else(bad)?),
+        Ty::F32 | Ty::Angle => Val::Float(value.as_f64().ok_or_else(bad)? as f32),
+        Ty::Vec3 => Val::Vec3(super::params::vec3(name, value)?),
+        Ty::Name => Val::Text(value.as_str().ok_or_else(bad)?.to_owned()),
+    })
+}
+
+fn tag_name(app: &App, r: scenario_edit::TagRef) -> Value {
+    if r.is_none() {
+        return Value::Null;
+    }
+    let name = app.session.scenario().and_then(|s| s.tags.get(&r.id)).and_then(|t| t.name.clone());
+    json!(name.unwrap_or_else(|| format!("{}:{:#010x}", r.group, r.id.0)))
+}
+
+/// The fields of `target`.
+pub fn fields_json(state: &EncounterState, target: Target) -> Value {
+    let Some(raw) = state.now.raw(target) else {
+        return Value::Null;
+    };
+    json!(fields(target)
+        .iter()
+        .map(|f| json!({
+            "name": f.name,
+            "label": f.label,
+            "value": val_json(&f.read(raw)),
+            "folded": f.folded,
+            "read_only": f.read_only,
+            "help": f.help,
+        }))
+        .collect::<Vec<_>>())
+}
+
+/// Every word of `query` is in `hay` (no case).
+pub fn matches(query: &str, hay: &str) -> bool {
+    let hay = hay.to_lowercase();
+    query.split_whitespace().all(|w| hay.contains(&w.to_lowercase()))
+}
+
+fn list(app: &mut App, p: &P) -> Reply {
+    let state = state(app)?;
+    let search = p.opt_str("search")?.unwrap_or("");
+    let e = &state.now;
+    let weapons = app
+        .session
+        .scenario()
+        .map(|s| s.block(scenario_edit::BlockKind::Weapons).palette.clone())
+        .unwrap_or_default();
+    let character = |i: i16| usize::try_from(i).ok().and_then(|i| state.characters.get(i)).map(|r| tag_name(app, *r));
+    let weapon = |i: i16| usize::try_from(i).ok().and_then(|i| weapons.get(i)).map(|r| tag_name(app, *r));
+    let mut out = Map::new();
+    if let Some(why) = &state.error {
+        out.insert("error".into(), json!(why));
+    }
+    let groups: Vec<Value> = e
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            json!({
+                "index": i,
+                "name": enc::name32(g, 0),
+                "parent": tags::bytes::i16_at(g, 0x20),
+                "squads": e.squads.iter().enumerate().filter(|(_, s)| s.group() as i64 == i as i64).map(|(k, _)| k).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let mut squads = Vec::new();
+    for (i, s) in e.squads.iter().enumerate() {
+        let hay = format!(
+            "{} {} {}",
+            s.name(),
+            character(s.character()).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+            weapon(s.weapon()).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+        );
+        if !matches(search, &hay) {
+            continue;
+        }
+        let get = |name: &str| val_json(&e.get(Target::Squad(i), name).unwrap_or(Val::Int(-1)));
+        let starts: Vec<Value> = s
+            .starts
+            .iter()
+            .enumerate()
+            .map(|(k, r)| {
+                let (own_c, own_w) = (enc::start_character(r), enc::start_weapon(r));
+                let c = if own_c >= 0 { own_c } else { s.character() };
+                let w = if own_w >= 0 { own_w } else { s.weapon() };
+                json!({
+                    "index": k,
+                    "name": state.start_name(r),
+                    "position": enc::start_position(r),
+                    "facing": enc::start_facing(r)[0],
+                    "character": character(c),
+                    "weapon": weapon(w),
+                    "own_character": own_c >= 0,
+                    "own_weapon": own_w >= 0,
+                })
+            })
+            .collect();
+        squads.push(json!({
+            "index": i,
+            "name": s.name(),
+            "group": s.group(),
+            "team": get("team"),
+            "character": character(s.character()),
+            "weapon": weapon(s.weapon()),
+            "secondary": get("initial_secondary_weapon"),
+            "normal": get("normal_count"),
+            "legendary": get("legendary_count"),
+            "zone": s.zone(),
+            "order": s.order(),
+            "starts": starts,
+        }));
+    }
+    let mut zones = Vec::new();
+    for (i, z) in e.zones.iter().enumerate() {
+        let names = (0..z.areas.len()).filter_map(|a| z.area_name(a)).collect::<Vec<_>>().join(" ");
+        if !matches(search, &format!("{} {names}", z.name())) {
+            continue;
+        }
+        zones.push(json!({
+            "index": i,
+            "name": z.name(),
+            "areas": (0..z.areas.len()).map(|a| json!({
+                "index": a,
+                "name": z.area_name(a),
+                "mean": z.area_mean(a),
+                "positions": z.area_positions(a),
+            })).collect::<Vec<_>>(),
+            "positions": z.positions.iter().enumerate().map(|(k, r)| json!({
+                "index": k,
+                "position": enc::position_at(r),
+                "area": enc::position_area(r),
+            })).collect::<Vec<_>>(),
+        }));
+    }
+    let refs = |rs: &[enc::AreaRef]| {
+        rs.iter().map(|r| json!({"kind": r.kind, "zone": r.zone, "area": r.area})).collect::<Vec<_>>()
+    };
+    let orders: Vec<Value> = e
+        .orders
+        .iter()
+        .enumerate()
+        .map(|(i, o)| json!({"index": i, "name": o.name(), "primary": refs(&o.primary), "secondary": refs(&o.secondary)}))
+        .collect();
+    out.insert("groups".into(), json!(groups));
+    out.insert("squads".into(), json!(squads));
+    out.insert("zones".into(), json!(zones));
+    out.insert("orders".into(), json!(orders));
+    out.insert(
+        "characters".into(),
+        json!(state.characters.iter().enumerate().map(|(i, r)| json!({"index": i, "tag": tag_name(app, *r)})).collect::<Vec<_>>()),
+    );
+    out.insert(
+        "weapons".into(),
+        json!(weapons.iter().enumerate().map(|(i, r)| json!({"index": i, "tag": tag_name(app, *r)})).collect::<Vec<_>>()),
+    );
+    out.insert("selected".into(), app.encounter_selected().map_or(Value::Null, target_json));
+    out.insert(
+        "placing".into(),
+        match app.encounters.placing {
+            Some(crate::app::encounters::Placing::Start) => json!("start"),
+            Some(crate::app::encounters::Placing::Position) => json!("position"),
+            None => Value::Null,
+        },
+    );
+    out.insert("unsaved".into(), json!(state.is_modified()));
+    Ok(Value::Object(out))
+}
+
+fn select(app: &mut App, p: &P) -> Reply {
+    state(app)?;
+    let target = match p.get("target") {
+        None => None,
+        Some(v) => Some(target_of(v)?),
+    };
+    app.encounter_apply(EncounterAction::Select(target)).map_err(refusal)?;
+    let mut out = json!({"target": target.map_or(Value::Null, target_json)});
+    if let Some(t) = target {
+        out["fields"] = fields_json(state(app)?, t);
+    }
+    Ok(out)
+}
+
+fn edit(app: &mut App, p: &P) -> Reply {
+    let names = {
+        let e = &state(app)?.now;
+        (
+            e.squads.iter().map(|s| s.name()).collect::<Vec<_>>(),
+            e.zones.iter().map(|z| z.name()).collect::<Vec<_>>(),
+        )
+    };
+    let named = |prefix: &str, taken: &[String]| -> Result<String, RpcError> {
+        Ok(match p.opt_str("name")? {
+            Some(n) => n.to_owned(),
+            None => fresh_name(prefix, taken.iter().cloned()),
+        })
+    };
+    let action = match p.str("op")? {
+        "set" => {
+            let target = target_of(p.get("target").ok_or_else(|| err(code::INVALID_PARAMS, "target is required"))?)?;
+            let given = p
+                .get("fields")
+                .and_then(Value::as_object)
+                .ok_or_else(|| err(code::INVALID_PARAMS, "fields: expected an object of {name: value}"))?;
+            let fields = given
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), val_of(target, k, v)?)))
+                .collect::<Result<Vec<_>, RpcError>>()?;
+            EncounterAction::Set { target, fields }
+        }
+        "add" => match p.str("kind")? {
+            "start" => EncounterAction::AddStart {
+                squad: p.usize("squad")?,
+                at: p.vec3("position")?,
+                yaw: p.opt_f32("facing")?.unwrap_or(0.0),
+            },
+            "position" => EncounterAction::AddPosition {
+                zone: p.usize("zone")?,
+                area: p.usize("area")?,
+                at: p.vec3("position")?,
+            },
+            "squad" => EncounterAction::AddSquad { name: named("squad", &names.0)? },
+            "zone" => EncounterAction::AddZone { name: named("zone", &names.1)? },
+            "area" => {
+                let zone = p.usize("zone")?;
+                let taken: Vec<String> = state(app)?
+                    .now
+                    .zones
+                    .get(zone)
+                    .map(|z| (0..z.areas.len()).filter_map(|a| z.area_name(a)).collect())
+                    .unwrap_or_default();
+                EncounterAction::AddArea { zone, name: named("area", &taken)? }
+            }
+            k => return Err(err(code::INVALID_PARAMS, format!("kind: nothing of kind {k:?} is added (start, position, squad, zone, area)"))),
+        },
+        "remove" => EncounterAction::Remove(target_of(
+            p.get("target").ok_or_else(|| err(code::INVALID_PARAMS, "target is required"))?,
+        )?),
+        "fill" => {
+            let fill = &mut app.encounters.fill;
+            if let Some(n) = p.opt_usize("count")? {
+                fill.count = n;
+            }
+            if let Some(s) = p.opt_f32("spacing")? {
+                fill.spacing = s;
+            }
+            if let Some(s) = p.opt_u64("seed")? {
+                fill.seed = s;
+            }
+            EncounterAction::Fill { zone: p.usize("zone")?, area: p.usize("area")? }
+        }
+        op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill)"))),
+    };
+    let before = match &action {
+        EncounterAction::Fill { zone, area } => state(app)?.now.zones.get(*zone).map(|z| z.area_positions(*area).len()),
+        _ => None,
+    };
+    let made = app.encounter_apply(action).map_err(refusal)?;
+    let mut out = json!({
+        "target": made.map_or(Value::Null, target_json),
+        "unsaved": state(app)?.is_modified(),
+    });
+    if let (Some(n), Some(Target::Position(z, _))) = (before, made) {
+        let run = state(app)?.now.zones[z].area_positions(match p.usize("area") {
+            Ok(a) => a,
+            Err(_) => 0,
+        });
+        out["added"] = json!(run[n.min(run.len())..].iter().map(|&k| target_json(Target::Position(z, k))).collect::<Vec<_>>());
+    }
+    Ok(out)
+}

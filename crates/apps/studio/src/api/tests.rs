@@ -42,6 +42,7 @@ mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
+mod encounters_tests;
 mod light_tools_tests;
 mod env_tests;
 mod inspect_tests;
@@ -553,6 +554,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let dir = t.path("cinematics");
             std::fs::create_dir_all(&dir).unwrap();
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT => {
+            // The invented campaign encounter (two squads, one zone).
+            let map = t.path("encounters.map");
+            std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
         m::SCRIPT_LIST

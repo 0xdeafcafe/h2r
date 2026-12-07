@@ -7,6 +7,7 @@ use super::{Action, App, Doc};
 pub enum LevelTab {
     #[default]
     Scenario,
+    Encounters,
     Cinematics,
     Animations,
     Hud,
@@ -16,8 +17,9 @@ pub enum LevelTab {
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Scenario,
+        Self::Encounters,
         Self::Cinematics,
         Self::Animations,
         Self::Hud,
@@ -29,6 +31,7 @@ impl LevelTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Scenario => "Scenario",
+            Self::Encounters => "Encounters",
             Self::Cinematics => "Cinematics",
             Self::Animations => "Animations",
             Self::Hud => "HUD",
@@ -40,6 +43,7 @@ impl LevelTab {
 
     pub fn short_label(self) -> &'static str {
         match self {
+            Self::Encounters => "AI",
             Self::Cinematics => "Cine",
             Self::Animations => "Anim",
             _ => self.label(),

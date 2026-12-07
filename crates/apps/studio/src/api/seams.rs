@@ -58,6 +58,9 @@
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
 //! - **Recordings** (the open map's recorded animations, read):
 //!   `recording.list` and `recording.read` ([`super::recordings`]).
+//! - **Encounters** (a campaign level's squads and zones):
+//!   `encounters.list`, `select` and `edit`, through `Action::Encounter`'s
+//!   commands ([`super::encounters`]).
 //! - **Cinematics** (the open map's cutscenes): `cinematic.list`, `read`,
 //!   `play`, `stop`, `scrub`, `point.set` and `undo` through
 //!   `Action::Cinematic`'s commands ([`super::cinematics`]).
@@ -159,6 +162,9 @@ pub fn register(api: &mut Api) {
     // The Cinematics panel: the open map's cutscenes, camera points and
     // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
+    // The Encounters editor: a campaign level's squads, spawns, zones,
+    // areas, firing positions and orders (docs/apps/studio/encounters.md).
+    api.register(Box::new(super::encounters::Encounters));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

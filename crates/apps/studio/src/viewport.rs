@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod encounters;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -654,6 +655,7 @@ impl ViewportView {
             let captions = mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels, labelled);
             live.overlay(ui, app.session.camera(), rect);
             cinematics::overlay(ui, app, app.session.camera(), rect);
+            encounters::overlay(ui, app, app.session.camera(), rect);
             captions
         };
         let hovered = ui.is_item_hovered();
@@ -811,6 +813,10 @@ impl ViewportView {
         if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
+        // The Encounters tab's picks and place tools (viewport/encounters.rs).
+        if self.placing_text.is_none() && encounters::input(app, &pointer, press, hovered && !over_gizmo, size) {
+            return;
+        }
         // Scatter's area drag, the launcher's target and its handles
         // (viewport/place_tools.rs).
         if self.placing_text.is_none() && place_tools::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
@@ -917,6 +923,10 @@ impl ViewportView {
         let view = geometry::flat(&camera.view());
         let proj = geometry::flat(&camera.proj(aspect));
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
+            return r;
+        }
+        // So does the Encounters tab's selected spawn or firing position.
+        if let Some(r) = self.encounter_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
@@ -1286,6 +1296,80 @@ impl ViewportView {
             app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
             let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
             app.info(format!("{verb} camera point {}", before.name));
+        }
+        Some(r)
+    }
+}
+
+impl ViewportView {
+    /// The gizmo on the spawn or firing position selected in the
+    /// Encounters tab (docs/apps/studio/encounters.md): it moves either and
+    /// turns a spawn, a whole drag as one undo step.
+    fn encounter_gizmo(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        use crate::app::EncounterAction;
+        use scenario_edit::encounters::{self as enc, Target, Val};
+        if !app.encounters_open() || app.encounters.hide {
+            return None;
+        }
+        let target = app.encounter_selected()?;
+        let raw = app.encounters()?.now.raw(target)?;
+        let (position, yaw, turns) = match target {
+            Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
+            Target::Position(..) => (enc::position_at(raw), 0.0, false),
+            _ => return None,
+        };
+        let mut model = encounters::matrix(position, yaw);
+        let start = model;
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let slot = GizmoSurface::Viewport.index();
+        gizmo_look::begin(&gizmo, size, self.handle[slot]);
+        // A firing position has no facing: the gizmo moves it under Rotate too.
+        let kind = if self.op == GizmoOp::Rotate && turns { GizmoOp::Rotate } else { GizmoOp::Translate };
+        let op = match kind {
+            GizmoOp::Rotate => Operation::ROTATE_Z,
+            _ => Operation::TRANSLATE,
+        };
+        let mode = if self.local { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
+        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
+        if let Some(snap) = gizmo_snap(kind, &snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera: *app.session.camera(),
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
+        if !r.1 {
+            self.drag[slot] = None;
+        }
+        if changed {
+            let (at, facing) = encounters::moved(kind, position, yaw, &model);
+            let fields = if turns && facing != yaw {
+                vec![("facing".to_owned(), Val::Float(facing))]
+            } else {
+                vec![("position".to_owned(), Val::Vec3(at))]
+            };
+            app.dispatch(Action::Encounter(EncounterAction::Gesture { target, fields }));
+        }
+        if !r.1 && app.encounter_in_gesture() {
+            app.dispatch(Action::Encounter(EncounterAction::EndGesture));
         }
         Some(r)
     }

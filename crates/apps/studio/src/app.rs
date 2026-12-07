@@ -63,6 +63,7 @@ pub mod rules_edit;
 pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub mod encounters;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
@@ -125,6 +126,7 @@ pub use edit_target::{EditChoice, EditState, Picker};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
+pub use encounters::{EncounterAction, EncountersTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -619,6 +621,9 @@ pub enum Action {
     /// A Cinematics panel command: show a cutscene, scrub it, play it in
     /// the paired game, move a camera point (docs/apps/studio/cinematics.md).
     Cinematic(CinematicAction),
+    /// An Encounters editor command: select, set fields, add or remove a
+    /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
+    Encounter(EncounterAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -853,6 +858,8 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
+    /// The Encounters editor: the open campaign level's squads and zones.
+    pub encounters: EncountersTool,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
@@ -1047,6 +1054,7 @@ impl App {
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
+            encounters: EncountersTool::default(),
             pairing: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
@@ -1875,6 +1883,7 @@ impl App {
             Action::Tag(a) => self.run_tag(a),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
+            Action::Encounter(a) => self.run_encounter(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);
