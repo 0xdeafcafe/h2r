@@ -569,6 +569,9 @@ pub const WARN: [f32; 4] = rgb(236, 194, 116);
 /// A neutral notice, running, the agent is working; a refusal that
 /// protects the owner.
 pub const INFO: [f32; 4] = rgb(142, 184, 232);
+/// The VR Performance tab's read-back stage segment, between the GPU's
+/// accent and the copy's grey.
+pub const STAGE_READBACK: [f32; 4] = [0.62, 0.55, 0.86, 1.0];
 /// A banner's or chip's fill on [`PANEL`]: the state colour at 14 %,
 /// pre-mixed. Text on it is [`TEXT`]; only the glyph takes the state colour.
 pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);

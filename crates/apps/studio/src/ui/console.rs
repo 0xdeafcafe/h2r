@@ -161,7 +161,7 @@ impl ConsoleUi {
                     let reason = job["reason"].as_str().filter(|_| state == "failed");
                     if ui.is_item_hovered() {
                         match reason {
-                            Some(why) => ui.tooltip_text(format!("#{id} {label}: failed: {why}\nClick to open its log")),
+                            Some(why) => ui.tooltip_text(format!("#{id} {label}: failed: {why} (click to open its log)")),
                             None => ui.tooltip_text(format!("#{id} {label}: {state}")),
                         }
                     }

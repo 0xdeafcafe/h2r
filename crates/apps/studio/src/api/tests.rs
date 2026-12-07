@@ -1020,8 +1020,8 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     );
     assert_eq!(result["entries"][0]["kind"], "command");
     assert_eq!(result["ran"], 0);
-    // Growing is on by default: the command turns it off.
-    assert!(!app.session.allow_growth());
+    // The helper's app has growing off: the command toggles it on.
+    assert!(app.session.allow_growth());
 }
 
 #[test]

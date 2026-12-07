@@ -107,6 +107,8 @@ struct Shared {
     shutdown: Option<ConnectionShutdown>,
 }
 
+static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// A game's picture, held by the pairing.
 pub struct Picture {
     shared: Arc<Mutex<Shared>>,
@@ -120,6 +122,10 @@ pub struct Picture {
     arrivals: VecDeque<Instant>,
     /// When the ring opened, then when the newest frame was taken.
     since: Option<Instant>,
+    /// Which picture this is: unique in the process, so a texture made from
+    /// one picture's frames is not taken for a later picture's (whose `rev`
+    /// counts from 1 again).
+    serial: u64,
 }
 
 impl std::fmt::Debug for Picture {
@@ -144,7 +150,13 @@ impl Picture {
             last_number: 0,
             arrivals: VecDeque::new(),
             since: None,
+            serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
+    }
+
+    /// This picture's identity ([`Frame::rev`] counts within it).
+    pub fn serial(&self) -> u64 {
+        self.serial
     }
 
     /// Opens the picture of the game at `endpoint`, on a connection and a
