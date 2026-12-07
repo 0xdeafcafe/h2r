@@ -1574,8 +1574,15 @@ impl Metered {
     }
 }
 
-/// The metrics feature (`sim-metrics`): read-only observers, and one
-/// `before` on the game tick that writes the seed once a match.
+/// The metrics feature's id. Features that hook the game tick in the
+/// `Last` class (its `before` hooks are there) and run in a sim declare
+/// `after_feature(FEATURE)`: it sits outside them, so the match seed and
+/// the drills' words are in place before any gameplay hook moves
+/// something (docs/hooking/hooks/feature-engine.md, "Hook ordering").
+pub const FEATURE: &str = "sim-metrics";
+
+/// The metrics feature (`sim-metrics`): read-only observers, and `before`
+/// hooks on the game tick that write the seed once a match.
 struct SimMetrics {
     sim: Arc<Inner>,
     film_playback: Option<bool>,
@@ -1584,7 +1591,7 @@ struct SimMetrics {
 
 impl hooks::Feature for SimMetrics {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new("sim-metrics", "Sim mode: the match's metrics and its end")
+        hooks::Manifest::new(FEATURE, "Sim mode: the match's metrics and its end")
             .doc("docs/live/sim-bench/sim.md")
     }
 
