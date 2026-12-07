@@ -725,6 +725,28 @@ fn the_tables_read_from_memory_equal_the_file_readers() {
     assert!(Scenario::read_memory(0x0900_0000, &|_, _| Err(invalid("unreadable"))).is_err());
 }
 
+/// A loaded scenario whose node table is shorter than its globals and
+/// scripts reach (the header's node count stale, zero or from another map)
+/// is the error `hs_runtime` meets at load: `node 0x... is out of bounds`.
+#[test]
+fn a_node_table_shorter_than_the_graph_reads_as_out_of_bounds() {
+    use crate::fixture::Tables;
+    let mut t = Tables::new();
+    let four = t.value(7, 4);
+    t.global_definition("count", 7, four);
+    let mut payload = vec![0u8; 0x400];
+    t.write(&mut payload, 0x0900_0000, 0x240);
+    let read = |payload: &[u8], at: u32, len: usize| -> Result<Vec<u8>> {
+        let from = at.checked_sub(0x0900_0000).ok_or_else(|| invalid("below the payload"))? as usize;
+        payload.get(from..from + len).map(<[u8]>::to_vec).ok_or_else(|| invalid("past the payload"))
+    };
+    assert!(Scenario::read_memory(0x0900_0000, &|a, l| read(&payload, a, l)).is_ok());
+    // The node count at +0x238 is gone; the globals still name node 0.
+    payload[0x238..0x23c].copy_from_slice(&0u32.to_le_bytes());
+    let err = Scenario::read_memory(0x0900_0000, &|a, l| read(&payload, a, l)).unwrap_err();
+    assert!(err.to_string().contains("is out of bounds"), "{err}");
+}
+
 #[test]
 fn a_global_cell_can_be_given_a_value_and_only_within_the_definitions() {
     use crate::vm::{Cell, Vm, VmImage};
