@@ -5,12 +5,17 @@
 //! one undo step with the level collision rebuilt once, and shape terrain
 //! with the edits that read the whole surface: a soft (proportional)
 //! move, a raise with falloff, smoothing and rounding off, a brush dab.
-//! Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`: the same map
-//! history and the same write. Every edit is an `Action::Bsp`.
+//! A live drag (`bsp.whole.drag`, `bsp.whole.drag_end`) is what the
+//! viewport's G, R, S and gizmo send; `bsp.whole.key` is its keymap;
+//! `bsp.whole.materials` and `op: set_material` retexture; `bsp.whole.paint`
+//! paints a face's base map. Undo and save are `bsp.mesh.undo` and
+//! `bsp.mesh.save`: the same map history and the same write (a painted
+//! bitmap is saved by `bitmap.save`). Every edit is an `Action::Bsp`.
 
 use agent_proto::RpcError;
 use geometry_edit::CollisionState;
 use geometry_edit::mesh_edit::{DeleteWhat, Falloff, MeshOp, SelectHow, SelectMode};
+use crate::app::mesh_tool::ToolKey;
 use geometry_edit::whole::Dab;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -38,7 +43,7 @@ const fn def(
 /// What every call answers: the whole BSP's state.
 const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","save_refusal":"string|null"}"#;
 
-const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|smooth|round_off|dab","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
+const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|smooth|round_off|dab|transform","matrix?":"[[4],[4],[4]] (transform)","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -71,15 +76,15 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_SELECT,
-        "Select over every cluster, one undo step: `all`, `none`, `invert`, `linked` (everything joined to the selection over cluster seams), `grow` or `shrink` (one ring of faces over seams), `normal` ({dir?, angle?, linked?}: faces within `angle` degrees, default 30, of `dir`, default the selected faces' mean normal; `linked` keeps the ones joined to the selection, which picks the top of a hill from one face), `sphere` ({centre, radius, add?}: the faces whose centre is inside, a paint dab) or `box` ({lo, hi, op?, mode?} in the world)",
-        r#"{"all?":"boolean","none?":"boolean","invert?":"boolean","linked?":"boolean","grow?":"boolean","shrink?":"boolean","normal?":"{dir?:[x,y,z],angle?:number,linked?:boolean}","sphere?":"{centre:[x,y,z],radius:number,add?:boolean}","box?":"{lo:[x,y,z],hi:[x,y,z],op?:set|add|remove|toggle,mode?:vert|edge|face}"}"#,
+        "Select over every cluster, one undo step: `all`, `none`, `invert`, `linked` (everything joined to the selection over cluster seams), `grow` or `shrink` (one ring of faces over seams), `normal` ({dir?, angle?, linked?}: faces within `angle` degrees, default 30, of `dir`, default the selected faces' mean normal; `linked` keeps the ones joined to the selection, which picks the top of a hill from one face), `sphere` ({centre, radius, add?, remove?}: the faces whose centre is inside, a paint dab), `box` ({lo, hi, op?, mode?} in the world) or `screen` ({shape, aspect?, op?, mode?, facing?}: a box (two corners) or a lasso (three points or more) on the picture the session's camera makes, in its 0..1, x right and y down; `facing`, default true, takes only what faces the eye)",
+        r#"{"all?":"boolean","none?":"boolean","invert?":"boolean","linked?":"boolean","grow?":"boolean","shrink?":"boolean","normal?":"{dir?:[x,y,z],angle?:number,linked?:boolean}","sphere?":"{centre:[x,y,z],radius:number,add?:boolean,remove?:boolean}","box?":"{lo:[x,y,z],hi:[x,y,z],op?:set|add|remove|toggle,mode?:vert|edge|face}","screen?":"{shape:[[u,v],...],aspect?:number,op?:set|add|remove|toggle,mode?:vert|edge|face,facing?:boolean}"}"#,
         STATE,
         r#"{"normal":{"dir":[0,0,1],"angle":10}}"#,
     ),
     def(
         m::BSP_WHOLE_OP,
-        "One op on the selection of every cluster as ONE undo step, the level collision rebuilt once: `move` by `translate`, `extrude` by `distance` along the selected faces' mean normal (or `offset`), `delete`, `merge`, `dissolve`, `flip`, `subdivide` (`cuts`, edge mode), `set_material` (`material`: an index of the BSP's materials), or `ops`, a list of MeshOps as mesh.apply takes them. A transform with no pivot turns about the whole selection's centre. An edit the collision compiler or a portal refuses is REFUSED with the reason and changes nothing",
-        r#"{"op?":"move|extrude|delete|merge|dissolve|flip|subdivide|set_material","translate?":"[x,y,z]","distance?":"number","offset?":"[x,y,z]","what?":"faces|edges|verts|only_faces","cuts?":"integer","material?":"integer","ops?":"[MeshOp]","merge?":"integer"}"#,
+        "One op on the selection of every cluster as ONE undo step, the level collision rebuilt once: `move` by `translate`, `extrude` by `distance` along the selected faces' mean normal (or `offset`), `delete`, `merge`, `dissolve`, `flip`, `subdivide` (`cuts`, edge mode), `set_material` (`material`: an index of the BSP's materials, or `shader`: a shader's tag name or id among them, bsp.whole.materials), or `ops`, a list of MeshOps as mesh.apply takes them. A transform with no pivot turns about the whole selection's centre. An edit the collision compiler or a portal refuses is REFUSED with the reason and changes nothing",
+        r#"{"op?":"move|extrude|delete|merge|dissolve|flip|subdivide|set_material","translate?":"[x,y,z]","distance?":"number","offset?":"[x,y,z]","what?":"faces|edges|verts|only_faces","cuts?":"integer","material?":"integer","shader?":"string","ops?":"[MeshOp]","merge?":"integer"}"#,
         STATE,
         r#"{"op":"move","translate":[0,0,0.25]}"#,
     ),
@@ -89,6 +94,41 @@ const METHODS: &[MethodDef] = &[
         SHAPE_PARAMS,
         STATE,
         r#"{"kind":"raise","distance":2,"radius":3,"falloff":"smooth"}"#,
+    ),
+    def(
+        m::BSP_WHOLE_DRAG,
+        "One frame of a live drag, what the viewport's G, R, S and gizmo send: the drag's last frame is taken back and this one made from the surface as the drag found it, so a proportional (soft) edit reads the ground it began on, and the whole drag is one undo step whose level collision is rebuilt when it ends (bsp.whole.drag_end). The params are bsp.whole.shape's, and `kind: transform` with `matrix` (3 rows of 4, about `pivot`, else the origin)",
+        SHAPE_PARAMS,
+        STATE,
+        r#"{"kind":"soft","translate":[0,0,0.5],"radius":3}"#,
+    ),
+    def(
+        m::BSP_WHOLE_DRAG_END,
+        "End the live drag: kept, its level collision rebuilt (a rebuild the compiler or a portal refuses takes it back, REFUSED with the reason), or with `cancel` taken back with nothing to redo. Also ends a paint selection's merged dabs",
+        r#"{"cancel?":"boolean"}"#,
+        STATE,
+        "{}",
+    ),
+    def(
+        m::BSP_WHOLE_KEY,
+        "A command of the Blender keymap on the whole selection, with the tool panel's parameters, one undo step: `vert`, `edge`, `face`, `extrude` (along the whole selection's mean normal), `inset`, `bevel`, `loop_cut` (through the edge under the ray `origin`/`dir`, else the lowest selected edge), `subdivide`, `delete`, `dissolve`, `merge` (at the whole selection's centre, so the copies along a seam meet), `weld`, `fill`, `duplicate`, `triangulate`, `tris_to_quads`, `flip`, `recalc_normals`, `all`, `deselect`, `invert`, `linked`, `more`, `less`. G, R and S are drags (bsp.whole.drag)",
+        r#"{"key":"string","origin?":"[x,y,z]","dir?":"[x,y,z]"}"#,
+        STATE,
+        r#"{"key":"inset"}"#,
+    ),
+    def(
+        m::BSP_WHOLE_MATERIALS,
+        "The BSP's materials, for retexturing: each one's index, shader (tag id and name), the shader's base map (what bsp.whole.paint paints) and how many faces use it; `selected` is the material the selected faces share, or null",
+        "{}",
+        r#"{"materials":"[{index,shader:string|null,name,base:string|null,base_name:string|null,faces}]","selected":"integer|null"}"#,
+        "{}",
+    ),
+    def(
+        m::BSP_WHOLE_PAINT,
+        "Paint at the ray (`origin`, `dir`) onto the base map of the face it meets, at the texture coordinate there, with the Textures tool's brush and colour (`size`, `color`, `opacity`, `hardness` set them first). Calls until `end` are one stroke and one undo step of the bitmap; a jump to another bitmap or across a texture seam starts a new stroke. The bitmap is shared by every face whose shader uses it; save it into a package with bitmap.save. A ray that meets nothing paints nothing; a face whose shader has no base map is REFUSED",
+        r#"{"origin?":"[x,y,z]","dir?":"[x,y,z]","end?":"boolean","size?":"number","color?":"[r,g,b,a?]|#rrggbb","opacity?":"number","hardness?":"number"}"#,
+        r#"{"painted":"{bitmap,name,uv:[u,v],material}|null","stroke":"boolean"}"#,
+        r#"{"origin":[1,1,5],"dir":[0,0,-1],"size":2,"color":[255,0,0]}"#,
     ),
 ];
 
@@ -197,7 +237,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(state(app))
         }
         m::BSP_WHOLE_SELECT => {
-            run(app, WholeAction::Select(select(p)?))?;
+            let camera = *app.session.camera();
+            run(app, WholeAction::Select(select(p, &camera)?))?;
             Ok(state(app))
         }
         m::BSP_WHOLE_OP => {
@@ -210,12 +251,89 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             run(app, WholeAction::Shape(shape))?;
             Ok(state(app))
         }
+        m::BSP_WHOLE_DRAG => {
+            let shape = shape(app, p)?;
+            run(app, WholeAction::Drag(shape))?;
+            Ok(state(app))
+        }
+        m::BSP_WHOLE_DRAG_END => {
+            run(app, WholeAction::DragEnd { cancel: p.bool("cancel")? })?;
+            Ok(state(app))
+        }
+        m::BSP_WHOLE_KEY => {
+            let name = p.str("key")?;
+            let key = key_named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("key: {name:?} is not a command of the keymap (see bsp.whole.key's summary)")))?;
+            let ray = match (p.opt_vec3("origin")?, p.opt_vec3("dir")?) {
+                (Some(o), Some(d)) => Some((o, d)),
+                (None, None) => None,
+                _ => return Err(err(code::INVALID_PARAMS, "give origin and dir together")),
+            };
+            run(app, WholeAction::Key { key, ray })?;
+            Ok(state(app))
+        }
+        m::BSP_WHOLE_MATERIALS => {
+            let w = app.bsp.whole.clone().ok_or_else(|| err(code::REFUSED, crate::app::bsp_whole::NOT_OPEN))?;
+            app.sync_tags();
+            let faces = app.whole_material_faces();
+            let name_of = |t: map::TagId| app.tags.tag(t).map(|t| t.name.clone());
+            let list: Vec<Value> = w
+                .materials
+                .iter()
+                .map(|m| {
+                    json!({
+                        "index": m.index,
+                        "shader": m.shader.map(|t| format!("{:08x}", t.0)),
+                        "name": m.name,
+                        "base": m.base.map(|t| format!("{:08x}", t.0)),
+                        "base_name": m.base.and_then(name_of),
+                        "faces": faces.get(&m.index).copied().unwrap_or(0),
+                    })
+                })
+                .collect();
+            Ok(json!({ "materials": list, "selected": app.whole_selected_material() }))
+        }
+        m::BSP_WHOLE_PAINT => {
+            if app.bsp.whole.is_none() {
+                return Err(err(code::REFUSED, crate::app::bsp_whole::NOT_OPEN));
+            }
+            if let Some(size) = p.opt_f32("size")? {
+                app.textures.brush.size = size.clamp(1.0, 512.0);
+            }
+            if let Some(o) = p.opt_f32("opacity")? {
+                app.textures.brush.opacity = o.clamp(0.0, 1.0);
+            }
+            if let Some(h) = p.opt_f32("hardness")? {
+                app.textures.brush.hardness = h.clamp(0.0, 1.0);
+            }
+            if let Some(c) = p.get("color") {
+                app.textures.fg = super::bitmaps::color_of(c)?;
+            }
+            if p.bool("end")? {
+                run(app, WholeAction::PaintEnd)?;
+                return Ok(json!({ "painted": null, "stroke": false }));
+            }
+            let (origin, dir) = (p.vec3("origin")?, p.vec3("dir")?);
+            if dir == [0.0; 3] {
+                return Err(err(code::INVALID_PARAMS, "dir: give a direction, not zero"));
+            }
+            let hit = app.whole_hit(&scenario_edit::geometry::Ray { origin, dir });
+            run(app, WholeAction::Paint { origin, dir })?;
+            let painted = app.bsp.whole.as_ref().and_then(|w| w.painting).zip(hit).map(|((tag, _), h)| {
+                json!({
+                    "bitmap": format!("{:08x}", tag.0),
+                    "name": app.tags.tag(tag).map(|t| t.name.clone()),
+                    "uv": h.uv,
+                    "material": h.material,
+                })
+            });
+            Ok(json!({ "painted": painted, "stroke": app.textures.stroke.is_some() }))
+        }
         _ => unreachable!("listed in METHODS"),
     }
 }
 
 /// `bsp.whole.select`'s one choice.
-fn select(p: &P) -> Result<WholeSelect, RpcError> {
+fn select(p: &P, camera: &scenario_edit::geometry::Camera) -> Result<WholeSelect, RpcError> {
     if p.bool("all")? {
         return Ok(WholeSelect::All);
     }
@@ -244,20 +362,77 @@ fn select(p: &P) -> Result<WholeSelect, RpcError> {
     }
     if let Some(v) = p.get("sphere") {
         let s = P(v);
-        return Ok(WholeSelect::Sphere { centre: s.vec3("centre")?, radius: s.opt_f32("radius")?.unwrap_or(1.0).max(0.0), add: s.bool("add")? });
+        let how = match (s.bool("add")?, s.bool("remove")?) {
+            (_, true) => SelectHow::Remove,
+            (true, false) => SelectHow::Add,
+            (false, false) => SelectHow::Set,
+        };
+        return Ok(WholeSelect::Sphere { centre: s.vec3("centre")?, radius: s.opt_f32("radius")?.unwrap_or(1.0).max(0.0), how });
+    }
+    if let Some(v) = p.get("screen") {
+        let b = P(v);
+        let shape: Vec<[f32; 2]> = serde_json::from_value(b.get("shape").cloned().unwrap_or(Value::Null))
+            .map_err(|_| err(code::INVALID_PARAMS, "screen.shape: [[u, v], ...], two corners or three points or more"))?;
+        if shape.len() < 2 {
+            return Err(err(code::INVALID_PARAMS, "screen.shape: two corners (a box) or three points or more (a lasso)"));
+        }
+        return Ok(WholeSelect::Screen {
+            camera: *camera,
+            aspect: b.opt_f32("aspect")?.unwrap_or(16.0 / 9.0).max(0.01),
+            shape,
+            mode: parse_mode(b.opt_str("mode")?)?,
+            how: select_how(b.opt_str("op")?.unwrap_or("set"), "screen.op")?,
+            facing: if b.has("facing") { b.bool("facing")? } else { true },
+        });
     }
     if let Some(v) = p.get("box") {
         let b = P(v);
-        let how = match b.opt_str("op")?.unwrap_or("set") {
-            "set" => SelectHow::Set,
-            "add" => SelectHow::Add,
-            "remove" => SelectHow::Remove,
-            "toggle" => SelectHow::Toggle,
-            other => return Err(err(code::INVALID_PARAMS, format!("box.op: {other:?} is not set, add, remove or toggle"))),
-        };
+        let how = select_how(b.opt_str("op")?.unwrap_or("set"), "box.op")?;
         return Ok(WholeSelect::Box { lo: b.vec3("lo")?, hi: b.vec3("hi")?, mode: parse_mode(b.opt_str("mode")?)?, how });
     }
-    Err(err(code::INVALID_PARAMS, "give all, none, invert, linked, grow, shrink, normal, sphere or box"))
+    Err(err(code::INVALID_PARAMS, "give all, none, invert, linked, grow, shrink, normal, sphere, box or screen"))
+}
+
+fn select_how(s: &str, field: &str) -> Result<SelectHow, RpcError> {
+    Ok(match s {
+        "set" => SelectHow::Set,
+        "add" => SelectHow::Add,
+        "remove" => SelectHow::Remove,
+        "toggle" => SelectHow::Toggle,
+        other => return Err(err(code::INVALID_PARAMS, format!("{field}: {other:?} is not set, add, remove or toggle"))),
+    })
+}
+
+/// The keymap's commands by the names `bsp.whole.key` takes.
+pub const KEYS: [(&str, ToolKey); 24] = [
+    ("vert", ToolKey::Vert),
+    ("edge", ToolKey::Edge),
+    ("face", ToolKey::Face),
+    ("extrude", ToolKey::Extrude),
+    ("inset", ToolKey::Inset),
+    ("bevel", ToolKey::Bevel),
+    ("loop_cut", ToolKey::LoopCut),
+    ("subdivide", ToolKey::Subdivide),
+    ("delete", ToolKey::Delete),
+    ("dissolve", ToolKey::Dissolve),
+    ("merge", ToolKey::Merge),
+    ("weld", ToolKey::Weld),
+    ("fill", ToolKey::Fill),
+    ("duplicate", ToolKey::Duplicate),
+    ("triangulate", ToolKey::Triangulate),
+    ("tris_to_quads", ToolKey::TrisToQuads),
+    ("flip", ToolKey::Flip),
+    ("recalc_normals", ToolKey::RecalcNormals),
+    ("all", ToolKey::All),
+    ("deselect", ToolKey::Deselect),
+    ("invert", ToolKey::Invert),
+    ("linked", ToolKey::Linked),
+    ("more", ToolKey::More),
+    ("less", ToolKey::Less),
+];
+
+fn key_named(name: &str) -> Option<ToolKey> {
+    KEYS.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
 }
 
 /// `bsp.whole.op`'s params as MeshOps and a merge key.
@@ -306,7 +481,7 @@ fn ops(app: &App, p: &P) -> Result<(Vec<MeshOp>, Option<u64>), RpcError> {
         "dissolve" => MeshOp::Dissolve,
         "flip" => MeshOp::Flip,
         "subdivide" => MeshOp::Subdivide { cuts: p.opt_u64("cuts")?.unwrap_or(1).clamp(1, 16) as u32 },
-        "set_material" => MeshOp::SetMaterial { material: p.u64("material")?.min(u64::from(u16::MAX)) as u16 },
+        "set_material" => MeshOp::SetMaterial { material: material_of(app, p)? },
         other => {
             return Err(err(
                 code::INVALID_PARAMS,
@@ -315,6 +490,30 @@ fn ops(app: &App, p: &P) -> Result<(Vec<MeshOp>, Option<u64>), RpcError> {
         }
     };
     Ok((vec![one], merge))
+}
+
+/// `set_material`'s material: an index of the BSP's list, or the one
+/// whose shader is `shader` (a tag name or a hex id).
+fn material_of(app: &App, p: &P) -> Result<u16, RpcError> {
+    let list = app.bsp.whole.as_ref().map(|w| w.materials.as_slice()).unwrap_or(&[]);
+    if let Some(name) = p.opt_str("shader")? {
+        let id = u32::from_str_radix(name.strip_prefix("0x").unwrap_or(name), 16).ok();
+        return list
+            .iter()
+            .find(|m| m.name == name || (id.is_some() && m.shader.map(|t| t.0) == id))
+            .map(|m| m.index)
+            .ok_or_else(|| {
+                err(
+                    code::REFUSED,
+                    format!("{name:?} is not one of this BSP's {} materials (bsp.whole.materials); a shader the BSP lacks is added with tag.block.add on its materials block", list.len()),
+                )
+            });
+    }
+    let k = p.u64("material")?;
+    if !list.is_empty() && k as usize >= list.len() {
+        return Err(err(code::REFUSED, format!("material {k}: this BSP has {} materials", list.len())));
+    }
+    Ok(k.min(u64::from(u16::MAX)) as u16)
 }
 
 /// `bsp.whole.shape`'s params.
@@ -379,6 +578,11 @@ fn shape(app: &mut App, p: &P) -> Result<WholeShape, RpcError> {
                 axis: p.opt_vec3("axis")?.unwrap_or(normal),
             })
         }
-        other => Err(err(code::INVALID_PARAMS, format!("kind: {other:?} is not soft, raise, smooth, round_off or dab"))),
+        "transform" => {
+            let matrix: [[f32; 4]; 3] = serde_json::from_value(p.get("matrix").cloned().unwrap_or(Value::Null))
+                .map_err(|_| err(code::INVALID_PARAMS, "matrix: three rows of four numbers"))?;
+            Ok(WholeShape::Transform { matrix, pivot: p.opt_vec3("pivot")?, radius: p.opt_f32("radius")?.map_or(0.0, |r| r.max(0.0)), falloff })
+        }
+        other => Err(err(code::INVALID_PARAMS, format!("kind: {other:?} is not soft, raise, smooth, round_off, dab or transform"))),
     }
 }

@@ -35,11 +35,15 @@ pub struct BspEdit {
     pub coplanar: Coplanar,
     /// The whole BSP that is open, when one is (`app::bsp_whole`).
     pub whole: Option<super::bsp_whole::WholeBsp>,
+    /// Its tools' settings: proportional editing, the selection tool, paint.
+    pub whole_tools: super::bsp_whole::WholeTools,
+    /// The material picker's search.
+    pub whole_search: String,
 }
 
 impl Default for BspEdit {
     fn default() -> Self {
-        BspEdit { keep_collision: true, coplanar: Coplanar::default(), whole: None }
+        BspEdit { keep_collision: true, coplanar: Coplanar::default(), whole: None, whole_tools: Default::default(), whole_search: String::new() }
     }
 }
 
@@ -68,6 +72,9 @@ pub enum BspAction {
     CollisionView(super::geometry_kind::CollisionView),
     /// A command on the whole BSP as one mesh (`app::bsp_whole`).
     Whole(super::bsp_whole::WholeAction),
+    /// The whole BSP's tool settings (proportional editing, the
+    /// selection tool, paint), as they are to be.
+    WholeTools(super::bsp_whole::WholeTools),
 }
 
 /// Where the open area stands, for the tab and `bsp.mesh.state`.
@@ -127,6 +134,10 @@ impl App {
     pub(super) fn run_bsp(&mut self, a: BspAction) {
         let r = match a {
             BspAction::Whole(a) => self.run_whole(a),
+            BspAction::WholeTools(t) => {
+                self.bsp.whole_tools = t;
+                Ok(())
+            }
             // With the whole BSP open a click reaches every cluster.
             BspAction::Pick { origin, dir, extend, mode } if self.bsp.whole.is_some() => {
                 self.run_whole(super::bsp_whole::WholeAction::Pick { origin, dir, extend, mode })

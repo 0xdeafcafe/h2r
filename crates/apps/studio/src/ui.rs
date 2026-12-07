@@ -656,7 +656,7 @@ impl Studio {
     /// focused panel's, else the level's.
     fn key_context(&self, app: &App) -> Context {
         let map = app.surface().is_map();
-        if map && crate::viewport::mesh_tool::mesh_target(app).is_some() {
+        if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
         if map && self.viewport.hovered() {
@@ -978,6 +978,11 @@ impl Studio {
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
         if self.viewport.mesh_keys(ui, app, actions) {
+            return;
+        }
+        // The whole BSP has them while it is open (viewport/bsp_whole.rs).
+        let hovered = self.viewport.hovered();
+        if !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, actions) {
             return;
         }
         // The nudge keys, under the mouse.

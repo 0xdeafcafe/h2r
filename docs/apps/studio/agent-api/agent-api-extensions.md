@@ -371,14 +371,25 @@ the window and the API stay one path.
   `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
   across clusters; `bsp.whole.select` takes `all`, `none`, `invert`,
   `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
-  `sphere {centre, radius, add?}` or `box {lo, hi, op?, mode?}`;
-  `bsp.whole.op {op | ops, merge?}` runs a `bsp.mesh.op` op (and
-  `subdivide {cuts?}`, `set_material {material}`) on every selected
-  cluster as one undo step; `bsp.whole.shape {kind}` is `soft`, `raise`,
-  `smooth`, `round_off` or `dab` with `radius?` and `falloff?`. Undo and
-  save are `bsp.mesh.undo` and `bsp.mesh.save`. Each answers the whole
-  BSP's state (`clusters`, `faces`, `selected`, `edited`, `collision`,
-  `lightmap_stale`, `needs_rebake`, `save_refusal`).
+  `sphere {centre, radius, add?, remove?}`, `box {lo, hi, op?, mode?}` or
+  `screen {shape, aspect?, op?, mode?, facing?}` (a box or lasso on the
+  session camera's picture); `bsp.whole.op {op | ops, merge?}` runs a
+  `bsp.mesh.op` op (and `subdivide {cuts?}`, `set_material {material |
+  shader}`) on every selected cluster as one undo step;
+  `bsp.whole.key {key, origin?, dir?}` is the Blender keymap (extrude,
+  inset, bevel, loop cut, merge...) on the whole selection;
+  `bsp.whole.shape {kind}` is `soft`, `raise`, `smooth`, `round_off`, `dab`
+  or `transform {matrix}` with `radius?` and `falloff?`;
+  `bsp.whole.drag` takes the same params as one frame of a live drag
+  (each frame made from where the drag began, one undo step) and
+  `bsp.whole.drag_end {cancel?}` keeps or takes it back;
+  `bsp.whole.materials` lists the shaders, their base maps and face
+  counts; `bsp.whole.paint` (`origin` and `dir`, or `end`; the brush's
+  `size`, `color`, `opacity`, `hardness`) paints the base map under a ray
+  (saved by `bitmap.save`).
+  Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`. Each edit answers
+  the whole BSP's state (`clusters`, `faces`, `selected`, `edited`,
+  `collision`, `lightmap_stale`, `needs_rebake`, `save_refusal`).
   docs/apps/studio/bsp-editing.md, "The whole BSP".
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;

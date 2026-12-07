@@ -88,9 +88,9 @@ bsp.whole.* ─► WholeAction ─► geometry_edit::whole  (reads every cluster
 | 1a | `open_structure`, `apply_many`, the classify cache, `MoveVerts` | built, tested |
 | 1b | `geometry_edit::whole`: soft transform, raise, smooth, round off, brush, select by normal / grow / shrink / linked / sphere | built, tested on two clusters with a seam |
 | 1c | `bsp.whole.*` and the strip in the Geometry tool | built, tested on the invented map |
-| 1d | Viewport: the gizmo, G/R/S and the key map on the whole selection; box, lasso and paint selection; the falloff circle and the wheel changing its radius while dragging | not built |
-| 2 | Retexture: per-face `set_material` exists (`bsp.whole.op set_material`); a picker with thumbnails of the BSP's shaders, search and recent; adding a shader the BSP's material list lacks (a grown metadata block); UV tools on the whole selection | picker, UV and new materials not built |
-| 3 | Paint on the surface through UVs onto a map-local copy of the bitmap, with the Edit in this map / everywhere choice | not built |
+| 1d | Viewport: click, box, lasso and paint selection; the keymap; G/R/S as a live drag with axis constraints and typed numbers; the gizmo; proportional editing with the falloff circle and the wheel changing its radius | built; the drag and keys tested through `bsp.whole.drag` and `bsp.whole.key`, the gestures not run in a window |
+| 2 | Retexture: the BSP's materials read at open (`bsp.whole.materials`), a picker with search in the strip, `set_material` by index or shader name | built, tested on the invented map. Adding a shader the BSP lacks (a grown materials block) and UV tools on the whole selection are not built |
+| 3 | Paint through UVs onto the face's base map (`bsp.whole.paint`, P in the World), saved into a package as a `raw` patch | built, tested on the invented map. A map-local copy of a shared bitmap, a separate paint layer and the Edit in this map / everywhere choice are not built: the paint lands in the shader's bitmap |
 | 4 | Re-clustering when an edit moves faces across a cluster's volume; T-junction repair; sculpt brush with refinement across clusters | not built |
 
 ### Risks
@@ -110,9 +110,10 @@ bsp.whole.* ─► WholeAction ─► geometry_edit::whole  (reads every cluster
   a hairline T-junction. Phase 4 cuts the twin edge with it.
 - **Instances.** Their own collision is not rebuilt; with Keep collision
   in step a surface edit of one is refused. Opening them is optional.
-- **Shared bitmaps.** Painting must never write a bitmap another map uses;
-  phase 3 copies it into the map first and asks **Edit in this map** or
-  **everywhere**.
+- **Shared bitmaps.** Painting writes the shader's bitmap, which every
+  face with that shader shows; Save writes it into a package as a `raw`
+  patch, so no shared map file is written. A face-only paint needs a
+  copied bitmap and shader (not built).
 - **Re-clustering.** A face moved out of its cluster's bounds keeps its
   cluster; the cluster's bounds grow to hold it. The visibility
   (portals, cluster membership of a point) is the level's own and is

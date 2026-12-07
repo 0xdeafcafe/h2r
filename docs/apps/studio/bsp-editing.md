@@ -214,20 +214,80 @@ step are the ones above. Instanced definitions open only with
 `instances`.
 
 ```
-click / bsp.whole.* ─► WholeAction ─► geometry_edit::whole::Whole (reads all clusters)
-                                          │ MeshOps per cluster
-                                          ▼
-                       GeometrySession::apply_many ─► one undo step
-                                          ▼
-                     level rebuilt once over every changed cluster
+viewport / strip / bsp.whole.* ─► WholeAction ─► geometry_edit::whole::Whole (reads all clusters)
+                                                     │ MeshOps per cluster
+                                                     ▼
+                                  GeometrySession::apply_many ─► one undo step
+                                                     ▼
+                                level rebuilt once over every changed cluster
 ```
+
+### In the World
+
+`viewport/bsp_whole.rs` reads the mouse and keys as Blender's edit mode;
+every edit is a `WholeAction` (`app/bsp_whole.rs`).
+
+| Input | Does |
+|---|---|
+| Click | the element under the pointer on whichever cluster it meets; Shift or Ctrl toggles it |
+| Left drag | by the strip's tool: **Box** (B), **Lasso** or **Paint** (C, a circle that follows the pointer on the surface); Shift adds, Ctrl takes away. Box and lasso take only what faces the eye |
+| 1, 2, 3 | vertex, edge, face |
+| A, Alt+A, Ctrl+I, L, Ctrl+=, Ctrl+- | all, none, invert, linked, grow, shrink (over seams) |
+| G, R, S | a live drag about the whole selection's centre: X, Y, Z keep it to an axis (Shift: the plane without it), a typed number sets it, Enter or a click keeps it, Esc or a right click takes it back |
+| O | proportional editing; during a drag the wheel (or Page Up, Page Down) grows and shrinks its radius, drawn as a circle round the pivot |
+| E, I, Ctrl+B, Ctrl+R, M, X, Ctrl+X, F, Shift+D, ... | extrude (along the whole selection's normal, then a move), inset, bevel, loop cut (through the edge under the pointer), merge (at the whole selection's centre), delete, dissolve, fill, duplicate: the keymap of [modeling.md](../../tools/mesh-edit/modeling.md#the-tools-in-the-window) on every cluster with a selection |
+| The gizmo | the same live drag as G, R and S |
+| P | paint the texture: a left drag paints the base map under the pointer |
+| Tab | leave the whole BSP |
+
+A live drag (`WholeAction::Drag`) takes its last frame back
+(`GeometrySession::take_back`) and makes the next from the surface the
+drag began on, so a proportional edit reads the ground as it was, and the
+drag is one undo step whose level is rebuilt when it ends. To curve the
+top of a plateau: click one face of it, **Select facing** (the joined
+faces within 30 degrees), O, G, Z, and drag; the wheel sets how far down
+the sides the bend reaches.
+
+### The strip
+
+Done; Undo, Redo, Save, Keep collision in step; select all, none, grow,
+shrink, linked, facing; extrude, inset, bevel, loop cut, subdivide, merge;
+raise, smooth, round off. Under them: the drag's selection tool,
+**Proportional editing** with its radius and falloff tiles, the
+selected faces' **material** (a picker of the BSP's shaders with a
+search: picking one retextures the selection), and **Paint the texture**
+with the Textures tool's size, opacity and colour and Save for the bitmap
+painted last. The badges say **Needs rebake** (with Bake in Environment)
+and **Collision behind**.
+
+### Retexture and paint
+
+The BSP's materials are read when it opens: element 0x20 bytes at
+`sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
+(`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`
+with an index of that list, one undo step of the map. A shader the list
+lacks is added to the structure's materials with `tag.block.add` first.
+
+Painting (`WholeAction::Paint`) finds the face under the ray
+(`Mesh::raycast_hit`: the fan triangle and its corner weights), its
+texture coordinate (wrapped into 0..1, times the image's size), and
+paints its material's base map there with the Textures tool's brush
+(`BitmapAction::StrokeBegin`, `StrokeTo`, `StrokeEnd`): one undo step of
+the bitmap per stroke; a jump to another bitmap, or across a texture
+seam (four brush widths), starts a new stroke. The viewport shows it
+live (`viewport/paint.rs`). The bitmap is the shader's, so every face
+that uses it shows the paint. **Save** puts it in the edit target's
+package as a `raw` patch (`App::save_bitmap_to_package`), never into a
+shared map.
+
+### The shaping edits
 
 | Command | Does |
 |---|---|
 | Click (`bsp.whole.pick`) | the element under the ray on whichever cluster it meets first; a click elsewhere takes the selection off the others |
-| Select | all, none, invert, grow and shrink one ring over seams, linked, by normal (faces within an angle of a direction, or of the selection's mean normal; `linked` keeps those joined to the selection), sphere (a paint dab), world box |
-| Op | any `MeshOp` on every cluster that has a selection, as one step; a transform without a pivot turns about the whole selection's centre |
-| Soft | the selection moved, turned or scaled, and every vertex within `radius` following by the falloff (`smooth`, `linear`, `sphere`, `constant`), as Blender's proportional edit |
+| Select | all, none, invert, grow and shrink one ring over seams, linked, by normal (faces within an angle of a direction, or of the selection's mean normal; `linked` keeps those joined to the selection), sphere (a paint dab), world box, screen box or lasso |
+| Op, key | any `MeshOp` on every cluster that has a selection, as one step; a transform without a pivot turns about the whole selection's centre |
+| Soft, transform | the selection moved, turned or scaled, and every vertex within `radius` following by the falloff (`smooth`, `linear`, `sphere`, `constant`), as Blender's proportional edit |
 | Raise | soft along the selection's mean normal |
 | Smooth, Round off | Laplacian smoothing of the selection; with a radius the surround too, which bevels a plateau's edge into a dome |
 | Dab | a brush (raise, lower, smooth, flatten, pinch) on the existing vertices |
@@ -243,21 +303,17 @@ the rest keep their mesh. The class of a mesh (`classify`, the export a
 preview and a save need) is cached against the mesh it came from, so a
 redraw re-exports only changed clusters. A selection-only step does not
 rebuild the level; a rebuild reads only clusters whose log holds a surface
-op, and compiles the level once per step (once per sealed drag). The
-rebuild's time on a full map is not measured.
+op, and compiles the level once per step (once per drag). The rebuild's
+time on a full map is not measured.
 
 | Limit | Why |
 |---|---|
-| A topology op cuts one side of a seam | the T-junction repair is not built; smoothing a cut leaves a hairline |
+| A topology op (extrude, inset, bevel, loop cut, subdivide) cuts one side of a seam | the T-junction repair is not built; smoothing a cut leaves a hairline |
 | A face stays in its cluster | no re-clustering; the cluster's bounds grow |
-| No sculpt stroke across clusters | `MeshOp::Sculpt` refines one mesh; use Dab |
-| The viewport gizmo, keys and box, lasso and paint selection act on one open area | the whole BSP is driven by its strip, the click and `bsp.whole.*` |
-
-Retexture and painting are planned, not built: `set_material` assigns an
-index of the BSP's materials to the selected faces
-(`bsp.whole.op {op: "set_material"}`); the picker, new shaders and
-painting through the UVs are in the
-[plan](notes/2026-12-07-whole-bsp-editing.md).
+| No sculpt stroke across clusters | `MeshOp::Sculpt` refines one mesh; use Dab, or a soft drag |
+| Painting writes the shader's bitmap | a face-only paint would need a copied bitmap and a new shader; not built |
+| A shader the BSP lacks | is not added by the picker: `tag.block.add` on the materials block, then retexture |
+| Box and lasso test faces facing the eye, not occlusion | a face behind a nearer hill but turned toward the eye is taken |
 
 | Method | Params | Does |
 |---|---|---|
@@ -265,11 +321,22 @@ painting through the UVs are in the
 | `bsp.whole.close` | | leave; edits stay |
 | `bsp.whole.state` | | counts, selection, edited clusters, collision, rebake |
 | `bsp.whole.pick` | `origin, dir, mode?, extend?` | a click across clusters |
-| `bsp.whole.select` | `all, none, invert, linked, grow, shrink, normal, sphere` or `box` | selection, one step |
-| `bsp.whole.op` | `op` or `ops`, `merge?` | one step on every selected cluster |
-| `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab), `radius?, falloff?, ...` | the surface-reading edits |
+| `bsp.whole.select` | `all, none, invert, linked, grow, shrink, normal, sphere, box` or `screen` | selection, one step |
+| `bsp.whole.op` | `op` or `ops`, `merge?`; `set_material` by `material` or `shader` | one step on every selected cluster |
+| `bsp.whole.key` | `key, origin?, dir?` | a command of the keymap |
+| `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab, transform), `radius?, falloff?, ...` | the surface-reading edits |
+| `bsp.whole.drag` | as `shape` | one frame of a live drag |
+| `bsp.whole.drag_end` | `cancel?` | keep the drag (level rebuilt) or take it back |
+| `bsp.whole.materials` | | the shaders, their base maps, faces each, the selection's |
+| `bsp.whole.paint` | `origin, dir` or `end`; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
 
-Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
+Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`; a painted bitmap
+is saved by `bitmap.save`. Lightmaps: an edited face is counted in
+`lightmap_stale` (**Needs rebake**); the bake runs in the Environment
+tool. Tests: `api/tests/bsp_whole_tests.rs`,
+`geometry-edit/src/whole_tests.rs`, `session_tests.rs`,
+`bsp_step_tests.rs`. Plan and what is not built:
+[notes/2026-12-07-whole-bsp-editing.md](notes/2026-12-07-whole-bsp-editing.md).
 
 ## Rules and limits
 

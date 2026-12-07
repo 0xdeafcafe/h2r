@@ -314,7 +314,7 @@ fn rect_json(r: Rect) -> Value {
 }
 
 /// `[r, g, b]`, `[r, g, b, a]` or `"#rrggbb"` / `"#rrggbbaa"`.
-fn color_of(v: &Value) -> Result<[u8; 4], RpcError> {
+pub(super) fn color_of(v: &Value) -> Result<[u8; 4], RpcError> {
     let want = || bad("color: [r, g, b, a?] of 0 to 255, or \"#rrggbb[aa]\"");
     if let Some(s) = v.as_str() {
         let h = s.strip_prefix('#').ok_or_else(want)?;

@@ -323,7 +323,7 @@ fn collision_box(
 
 /// How much of a brush's strength reaches `x` of the way from its centre
 /// to its rim, as the falloff's tile draws it.
-fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
+pub(crate) fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     match falloff {
         Falloff::Smooth => {

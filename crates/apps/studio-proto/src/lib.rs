@@ -718,6 +718,11 @@ pub mod method {
     pub const BSP_WHOLE_SELECT: &str = "bsp.whole.select";
     pub const BSP_WHOLE_OP: &str = "bsp.whole.op";
     pub const BSP_WHOLE_SHAPE: &str = "bsp.whole.shape";
+    pub const BSP_WHOLE_DRAG: &str = "bsp.whole.drag";
+    pub const BSP_WHOLE_DRAG_END: &str = "bsp.whole.drag_end";
+    pub const BSP_WHOLE_KEY: &str = "bsp.whole.key";
+    pub const BSP_WHOLE_MATERIALS: &str = "bsp.whole.materials";
+    pub const BSP_WHOLE_PAINT: &str = "bsp.whole.paint";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
