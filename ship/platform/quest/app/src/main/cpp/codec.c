@@ -171,6 +171,44 @@ static size_t idr_offset(const uint8_t *p, size_t n) {
     return 0;
 }
 
+/// HEVC general_profile_idc (1 Main, 2 Main10) of the first SPS (NAL type
+/// 33) in the first 512 bytes of `p`, or 0 when there is none. The SPS
+/// NAL header is two bytes, then the VPS id / sub-layer byte, then the
+/// profile_tier_level's first byte whose low five bits are the profile.
+static int sps_profile(const uint8_t *p, size_t n) {
+    if (n > 512)
+        n = 512;
+    for (size_t i = 0; i + 7 < n; i++) {
+        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && ((p[i + 3] >> 1) & 0x3f) == 33)
+            return p[i + 6] & 0x1f;
+    }
+    return 0;
+}
+
+/// The profile the running decoder was configured for (0: none yet), and
+/// whether Main10 could not be decoded here, so the stream asks for 8-bit.
+static int g_profile;
+static bool g_eight_bit;
+static bool g_reconnect;
+
+bool codec_wants_eight_bit(void) { return g_eight_bit; }
+
+bool codec_take_reconnect(void) {
+    bool r = g_reconnect;
+    g_reconnect = false;
+    return r;
+}
+
+/// A Main10 stream this decoder cannot run: say so once and have the
+/// server stream 8-bit Main (`/eyes?...&ten=0`, which the game honours
+/// until the next client).
+static void main10_unusable(const char *why) {
+    if (!g_eight_bit)
+        LOGE("codec: HEVC Main10 cannot be decoded here (%s); asking the game for 8-bit", why);
+    g_eight_bit = true;
+    g_reconnect = true;
+}
+
 int codec_start(JNIEnv *env, GLuint tex) {
     reset_texture_stats();
     g_jni = env;
@@ -218,7 +256,12 @@ int codec_start(JNIEnv *env, GLuint tex) {
 /// Configures and starts the decoder once the first key AU is at hand.
 /// Each key AU retries while the decoder has not come up, so a failed
 /// attempt must leave nothing behind.
-static int configure(const uint8_t *csd, size_t csd_len) {
+static int configure(const uint8_t *csd, size_t csd_len, int profile) {
+    bool ten = profile == 2;
+    if (ten && codec_hevc_main10() == 0) {
+        main10_unusable("no hevc decoder lists Main10");
+        return -1;
+    }
     if (g_codec) {
         AMediaCodec_delete(g_codec);
         g_codec = NULL;
@@ -255,6 +298,11 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     // guess of BT.601 shifts every hue.
     AMediaFormat_setInt32(g_format, "color-standard", 1);
     AMediaFormat_setInt32(g_format, "color-range", 2);
+    // Main10 (profile 2): the decoder is told, so it picks its 10-bit
+    // output and the SurfaceTexture takes a 10-bit buffer (sampled through
+    // the external OES sampler as it is, no banding re-introduced).
+    if (ten)
+        AMediaFormat_setInt32(g_format, "profile", 2);
     AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
     // Low latency: output a frame as soon as it is decoded instead of
     // after the reorder window the SPS allows (KEY_LOW_LATENCY, API 30),
@@ -272,15 +320,20 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
     if (st != AMEDIA_OK) {
         LOGE("configure: %d", (int)st);
+        if (ten)
+            main10_unusable("configure refused");
         return -1;
     }
     st = AMediaCodec_start(g_codec);
     if (st != AMEDIA_OK) {
         LOGE("start: %d", (int)st);
+        if (ten)
+            main10_unusable("start refused");
         return -1;
     }
     g_started = true;
-    LOGI("codec: running (csd %zu bytes)", csd_len);
+    g_profile = profile;
+    LOGI("codec: running HEVC %s (csd %zu bytes)", ten ? "Main10 (10-bit, P010 decode)" : "Main (8-bit)", csd_len);
     return 0;
 }
 
@@ -308,6 +361,19 @@ void codec_feed(uint8_t *au, size_t len) {
             len = record_strip_hud(au, len);
         }
     }
+    // A key unit whose SPS names another profile (the game switched
+    // `stream.ten_bit`, or fell back to 8-bit): the decoder is rebuilt
+    // for it, as a change of bit depth is not one it follows in place.
+    if (g_started) {
+        int p = sps_profile(au, len);
+        if (p && g_profile && p != g_profile) {
+            LOGI("codec: the stream's HEVC profile went from %d to %d; rebuilding the decoder", g_profile, p);
+            AMediaCodec_stop(g_codec);
+            AMediaCodec_delete(g_codec);
+            g_codec = NULL;
+            g_started = false;
+        }
+    }
     if (!g_started) {
         // The first unit must be a key one: its parameter sets configure
         // the decoder and the rest of it is the first input buffer.
@@ -316,7 +382,7 @@ void codec_feed(uint8_t *au, size_t len) {
             LOGW("first unit has no parameter sets ahead of its slice (%zu)", len);
             return;
         }
-        if (configure(au, idr) != 0)
+        if (configure(au, idr, sps_profile(au, len)) != 0)
             return;
     }
 
@@ -345,6 +411,11 @@ void codec_feed(uint8_t *au, size_t len) {
         // a dead decoder rebuilds itself at the next key frame
         LOGE("queueInputBuffer: %d - the decoder rebuilds at the next key",
              (int)st);
+        // Main10 failing three queues running means this decoder cannot
+        // take it: the game is asked for 8-bit.
+        static int ten_fails;
+        if (g_profile == 2 && ++ten_fails >= 3)
+            main10_unusable("queueInputBuffer keeps failing");
         g_started = false;
         AMediaCodec_delete(g_codec);
         g_codec = NULL;
@@ -444,7 +515,17 @@ void codec_update_texture(float *matrix16) {
             AMediaFormat_getInt32(out, "height", &h);
             g_width = w > 0 ? (unsigned)w : g_width;
             g_height = h > 0 ? (unsigned)h : g_height;
+            // What the decoder reports for the surface (the format a Main10
+            // stream decodes to may read 54, P010, or the opaque surface one;
+            // the tags are the stream's BT.709 limited range).
+            int32_t cf = 0, cs = 0, cr = 0, ct = 0, pf = 0;
+            AMediaFormat_getInt32(out, "color-format", &cf);
+            AMediaFormat_getInt32(out, "color-standard", &cs);
+            AMediaFormat_getInt32(out, "color-range", &cr);
+            AMediaFormat_getInt32(out, "color-transfer", &ct);
+            AMediaFormat_getInt32(out, "profile", &pf);
             AMediaFormat_delete(out);
+            LOGI("codec: output colour-format %d standard %d range %d transfer %d profile %d (HEVC %s)", cf, cs, cr, ct, pf, g_profile == 2 ? "Main10" : "Main");
             LOGI("codec: decoded %ux%u", g_width, g_height);
         } else {
             break; // nothing more right now
@@ -512,6 +593,7 @@ unsigned codec_width(void) { return g_width; }
 unsigned codec_height(void) { return g_height; }
 
 void codec_stop(void) {
+    g_profile = 0;
     if (g_codec) {
         AMediaCodec_stop(g_codec);
         AMediaCodec_delete(g_codec);

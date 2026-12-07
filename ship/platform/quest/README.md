@@ -42,6 +42,18 @@ new SurfaceTexture timestamps per elapsed second. Its `last` and
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
 
+The stream is HEVC Main10 by default (the game's VR tuning
+`stream.ten_bit`). `codec.c` reads the profile from each key unit's SPS
+and configures `video/hevc` with `profile` 2 for Main10, rebuilding the
+decoder when the profile changes mid-stream. Log lines to look for:
+`decoder ...: HEVC Main10 listed` (limits probe at start),
+`codec: running HEVC Main10 (10-bit, P010 decode)`, and
+`codec: output colour-format ... profile 2 (HEVC Main10)`. When the device
+lists no Main10 decoder, or configure, start or the input queue fails on a
+Main10 stream, the app logs `codec: HEVC Main10 cannot be decoded here`
+and reconnects with `/eyes?profile=immersive&feedback=1&ten=0`, which the
+game answers with 8-bit Main until a headset connects without it.
+
 ## Building
 
 `build.sh` compiles with the NDK's clang through CMake and Ninja. The
