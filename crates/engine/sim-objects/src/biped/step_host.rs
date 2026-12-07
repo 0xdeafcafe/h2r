@@ -451,6 +451,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         full_speed_multiplier: prepared.info.map_or(1.0, |i| i.full_speed_multiplier),
         full_speed_ramp: 1.0,
         tick: host.step_tick().unwrap_or(0),
+        difficulty: host.step_difficulty(),
         // The carry cap's input (`0x820e81e4`): the position the move starts
         // from, and where the ground carries the biped in the tick (its
         // velocity over the tick, since this step runs before the move). The
@@ -527,6 +528,19 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         }
     }
     set_core(host, object, ObjectCore::VELOCITY, velocity);
+    // The step moved the biped: Halo 2's physics component is left at rest
+    // where it was placed (the component sync `1c4b00` with a zero
+    // velocity, as the jump `e4770` hands it a new one). Havok's world
+    // step would otherwise carry the body on by the last velocity Halo 2's
+    // character physics gave it (nothing pulls it down while that physics
+    // does not run), and the component transform `bc5e0` would copy that
+    // move and velocity over the step's. The post update puts the step's
+    // velocity back ([`take_stepped`]).
+    let still = host.frame(12);
+    for i in 0..3 {
+        host.write32(still.wrapping_add(4 * i), 0);
+    }
+    host.clamp_velocity(object, still).await;
 }
 
 /// The step's view of the host for one tick: the object's motion read from
@@ -594,37 +608,41 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
     }
 }
 
-/// The objects whose registered step ran this tick, until the post update
-/// takes them ([`take_stepped`]). Under test each thread holds its own.
+/// The objects whose registered step ran this tick, with the velocity the
+/// step left them, until the post update takes them ([`take_stepped`]).
+/// Under test each thread holds its own.
 #[cfg(not(test))]
-static STEPPED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+static STEPPED: std::sync::Mutex<Vec<(u32, [f32; 3])>> = std::sync::Mutex::new(Vec::new());
 
-fn with_stepped<R>(f: impl FnOnce(&mut Vec<u32>) -> R) -> R {
+fn with_stepped<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
     #[cfg(not(test))]
     {
         f(&mut STEPPED.lock().unwrap_or_else(|e| e.into_inner()))
     }
     #[cfg(test)]
     {
-        thread_local!(static LOCAL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) });
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, [f32; 3])>> = const { std::cell::RefCell::new(Vec::new()) });
         LOCAL.with(|s| f(&mut s.borrow_mut()))
     }
 }
 
-pub(crate) fn mark_stepped(object: u32, ran: bool) {
+/// Marks `object` as moved by its step this tick with the velocity the
+/// step left (`Some`), or not moved (`None`).
+pub(crate) fn mark_stepped(object: u32, velocity: Option<[f32; 3]>) {
     with_stepped(|s| {
-        s.retain(|o| *o != object);
-        if ran {
-            s.push(object);
+        s.retain(|(o, _)| *o != object);
+        if let Some(v) = velocity {
+            s.push((object, v));
         }
     });
 }
 
-/// Whether `object`'s registered step moved it this tick (and forgets it).
-pub fn take_stepped(object: u32) -> bool {
+/// The velocity `object`'s registered step left it this tick, when the
+/// step moved it (and forgets it); `None` when Halo 2's movement ran.
+pub fn take_stepped(object: u32) -> Option<[f32; 3]> {
     with_stepped(|s| {
-        let had = s.contains(&object);
-        s.retain(|o| *o != object);
+        let had = s.iter().find(|(o, _)| *o == object).map(|(_, v)| *v);
+        s.retain(|(o, _)| *o != object);
         had
     })
 }
@@ -647,7 +665,7 @@ pub(crate) async fn run<H: BipedHost>(
     let Some(prepared) = prepared else {
         // A host that runs no move gives the step no motion; the step names the gap.
         let ans = steps.step(model, Kind::Biped, object, &mut crate::steps::NoHost);
-        mark_stepped(object, false);
+        mark_stepped(object, None);
         return crate::steps::ran(ans, model, "biped", datum);
     };
     let mut view = StepView::new(host, &prepared, model, datum);
@@ -665,7 +683,7 @@ pub(crate) async fn run<H: BipedHost>(
             host.step_request(object, r).await;
         }
     }
-    mark_stepped(object, ran);
+    mark_stepped(object, ran.then(|| core(host, object, ObjectCore::VELOCITY)));
     ran
 }
 
@@ -1180,8 +1198,8 @@ mod tests {
         near(p[1], 1.0 / 30.0, 1e-6);
         near(p[2], 5.0, 1e-6);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
-        assert!(take_stepped(o), "the post update is told");
-        assert!(!take_stepped(o), "and only once");
+        assert_eq!(take_stepped(o), Some([0.0, 1.0, 0.0]), "the post update is told, with the step's velocity");
+        assert_eq!(take_stepped(o), None, "and only once");
     }
 
     /// A step that moves the biped through the structure itself: it places
@@ -1219,6 +1237,19 @@ mod tests {
         near(p[2], 7.0, 1e-6);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 0.0, 60.0]);
         take_stepped(o);
+    }
+
+    #[test]
+    fn a_moved_biped_leaves_halo_2s_component_at_rest_and_the_post_update_the_steps_velocity() {
+        // Havok's world step runs between the step and the post update: a
+        // component left with a velocity would carry the biped on by it, and
+        // the component transform `bc5e0` copy that over the step's.
+        let (mut f, o) = standing(5.0);
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Placer));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
+        assert!(f.log.contains(&format!("clamp_velocity({o:#x})")), "the component is handed a velocity: {:?}", f.log);
+        assert_eq!(take_stepped(o), Some([0.0, 0.0, 60.0]), "the step's velocity, for the post update");
     }
 
     /// A step that stands the biped still on its ground: its velocity is the
@@ -1323,7 +1354,7 @@ mod tests {
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None))));
         assert!(!ran.unwrap_or(false));
         assert!(f.requested.is_empty() && f.placed.is_empty());
-        assert!(!take_stepped(o));
+        assert_eq!(take_stepped(o), None);
     }
 
     #[test]
