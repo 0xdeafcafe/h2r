@@ -117,6 +117,30 @@ fn env_sun_takes_the_paths_hour_or_stands_as_a_custom_sun() {
     assert_eq!(code_of(api.call(&mut app, m::ENV_SUN, json!({"yaw": 0.0, "pitch": 45.0}))), code::REFUSED);
 }
 
+/// The level frame's inputs, read each frame (`viewport::level::Inputs::of`),
+/// follow `env.set` and `env.sun` at once: the hour, then the custom sun's
+/// angles, under Lighting Dynamic; the frame's look puts that sun in force.
+#[test]
+fn the_level_frame_follows_env_set_and_env_sun_under_dynamic() {
+    use crate::viewport::level::Inputs;
+    use level_frame::Sun;
+    let t = Temp::new("env-frame");
+    let (mut app, mut api) = ready(&t);
+    app.pairing.engine.lighting = None;
+    let now = std::time::Instant::now();
+
+    call(&mut api, &mut app, m::ENV_SET, json!({"time": 18.0}));
+    let inputs = Inputs::of(&mut app, now);
+    assert_eq!((inputs.sun, inputs.lighting), (Sun::Hour(18.0), native_render::Lighting::Dynamic));
+
+    call(&mut api, &mut app, m::ENV_SUN, json!({"yaw": 30.0, "pitch": 10.0}));
+    let Sun::Angles([yaw, pitch]) = Inputs::of(&mut app, now).sun else { panic!("a custom sun") };
+    assert!((yaw - 30.0).abs() < 1e-3 && (pitch - 10.0).abs() < 1e-3, "{yaw} {pitch}");
+
+    call(&mut api, &mut app, m::ENV_SET, json!({"time": 6.0}));
+    assert_eq!(Inputs::of(&mut app, now).sun, Sun::Hour(6.0), "a time drops the custom sun");
+}
+
 /// A `content/sky` package of the test's own with only its header.
 fn sky_package(t: &Temp, app: &mut App) -> std::path::PathBuf {
     let sky = t.0.join("sky");
