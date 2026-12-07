@@ -3,8 +3,10 @@
 //! Producers may skip emission after a complete native reservation. The UI
 //! walk keeps the game's order, state setup and layout callbacks.
 
+pub mod charge;
 pub mod definitions;
 pub mod fade;
+pub mod grenades;
 pub mod hud_inputs;
 pub mod hud_overlay;
 pub mod kept;

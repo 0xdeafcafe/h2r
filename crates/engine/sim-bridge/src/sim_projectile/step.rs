@@ -48,7 +48,12 @@ use sim_objects::projectile_step::{
     self as kernel, COLLISION_LEN, Collision, Constants, DEF_LEN, StepDef, StepHost, Target, Vec3,
 };
 use sim_objects::projectile_part::BODY_LEN;
+use guest_layout::Datum;
 use sim_objects::ObjectRecord;
+use sim_objects::object_core::ObjectCore;
+use sim_objects::projectile_steps::{self, Contact, ProjectileStep, ProjectileStepHost, Route, Unported};
+use sim_tags::generated::Proj;
+use std::sync::Arc;
 
 use crate::callouts::{Scratch, call};
 
@@ -200,6 +205,100 @@ impl StepCalls {
     }
 }
 
+/// The `proj` records the game's step reads, from the typed tag store, and
+/// the world's stores it keeps per-projectile state in (taken on first use,
+/// put back when the host drops).
+struct ProjTags {
+    cx: Cx,
+    stores: Option<sim_objects::steps::HeldStores>,
+}
+
+impl ProjTags {
+    fn new(cx: Cx) -> Self {
+        ProjTags { cx, stores: None }
+    }
+}
+
+impl Drop for ProjTags {
+    fn drop(&mut self) {
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
+    }
+}
+
+impl ProjectileStepHost for ProjTags {
+    fn projectile(&mut self, definition: u32) -> Option<Arc<Proj>> {
+        crate::tag_store::record::<Proj>(&self.cx, Datum(definition))
+    }
+
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
+    }
+
+    fn object_frame(&mut self, object: u32) -> Option<projectile_steps::Frame> {
+        let (cx, base) = (&self.cx, points::OBJECTS.base);
+        let word = |a: u32| cx.read(|m| m.u32(a)).ok();
+        let triple = |a: u32| Some([word(a)?, word(a + 4)?, word(a + 8)?].map(f32::from_bits));
+        let array = word(base)?;
+        // The index below the high-water mark, and the salt live.
+        if (object & 0xffff) as i32 >= word(array.wrapping_add(0x38))? as i32 {
+            return None;
+        }
+        let data = word(array.wrapping_add(DATA))?;
+        let header = data.wrapping_add((object & 0xffff) * 12);
+        let salt = word(header)? & 0xffff;
+        if salt == 0 || salt != object >> 16 {
+            return None;
+        }
+        let body = word(header.wrapping_add(8))?;
+        Some(projectile_steps::Frame { position: triple(body + 0x64)?, forward: triple(body + 0x70)?, up: triple(body + 0x7c)? })
+    }
+}
+
+/// Whether the response row for `material` (its own row, else the default
+/// row, material `-1`) says attach (`3`, the tag's response word).
+fn attaches(p: &Proj, material: u16) -> bool {
+    const ATTACH: u16 = 3;
+    let rows = &p.material_responses;
+    rows.iter()
+        .find(|r| r.material as u16 == material)
+        .or_else(|| rows.iter().find(|r| r.material == -1))
+        .is_some_and(|r| r.response == ATTACH)
+}
+
+impl StepCalls {
+    /// The game's step for the projectile's definition, when its format and
+    /// the match's movement model are the game's (the projectile seam,
+    /// `sim_objects::projectile_steps`); `None` leaves Halo 2's step. An
+    /// unported answer is a named gap, logged, and Halo 2's runs.
+    fn game_step<R>(
+        &self,
+        body: &ObjectRecord,
+        ask: impl FnOnce(&dyn ProjectileStep, u32, &mut dyn ProjectileStepHost) -> Result<Option<R>, Unported>,
+    ) -> Option<R> {
+        let definition = body.field(ObjectCore::DEFINITION).raw();
+        let steps = projectile_steps::registered();
+        let model = sim_objects::movement::model();
+        let Route::Registered(model) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
+        let step = steps.for_model(model)?;
+        match ask(step, definition, &mut ProjTags::new(self.cx.clone())) {
+            Ok(r) => r,
+            Err(e) => logging::gap!(None, "projectile step: {e}"),
+        }
+    }
+
+    /// `read` over the `proj` record when the game's step claims the
+    /// definition.
+    fn game_step_data<R>(&self, body: &ObjectRecord, read: impl FnOnce(&Proj) -> R) -> Option<R> {
+        let definition = body.field(ObjectCore::DEFINITION).raw();
+        let steps = projectile_steps::registered();
+        let model = sim_objects::movement::model();
+        let Route::Registered(_) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
+        ProjTags::new(self.cx.clone()).projectile(definition).map(|p| read(&p))
+    }
+}
+
 impl StepHost for StepCalls {
     fn load(&mut self, object: u32) -> (ObjectRecord, StepDef) {
         let addr = self.body_addr(object);
@@ -245,6 +344,48 @@ impl StepHost for StepCalls {
     fn network_mode(&self) -> u8 {
         let globals = self.u32_at(points::GAME_GLOBALS.base);
         self.cx.read(|m| m.u8(globals + 0xc)).unwrap_or_else(|e| panic!("projectile step: network mode: {e:?}"))
+    }
+
+    fn drag(&mut self, body: &ObjectRecord, flight: &kernel::Flight) -> Option<kernel::Drag> {
+        self.game_step(body, |step, definition, host| step.drag(definition, flight, host))
+    }
+
+    fn stick(&mut self, body: &ObjectRecord, velocity: Vec3, record: &Collision) -> Option<kernel::Stick> {
+        // The surface's response row says `attach` (3); the rules'
+        // protection of a hit player is not read (a named gap).
+        let surface_attaches = self.game_step_data(body, |p| attaches(p, record.material()));
+        let contact = Contact {
+            handle: self.object,
+            velocity,
+            forward: body.field(ObjectCore::FORWARD),
+            position: body.field(ObjectCore::POSITION),
+            object: record.hit_object(),
+            normal: record.normal(),
+            surface_attaches: surface_attaches.unwrap_or(false),
+            protected: false,
+        };
+        self.game_step(body, |step, definition, host| step.stick(definition, &contact, host))
+    }
+
+    fn detonation(&mut self, body: &ObjectRecord, record: &Collision) -> Option<kernel::Detonation> {
+        let (position, velocity) = (body.field(ObjectCore::POSITION), body.field(ObjectCore::VELOCITY));
+        let normal = Some(record.normal());
+        self.game_step(body, |step, definition, host| step.detonation(definition, position, velocity, normal, host))
+    }
+
+    fn fuse(&mut self, body: &ObjectRecord, tick: &kernel::Tick) -> kernel::Fuse {
+        self.game_step(body, |step, definition, host| step.fuse(tick.handle, definition, tick, host).map(Some))
+            .unwrap_or(kernel::Fuse::Run)
+    }
+
+    fn follow(&mut self, body: &ObjectRecord) -> Option<Vec3> {
+        let handle = self.object;
+        self.game_step(body, |step, definition, host| step.follow(handle, definition, host))
+    }
+
+    fn settle(&mut self, body: &ObjectRecord, time: f32) -> Option<kernel::Settle> {
+        let (handle, forward) = (self.object, body.field(ObjectCore::FORWARD));
+        self.game_step(body, |step, definition, host| step.settle(handle, definition, time, forward, host))
     }
 
     async fn attachment(&mut self, b: &mut ObjectRecord) -> u32 {
