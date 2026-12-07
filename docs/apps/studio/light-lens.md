@@ -410,7 +410,7 @@ The Bake group shows with a level open (or a game paired), game or no game.
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake lightmaps** (View menu, beside Shading; also Content and the command bar) | one click bakes every BSP of the open level at Draft, Standard (the default) or Final, as a console job; a failure is one line and opens the console on its log; when it ends Edit's views and a paired game take the new bake. Below it, **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 | **Reload game** | the paired game rereads its lightmaps now; off with no game paired |
@@ -463,7 +463,7 @@ percent while it runs, `baked`, `up to date` when every BSP was kept,
 `failed` with its error as the tooltip, `cancelled`) and one for the whole
 queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
 those expected, or the verb's own `progress` line when it prints one.
-**Cancel queue** stops the running map's job and drops the maps waiting.
+**Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
 **Close** leaves the queue running: the Console's jobs list shows each
 `bake-lightmaps` job. **New bake** returns to the form once the queue ended.
 

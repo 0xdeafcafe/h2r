@@ -314,6 +314,10 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views, in either view.
     SetLighting(scenario_edit::native_view::Lighting),
+    /// "Bake lightmaps": every BSP of the open level, as a console job whose
+    /// result Edit and the paired game take when it ends
+    /// (`App::light_bake_open_level`).
+    BakeLightmaps,
     /// The World's view: Render (the game's frame alone) or Edit (the same
     /// frame with the editor's overlays; docs/apps/studio/frame.md, "One
     /// World").
@@ -1681,6 +1685,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
+            Action::BakeLightmaps => {
+                if let Err(why) = self.light_bake_open_level() {
+                    self.error(why);
+                }
+            }
             Action::SetWorldView(view) => {
                 self.world_view = view;
                 // Render is the running game's picture, Edit Studio's
