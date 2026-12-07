@@ -828,12 +828,13 @@ The wide params on an eye view are refused by name
 (`VrCaptureParams::wide`). The reply adds `fov_deg` and `projection` to the
 eye views' fields, with `present` 0 and the `epoch` and `pose_id` of the pose
 the cube was drawn from. The method is `UNAVAILABLE` with no pose held and,
-named, in a build whose renderer has installed no cube drawer.
+named, in a build whose renderer has installed no cube drawer (a build with no
+GPU renderer).
 
 | Step | Where |
 |---|---|
 | Faces to draw: those the picture reaches (`wide::faces_needed`), each `wide::face_edge` texels square so the picture's middle is not blurred | `crates/extensions/game-vr/src/vr_wide.rs`, `crates/extensions/agent-proto-vr/src/wide.rs` |
-| Draw: the six faces' cameras are `HeadAxes::face` at the centre eye (`wide::centre_eye`), 90 degrees square, full quality, no foveation, off the headset's frame path; the renderer answers through `vr_wide::FaceDraw` | the renderer's drawer, `vr_wide::install` |
+| Draw: each needed face is one immersive frame whose two eyes are the face's camera (`HeadAxes::face` at the centre eye, `wide::quat_of_axes`, a 90 degree square lens, no pitch limit, the head's own view in a cutscene), claimed on one scene in turn ([`wide_face`](../../engine/native-render/world/wide-shot.md)); the renderer drawer is `vr_wide::NativeFaces`, installed with the VR methods (`vr_wide::install_native`) | `crates/engine/native-render/src/wide_face.rs`, `crates/engine/render-bridge/src/scene_step.rs`, `crates/extensions/game-vr/src/frame_writer.rs` |
 | Remap each pixel to its direction (`Lens::unproject`), sample the cube with a bilinear read (`CubeFaces::sample`), write the PNG | a thread of its own, `vr_wide::arm` |
 | One shot at a time; the reply comes by 30 s (`vr_wide::WAIT`) | `vr_wide::poll` |
 

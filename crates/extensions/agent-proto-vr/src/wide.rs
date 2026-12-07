@@ -388,6 +388,37 @@ pub fn remap(cube: &CubeFaces, lens: &Lens, size: (u32, u32)) -> Vec<u8> {
     out
 }
 
+/// An RGBA8 picture `(w, h)` as the `n` by `n` face of a cube: a face's
+/// lens is 90 degrees across both axes whatever the target's shape, so the
+/// picture is stretched to a square, each texel the bilinear read of the
+/// picture at its centre. `None` when the rows are not `w * h` pixels.
+pub fn resample_square((w, h): (u32, u32), rgba: &[u8], n: u32) -> Option<Vec<u8>> {
+    if w == 0 || h == 0 || n == 0 || rgba.len() != w as usize * h as usize * 4 {
+        return None;
+    }
+    if w == n && h == n {
+        return Some(rgba.to_vec());
+    }
+    let at = |x: u32, y: u32, c: usize| f32::from(rgba[(y as usize * w as usize + x as usize) * 4 + c]);
+    let mut out = Vec::with_capacity(n as usize * n as usize * 4);
+    for j in 0..n {
+        let fy = ((j as f32 + 0.5) * h as f32 / n as f32 - 0.5).clamp(0.0, h as f32 - 1.0);
+        let (y0, ty) = (fy.floor() as u32, fy.fract());
+        let y1 = (y0 + 1).min(h - 1);
+        for i in 0..n {
+            let fx = ((i as f32 + 0.5) * w as f32 / n as f32 - 0.5).clamp(0.0, w as f32 - 1.0);
+            let (x0, tx) = (fx.floor() as u32, fx.fract());
+            let x1 = (x0 + 1).min(w - 1);
+            for c in 0..4 {
+                let top = at(x0, y0, c) * (1.0 - tx) + at(x1, y0, c) * tx;
+                let bottom = at(x0, y1, c) * (1.0 - tx) + at(x1, y1, c) * tx;
+                out.push((top * (1.0 - ty) + bottom * ty).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// A head's axes in the headset's tracked space (x right, y up, the head
 /// looks along -z at rest).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -441,6 +472,38 @@ impl HeadAxes {
         let (r, u, f) = face.axes();
         (self.world(r), self.world(u), self.world(f))
     }
+}
+
+/// The quaternion `[x, y, z, w]` of the camera whose right and up are
+/// `right` and `up` and that looks along `forward` (the headset's camera
+/// looks along -z, so its columns are right, up and -forward). The inverse
+/// of reading a head's axes ([`HeadAxes::of`]); `None` when the three do
+/// not stand square to each other.
+pub fn quat_of_axes(right: [f32; 3], up: [f32; 3], forward: [f32; 3]) -> Option<[f32; 4]> {
+    let back = forward.map(|c| -c);
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let square = [(right, up), (up, back), (right, back)].iter().all(|(a, b)| dot(*a, *b).abs() < 1e-3)
+        && [right, up, back].iter().all(|a| (dot(*a, *a) - 1.0).abs() < 1e-3);
+    if !square {
+        return None;
+    }
+    // m[i][j]: row i of column j.
+    let m = |i: usize, j: usize| [right, up, back][j][i];
+    let trace = m(0, 0) + m(1, 1) + m(2, 2);
+    let q = if trace > 0.0 {
+        let s = 0.5 / (trace + 1.0).sqrt();
+        [(m(2, 1) - m(1, 2)) * s, (m(0, 2) - m(2, 0)) * s, (m(1, 0) - m(0, 1)) * s, 0.25 / s]
+    } else if m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2) {
+        let s = 2.0 * (1.0 + m(0, 0) - m(1, 1) - m(2, 2)).sqrt();
+        [0.25 * s, (m(0, 1) + m(1, 0)) / s, (m(0, 2) + m(2, 0)) / s, (m(2, 1) - m(1, 2)) / s]
+    } else if m(1, 1) > m(2, 2) {
+        let s = 2.0 * (1.0 + m(1, 1) - m(0, 0) - m(2, 2)).sqrt();
+        [(m(0, 1) + m(1, 0)) / s, 0.25 * s, (m(1, 2) + m(2, 1)) / s, (m(0, 2) - m(2, 0)) / s]
+    } else {
+        let s = 2.0 * (1.0 + m(2, 2) - m(0, 0) - m(1, 1)).sqrt();
+        [(m(0, 2) + m(2, 0)) / s, (m(1, 2) + m(2, 1)) / s, 0.25 * s, (m(1, 0) - m(0, 1)) / s]
+    };
+    Some(q)
 }
 
 /// The middle of the two eyes: the centre eye the wide shot draws from.
@@ -755,6 +818,59 @@ mod tests {
         assert!(dir_near(axes.world([1.0, 0.0, 0.0]), [1.0, 0.0, 0.0], 1e-6));
         let (r, u, f) = axes.face(Face::Right);
         assert!(dir_near(f, [1.0, 0.0, 0.0], 1e-6) && dir_near(u, [0.0, 1.0, 0.0], 1e-6) && dir_near(r, [0.0, 0.0, 1.0], 1e-6), "{r:?} {u:?} {f:?}");
+    }
+
+    #[test]
+    fn a_quaternion_of_axes_turns_the_cameras_axes_onto_them() {
+        // A head turned and pitched, level and rolled, then each cube face of it.
+        let (yaw, pitch, roll) = (130f32.to_radians() * 0.5, (-35f32).to_radians() * 0.5, 20f32.to_radians() * 0.5);
+        let mul = |a: [f32; 4], b: [f32; 4]| {
+            [
+                a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+                a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+                a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+            ]
+        };
+        let head = mul(mul([0.0, yaw.sin(), 0.0, yaw.cos()], [pitch.sin(), 0.0, 0.0, pitch.cos()]), [0.0, 0.0, roll.sin(), roll.cos()]);
+        for level in [true, false] {
+            let axes = HeadAxes::of(head, level);
+            for face in Face::ALL {
+                let (r, u, f) = axes.face(face);
+                let q = quat_of_axes(r, u, f).unwrap_or_else(|| panic!("{face:?} level {level} is not square"));
+                assert!(near(q.iter().map(|c| c * c).sum::<f32>(), 1.0, 1e-4), "{q:?}");
+                assert!(dir_near(rotate(q, [0.0, 0.0, -1.0]), f, 1e-4), "{face:?} level {level}: forward");
+                assert!(dir_near(rotate(q, [0.0, 1.0, 0.0]), u, 1e-4), "{face:?} level {level}: up");
+                assert!(dir_near(rotate(q, [1.0, 0.0, 0.0]), r, 1e-4), "{face:?} level {level}: right");
+            }
+        }
+        // The identity camera, and axes that do not stand square.
+        let q = quat_of_axes([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]).unwrap();
+        assert!(dir_near([q[0], q[1], q[2]], [0.0; 3], 1e-6) && near(q[3].abs(), 1.0, 1e-6));
+        assert_eq!(quat_of_axes([1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]), None);
+    }
+
+    #[test]
+    fn a_rectangular_face_is_stretched_to_the_square_the_cube_holds() {
+        // 4 by 2, left half red, right half blue, to 4 by 4: the columns keep their colour.
+        let mut rgba = Vec::new();
+        for _ in 0..2 {
+            for x in 0..4 {
+                rgba.extend_from_slice(if x < 2 { &[255, 0, 0, 255] } else { &[0, 0, 255, 255] });
+            }
+        }
+        let sq = resample_square((4, 2), &rgba, 4).unwrap();
+        assert_eq!(sq.len(), 4 * 4 * 4);
+        for j in 0..4usize {
+            assert_eq!(&sq[(j * 4) * 4..(j * 4) * 4 + 4], [255, 0, 0, 255], "row {j} starts red");
+            assert_eq!(&sq[(j * 4 + 3) * 4..(j * 4 + 3) * 4 + 4], [0, 0, 255, 255], "row {j} ends blue");
+        }
+        // A square of the right size is untouched; a wrong length or size is refused.
+        assert_eq!(resample_square((2, 2), &[7; 16], 2).unwrap(), vec![7; 16]);
+        assert_eq!(resample_square((2, 2), &[7; 15], 2), None);
+        assert_eq!(resample_square((0, 2), &[], 2), None);
+        // A flat picture stays flat at any size.
+        assert!(resample_square((3, 5), &[9; 60], 8).unwrap().iter().all(|c| *c == 9));
     }
 
     #[test]

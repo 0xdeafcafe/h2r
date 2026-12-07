@@ -11,8 +11,12 @@
 //! for them. The reply is a slot the method's deferred reply polls
 //! ([`poll`]), as `vr.capture`'s eye views do.
 //!
-//! The drawer is the renderer's side of the seam ([`install`]); a build
-//! whose renderer has none answers the method with a named refusal.
+//! The drawer is the renderer's side of the seam ([`install`]). A build with
+//! the GPU renderer installs [`NativeFaces`] when the VR methods register
+//! ([`install_native`]): each face is an immersive frame whose eyes are
+//! the face's (`native_render::wide_face`), read back at the eyes' own
+//! size, one face a frame. A build with none answers the method with a
+//! named refusal.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -59,6 +63,10 @@ static DRAW: Mutex<Option<Arc<dyn FaceDraw>>> = Mutex::new(None);
 /// drawer's `done` until the faces are in, so a drawer that drops `done`
 /// frees the next shot.
 static ACTIVE: Mutex<Option<Weak<()>>> = Mutex::new(None);
+
+/// The drawer is a process global: the tests that touch it take turns.
+#[cfg(test)]
+pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
 /// Puts the renderer's drawer in place, or takes it away with `None`.
 pub fn install(draw: Option<Arc<dyn FaceDraw>>) {
@@ -150,12 +158,98 @@ pub fn assemble(cube: &CubeFaces, shot: &WideShot, path: &Path) -> Result<(), St
 }
 
 /// The method's deferred reply, `waited` after it armed `slot`: the slot's
-/// answer, the timeout at [`WAIT`], else `None`.
+/// answer, the timeout at [`WAIT`] (which also stops the renderer's faces),
+/// else `None`.
 pub fn poll(slot: &Slot, waited: Duration) -> Option<Result<VrCaptureReply, String>> {
     if let Some(done) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
         return Some(done);
     }
-    (waited >= WAIT).then(|| Err(format!("the wide shot's faces were not drawn in {} s", WAIT.as_secs())))
+    (waited >= WAIT).then(|| {
+        #[cfg(feature = "gpu")]
+        native_render::wide_face::cancel("the wide shot timed out");
+        Err(format!("the wide shot's faces were not drawn in {} s", WAIT.as_secs()))
+    })
+}
+
+/// The cube from the faces the renderer read: each face's left eye rows
+/// stretched to `edge` square ([`wide::resample_square`]).
+#[cfg(feature = "gpu")]
+fn cube_of(images: Vec<native_render::wide_face::FaceImage>, edge: u32) -> Result<CubeFaces, String> {
+    use crate::vr_capture::{View, crop};
+    let mut cube = CubeFaces { size: edge, faces: Default::default() };
+    for image in images {
+        let (size, rows) = crop(View::Left, image.size, &image.rgba)
+            .ok_or_else(|| format!("face {} ({}x{}) is not two eyes side by side", image.face, image.size.0, image.size.1))?;
+        cube.faces[usize::from(image.face)] =
+            wide::resample_square(size, &rows, edge).ok_or_else(|| format!("face {} did not resample", image.face))?;
+    }
+    Ok(cube)
+}
+
+/// The renderer's drawer: the faces as immersive frames of the face's own
+/// eyes, one a frame (`native_render::wide_face`). The headset keeps its
+/// frames except the one each face took, which its stream skips
+/// ([`face_read`]).
+#[cfg(feature = "gpu")]
+pub struct NativeFaces;
+
+#[cfg(feature = "gpu")]
+impl FaceDraw for NativeFaces {
+    fn draw(&self, request: FaceRequest, done: Done) {
+        use native_render::wide_face as wf;
+        let faces: Result<Vec<wf::FaceSpec>, String> = wide::Face::ALL
+            .into_iter()
+            .filter(|face| request.needed[face.index()])
+            .map(|face| {
+                let (right, up, forward) = request.axes.face(face);
+                wide::quat_of_axes(right, up, forward)
+                    .map(|q| wf::FaceSpec { face: face.index() as u8, q })
+                    .ok_or_else(|| format!("the {face:?} face's axes do not stand square"))
+            })
+            .collect();
+        match faces {
+            Ok(faces) => {
+                let edge = request.edge;
+                let job = wf::Job {
+                    centre: request.centre,
+                    faces,
+                    hud: request.hud,
+                    done: Box::new(move |images| done(images.and_then(|images| cube_of(images, edge)))),
+                };
+                // A refusal reaches `done` through the job.
+                let _ = wf::start(job);
+            }
+            Err(why) => done(Err(why)),
+        }
+    }
+}
+
+/// Puts [`NativeFaces`] in as the drawer.
+#[cfg(feature = "gpu")]
+pub fn install_native() {
+    install(Some(Arc::new(NativeFaces)));
+}
+
+/// An eye read answers: when the draw it reads was a wide shot's face, the
+/// face takes the rows (the frame writer then leaves the headset's stream
+/// out of it) and this is `true`. Called on the render thread's answer, where
+/// the draw being answered is known.
+#[cfg(feature = "gpu")]
+pub fn face_read(result: &crate::vr_capture::ReadbackResult, rgba: bool) -> bool {
+    use native_render::wide_face as wf;
+    let Some(id) = native_render::immersive::answered_draw().map(|draw| draw.sample.draw_pose.id) else {
+        return false;
+    };
+    if !wf::is_face_id(id) {
+        return false;
+    }
+    let image = match result {
+        Ok(_) if !rgba => Err("the face's read came back in the stream's format, not RGBA".to_owned()),
+        Ok((size, rows)) => Ok((*size, rows.clone())),
+        Err(why) => Err(why.clone()),
+    };
+    wf::answer(id, image);
+    true
 }
 
 #[cfg(test)]
@@ -163,8 +257,88 @@ mod tests {
     use super::*;
     use agent_proto_vr::wide::{Face, Lens, Projection};
 
-    /// The drawer is a process global: the tests take turns.
-    static SERIAL: Mutex<()> = Mutex::new(());
+    /// The renderer's own drawer, installed as the game installs it, answers
+    /// a wide shot's faces as the renderer would: each needed face claimed
+    /// on a scene, drawn, read as two eyes and put on the cube.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_installed_renderer_drawer_answers_a_wide_shot_from_its_faces() {
+        use native_render::wide_face as wf;
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        wf::cancel("a test starts clean");
+        install(None);
+        assert!(!available());
+        install_native();
+        assert!(available(), "the glue's install leaves a drawer, so the method no longer refuses");
+        let wanted = shot(90.0, Projection::Rectilinear, [24, 24]);
+        let path = temp("native.png");
+        let slot = arm(wanted, path.clone(), pose()).unwrap();
+        // Exactly the faces a 90 degree rectilinear picture reaches: the front.
+        assert!(wf::active() && !wf::wants_read());
+        let real = native_render::immersive::ImmersivePose {
+            epoch: 3,
+            id: 77,
+            time: 0,
+            head: ([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0]),
+            eyes: [([0.0, 0.0, 0.0, 1.0], [-0.03, 1.6, 0.0], [-0.8, 0.8, 0.8, -0.8]); 2],
+        };
+        let now = std::time::Instant::now();
+        let sample = native_render::immersive::Sample {
+            draw_pose: real,
+            local_pose: real,
+            extent: (4, 4),
+            encoded: (4, 4),
+            generation: 1,
+            overscan_degrees: 0.0,
+            received_at: now,
+        };
+        let id = frame_scene::SceneId { map_epoch: 1, frame: 1, tick: 1 };
+        wf::on_scene_begin(id);
+        let gathered = wf::scene_pose(Some(real)).unwrap();
+        assert!(wf::is_face_id(gathered.id) && wf::face_of_id(gathered.id) == Some(Face::Front.index() as u8));
+        let drawn = wf::draw_sample(sample, id);
+        // The eyes read side by side: two 4 by 4 eyes, the left one red.
+        let mut rows = Vec::new();
+        for _ in 0..4 {
+            for x in 0..8 {
+                rows.extend_from_slice(if x < 4 { &[250, 0, 0, 255] } else { &[0, 0, 250, 255] });
+            }
+        }
+        assert!(wf::answer(drawn.draw_pose.id, Ok(((8, 4), rows))));
+        let reply = wait(&slot).unwrap();
+        assert_eq!((reply.size, reply.pose_id), ([24, 24], 77));
+        let png = std::fs::read(&path).unwrap();
+        assert_eq!(&png[1..4], b"PNG");
+        assert!(!wf::active());
+        install(None);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Faces the drawer is asked for are exactly those the field reaches,
+    /// whatever the renderer then does.
+    #[test]
+    fn the_drawer_is_asked_for_exactly_the_faces_the_field_reaches() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        for (fov, projection, reaches, never) in [
+            (90.0, Projection::Rectilinear, vec![Face::Front], vec![Face::Back, Face::Left, Face::Right, Face::Up, Face::Down]),
+            (150.0, Projection::Fisheye, vec![Face::Front, Face::Left, Face::Right], vec![Face::Back]),
+            (200.0, Projection::Fisheye, vec![Face::Front, Face::Left, Face::Right], vec![Face::Back]),
+        ] {
+            let fake = Fake::new(Ok(cube(wide::FACE_MIN)), false);
+            install(Some(fake.clone()));
+            let path = temp("faces.png");
+            wait(&arm(shot(fov, projection, [64, 36]), path.clone(), pose()).unwrap()).unwrap();
+            let ask = fake.seen.lock().unwrap()[0].clone();
+            for face in reaches {
+                assert!(ask.needed[face.index()], "{projection:?} {fov}: {face:?} is reached");
+            }
+            for face in never {
+                assert!(!ask.needed[face.index()], "{projection:?} {fov}: {face:?} is not");
+            }
+            let _ = std::fs::remove_file(path);
+        }
+        install(None);
+    }
 
     /// A drawer that answers at once with flat faces, or holds the answer.
     struct Fake {

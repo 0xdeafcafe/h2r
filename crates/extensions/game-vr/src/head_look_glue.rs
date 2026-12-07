@@ -556,6 +556,9 @@ fn vr_stream_stop() -> VrStreamStatus {
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
     crate::vr_record::install(agent);
+    // `vr.capture {view: "wide"}` draws its cube faces through the renderer.
+    #[cfg(feature = "gpu")]
+    crate::vr_wide::install_native();
     agent.add_game_method(agent_proto_render::method::RENDER_HEAD, agent::Access::Act, |params, _| {
         let request = serde_json::from_value::<HeadParams>(params)
             .map_err(|err| invalid(err.to_string()))?
@@ -768,6 +771,28 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
 
 #[cfg(test)]
 mod tests {
+    /// Registering the VR methods leaves the renderer's cube drawer in place,
+    /// so `vr.capture {view: "wide"}` is no longer refused for want of one;
+    /// the method's params read as a wide shot.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn registering_the_vr_methods_installs_the_cube_drawer_the_wide_shot_asks() {
+        let _turn = crate::vr_wide::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        crate::vr_wide::install(None);
+        assert!(!crate::vr_wide::available());
+        super::install_methods(&agent::Agent::new());
+        assert!(crate::vr_wide::available());
+        let params: agent_proto_vr::VrCaptureParams = serde_json::from_value(serde_json::json!({"view": "wide", "fov_deg": 120.0})).unwrap();
+        let shot = params.wide().unwrap().expect("a wide shot");
+        // What the method then arms: the front and the sides, in the headset's space.
+        let pose = crate::vr_wide::Pose { centre: [0.0, 1.6, 0.0], head_q: [0.0, 0.0, 0.0, 1.0], epoch: 1, id: 1 };
+        native_render::wide_face::cancel("test start");
+        let _slot = crate::vr_wide::arm(shot, std::env::temp_dir().join("h2-wide-glue.png"), pose).expect("the drawer takes it");
+        assert!(native_render::wide_face::active(), "the renderer's job runs");
+        native_render::wide_face::cancel("test over");
+        crate::vr_wide::install(None);
+    }
+
     #[test]
     fn a_switch_without_adb_opens_the_service_on_the_lan() {
         assert!(super::switch_stream_params(false).lan);

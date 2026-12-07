@@ -325,7 +325,10 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     }
     step.sequence = step.sequence.wrapping_add(1);
     crate::object_ledger::begin();
-    step.builder.begin(id(m));
+    let scene = id(m);
+    step.builder.begin(scene);
+    // A wide shot's face claims the scene it can (`native_render::wide_face`).
+    native_render::wide_face::on_scene_begin(scene);
     // The renderer's campaign-only work (the live environment probe) keys
     // on the game's mode.
     let _ = step.builder.set_campaign(campaign(m));
@@ -426,7 +429,10 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         let epoch = crate::native_map_work::bsp_generation();
         // The headset's eyes carry the head (`native_render::immersive`):
         // the head-look turn is bypassed while a pose is held.
-        let pose = native_render::immersive::latch();
+        // A wide shot's claimed scene is gathered by the face's eyes, not the
+        // headset's (`native_render::wide_face`); everything else reads the
+        // headset's pose.
+        let pose = native_render::wide_face::scene_pose(native_render::immersive::latch());
         let player_view = key.kind == ViewKind::Game && key.view == 0;
         if player_view {
             native_render::immersive::set_chase(chase_camera(&m, key));
