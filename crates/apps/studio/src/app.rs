@@ -22,6 +22,7 @@ pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
+pub mod byte_map;
 pub mod game_window;
 mod favourites;
 pub(crate) mod new_map;
