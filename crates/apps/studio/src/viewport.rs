@@ -15,6 +15,7 @@ pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod placing;
+pub(crate) mod placements;
 pub(crate) mod playtest;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
@@ -27,9 +28,9 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::{ExternalTextureId, WgpuRenderer};
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
+use scenario_edit::gameplay_view::Projected;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{self, Viewport};
-use scenario_edit::marker_view;
 use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, Session, geometry};
 
@@ -256,12 +257,13 @@ pub(crate) fn pick_click(
     ray: &geometry::Ray,
     extend: bool,
     linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
     actions: &mut Vec<Action>,
 ) {
-    if select_live_at(app, ray, linked, extend, actions).is_some() {
+    if select_live_at(app, ray, linked, projected, extend, actions).is_some() {
         return;
     }
-    if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked) {
+    if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked, projected) {
         actions.push(action);
     }
 }
@@ -280,18 +282,11 @@ pub struct ViewportView {
     world_rev: Option<u64>,
     /// The tag document's revision the sun and fog last read.
     sky_rev: Option<u64>,
-    markers_rev: Option<u64>,
-    /// The eye, to half a unit, the marker plates last turned to
-    /// (docs/formats/game-markers/gametype-marker-forms.md, "The parts of a marker").
-    plate_eye: Option<[i32; 3]>,
-    /// The session's native models last uploaded: a placement of a tag
-    /// first placed after the map opened gives the session new ones.
     /// The geometry session revision the native world last redrew.
     modeling_rev: Option<u64>,
     /// The painted bitmaps the native level has drawn (R15).
     painted: paint::Painted,
     native_models: Option<std::sync::Arc<scenario_edit::native_view::NativeModels>>,
-    linked: BTreeSet<(BlockKind, usize)>,
     overlay_rev: Option<u64>,
     /// The block-out preview last uploaded: its revision and whether the mode shows it.
     blockout_rev: Option<(u64, bool)>,
@@ -301,14 +296,7 @@ pub struct ViewportView {
     pub(crate) blockout_textured: blockout_textured::Preview,
     /// The Plan bench draft's sketch, for the Plan layer.
     blockout_underlay: blockout::UnderlayTexture,
-    /// The playtest result and whether the bots' mesh was there when the
-    /// playtest layers last uploaded.
-    playtest_rev: Option<(u64, bool)>,
-    layers: Option<Layers>,
-    labels: Vec<mirror::Label>,
-    /// What the captions were built for besides the markers: the selection,
-    /// the edited game type and the annotation revision.
-    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>, u64)>,
+    placements: placements::Placements,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -341,10 +329,6 @@ pub struct ViewportView {
     /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The four states").
     hover: Option<scenario_edit::gameplay_view::Target>,
     hover_at: Option<[f32; 2]>,
-    /// The gameplay annotations of the last placement upload, and the
-    /// hover and selected volume they were last packed for.
-    gameplay: Vec<scenario_edit::gameplay_view::Annotation>,
-    gameplay_for: Option<(Option<scenario_edit::gameplay_view::Target>, Option<usize>)>,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
@@ -370,21 +354,15 @@ impl ViewportView {
             texture: None,
             world_rev: None,
             sky_rev: None,
-            markers_rev: None,
-            plate_eye: None,
             modeling_rev: None,
             painted: Default::default(),
             native_models: None,
-            linked: BTreeSet::new(),
             overlay_rev: None,
             blockout_rev: None,
             blockout_grid: None,
             blockout_textured: Default::default(),
             blockout_underlay: Default::default(),
-            playtest_rev: None,
-            layers: None,
-            labels: Vec::new(),
-            labels_for: None,
+            placements: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
             local: false,
@@ -402,8 +380,6 @@ impl ViewportView {
             hovered: false,
             hover: None,
             hover_at: None,
-            gameplay: Vec::new(),
-            gameplay_for: None,
             area: Default::default(),
             sculpt: Default::default(),
             mesh: Default::default(),
@@ -527,39 +503,10 @@ impl ViewportView {
             vp.set_native_models(gpu.device, gpu.queue, upload);
             self.native_models = models.cloned();
         }
-        let layers_changed = self.layers.as_ref() != Some(&app.layers);
-        if layers_changed {
-            vp.set_layers(&app.layers);
-            self.layers = Some(app.layers.clone());
-        }
-        let playtest_rev = (app.playtest.rev, session.bot_nav().is_some());
-        // A marker's plate turns to the eye: placements upload again when
-        // it has moved half a unit, not on every frame of a drag.
-        let eye = camera.eye();
-        let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
-        let labels_for = (session.selection(), mirror::edited_game_type(app), app.map_text.rev);
-        let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
-        if world_changed || models_changed || layers_changed || labels_changed
-            || self.playtest_rev != Some(playtest_rev)
-            || self.markers_rev != Some(session.markers_rev())
-            || self.plate_eye != Some(plate_eye)
-            || self.linked != live.linked
-        {
-            self.gameplay = upload_placements(vp, gpu.device, gpu.queue, app, &live.linked, eye, self.hover);
-            self.gameplay_for = Some((self.hover, session.selected_volume()));
-            self.plate_eye = Some(plate_eye);
-            self.labels = mirror::gameplay_labels(app, eye);
-            self.labels_for = Some(labels_for);
-            self.markers_rev = Some(session.markers_rev());
-            self.playtest_rev = Some(playtest_rev);
-            self.linked.clone_from(&live.linked);
-        }
-        // Only the pointer or the selected volume moved: pack the same
-        // annotations again in their new states.
-        let gameplay_for = (self.hover, session.selected_volume());
-        if self.gameplay_for != Some(gameplay_for) {
-            gameplay::upload(vp, gpu.device, gpu.queue, app, &self.gameplay, eye, self.hover);
-            self.gameplay_for = Some(gameplay_for);
+        if self.placements.sync(
+            vp, gpu.device, gpu.queue, app, &live.linked, camera, size_px, self.hover, models_changed,
+        ) {
+            self.hover_at = None;
         }
         if world_changed || live_changed {
             vp.set_live_instances(gpu.device, gpu.queue, session.source(), &live.instances);
@@ -606,6 +553,7 @@ impl ViewportView {
             self.blockout_grid = grid;
         }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
+        self.placements.record_frame(app, vp);
         let view = vp.ui_view()?;
         match self.texture {
             Some(id) if resized => {
@@ -692,7 +640,7 @@ impl ViewportView {
         self.shown = Some(rect);
         {
             let _t = crate::perf::span("viewport.labels");
-            mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
+            mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels);
             live.overlay(ui, app.session.camera(), rect);
             cinematics::overlay(ui, app, app.session.camera(), rect);
         }
@@ -740,10 +688,20 @@ impl ViewportView {
         // What the pointer is over, found again only when it moves: its
         // annotation draws in its hover state from the next frame.
         let pointer_at = (hovered && !self.flying && !using_gizmo).then_some(m);
-        if pointer_at != self.hover_at {
+        let pixel = std::array::from_fn(|i| uv[i] * px[i].clamp(1, 8192) as f32);
+        let projected = self.placements.projected.as_ref();
+        let cluster = projected.and_then(|p| p.clusters.iter().find(|c| c.hit(pixel)))
+            .map(|c| c.bounds);
+        let dot = projected.and_then(|p| p.dot_at(pixel));
+        if pointer_at.is_none() || pointer_at != self.hover_at {
             self.hover_at = pointer_at;
-            self.hover = pointer_at
-                .and_then(|_| gameplay::hover_target(&app.session, &ray, &app.layers, &live.linked));
+            let target = pointer_at.filter(|_| cluster.is_none()).and_then(|_| {
+                dot.or_else(|| gameplay::hover_target(&app.session, &ray, &app.layers, &live.linked, projected))
+            });
+            if self.hover != target {
+                self.hover = target;
+                crate::perf::keep_drawing("gameplay hover");
+            }
         }
 
         // Camera: right button looks and flies, Alt + left orbits, middle
@@ -844,6 +802,29 @@ impl ViewportView {
         // instead.
         // In edit mode it selects the loop under the cursor.
         let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        if press.pressed && !self.tool_armed() && !crate::ui::forge_palette::armed(app)
+            && !editing_mesh && objects
+        {
+            if let Some(bounds) = cluster {
+                let to = geometry::Camera::fit_view(&bounds, aspect, drawn_by.yaw, drawn_by.pitch, [0.8; 2]);
+                self.camera.go_to(app.session.camera_mut(), to);
+                crate::perf::keep_drawing("frame marker cluster");
+                return;
+            }
+            if let Some(target) = dot {
+                use scenario_edit::gameplay_view::Target;
+                let action = match target {
+                    Target::Placement(b, i) if cmd => Action::ToggleSelect((b, i)),
+                    Target::Placement(b, i) => Action::Select(Some((b, i))),
+                    Target::Volume(i) => Action::SelectVolume(Some(i)),
+                };
+                actions.push(action);
+                if double && !cmd {
+                    actions.push(Action::FocusSelected);
+                }
+                return;
+            }
+        }
         if double && !self.tool_armed() && !editing_mesh && objects {
             self.focus_at(app, &ray, &live.linked, actions);
             return;
@@ -864,12 +845,13 @@ impl ViewportView {
         actions: &mut Vec<Action>,
     ) {
         let ray = *ray;
-        if let Some(point) = select_live_at(app, &ray, linked, false, actions) {
+        let projected = self.placements.projected.as_ref();
+        if let Some(point) = select_live_at(app, &ray, linked, projected, false, actions) {
             let to = camera::focus_point(app.session.camera(), point, 30.0);
             self.camera.go_to(app.session.camera_mut(), to);
             return;
         }
-        match app.session.pick_visible_linked(&ray, &app.layers, linked) {
+        match gameplay::pick(&app.session, &ray, &app.layers, linked, projected) {
             Some(hit) => {
                 actions.push(Action::Select(Some(hit)));
                 actions.push(Action::FocusSelected);
@@ -1142,10 +1124,11 @@ fn select_live_at(
     app: &mut App,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
     extend: bool,
     actions: &mut Vec<Action>,
 ) -> Option<geometry::Vec3> {
-    let hit = clicked_live(app, ray, linked)?;
+    let hit = clicked_live(app, ray, linked, projected)?;
     if let Some(action) = select::placement_action(app, hit, extend) {
         actions.push(action);
     } else {
@@ -1159,10 +1142,11 @@ fn clicked_live(
     app: &App,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
 ) -> Option<select::Hit> {
     let live = select::viewport_pick(app, ray)?;
     let session = &app.session;
-    let Some(entry) = session.pick_visible_linked(ray, &app.layers, linked) else {
+    let Some(entry) = gameplay::pick(session, ray, &app.layers, linked, projected) else {
         return Some(live);
     };
     let Some(marker) = session
@@ -1175,8 +1159,9 @@ fn clicked_live(
     let model = session
         .scene()
         .and_then(|s| s.models.get(s.model_of(marker)?));
-    let glyph_drawn = app.layers.visible(LayerId::Markers)
-        && (model.is_none() || linked.contains(&entry) || session.selection().contains(&entry));
+    let glyph_drawn = projected.is_none_or(|p| p.glyph_visible(scenario_edit::gameplay_view::Target::Placement(entry.0, entry.1)))
+        && app.layers.visible(LayerId::Markers)
+        && (model.is_none() || LayerId::gameplay(marker.block).is_some() || linked.contains(&entry) || session.selection().contains(&entry));
     if glyph_drawn && geometry::pick_glyph([marker], ray).is_some_and(|(t, _, _)| t < live.distance)
     {
         return None;
@@ -1207,8 +1192,9 @@ pub(crate) fn pick_action(
     extend: bool,
     layers: &Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
 ) -> Option<Action> {
-    let hit = session.pick_visible_linked(ray, layers, linked);
+    let hit = gameplay::pick(session, ray, layers, linked, projected);
     if extend {
         return hit.map(Action::ToggleSelect);
     }
@@ -1252,58 +1238,17 @@ fn selection_label(app: &App) -> String {
     }
 }
 
-/// Both the interactive view and view.snapshot use the same placement filters.
-pub(crate) fn upload_placements(
-    vp: &mut Viewport,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    app: &App,
-    linked: &BTreeSet<(BlockKind, usize)>,
-    eye: geometry::Vec3,
-    hover: Option<scenario_edit::gameplay_view::Target>,
-) -> Vec<scenario_edit::gameplay_view::Annotation> {
-    let session = &app.session;
-    let shown: Vec<_> = session.markers().iter().copied()
-        .filter(|m| app.layers.placement(m.block))
-        .collect();
-    let selected = session.selection();
-    let gameplay = |m: &geometry::Marker| geometry::Gameplay::of(session.scenario(), m);
-    let item = |m: &geometry::Marker| {
-        session
-            .scenario()
-            .and_then(|s| s.object_tag(m.block, m.index))
-            .map_or(marker_view::game_markers::Item::Equipment, |r| {
-                marker_view::item_of_group(r.group.0)
-            })
-    };
-    let volumes = session.volumes();
-    let placed = marker_view::placed_with(
-        &shown,
-        gameplay,
-        item,
-        |m| session.has_placement_model(m),
-        volumes,
-        |m| session.marker_area(m),
-    );
-    if let Some(scene) = session.scene() {
-        vp.set_linked_models(device, scene, &shown, &selected, linked);
-    }
-    // The markers, volumes and model boxes, each drawn once in the
-    // gameplay batches (docs/apps/studio/view-gameplay-objects.md).
-    let index = gameplay::index(app, placed, &shown, linked);
-    gameplay::upload(vp, device, queue, app, &index, eye, hover);
-    upload_collision(vp, device, app);
-    nav::upload(vp, device, app);
-    playtest::upload(vp, device, app);
-    index
-}
-
 /// A collision surface as the status line and inspector name it.
 pub(crate) fn surface_label(s: &scenario_edit::collision_view::CollisionSurface) -> String {
     match s.instance {
         Some(i) => format!("BSP {} instance {i} collision surface {}", s.bsp, s.surface),
         None => format!("BSP {} collision surface {}", s.bsp, s.surface),
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static COLLISION_UPLOADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The level collision as three overlays: the structure's surfaces under
@@ -1314,6 +1259,8 @@ pub(crate) fn surface_label(s: &scenario_edit::collision_view::CollisionSurface)
 /// collision shapes as wire under Object collision. A hidden layer uploads
 /// nothing, so a large map's collision costs nothing until it is shown.
 fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
+    #[cfg(test)]
+    COLLISION_UPLOADS.with(|n| n.set(n.get() + 1));
     use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
     let selected = app.session.selected_surface();
     let layers: [(LayerId, fn(&CollisionSurface) -> bool); 3] = [
@@ -1588,7 +1535,7 @@ mod live_click_tests {
         let live = mirror::Scene::shown(&app);
         let mut actions = Vec::new();
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
-        assert!(select_live_at(&mut app, &ray, &live.linked, false, &mut actions).is_some());
+        assert!(select_live_at(&mut app, &ray, &live.linked, None, false, &mut actions).is_some());
         assert_eq!(actions, [Action::Select(Some((BlockKind::Weapons, 0)))]);
         assert_eq!(app.tool, crate::app::ToolKind::Tags);
         assert_eq!(app.session.selected(), None);
@@ -1600,7 +1547,7 @@ mod live_click_tests {
         // Extending selection goes through the same queue and inspector switch.
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
         let mut actions = Vec::new();
-        assert!(select_live_at(&mut app, &ray, &live.linked, true, &mut actions).is_some());
+        assert!(select_live_at(&mut app, &ray, &live.linked, None, true, &mut actions).is_some());
         assert_eq!(actions, [Action::ToggleSelect((BlockKind::Weapons, 0))]);
         crate::ui::dispatch_actions(&mut app, actions);
         assert_eq!(app.tool, crate::app::ToolKind::Scenario);
@@ -1610,7 +1557,7 @@ mod live_click_tests {
         app.session.remove_entry(BlockKind::Weapons, 0).unwrap();
         let live = mirror::Scene::shown(&app);
         assert!(live.linked.is_empty());
-        let hit = clicked_live(&app, &ray, &live.linked).unwrap();
+        let hit = clicked_live(&app, &ray, &live.linked, None).unwrap();
         assert_eq!(hit.placement, None);
         select::apply(&mut app, hit, false);
         assert_eq!(select::selected_object(&app), Some(id));

@@ -1,69 +1,87 @@
-//! The gameplay annotations over the level (docs/apps/studio/view-gameplay-objects.md,
-//! GO1): the shown markers, volumes and model boxes indexed once per
-//! placement upload, and packed again on their own when only the hover or
-//! the selected volume changes.
-use std::collections::BTreeSet;
+//! Map-dependent annotation inputs, shared by the window and snapshots.
+use std::collections::{BTreeMap, BTreeSet};
 
-use scenario_edit::gameplay_view::{self, Annotation, Target};
-use scenario_edit::layers::LayerId;
-use scenario_edit::marker_view::{Placed, game_markers::Palette};
-use scenario_edit::render::Viewport;
+use scenario_edit::gameplay_view::{self, Annotation, Shape, Target};
+use scenario_edit::layers::{LayerId, Layers};
+use scenario_edit::marker_view::{self, Placed, game_markers::Palette};
 use scenario_edit::{BlockKind, Session, geometry};
 
-use crate::app::App;
+type Row = (BlockKind, usize);
 
-/// Known markers, model bounds and a location glyph for each remaining row.
-/// Live-linked placements keep a location glyph at their authored position.
-pub(crate) fn index(
-    app: &App,
+/// Read authored fields and build grouped hills once. Layer changes and camera
+/// motion use these inputs without resolving the map's tags again.
+#[derive(Default)]
+pub(super) struct Sources {
     placed: Vec<Placed>,
-    shown: &[geometry::Marker],
-    linked: &BTreeSet<(BlockKind, usize)>,
-) -> Vec<Annotation> {
-    let session = &app.session;
-    let bounds: Vec<(geometry::Marker, geometry::Bounds)> = shown
-        .iter()
-        .filter(|m| !linked.contains(&(m.block, m.index)))
-        .filter_map(|m| Some((*m, session.placement_bounds(m)?)))
-        .collect();
-    let mut index = gameplay_view::index(placed, &bounds, &app.layers);
-    if app.layers.visible(LayerId::Markers) {
-        let handled: BTreeSet<_> = index.iter().flat_map(|a| a.members.iter().copied()).collect();
-        for m in shown {
-            let row = (m.block, m.index);
-            if handled.contains(&row) {
-                continue;
-            }
-            let team = geometry::Gameplay::of(session.scenario(), m)
-                .team
-                .and_then(|t| t.try_into().ok());
-            index.push(Annotation::fallback(*m, team));
-        }
-    }
-    index
+    bounds: Vec<(geometry::Marker, geometry::Bounds)>,
+    teams: BTreeMap<Row, u8>,
 }
 
-/// Pack `index` in its states (the selection, the selected volume, the
-/// pointer's target) with the plates turned to `eye`, and upload it.
-pub(crate) fn upload(
-    vp: &mut Viewport,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    app: &App,
-    index: &[Annotation],
-    eye: geometry::Vec3,
-    hover: Option<Target>,
-) {
-    let session = &app.session;
-    let batches = gameplay_view::pack_selection(
-        index,
-        &map_palette(&app.tags),
-        Some(eye),
-        &session.selection(),
-        session.selected_volume(),
-        hover,
-    );
-    vp.set_gameplay(device, queue, &batches);
+impl Sources {
+    pub(super) fn read(session: &Session) -> Self {
+        let markers = session.markers();
+        let mut teams = BTreeMap::new();
+        let data: BTreeMap<_, _> = markers.iter().map(|m| {
+            let row = (m.block, m.index);
+            let fields = geometry::Gameplay::of(session.scenario(), m);
+            if let Some(team) = fields.team.filter(|t| (0..8).contains(t)) {
+                teams.insert(row, team as u8);
+            }
+            (row, fields)
+        }).collect();
+        let placed = marker_view::placed_with(
+            markers,
+            |m| data[&(m.block, m.index)],
+            |m| session.scenario()
+                .and_then(|s| s.object_tag(m.block, m.index))
+                .map_or(marker_view::game_markers::Item::Equipment, |r| marker_view::item_of_group(r.group.0)),
+            |m| session.has_placement_model(m),
+            session.volumes(),
+            |m| session.marker_area(m),
+        );
+        let bounds = markers.iter().filter_map(|m| Some((*m, session.placement_bounds(m)?))).collect();
+        Self { placed, bounds, teams }
+    }
+
+    pub(super) fn index(&self, markers: &[geometry::Marker], layers: &Layers, linked: &BTreeSet<Row>) -> Vec<Annotation> {
+        let placed = self.placed.iter()
+            .filter(|p| p.members.first().is_none_or(|(block, _)| layers.placement(*block)))
+            .cloned()
+            .collect();
+        let bounds: Vec<_> = self.bounds.iter().copied()
+            .filter(|(m, _)| !linked.contains(&(m.block, m.index)))
+            .collect();
+        let mut index = gameplay_view::index(placed, &bounds, layers);
+        if layers.visible(LayerId::Markers) {
+            for a in &mut index {
+                if let Shape::Bounds { marker, .. } = &a.shape {
+                    a.team = self.teams.get(&(marker.block, marker.index)).copied();
+                }
+            }
+            let handled: BTreeSet<_> = index.iter().flat_map(|a| a.members.iter().copied()).collect();
+            for m in markers.iter().filter(|m| layers.placement(m.block)) {
+                let row = (m.block, m.index);
+                if !handled.contains(&row) {
+                    index.push(Annotation::fallback(*m, self.teams.get(&row).copied()));
+                }
+            }
+        }
+        index
+    }
+}
+
+/// World picking keeps model intersections and restricts glyph hits to the
+/// annotation geometry that the current projection actually draws.
+pub(super) fn pick(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    linked: &BTreeSet<Row>,
+    projected: Option<&gameplay_view::Projected>,
+) -> Option<Row> {
+    session.pick_filtered_linked(ray, layers, linked, |b, i| {
+        projected.is_none_or(|p| p.glyph_visible(Target::Placement(b, i)))
+    })
 }
 
 /// What the pointer's ray names: the placement the viewport would pick,
@@ -73,8 +91,9 @@ pub(crate) fn hover_target(
     ray: &geometry::Ray,
     layers: &scenario_edit::layers::Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&gameplay_view::Projected>,
 ) -> Option<Target> {
-    if let Some((block, index)) = session.pick_visible_linked(ray, layers, linked) {
+    if let Some((block, index)) = pick(session, ray, layers, linked, projected) {
         return Some(Target::Placement(block, index));
     }
     session.pick_volume(ray, layers).map(Target::Volume)

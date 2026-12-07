@@ -287,7 +287,12 @@ impl ViewportView {
             return;
         }
         let before = actions.len();
-        pick_click(app, &pointer.ray, press.extend, linked, actions);
+        let projected = if surface == GizmoSurface::Viewport {
+            self.placements.projected.as_ref()
+        } else {
+            None
+        };
+        pick_click(app, &pointer.ray, press.extend, linked, projected, actions);
         if press.double
             && !press.extend
             && matches!(&actions[before..], [Action::Select(None)])

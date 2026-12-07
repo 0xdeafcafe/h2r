@@ -60,7 +60,7 @@ fn camera_json(c: &Camera) -> Value {
 /// receipt: a card's captures are stale when it differs
 /// (docs/apps/studio/visual-bible.md, "Rules and limits"). Bump it with any
 /// change to what the viewport draws for a fixed camera.
-pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+ortho1");
+pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go3");
 
 /// `axis` of an orthographic snapshot as the camera's yaw and pitch
 /// (radians): the direction the camera looks along. `top` looks down with
@@ -404,18 +404,19 @@ pub(super) fn draw_with(
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
-    crate::viewport::upload_placements(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, cam.eye(), None);
+    let mut placements = crate::viewport::placements::Placements::default();
+    placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
     vp.render(&gpu.device, &gpu.queue, &cam, size);
+    placements.record_frame(app, &vp);
     let texture = vp
         .color_texture()
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     if marks {
-        let labels = crate::viewport::mirror::gameplay_labels(app, cam.eye());
-        crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
+        crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &placements.labels);
         live.snapshot(&mut rgba, size, &cam);
     }
     if let Some((len, per_px)) = bar {

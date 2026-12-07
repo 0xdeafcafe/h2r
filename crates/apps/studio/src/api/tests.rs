@@ -2903,7 +2903,7 @@ fn view_layers_gameplay_switches_and_respawn_labels_change_snapshot_pixels() {
     }));
     // Captions are the kind alone ("Respawn"); the respawn time shows on
     // hover (`mirror::projected_labels`), so it is the label's detail.
-    let labels = crate::viewport::mirror::gameplay_labels(&app, [1.0, 1.0, 1.0]);
+    let labels = crate::viewport::mirror::fixture_labels(&app);
     assert!(
         labels.iter().any(|l| l.detail().contains("77")),
         "the equipment's new respawn time must appear in its caption's hover detail"
@@ -4019,7 +4019,7 @@ fn viewport_pick_pushes_one_history_entry() {
         dir: [0.0, 0.0, -1.0],
     };
     let pick = crate::viewport::pick_action(
-        &app.session, &ray, false, &app.layers, &Default::default(),
+        &app.session, &ray, false, &app.layers, &Default::default(), None,
     ).unwrap();
     assert_eq!(pick, Action::Select(Some((BlockKind::Weapons, 0))));
     app.dispatch(pick.clone());
