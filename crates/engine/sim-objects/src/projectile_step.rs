@@ -39,6 +39,7 @@ use x87::abi::{self as fp, X87Abi, arith_op, src_kind, unary_op};
 use crate::object_core::ObjectCore;
 use crate::projectile::flags;
 use crate::projectile_part::ProjectilePart as P;
+pub use crate::projectile_steps::{Detonation, Drag, Flight, Stick};
 use crate::table::ObjectRecord;
 
 /// A velocity, a position or a direction.
@@ -264,6 +265,23 @@ pub trait StepHost {
     fn refresh_done(&mut self, body: &mut ObjectRecord) -> impl Future<Output = ()> + Send;
     /// `b8540(object)`: deletes the object. The body is gone after it.
     fn delete(&mut self, object: u32) -> impl Future<Output = ()> + Send;
+
+    // The projectile seam (`crate::projectile_steps`): a game's additions to
+    // the step. A host with no game's step answers `None` and Halo 2's step
+    // runs as it is.
+
+    /// Drag after gravity, for the body's definition.
+    fn drag(&mut self, _body: &ObjectRecord, _flight: &Flight) -> Option<Drag> {
+        None
+    }
+    /// Whether the hit just made sticks (held where it is).
+    fn stick(&mut self, _body: &ObjectRecord, _velocity: Vec3, _record: &Collision) -> Option<Stick> {
+        None
+    }
+    /// Where the end-state detonation plays.
+    fn detonation(&mut self, _body: &ObjectRecord, _record: &Collision) -> Option<Detonation> {
+        None
+    }
 }
 
 /// The x87 control word the game thread runs under: 53-bit precision,

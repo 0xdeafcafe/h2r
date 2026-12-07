@@ -1,0 +1,167 @@
+//! The spike's and the firebomb's rules over the retail numbers of the
+//! research note (`claymore_grenade`'s `brute_grenade`, the firebomb's
+//! `fire_bomb_grenade`).
+
+use super::*;
+
+/// The Brute spike's block as retail has it.
+fn spike() -> Spike {
+    Spike {
+        min_spin: 20.944,
+        max_spin: 20.944,
+        settle_spin: -2.618,
+        spin_damping: 10.0,
+        drag_angle_k: 6.0,
+        drag_speed_k: -3.0,
+        drag_exponent: 1.0,
+        sample_radius: 0.05,
+        attach_k: 24.0,
+        attach_s: 80.0,
+        attach_e: 1.0,
+        attach_damping: 20.0,
+    }
+}
+
+const DT: f32 = 1.0 / 30.0;
+
+#[test]
+fn drag_slows_the_spike_by_k_times_its_speed() {
+    // 10 u/s, k = -3, e = 1: the speed falls 3 * 10 / 30 = 1 per tick.
+    let v = spike().drag_velocity([10.0, 0.0, 0.0], DT);
+    assert!((v[0] - 9.0).abs() < 1e-5 && v[1] == 0.0 && v[2] == 0.0, "{v:?}");
+}
+
+#[test]
+fn drag_keeps_the_direction() {
+    let v = spike().drag_velocity([0.0, 6.0, 8.0], DT);
+    assert!((v[1] / v[2] - 0.75).abs() < 1e-5);
+    assert!(len(v) < 10.0 && len(v) > 8.9);
+}
+
+#[test]
+fn drag_never_reverses_the_spike() {
+    // A long step: k * s * t would be past zero.
+    assert_eq!(spike().drag_velocity([1.0, 0.0, 0.0], 10.0), [0.0, 0.0, 0.0]);
+    assert_eq!(spike().drag_velocity([0.0; 3], DT), [0.0; 3]);
+}
+
+#[test]
+fn a_larger_exponent_drags_a_fast_spike_harder() {
+    let mut s = spike();
+    s.drag_exponent = 2.0;
+    // 10 u/s: 3 * 100 / 30 = 10 per tick, to zero.
+    assert!(len(s.drag_velocity([10.0, 0.0, 0.0], DT)) < 1e-4);
+    // 1 u/s: 3 * 1 / 30 = 0.1.
+    let v = s.drag_velocity([1.0, 0.0, 0.0], DT);
+    assert!((v[0] - 0.9).abs() < 1e-5);
+}
+
+#[test]
+fn the_nose_turns_a_fraction_of_the_angle_toward_the_velocity() {
+    // 90 degrees apart, k * t = 0.2.
+    let turn = spike().drag_turn([1.0, 0.0, 0.0], [0.0, 5.0, 0.0], DT);
+    assert!((turn - std::f32::consts::FRAC_PI_2 * 0.2).abs() < 1e-5, "{turn}");
+    // Aligned, or no velocity: no turn.
+    assert_eq!(spike().drag_turn([1.0, 0.0, 0.0], [3.0, 0.0, 0.0], DT), 0.0);
+    assert_eq!(spike().drag_turn([1.0, 0.0, 0.0], [0.0; 3], DT), 0.0);
+    // A long step turns it all the way, no further.
+    let all = spike().drag_turn([1.0, 0.0, 0.0], [0.0, 5.0, 0.0], 10.0);
+    assert!((all - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+}
+
+#[test]
+fn the_flight_spin_is_between_the_bounds() {
+    let mut s = spike();
+    s.min_spin = 10.0;
+    s.max_spin = 30.0;
+    assert_eq!(s.start_spin(0.0), 10.0);
+    assert_eq!(s.start_spin(0.5), 20.0);
+    assert_eq!(s.start_spin(1.0), 30.0);
+    assert_eq!(s.start_spin(7.0), 30.0);
+}
+
+#[test]
+fn the_settled_spin_damps_to_zero() {
+    let s = spike();
+    assert_eq!(s.settled_spin(0.0), -2.618);
+    assert!((s.settled_spin(0.05) - -1.309).abs() < 1e-5);
+    assert_eq!(s.settled_spin(0.1), 0.0);
+    assert_eq!(s.settled_spin(5.0), 0.0);
+}
+
+#[test]
+fn settling_pulls_the_error_to_rest() {
+    let s = spike();
+    let (mut err, mut omega) = (0.5, 0.0);
+    let mut last = err.abs();
+    for _ in 0..300 {
+        (err, omega) = s.settle(err, omega, DT);
+        // The error never grows past where it began.
+        assert!(err.abs() <= 0.5 + 1e-6);
+        last = err.abs();
+        if err == 0.0 && omega == 0.0 {
+            break;
+        }
+    }
+    assert!(last < 1e-3, "{last}");
+    assert_eq!(s.settle(0.0, 0.0, DT), (0.0, 0.0));
+}
+
+#[test]
+fn the_spring_is_capped_by_k() {
+    // err 1: s * err = 80, capped to k = 24; one tick from rest.
+    let (err, omega) = spike().settle(1.0, 0.0, DT);
+    assert!((omega - -24.0 * DT).abs() < 1e-5, "{omega}");
+    assert!((err - (1.0 - 24.0 * DT * DT)).abs() < 1e-5, "{err}");
+}
+
+#[test]
+fn a_spike_sticks_on_an_attach_surface_but_not_to_a_protected_player() {
+    let s = spike();
+    assert!(s.attaches(true, false));
+    assert!(!s.attaches(false, false));
+    assert!(!s.attaches(true, true));
+}
+
+#[test]
+fn the_firebomb_detonates_the_offset_from_the_hit_along_the_normal() {
+    let f = Firebomb { projection_offset: 1.0 };
+    assert_eq!(f.origin([1.0, 2.0, 3.0], [0.0, 0.0, -9.0], Some([0.0, 0.0, 2.0])), [1.0, 2.0, 4.0]);
+}
+
+#[test]
+fn without_a_normal_the_offset_runs_back_along_the_velocity() {
+    let f = Firebomb { projection_offset: 1.0 };
+    assert_eq!(f.origin([0.0; 3], [0.0, 0.0, -9.0], None), [0.0, 0.0, 1.0]);
+    // A zero normal is no normal.
+    assert_eq!(f.origin([0.0; 3], [4.0, 0.0, 0.0], Some([0.0; 3])), [-1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn with_neither_the_detonation_stays_put() {
+    let f = Firebomb { projection_offset: 1.0 };
+    assert_eq!(f.origin([5.0, 6.0, 7.0], [0.0; 3], None), [5.0, 6.0, 7.0]);
+}
+
+#[test]
+fn the_offset_scales() {
+    let f = Firebomb { projection_offset: 2.5 };
+    assert_eq!(f.origin([0.0; 3], [0.0; 3], Some([1.0, 0.0, 0.0])), [2.5, 0.0, 0.0]);
+}
+
+#[test]
+fn the_step_claims_halo_3_data_under_the_halo_3_model() {
+    assert_eq!(Halo3Projectile.model(), MovementModel::Halo3);
+    assert!(Halo3Projectile.claims(TagFormat::Halo3));
+    assert!(!Halo3Projectile.claims(TagFormat::Halo2));
+}
+
+#[test]
+fn a_host_with_no_record_is_a_named_gap() {
+    let flight = Flight { velocity: [1.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], time: DT, ticks: 0 };
+    let mut host = sim_objects::projectile_steps::NoHost;
+    assert_eq!(Halo3Projectile.drag(1, &flight, &mut host), Err(NO_DEFINITION));
+    let contact = Contact { velocity: [1.0, 0.0, 0.0], surface_attaches: true, protected: false };
+    assert_eq!(Halo3Projectile.stick(1, &contact, &mut host), Err(NO_DEFINITION));
+    assert_eq!(Halo3Projectile.detonation(1, [0.0; 3], [0.0; 3], None, &mut host), Err(NO_DEFINITION));
+}
