@@ -110,11 +110,14 @@ pub mod method {
     pub const SIM_BSP_SWITCH: &str = "sim.bsp.switch";
     /// `{}`: skip the playing cutscene as the player's A does.
     pub const CINEMATIC_SKIP: &str = "cinematic.skip";
-    /// `{}`: each loaded BSP's lightmap source and whether a rebake can
-    /// come back (`rebake`).
+    /// `{}`: each loaded BSP's lightmap source, and the rebake beside the
+    /// game: whether one can run and how it goes (`rebake`).
     pub const LIGHTING_STATE: &str = "lighting.state";
-    /// `{"all"?, "bsp"?}`: hand the bake to `h2 play` and close the game.
+    /// `{"all"?, "bsp"?}`: bake beside the running game and swap the new
+    /// lightmaps in.
     pub const LIGHTING_REBAKE: &str = "lighting.rebake";
+    /// `{}`: stop the running rebake; its BSPs go back to what they drew.
+    pub const LIGHTING_REBAKE_CANCEL: &str = "lighting.rebake.cancel";
     /// `{}` lists the view's debug modes; `{"name"}` draws in one.
     pub const RENDER_MODE: &str = "render.mode";
     /// `{}` reads, `{"on"}`, `{"speed"}` set: the free camera.

@@ -1,34 +1,46 @@
-//! `lighting.rebake` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
-//! "Rebake from the game"): the game never bakes lightmaps, so a rebake
-//! asked for in the game is a handoff to the `h2 play` that started it.
+//! `lighting.rebake` (docs/engine/native-render/lighting/gpu-lightmaps.md,
+//! "Rebake from the game"): wire types and process-wide slots of the
+//! rebake asked for in the game.
+//!
+//! The game bakes nothing in its own process. By default it runs
+//! `h2 lighting lightmaps` as a background child process with this start's
+//! [`BakeEnv`] (the `h2` binary, disc, data root and image, which `h2 play`,
+//! `h2 run` and `h2 serve` [`set_env`] before the run) and swaps the new
+//! bundle in when it ends (`game_render::rebake_job`). With `restart: true`
+//! it hands the bake to the `h2 play` that started it instead, the
+//! fallback that closes the game:
 //!
 //! ```text
-//!  debug menu / h2 agent          the game (lighting.rebake)        h2 play
-//!  ---------------------          --------------------------        -------
-//!  Rebake  ------------------->   checks h2 play offered the loop
-//!                                 plans the map's BSPs and level
-//!                                 [`request`]s the [`Handoff`]
-//!                                 closes the window (host.quit) -->  the run returns
-//!                                                                    [`take`]s the handoff
-//!                                                                    runs `h2 lighting lightmaps`
-//!                                                                    per BSP, output on the terminal
-//!                                                                    starts itself again on the level
+//!  debug menu / h2 agent     the game (lighting.rebake)          h2 play
+//!  ---------------------     --------------------------          -------
+//!  Rebake ---------------->  plans the map's BSPs
+//!                            default: rebake_job::start (child process,
+//!                              the game keeps running)
+//!  {restart: true} ------->  checks h2 play offered the loop
+//!                            [`request`]s the [`Handoff`]
+//!                            closes the window (host.quit) -->   the run returns
+//!                                                                [`take`]s the handoff
+//!                                                                runs `h2 lighting lightmaps`
+//!                                                                starts itself again on the level
 //! ```
 //!
-//! The handoff is a process-wide slot, not a file: the window closes and
-//! the run returns in the same process that baked nothing, and the bake
-//! runs as a child process with the game gone. [`offer`] is `h2 play`'s
-//! promise that it reads the slot after the run; without it the method
-//! refuses and names the command to run by hand. Wire types and the slot
-//! only; no game dependencies.
+//! [`offer`] is `h2 play`'s promise that it reads the handoff slot after
+//! the run. Wire types and the slots only; no game dependencies.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-/// The method: plan, hand off, close the window ([`RebakeParams`],
+/// The method: plan the bake and start it beside the running game (or,
+/// with `restart`, hand it off and close the window) ([`RebakeParams`],
 /// [`RebakeReply`]). An act.
 pub const REBAKE: &str = "lighting.rebake";
+
+/// Stops the running bake: its child process is killed and the BSPs it
+/// held on retail lightmaps go back to what they drew before. An act, no
+/// params.
+pub const REBAKE_CANCEL: &str = "lighting.rebake.cancel";
 
 /// `lighting.rebake`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +56,10 @@ pub struct RebakeParams {
     /// `legendary`). Default: the one `h2 play` was started with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<String>,
+    /// The fallback: close the game, bake with it gone and start it again
+    /// (`h2 play` only). Default: bake beside the running game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restart: bool,
 }
 
 /// What the game hands `h2 play`: what to bake, and where to come back.
@@ -78,15 +94,75 @@ impl Handoff {
     }
 }
 
-/// `lighting.rebake`'s answer: the window is closing.
+/// `lighting.rebake`'s answer: the bake started beside the game
+/// (`started`), or, with `restart`, the window is closing (`closing`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RebakeReply {
     pub closing: bool,
+    #[serde(default)]
+    pub started: bool,
     pub map: String,
     pub bsps: Vec<u16>,
     /// What `h2 play` runs, in order.
     pub commands: Vec<String>,
 }
+
+/// Where a bake started from the game finds what it bakes with: the `h2`
+/// binary and this start's disc, data root and image directory (`--out`),
+/// as `h2 lighting lightmaps --disc --data --out` takes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BakeEnv {
+    pub exe: PathBuf,
+    pub disc: PathBuf,
+    pub data: PathBuf,
+    pub out: PathBuf,
+    /// The game code tier this start runs (`clang`, `fast`), set as the
+    /// bake's `H2_TIER` so its boot to the game's files takes the module
+    /// already built rather than building another; `None` leaves the
+    /// environment's.
+    pub tier: Option<String>,
+}
+
+impl BakeEnv {
+    /// This process's binary (the `h2` that runs the game) with the start's
+    /// paths; `None` when the binary can't be found.
+    pub fn of_this_process(disc: PathBuf, data: PathBuf, out: PathBuf, tier: Option<&str>) -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        Some(Self { exe, disc, data, out, tier: tier.map(str::to_owned) })
+    }
+
+    /// `h2`'s arguments for one BSP's bake of `map`: `lighting lightmaps
+    /// <map> --bsp N --memory low --disc --data --out`. `--memory low`
+    /// holds one 384 MiB page group at a time, so the bake's GPU memory
+    /// stays at the bake's smallest budget beside the game's.
+    pub fn bake_args(&self, map: &str, bsp: u16) -> Vec<std::ffi::OsString> {
+        let bsp = bsp.to_string();
+        let mut a: Vec<std::ffi::OsString> =
+            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low"].map(std::ffi::OsString::from).to_vec();
+        for (flag, path) in [("--disc", &self.disc), ("--data", &self.data), ("--out", &self.out)] {
+            a.push(flag.into());
+            a.push(path.clone().into());
+        }
+        a
+    }
+}
+
+static ENV: Mutex<Option<BakeEnv>> = Mutex::new(None);
+
+/// This start's [`BakeEnv`]: `h2 play`, `h2 run` and `h2 serve` set it
+/// before the run, so a rebake asked in the game can bake beside it.
+pub fn set_env(env: BakeEnv) {
+    *ENV.lock().unwrap_or_else(|e| e.into_inner()) = Some(env);
+}
+
+/// The [`BakeEnv`] set at start, if any.
+pub fn env() -> Option<BakeEnv> {
+    ENV.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Why a rebake can't run beside this game.
+pub const NO_ENV: &str = "this game was not started by h2 play, h2 run or h2 serve, so it does not know \
+                          the h2 binary, disc and image to bake with; run the bake command";
 
 struct Slot {
     offered: bool,
@@ -109,7 +185,7 @@ pub fn offered() -> bool {
     slot().offered
 }
 
-/// Why a rebake can't be asked for here, or `None` when it can.
+/// Why a rebake with `restart` can't be asked for here.
 pub const NOT_OFFERED: &str = "only h2 play can close the game, bake and start it again; \
                                close the game and run the bake command";
 
@@ -141,6 +217,22 @@ mod tests {
         assert!(p.all);
         assert_eq!(p.difficulty.as_deref(), Some("heroic"));
         assert!(serde_json::from_value::<RebakeParams>(json!({"now": true})).is_err());
+        assert!(!p.restart, "the default bakes beside the game");
+        let p: RebakeParams = serde_json::from_value(json!({"restart": true})).unwrap();
+        assert!(p.restart);
+    }
+
+    #[test]
+    fn a_bake_beside_the_game_takes_this_starts_paths_and_the_low_memory_profile() {
+        let env = BakeEnv { exe: "/b/h2".into(), disc: "/d.iso".into(), data: "/data".into(), out: "/img".into(), tier: None };
+        let args: Vec<String> = env.bake_args("ascension", 2).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            args,
+            ["lighting", "lightmaps", "ascension", "--bsp", "2", "--memory", "low", "--disc", "/d.iso", "--data", "/data", "--out", "/img"]
+        );
+        // An old reply (no `started`) still reads.
+        let r: RebakeReply = serde_json::from_value(json!({"closing": true, "map": "a", "bsps": [0], "commands": []})).unwrap();
+        assert!(r.closing && !r.started);
     }
 
     #[test]
