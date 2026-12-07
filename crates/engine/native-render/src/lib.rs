@@ -240,6 +240,8 @@ pub mod local_shadows;
 pub mod sun_world;
 #[cfg(feature = "gpu")]
 pub mod bundle_world;
+#[cfg(feature = "gpu")]
+pub mod live_bounce;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;

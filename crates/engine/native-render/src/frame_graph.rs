@@ -1633,6 +1633,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_world::set_receive_live(options.lighting == crate::lighting::Lighting::Dynamic);
         // The live sun's sweeps run on this tick (`sun_live`), not the wall clock.
         crate::sun_live::note_tick(frame.scene.id.tick);
+        // The live sun's bounce runs once in this walk, whatever its views.
+        crate::live_bounce::note_frame();
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);

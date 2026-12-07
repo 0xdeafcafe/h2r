@@ -413,7 +413,11 @@ crate and everything above it. A first `cargo check -p cli` in a new
 worktree two commits from its seed rechecked 35 crates in 31 s; a cold
 one builds about 700. A cold existing worktree is seeded by hand:
 `.git/hooks/seed-target.py <worktree> [<seed worktree>]`; it only fills
-an empty target.
+an empty target. Lane worktrees (`agent-*`) are not seeded: lanes never
+run cargo, the coordinator checks their branches in its own target, and
+a seeded clone keeps the seed's old blocks on disk once the seed
+rebuilds. A finished lane's worktree and target go with
+`scripts/clean-build-dir --worktree <worktree>`.
 
 **Recommendation: a pool of two slots for the coordinator, on top of
 the hook.** A slot is a lock and a worktree that exists only to be

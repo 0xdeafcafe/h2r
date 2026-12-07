@@ -9,8 +9,12 @@ use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache older than
-/// [`TRACE_SINCE`] is refused by name and traced again.
-pub const VERSION: u32 = 9;
+/// [`TRACE_SINCE`] is refused by name and traced again. Version 10 added
+/// the fit's albedo gain ([`Baseline::gain`]), which the live sun's bounce
+/// file takes its bounce colours from (`live`); version 11 the fill alone
+/// ([`Baseline::fill`]), which the bake adds to its pages. A version 9 or
+/// 10 cache keeps its trace and is fitted again.
+pub const VERSION: u32 = 11;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -46,6 +50,13 @@ pub struct Baseline {
     /// The fitted scale of each glow group (`Group::Glow`), on the
     /// materials' emission at unit strength.
     pub glows: Vec<V3>,
+    /// The fit's gain on every albedo (`fit::Report::gain`): the surfels'
+    /// bounce colour is `solve::reflectance` at it.
+    pub gain: f32,
+    /// Per receiver, the fill alone (`fit::Fitted::fill`): the light the
+    /// fitted sources leave under retail, with its bounce. Part of
+    /// `receivers`; the bake adds it to its pages ([`Baseline::page_fill`]).
+    pub fill: Vec<V3>,
 }
 
 impl Baseline {
@@ -83,6 +94,14 @@ impl Baseline {
             glows: units(&self.glows, radiance),
             transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
         }
+    }
+
+    /// Each receiver's fill in page units, times the recipe's `fill`
+    /// (gpu-lightmaps.md, "Units"). The fill is light on the receiver, as
+    /// its retail value is and as a texel's `ambient` is: over 255 alone,
+    /// with no `pi`.
+    pub fn page_fill(&self, gain: f32) -> Vec<V3> {
+        self.fill.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect()
     }
 }
 
@@ -200,6 +219,9 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     b.suns.iter().for_each(|v| w.v3(*v));
     w.u32(b.glows.len() as u32);
     b.glows.iter().for_each(|v| w.v3(*v));
+    w.f32(b.gain);
+    w.u32(b.fill.len() as u32);
+    b.fill.iter().for_each(|v| w.v3(*v));
     w.0
 }
 
@@ -323,12 +345,17 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    // An older version [`TRACE_SINCE`] admits ends here (none does at
-    // version 9): its fit has no suns or glows and runs again.
+    // Version 9 ends after its glows, version 10 after its gain: neither
+    // kept the fill apart, so their fit runs again on the trace.
+    let suns = r.many(|r| r.v3())?;
+    let glows = r.many(|r| r.v3())?;
+    let gain = if version >= 10 { r.f32()? } else { 1.0 };
     let baseline = if version == VERSION {
         Some(Baseline {
-            suns: r.many(|r| r.v3())?,
-            glows: r.many(|r| r.v3())?,
+            suns,
+            glows,
+            gain,
+            fill: r.many(|r| r.v3())?,
             ..baseline
         })
     } else {

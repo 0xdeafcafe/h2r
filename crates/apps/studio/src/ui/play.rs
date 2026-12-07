@@ -245,6 +245,24 @@ impl PlayUi {
         }
     }
 
+    /// The scenario's run action's name for the level open (`Run mission`,
+    /// `Start round`, `Run scenario`), as the World's bar says it.
+    pub(super) fn run_label(&self) -> &'static str {
+        match self.preview_kind.map(|(_, kind)| kind) {
+            Some(map::CacheType::Campaign) => "Run mission",
+            Some(map::CacheType::Multiplayer) => "Start round",
+            _ => "Run scenario",
+        }
+    }
+
+    /// The Light lens's start (`ui::light`): the scenario's run action, a
+    /// held preview released.
+    pub(super) fn start_from_light(&mut self, app: &mut App) {
+        let view = self.play.displayed_link(app);
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        self.start_scenario_test(app, false, held);
+    }
+
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
@@ -968,8 +986,9 @@ fn lighting_menu(ui: &Ui, app: &mut App) {
 /// The sun controls in the viewport's Lighting menu when the choice is
 /// Dynamic (docs/apps/studio/game-view.md, "Sun"): the time of day, a sweep
 /// and its speed, the yaw, pitch and strength, and Reset. Each change is
-/// left on `Engine::sun`; the pump sends one `render.sun` a frame.
-fn sun_strip(ui: &Ui, app: &mut App) {
+/// left on `Engine::sun`; the pump sends one `render.sun` a frame. The
+/// level's Light lens draws the same strip (`ui::light`).
+pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
     use crate::play::sun::{DAYS, PITCH_MAX, PITCH_MIN, SCALE_MAX};
     let sun = &mut app.pairing.engine.sun;
     ui.set_next_item_width(120.0);

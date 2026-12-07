@@ -319,6 +319,49 @@ fn built_trees_round_trip() {
     assert_eq!(back.at("unknown_26"), r.at("unknown_26"));
 }
 
+/// A bare datum's word of zero names no tag (retail's empty-block address
+/// under `obje +0xa8`, `h1_movement`): it reads as [`ZERO_DATUM`] and both
+/// writers put the zero back, with no reference or fixup. Any other bare
+/// datum in a loose tag is still refused.
+#[test]
+fn a_zero_datum_writes_back_as_zero() {
+    let mut d = Defs::default();
+    d.parse_into("zero", "group zdat 0x8\n  0x0 datum owner\n  0x4 u32 other\n")
+        .unwrap();
+    let def = d.group(FourCC(*b"zdat")).unwrap();
+    let tag = |owner: u32| LooseTag {
+        key: key(b"zdat", "z"),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            format: Default::default(),
+            nodes: vec![Node {
+                bytes: [owner.to_le_bytes(), 7u32.to_le_bytes()].concat(),
+                count: 1,
+                size: 8,
+                align: 4,
+                fields: vec![],
+            }],
+            raws: vec![],
+            losses: vec![],
+        }),
+    };
+    let zero = tag(0);
+    let rec = decode(def, &zero).unwrap();
+    assert_eq!(rec.at("owner"), Some(&Val::Datum(Target::Id(ZERO_DATUM))));
+    assert_eq!(encode(def, zero.key.clone(), &rec, Region::Metadata).unwrap(), zero);
+
+    let built = to_built(def, &rec, &mut |_| None).unwrap();
+    assert!(built.fixups.is_empty(), "{:?}", built.fixups);
+    assert_eq!(built.bytes[0..4], [0; 4]);
+    let back = from_built(def, &built).unwrap();
+    assert_eq!(back.at("owner"), rec.at("owner"));
+    assert_eq!(back.at("other"), Some(&Val::Int(7)));
+
+    let stray = decode(def, &tag(0xe174_0002)).unwrap();
+    let e = encode(def, zero.key.clone(), &stray, Region::Metadata).unwrap_err();
+    assert!(e.why.contains("a datum in a loose tag"), "{e}");
+}
+
 #[test]
 fn gaps_and_overlaps_are_refused() {
     let mut d = Defs::default();

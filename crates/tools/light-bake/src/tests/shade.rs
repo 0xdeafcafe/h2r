@@ -483,7 +483,7 @@ fn strips_give_the_whole_page() {
 /// within `bsp::GROUP_BYTES`.
 #[test]
 fn a_layer_at_the_edge_cap_is_worked_within_its_bytes() {
-    use crate::bsp::{GROUP_BYTES, group_bytes};
+    use crate::bsp::{Bounds, GROUP_BYTES, group_bytes};
     use crate::gpu_paths::CHUNK;
     let edge = content::lightmap_bundle::MAX_EDGE as usize;
     for density in content::lightmap_bundle::SHADE_DENSITIES.map(|d| d as usize) {
@@ -498,7 +498,7 @@ fn a_layer_at_the_edge_cap_is_worked_within_its_bytes() {
         assert!(spans.raw.lo <= spans.seeds.lo && spans.seeds.lo <= spans.thin.lo);
         assert!(spans.thin.lo <= spans.gutter.lo && spans.gutter.lo <= spans.own.lo);
     }
-    let two = group_bytes(2 * CHUNK, CHUNK, 4);
+    let two = group_bytes(2 * CHUNK, CHUNK, 4, &Bounds::LOW);
     assert!(two <= GROUP_BYTES, "{} MiB over {} MiB", two >> 20, GROUP_BYTES >> 20);
     let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
     assert!(two >= 2 * CHUNK * baked + shade::WORK_BYTES, "the shade step is in the bound");

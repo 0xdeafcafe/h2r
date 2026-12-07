@@ -2832,15 +2832,27 @@ struct BundleBatches {
     /// page's two arm blocks in `batches`' order: each carries the page's
     /// `shade` crop ([`crate::bundle_world::page_block`]).
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
+    /// The live `ambient` each page with live bounce taps draws under
+    /// Dynamic in place of its baked one ([`crate::live_bounce`]).
+    live_ambient: HashMap<u16, wgpu::TextureView>,
+    /// The live sun's bounce, when the bundle has its file.
+    live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
     /// The unit vector towards the bundle's sun, when it has one.
     to_sun: Option<[f32; 3]>,
 }
 
 impl BundleBatches {
-    /// The layers of retail page `page` under arm `n` of `batches`.
+    /// The layers of retail page `page` under arm `n` of `batches`: the
+    /// Dynamic arm (1) binds the page's live `ambient` where it has one.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
         let (views, blocks) = self.pages.get(&page)?;
-        Some(crate::bundle_world::BundleLayers { views: views.clone(), block: blocks[n].clone() })
+        let mut views = views.clone();
+        if n == 1
+            && let Some(live) = self.live_ambient.get(&page)
+        {
+            views[0] = live.clone();
+        }
+        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
     }
 }
 
@@ -4154,9 +4166,17 @@ impl ProgramSet {
     /// each texel's frame (`LightmapArmBlock::with_baked_sun`). Published only when every
     /// lightmap batch has both groups and every lightmap material's program
     /// is a bundle program ([`bundle_scope`]).
+    ///
+    /// `live`, the bundle's live sun's bounce (`.h2lb`,
+    /// docs/engine/native-render/lighting/live-bounce.md, "The live sun's
+    /// bounce"), gives each page it has taps on a live `ambient` that the
+    /// Dynamic group binds, which [`crate::live_bounce::LiveBounce`]
+    /// writes. One the bundle cannot take (another state, no sun, no page
+    /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
         bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        live: Option<&content::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
         use content::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
@@ -4168,7 +4188,25 @@ impl ProgramSet {
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
         let base = |live| LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun);
-        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), to_sun };
+        let live = match live {
+            Some(lb) if lb.state_hash != bundle.manifest.state_hash => {
+                logging::warn!(target: "native_world", "the live bounce is another bundle's ({}): the sun's bounce stays baked", lb.state_hash);
+                None
+            }
+            Some(_) if to_sun.is_none() => None,
+            other => other,
+        };
+        let live_pages: HashMap<u32, &content::live_bounce::Page> =
+            live.map(|lb| lb.pages.iter().map(|p| (p.page, p)).collect()).unwrap_or_default();
+        let mut out = BundleBatches {
+            batches: [Vec::new(), Vec::new()],
+            pages: HashMap::new(),
+            live_ambient: HashMap::new(),
+            live: None,
+            to_sun,
+        };
+        // Each page with taps: its live `ambient` and what the passes read.
+        let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
@@ -4186,6 +4224,12 @@ impl ProgramSet {
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
                 let blocks = [false, true].map(|live| crate::bundle_world::block(device, crate::bundle_world::page_block(page, base(live))));
+                if live_pages.contains_key(&page.index)
+                    && let Some((texture, view)) = crate::live_bounce::live_ambient(device, queue, page)
+                {
+                    out.live_ambient.insert(key.page, view);
+                    live_inputs.push((key.page, texture, [page.width, page.height]));
+                }
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
@@ -4216,8 +4260,31 @@ impl ProgramSet {
         if out.batches[0].iter().flatten().next().is_none() {
             return Err("no native world batch samples a lightmap page");
         }
+        if let Some(lb) = live {
+            let inputs: Vec<crate::live_bounce::PageInput<'_>> = live_inputs
+                .into_iter()
+                .filter_map(|(n, live, size)| {
+                    Some(crate::live_bounce::PageInput {
+                        taps: live_pages.get(&u32::from(n))?,
+                        baked: out.pages.get(&n)?.0[0].clone(),
+                        live,
+                        size,
+                    })
+                })
+                .collect();
+            match crate::live_bounce::LiveBounce::new(device, lb, inputs) {
+                Ok(made) => out.live = Some(std::sync::Arc::new(made)),
+                Err(why) => logging::warn!(target: "native_world", "the live bounce is refused ({why}): the sun's bounce stays baked"),
+            }
+        }
         self.bundle = Some(out);
         Ok(())
+    }
+
+    /// The bundle's live sun's bounce, when it has one
+    /// ([`Self::install_bundle`]).
+    pub(crate) fn live_bounce(&self) -> Option<&std::sync::Arc<crate::live_bounce::LiveBounce>> {
+        self.bundle.as_ref().and_then(|b| b.live.as_ref())
     }
 
     pub(crate) fn has_relight(&self) -> bool {
@@ -6312,12 +6379,12 @@ mod tests {
             streams: Vec::new(),
         };
         assert_eq!(
-            set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None).err(),
+            set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None).err(),
             Some("the bundle names no transfer: it was baked before page units"),
             "a bundle baked before page units would draw 255 times over"
         );
         bundle.manifest.transfer = Some(content::lightmap_bundle::Transfer::Linear);
-        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
         let installed = set.bundle.as_ref().expect("installed");
@@ -6457,7 +6524,7 @@ mod tests {
             streams: Vec::new(),
         };
         bundle.manifest.transfer = Some(Transfer::Linear);
-        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
+        set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
             .expect("both levels take the bundle");
         for arm in &set.bundle.as_ref().expect("installed").batches {
             assert!(matches!(arm[0], Some(BatchTextures::Accumulation { layers: Some(_), .. })));

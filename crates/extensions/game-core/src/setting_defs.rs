@@ -1093,6 +1093,60 @@ pub fn skip_cutscenes(store: &Store) -> bool {
     matches!(store.get(SKIP_CUTSCENES.key), Some(Value::Bool(true)))
 }
 
+/// [`BAKE_MEMORY`]'s choices, by `light_bake::Memory`'s names.
+const BAKE_MEMORY_CHOICES: &[Choice] = &[
+    Choice {
+        value: 0,
+        name: "low",
+        label: "Low",
+    },
+    Choice {
+        value: 1,
+        name: "balanced",
+        label: "Balanced",
+    },
+    Choice {
+        value: 2,
+        name: "high",
+        label: "High",
+    },
+];
+
+/// How much a lightmap bake holds at once: the memory profile
+/// `h2 lighting lightmaps` bakes under when no `--memory` is given
+/// (docs/engine/native-render/lighting/gpu-paths.md, "Memory profiles"),
+/// and so the rebake `h2 play` runs. Every profile bakes the same bundle.
+pub static BAKE_MEMORY: Def = Def {
+    key: "lighting.bake_memory",
+    label: "Lightmap Bake Memory",
+    help: "How much memory a lightmap bake may hold. Low keeps one 384 MiB group of \
+           pages and runs its steps in turn; Balanced and High hold larger groups and \
+           overlap the steps, for a faster bake on more memory. Every choice bakes the \
+           same lightmaps. `h2 lighting lightmaps --memory` overrides it.",
+    kind: Kind::Choice(BAKE_MEMORY_CHOICES),
+    default: Value::Int(1),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Host,
+    tier: Tier::Advanced,
+    menu: None,
+};
+
+/// [`BAKE_MEMORY`] in `store`, by name (`low`, `balanced`, `high`).
+pub fn bake_memory(store: &Store) -> &'static str {
+    let value = match store.get(BAKE_MEMORY.key) {
+        Some(Value::Int(v)) => v,
+        _ => 1,
+    };
+    BAKE_MEMORY_CHOICES
+        .iter()
+        .find(|c| c.value == value)
+        .map_or("balanced", |c| c.name)
+}
+
 /// Every setting, in the order `h2 settings list` shows them.
 pub static ALL: &[&Def] = &[
     &FOV,
@@ -1145,6 +1199,7 @@ pub static ALL: &[&Def] = &[
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
     &SKIP_CUTSCENES,
+    &BAKE_MEMORY,
     // The campaign skulls, kept per profile (crate::skulls, docs/extensions/game/skulls.md).
     &crate::skulls::SKULLS[0],
     &crate::skulls::SKULLS[1],
@@ -1281,6 +1336,22 @@ mod tests {
                 .map(|(_, v)| v.to_string())
         };
         Store::load(ALL, Some(&settings::path_in(data)), &env, &[])
+    }
+
+    /// The bake's memory profile is `balanced` until set, and each choice
+    /// is named as `h2 lighting lightmaps --memory` takes it.
+    #[test]
+    fn the_bake_memory_setting_names_a_profile() {
+        let store = Store::defaults(ALL);
+        assert_eq!(bake_memory(&store), "balanced");
+        for (value, name) in [(0, "low"), (2, "high"), (1, "balanced")] {
+            store.set(BAKE_MEMORY.key, Value::Int(value)).unwrap();
+            assert_eq!(bake_memory(&store), name);
+        }
+        // A value no profile has resets to the default.
+        store.set(BAKE_MEMORY.key, Value::Int(2)).unwrap();
+        assert!(store.set(BAKE_MEMORY.key, Value::Int(3)).unwrap().reset.is_some());
+        assert_eq!(bake_memory(&store), "balanced");
     }
 
     #[test]

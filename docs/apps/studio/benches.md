@@ -522,13 +522,17 @@ body, with no level's rows.
 | A light's look | `ligh`: shape, colour, intensity, falloff, gel, shadow flags, functions | `set` | next spawn |
 | The lightmap | `ltmp` pages, per-vertex buckets, probes ([lighting.md](../../formats/tags/lighting.md)) | a bake recipe in the package (sources, quality, the inputs' hash); the pages are baked on each machine and cached | Raw at the same page sizes, else reload |
 | Cloud layers | the sky model's cloud shaders: scroll and tint | `set` on the `shad` | Field |
-| Volumetric clouds | the experiment's parameters, as the game lists them (`render.param`) | `clouds.yaml` in the package, once the experiment is adopted | Host, `render.param` |
+| Volumetric clouds | the layer's fields, as the game lists them (`render.param` `clouds.*`) | **Save to map…**: the set fields into the map's `sky-clouds` item of `content/sky` ([light-lens.md](light-lens.md)) | Host, `render.param` |
 | Weather | `weat` | read: its layout is not reviewed | |
 
 The loop: a source moved marks the lightmap `out of date` and names the source. **Bake**
 is a job; its result is a Review item with captures from the level's saved cameras, and
 Accept writes the recipe. Here's views are the game's own (`render.toggle` `light.*`,
 `render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
+
+Built: the level's **Light** lens, the game's sun, lightmap, live bounce and
+cloud values as live dials with **Save to map…** for the clouds
+([light-lens.md](light-lens.md)).
 
 | AI tool | Does | Through |
 |---|---|---|
@@ -539,7 +543,7 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 
 | API | Methods |
 |---|---|
-| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
+| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
 | Add to Studio | `light.sources`, `light.sun.set`, `light.view`, `light.bake`, `light.bake.status`, `light.bake.accept` |
 | Add to the game | `lightmap.swap {bsp, pages}`: a bake's pages without a reload |
 
@@ -549,7 +553,7 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 | G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
 | G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
 | G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |
-| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row | fake game: the panel has the game's parameters and no others |
+| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Light lens's dials and Save to map | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
 | G6 | Mood and placement | fake provider: pending until Accept |
 
 ## Build order

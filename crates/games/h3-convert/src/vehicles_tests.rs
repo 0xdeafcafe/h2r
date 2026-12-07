@@ -79,7 +79,20 @@ fn template() -> LooseTag {
     r.set("unit.obje.attachments", Val::Block(vec![a, b])).unwrap();
     let wgd = d.child("unit.obje.widgets").unwrap();
     r.set("unit.obje.widgets", Val::Block(vec![defs::default_record(wgd)])).unwrap();
-    defs::encode(d, k(b"vehi", "objects\\vehicles\\warthog\\warthog"), &r, Region::Metadata).unwrap()
+    let mut tag = defs::encode(d, k(b"vehi", "objects\\vehicles\\warthog\\warthog"), &r, Region::Metadata).unwrap();
+    retail_movement_words(&mut tag);
+    tag
+}
+
+/// Writes `obje +0xa4..+0xac` as retail holds it: the empty block's count
+/// and address, both zero (docs/formats/tags/objects.md, the `0xa4` row),
+/// where the definition reads `h1_movement_mark` and the bare datum
+/// `h1_movement`. A default record has null (`0xffffffff`) at `+0xa8`.
+fn retail_movement_words(tag: &mut LooseTag) {
+    let tags::repo::Body::Tree(t) = &mut tag.body else { panic!("a tree") };
+    let root = &mut t.nodes[0];
+    assert!(root.fields.iter().all(|(o, _)| !(0xa4..0xac).contains(o)));
+    root.bytes[0xa4..0xac].fill(0);
 }
 
 fn source() -> VehicleSource {
@@ -203,6 +216,11 @@ fn a_vehicle_takes_halo_3_seats_drive_and_points_over_the_template() {
     assert!(matches!(r.at("unit.obje.widgets"), Some(Val::Block(b)) if b.is_empty()));
     assert!(losses.iter().any(|l| l.contains("attachments are dropped")));
     assert!(losses.iter().any(|l| l.contains("camera_halo3")), "a camera marker the model lacks is named");
+    // No Halo 1 movement: the template's zero words at +0xa4/+0xa8 stay.
+    assert_eq!(r.at("unit.obje.h1_movement_mark"), Some(&Val::Int(0)));
+    assert_eq!(r.at("unit.obje.h1_movement"), Some(&Val::Datum(Target::Id(defs::ZERO_DATUM))));
+    let tags::repo::Body::Tree(t) = &tag.body else { panic!("a tree") };
+    assert_eq!(t.nodes[0].bytes[0xa4..0xac], [0; 8]);
 }
 
 /// A weapon that did not convert keeps the template's of its index.

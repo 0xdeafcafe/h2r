@@ -209,6 +209,12 @@ pub mod method {
     // `render.param` parameters, read and set live.
     pub const CLOUDS_PARAMS: &str = "clouds.params";
     pub const CLOUDS_SET: &str = "clouds.set";
+    // The tuned cloud layer written into the map's `content/sky` item.
+    pub const CLOUDS_SAVE: &str = "clouds.save";
+    // The Light lens's dials (api/world.rs; docs/apps/studio/light-lens.md): every
+    // `render.param` of the paired game, grouped, read and set live.
+    pub const LIGHT_PARAMS: &str = "light.params";
+    pub const LIGHT_SET: &str = "light.set";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

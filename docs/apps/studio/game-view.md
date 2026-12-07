@@ -509,7 +509,9 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 #### Sun
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
-(`ui::play::sun_strip`). The controls drive the game's live sun through
+(`ui::play::sun_strip`); the level's **Light** lens draws the same strip
+beside the lightmap, bounce and cloud dials ([light-lens.md](light-lens.md)).
+The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
 The settings apply to the current editor session.
 
