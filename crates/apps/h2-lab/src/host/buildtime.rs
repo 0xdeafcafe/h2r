@@ -136,7 +136,7 @@ impl Job<'_> {
         let mut w = &self.log;
         build_cache::ensure_free(
             cfg,
-            &self.src,
+            Some(&self.src),
             &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
             &mut w,
         )?;
