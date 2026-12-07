@@ -140,6 +140,13 @@ pub struct BipedSource {
     /// The converted `jpt!` each melee slot names: (Halo 2 `unit` field,
     /// key of the damage effect).
     pub melee: Vec<(&'static str, TagKey)>,
+    /// The melee slots Halo 3 leaves empty (the multiplayer Spartan's
+    /// `melee_damage`, `landing_melee_damage`, `flurry_melee_damage`),
+    /// written empty over the template's: Halo 2's hit test `0xcf3d0` falls
+    /// back to the unit's own `melee_damage` (`unit +0x164`) when the held
+    /// weapon names no blow, so a Halo 2 player's left in place lets a
+    /// vehicle's rider, whose weapon has none, melee for Halo 2's damage.
+    pub melee_empty: Vec<&'static str>,
     /// The converted material effects (`foot`: footsteps, landings and
     /// jumps by surface) in place of the template's; `None` keeps the
     /// template's.
@@ -349,6 +356,7 @@ pub fn convert_player_with<R: Read + Seek>(
     // effects its melee slots name, the materials of its bodies.
     let numbers = h3_map::biped::read_biped(&mut set.main, bipd)?;
     let mut melee = Vec::new();
+    let mut melee_empty = Vec::new();
     let mut named = Vec::new();
     for (h2, h3, id) in [
         ("unit.melee_damage", "melee_damage", numbers.melee_damage),
@@ -356,7 +364,9 @@ pub fn convert_player_with<R: Read + Seek>(
         ("unit.landing_melee_damage", "landing_melee_damage", numbers.landing_melee_damage),
         ("unit.flurry_melee_damage", "flurry_melee_damage", numbers.flurry_melee_damage),
     ] {
-        if !id.is_none() {
+        if id.is_none() {
+            melee_empty.push(h2);
+        } else {
             named.push((h2, h3, id));
         }
     }
@@ -419,6 +429,7 @@ pub fn convert_player_with<R: Read + Seek>(
         numbers: Some(numbers),
         materials: materials_of,
         melee,
+        melee_empty,
         foot,
     };
     tags.push(mode_out(&m, mode_key.clone(), &h1, &extra, false)?);
@@ -564,6 +575,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+    }
+    for path in &src.melee_empty {
+        put(&mut r, *path, Val::Ref { group: u32::MAX, target: Target::Null })?;
+        losses.push(format!("{path}: Halo 3 names none, so it is empty (the template's would melee for Halo 2's damage)"));
     }
     if let Some(foot) = &src.foot {
         put(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;
