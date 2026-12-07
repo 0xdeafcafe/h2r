@@ -416,22 +416,25 @@ mod density {
             near: 0.01,
             far: 200.0,
         });
-        // x=39 and x=40 straddle the cell edge. Reverse the row order within
-        // the first bin. A different team and a machine occupy its same cell.
-        let a = [
-            flag(8, -11.0, 1),
-            flag(5, -12.0, 1),
+        // Pixels 39 and 40 straddle a cell edge. The team-0 flag and
+        // the machine at pixel 39 must stay separate from the team-1 pair.
+        let mut a = [
+            flag(4, -11.0, 1),
+            flag(1, -12.0, 1),
             flag(2, -10.0, 1),
             flag(3, -11.0, 0),
             Annotation::fallback(marker(BlockKind::Machines, 1, [0.0, -11.0, 0.0]), Some(1)),
-            flag(6, -40.0, 0),
-            flag(0, -41.0, 0),
+            flag(6, 40.0, 0),
+            flag(0, 41.0, 0),
         ];
         let f = rest(&a, &cam);
         assert_eq!(f.counts, [0, 0, 7]);
         assert_eq!(f.clusters.len(), 2);
+        // Row 0 sorts its cluster first even though its representative
+        // (row 6 at pixel 90) comes later in both row and screen order.
+        assert_eq!(f.clusters[0].count, 2);
         assert!(
-            f.clusters[0].center[0] < f.clusters[1].center[0],
+            (f.clusters[0].center[0] - 90.0).abs() < 0.01,
             "row 0's bin first"
         );
         let c = &f.clusters[1];
@@ -455,6 +458,10 @@ mod density {
             !f.batches.wires.is_empty(),
             "the count is in the snapshot geometry"
         );
+        a.reverse();
+        let reversed = rest(&a, &cam);
+        assert!(reversed.clusters.iter().map(|c| c.center)
+            .eq(f.clusters.iter().map(|c| c.center)));
 
         cam.pitch = 1.57;
         cam.ortho.as_mut().unwrap().span = 59.9;
