@@ -2264,6 +2264,10 @@ fn view_layers_applies_overrides_atomically_and_shares_the_halo1_menu_switch() {
     assert_eq!(function["solo"], "flags");
     assert_eq!(function["transparent_geometry"], false);
     assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null), function);
+    let filtered = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"filter": "hill"}));
+    assert_eq!((filtered["filter"].as_str(), app.filter.as_str()), (Some("hill"), "hill"));
+    assert_eq!(code_of(api.call(&mut app, m::VIEW_LAYERS, json!({"filter": 3}))), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"filter": ""}));
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "everything"}));
 
     assert!(app.overlay_shown());
