@@ -409,6 +409,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-install"
+version = "0.1.0"
+dependencies = [
+ "boot",
+ "cmd-ark",
+ "cmd-dev",
+ "cmd-drive",
+ "cmd-h1",
+ "cmd-live",
+ "content",
+ "workspace",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1316,6 +1330,7 @@ dependencies = [
  "analyze",
  "anyhow",
  "app",
+ "ark-install",
  "assets",
  "audio",
  "boot",
@@ -10348,6 +10363,7 @@ dependencies = [
  "anim-edit",
  "anyhow",
  "app-icon",
+ "ark-install",
  "assets",
  "audio",
  "base64 0.22.1",
@@ -10355,6 +10371,7 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "cmd-ark",
  "content",
  "content-hash",
  "content-kit",
