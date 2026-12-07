@@ -35,6 +35,8 @@
 //!   (docs/games/h3/bipeds.md).
 //! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
 //!   `coll`, and the level's sky, as Halo 2 tags (docs/games/h3/objects.md).
+//! - [`physics_shapes`]: a physics model's (`phmo`) solid shapes as a
+//!   collision model, for an object or item that has no `coll`.
 //! - [`devices`]: Halo 3 machines and controls as Halo 2 `mach` and `ctrl`
 //!   with the Halo 3 engine extension (docs/engine/sim-objects/devices.md).
 //! - [`arsenal`]: weapons and equipment, with their projectiles and damage
@@ -68,6 +70,7 @@ pub mod lighting;
 pub mod materials;
 pub mod model;
 pub mod objects;
+pub mod physics_shapes;
 pub mod player_globals;
 pub mod readback;
 pub mod scenario;

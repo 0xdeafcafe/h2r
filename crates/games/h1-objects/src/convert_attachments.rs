@@ -128,7 +128,7 @@ impl Converter<'_> {
             })
             .transpose()?;
         rep.no_home.extend(notes);
-        Ok((out, creation, functions.into_iter().flatten().collect()))
+        Ok((out, creation, functions::records(functions)))
     }
 
     pub(super) fn with_object_attachments(

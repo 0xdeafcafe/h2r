@@ -73,7 +73,11 @@ rows:
 - Rows: `kind` is `value`, `pick`, `open` or `action`, and every row has
   its `help`. A `value` row is over a setting of the store (`setting:`,
   its choices from the setting's `Def`, `values:` naming them) or a
-  binding (`bind:`); a `pick` or `action` row names a binding; an `open`
+  binding (`bind:`). A `setting:` row the page passes `Bindings::offer`
+  for lists only the choices that test passes, made as the row is drawn
+  or pressed, and the one the store holds (the Sandbox rows: the
+  sandboxes the set offers); an offer no row names is an error. A `pick`
+  or `action` row names a binding; an `open`
   row names the screen it opens. `explain` is the picker's text; the
   help is when it is unset.
 - Slot rows: a `pick` row whose `text` and `help` are both lone slots

@@ -41,9 +41,9 @@ base map.
 
 **Drive.** Each vehicle takes the drive tuning of a Halo 2 counterpart
 (`rebuild::DRIVE_COUNTERPARTS`): warthog and rocket warthog on the warthog,
-ghost on the ghost, scorpion on the scorpion, banshee on the banshee. Gears,
-engine, steering, ground and hover laws and point tuning are copied from the
-base map; the powered mass points name and place the points. A vehicle with
+ghost on the ghost, scorpion on the scorpion, banshee on the banshee, wraith
+on the wraith. Gears, engine, steering, ground and hover laws and point
+tuning are copied from the base map; the powered mass points name and place the points. A vehicle with
 no counterpart is a named error, except a prop a cutscene or recording
 moves, a scripted set piece, a dropship and a turret, which keep Halo 1's
 speeds and turn limits ([role-audit.md](role-audit.md#native-engine-fields)).

@@ -1,7 +1,7 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Animation, device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
-Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts do not push. Device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
+Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
 The level step converts every object a scenery, machine, control or crate placement names, and the scenario's sky, into Halo 2 tags under `halo3\` before the scenario places them. What does not convert, or converts without a part, is a named error.
@@ -11,7 +11,7 @@ flowchart LR
   scnr[Halo 3 scnr: scenery, machines, controls, crates, skies] --> step[h3_store_level::object_step]
   step --> obj[objects::convert_object]
   step --> sky[objects::convert_sky]
-  obj --> chain[scen, mach or bloc, hlmt, coll, mode; a crate's phmo]
+  obj --> chain[scen, mach or bloc, hlmt, coll, mode, jmad; a crate's phmo]
   sky --> skytag[sky and its strips mode]
   chain --> store[store: halo3 keys]
   skytag --> store
@@ -24,11 +24,13 @@ flowchart LR
 | `scen` | `scen` | type 6, bounding sphere, the `hlmt`, render model as its one predicted resource (kind 2, index -1) |
 | `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects are named losses |
 | `ctrl` | `mach` and `ctrl` | placed as an inert machine (platform, `mach +0x11c` = 1); named: its control placement has no checked layout. The converted `ctrl` (type 8, the device layer, control fields, the extension) is written beside it and not yet placed |
-| `bloc` with collision | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
-| `bloc` without | `scen` | render model only |
+| `bloc` with a collision or physics model | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
+| `bloc` with neither | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |
 | `mode` | `mode` | nodes, regions, permutations, markers, one section per permutation, materials naming `halo3\<rm path>@none.rmsh` where a native family covers the render method ([materials.md](materials.md), "Object materials"), a placeholder `shad` otherwise |
 | `coll` | `coll` | materials, regions, permutations, BSPs (`collision::decode_counted`), pathfinding spheres, nodes; a scenery's BSPs each get a BSP physics slot (`h1_convert::bsp_physics::slot`) |
+| `phmo`, when the `hlmt` names no `coll` | `coll` at the `phmo`'s path | its solid shapes, one convex BSP each ([Collision from the physics model](#collision-from-the-physics-model)) |
+| `jmad` | `jmad` | the graph as a vehicle's (`characters::graph_out`, [animation.md](animation.md)); the `hlmt` names it at `+0x10` |
 | `skies` block's `scen` | `sky ` at its path | render model as strips at `<mode path>_strips`, scale 1, camera translation scale 0, authored fallback colour |
 
 Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once; a differing second conversion is a named loss and the first stays.
@@ -51,7 +53,7 @@ Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Sk
 
 ### Crates
 
-A crate is placed static and solid. Its physics model is built from the converted `coll` as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`); Halo 3's `phmo` is not read.
+A crate is placed static and solid. Its physics model is built from the converted `coll` (its own, or the one built from its `phmo`'s shapes) as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`); Halo 3's rigid bodies, motors and phantoms are not carried.
 
 | Step | Code |
 |---|---|
@@ -61,9 +63,36 @@ A crate is placed static and solid. Its physics model is built from the converte
 | One rigid body (node -1), mass 1000 (`CRATE_MASS`), flags 0, motion 5 (Havok fixed), size class by bounding radius | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
-A crate whose `hlmt` names no collision model has its shape only in its unread physics model: `objects::halo2_group` makes it a `scen` (seen, not touched). Guardian's man cannons, lift, holy light and holograms are these.
+A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 
 A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
+
+### Collision from the physics model
+
+An object (`scen`, `mach`, `bloc`) or an item (`weap`, `eqip`, [weapons.md](weapons.md)) whose `hlmt` names a `phmo` and no `coll` gets a `coll` at the `phmo`'s path, built by `physics_shapes::collision_from_physics`: one convex BSP (`collision_build::build`) per solid shape, in its rigid body's node space. A projectile takes none: Halo 2 flies it as a point.
+
+| Halo 3 shape (`h3-map/src/defs/phmo.txt`) | Becomes |
+|---|---|
+| polyhedron: its run of `polyhedron_four_vectors` (each four vertices' x, y, z), `number_of_vertices` of them | the hull of its vertices (`physics_shapes::convex_faces`) |
+| box: half extents, rotation columns `rotation_i/j/k`, `translation` | the hull of its eight corners (`box_points`) |
+| sphere, pill, multi-sphere | a 26-point polyhedron inside each sphere end (`sphere_points`), named |
+| triangle | one two-sided triangle; an extruded one, the prism's hull |
+| list (its run of `list_shapes`), mopp (its child) | their children, at most 8 deep |
+| phantom | left out, named |
+
+| `coll` part | From |
+|---|---|
+| regions, permutations | the `phmo`'s `regions`, each permutation's rigid bodies' BSPs; a `phmo` with none: one `default` region and permutation of every body |
+| nodes | the `phmo`'s `nodes`, else the render model's |
+| materials | the `phmo`'s `materials`, each with its `global_material_name` (a shape naming none takes `default_material`) |
+
+Hull faces wind counter-clockwise seen from outside. The convex radius (Havok's shell round a box or polyhedron) is left off, named with the largest.
+
+| Refused | Scope |
+|---|---|
+| A flat hull, under four distinct points or over 256, faces that do not close, or the compiler's refusal | that shape, named; the others stay |
+| No solid shape left | the `coll`, named |
+| List or polyhedron runs that do not add up to their blocks | the `phmo`, named |
 
 ### The sky
 
@@ -156,10 +185,12 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | Left out | Named error |
 |---|---|
 | Device power and position groups | `device groups (...): not converted; the device is static`, on the placement |
-| Animation graph | `its animation graph is not converted: the object does not animate`, on the `jmad` |
+| An animation graph that does not convert ([animation.md](animation.md), "Rules and limits") | `its animation graph is not converted, the object does not animate: ...`, on the `jmad` |
 | Scenery or device physics model | `the object is static, and what its physics does (a lift's or man cannon's push) does not happen`, on the `phmo` |
 | Crate's Halo 3 physics | `static: its Halo 3 physics (phantoms/push) is not converted` (`objects::CRATE_STATIC`), on the `bloc` |
-| Crate with no collision model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
+| Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
+| Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends, the convex radius and phantoms |
+| A physics model with no solid shape that converts | `no collision: its physics model's shapes do not convert: ...`, on the `phmo`; a crate is placed as scenery |
 | Crate whose collision has no solid cell | `scenery: ...` (`objects::CRATE_NO_SOLID_CELL`), on the `bloc`; placed as scenery with its collision |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
@@ -179,6 +210,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - The disc tier: Guardian's object, machine, crate and sky counts; that every object converts.
 - That a biped stands on a converted crate's fixed body, or on scenery and machines (`coll` slots, no physics model).
+- That a `phmo`'s shapes are in world units, the `coll`'s: `disc_guardian_physics_only_objects_build_collision_inside_their_bounds` checks each piece lies within the object's bounding reach; written, not yet run. No converted graph of an object has been seen to play.
 - The sky's look against a Halo 3 capture: the stored parts' colour, blend order and atmosphere in game; whether camera translation 0 suits Guardian.
 - The probe at the sky's origin for a sky part with no vertex colour (**S**).
 - `two_detail_overlay`'s alpha: the ucode's `oC0.w` multiplies a previous scalar the disassembly does not show; taken as `oC1.w`'s, the mixed detail alpha times the overlay's.

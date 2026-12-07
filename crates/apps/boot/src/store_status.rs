@@ -20,9 +20,24 @@ pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"]
 /// each served image's entry recorded for the health model and the HUD
 /// (`game::sandbox::record`). `None` when the data root has no store
 /// or its sandboxes do not resolve, which the log names.
+///
+/// It also tells the game which sandboxes the set offers
+/// (`game::sandbox::set_offered`), so the Sandbox rows list no sandbox a
+/// level's build would refuse; none when no store level is served.
 pub fn level_serve(
     data_root: &Path,
     packages: &[workspace::Loaded],
+) -> Option<vfs::level_map::LevelServe> {
+    let mut offered = Vec::new();
+    let serve = serve_levels(data_root, packages, &mut offered);
+    game::sandbox::set_offered(offered);
+    serve
+}
+
+fn serve_levels(
+    data_root: &Path,
+    packages: &[workspace::Loaded],
+    offered: &mut Vec<String>,
 ) -> Option<vfs::level_map::LevelServe> {
     let store = root(data_root);
     if !store.is_dir() {
@@ -44,6 +59,7 @@ pub fn level_serve(
     for l in lines {
         logging::warn!(target: "sandbox", "{l}");
     }
+    *offered = levels.offered();
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
         let built = entry.map(|e| game::sandbox::Built {
             sandbox: e.sandbox.clone(),

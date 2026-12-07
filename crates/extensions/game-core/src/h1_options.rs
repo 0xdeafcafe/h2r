@@ -264,21 +264,63 @@ pub fn choose(store: &Store, row: &OptionRow, i: usize) -> String {
     }
 }
 
-/// Steps `row` to its next choice, wrapping, saved at once; what to log.
+/// Whether `row` lists choice `c` under `offers` (`crate::sandbox::offers`:
+/// the sandbox ids the set offers): Physics names no sandbox and lists
+/// every choice.
+fn offered(row: &OptionRow, c: &Choice, offers: &dyn Fn(&str) -> bool) -> bool {
+    row.def.key == GAME_PHYSICS.key || offers(c.name)
+}
+
+/// The choices of `from` (`row`'s, or its [`campaign_choices`]) that `row`
+/// lists now, each with its index among all of `row`'s: those offered
+/// ([`offered`]) and the one `store` holds, so a row never shows another
+/// value than the held one. A level refuses a sandbox the set does not
+/// offer at load; its row does not list it.
+fn listed(store: &Store, row: &OptionRow, from: &[Choice], offers: &dyn Fn(&str) -> bool) -> Vec<(usize, Choice)> {
+    let held = current(store, row);
+    let all = choices(row);
+    from.iter()
+        .filter_map(|c| {
+            let i = all.iter().position(|a| a.value == c.value)?;
+            (i == held || offered(row, c, offers)).then_some((i, *c))
+        })
+        .collect()
+}
+
+/// Steps `row` to its next listed choice ([`listed`]), wrapping, saved at
+/// once; what to log.
 pub fn step(store: &Store, row: &OptionRow) -> String {
-    choose(store, row, (current(store, row) + 1) % choices(row).len())
+    step_with(store, row, &crate::sandbox::offers)
+}
+
+fn step_with(store: &Store, row: &OptionRow, offers: &dyn Fn(&str) -> bool) -> String {
+    let list = listed(store, row, choices(row), offers);
+    let held = current(store, row);
+    let at = list.iter().position(|(i, _)| *i == held).unwrap_or(0);
+    choose(store, row, list[(at + 1) % list.len()].0)
 }
 
 /// The campaign's value picker for `row`: its choices ([`campaign_choices`])
-/// in order, the one held focused (the first when a mix is held), what they
-/// mean on the right.
+/// the set offers ([`listed`]) in order, the one held focused (the first
+/// when a mix is held), what they mean on the right.
 pub fn pick(store: &Arc<Store>, row: &'static OptionRow) -> crate::ui_kit::picker::Pick {
+    pick_with(store, row, &crate::sandbox::offers)
+}
+
+fn pick_with(store: &Arc<Store>, row: &'static OptionRow, offers: &dyn Fn(&str) -> bool) -> crate::ui_kit::picker::Pick {
+    let list = listed(store, row, &campaign_choices(row), offers);
+    let now = current(store, row);
+    let at = list.iter().position(|(i, _)| *i == now).unwrap_or(0);
+    let indices: Vec<usize> = list.iter().map(|(i, _)| *i).collect();
     let held = Arc::clone(store);
-    let set = Arc::new(move |i: usize| choose(&held, row, i));
+    let set = Arc::new(move |i: usize| match indices.get(i) {
+        Some(&at) => choose(&held, row, at),
+        None => format!("h1 options: {}: no offered choice {i}", row.def.key),
+    });
     crate::ui_kit::picker::Pick::new(
         row.label,
-        campaign_choices(row).iter().map(|c| c.label.to_string()).collect(),
-        current(store, row).min(campaign_choices(row).len() - 1),
+        list.iter().map(|(_, c)| c.label.to_string()).collect(),
+        at,
         row.explain,
         set,
     )
@@ -307,13 +349,29 @@ pub const SCREEN: &str = "h1-options";
 /// row (the choice's name in its value column), and the Game Setup row's
 /// text and help (`settings.caller`). Its class is
 /// `features.h1-options-screen` (`crate::h1_options_row::SCREEN_FEATURE`).
+///
+/// A Sandbox row lists only the sandboxes the set offers
+/// (`crate::sandbox::offers`), which every level's build checks each axis
+/// against: Native, Custom and those the store has tags for.
 pub fn page(store: Arc<Store>) -> KitScreen {
+    page_with(store, Arc::new(crate::sandbox::offers))
+}
+
+fn page_with(store: Arc<Store>, offers: Arc<dyn Fn(&str) -> bool + Send + Sync>) -> KitScreen {
+    let mut binds = Bindings::new();
+    for row in MULTIPLAYER.iter().copied().filter(|r| r.def.key != GAME_PHYSICS.key) {
+        let offers = Arc::clone(&offers);
+        binds = binds.offer(row.def.key, move |v| match v {
+            Value::Int(v) => choices(row).iter().find(|c| c.value == *v).is_some_and(|c| offered(row, c, &*offers)),
+            _ => false,
+        });
+    }
     crate::ui_kit::settings::screen(
         crate::h1_options_row::SCREEN_FEATURE,
         SCREEN,
         PAGE_IDS,
         Some(store),
-        Bindings::new(),
+        binds,
     )
     .unwrap_or_else(|e| panic!("{e}"))
 }
@@ -542,6 +600,53 @@ mod tests {
         assert_eq!(current_label(&s, &SANDBOX), "Custom", "the preset does not follow the campaign's");
         assert!(crate::sandbox::get().ends_with("gameplay=native,campaign=halo1"));
         crate::sandbox::set("native");
+    }
+
+    /// A level's build refuses a sandbox the set does not offer, so no
+    /// Sandbox row lists one: not the page's rows (left, right and the
+    /// value picker), not the campaign's picker. A held one stays listed
+    /// until it is changed away from.
+    #[test]
+    fn sandbox_rows_list_only_the_offered_sandboxes() {
+        use crate::ui_kit::spec::Describe;
+        let set = |id: &str| id != "halo3";
+        let s = Arc::new(Store::defaults(DEFS));
+        let p = page_with(Arc::clone(&s), Arc::new(set));
+        let weapons = MULTIPLAYER.iter().position(|r| r.def.key == WEAPONS.def.key).unwrap() as i16;
+        assert_eq!(p.press(weapons), Chosen::Open(crate::ui_kit::picker::NAME));
+        let pick = crate::ui_kit::picker::current().expect("the picker's pick");
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"], "no Halo 3: the set has no halo3 sandbox");
+        assert!((pick.set)(2).contains("game.sandbox.weapons -> Halo 2"));
+        assert_eq!(current_label(&s, &WEAPONS), "Halo 2");
+        // Right from Halo 2 wraps to Native, past Halo 3.
+        p.sideways(weapons, true).unwrap();
+        assert_eq!(current_label(&s, &WEAPONS), "Native");
+        assert_eq!(p.press(0), Chosen::Open(crate::ui_kit::picker::NAME));
+        let preset = crate::ui_kit::picker::current().unwrap();
+        assert_eq!(preset.values, ["Native", "Halo 1", "Halo 2", "Custom"]);
+        let physics = MULTIPLAYER.iter().position(|r| r.def.key == PHYSICS.def.key).unwrap();
+        let spec = p.spec();
+        assert_eq!(spec.rows[physics].cells(spec.style).1.as_deref(), Some("Native"), "Physics names no sandbox");
+        // A held Halo 3 (an older choice) is shown and listed, and goes
+        // once changed away from.
+        s.set(GAME_SANDBOX_VEHICLES.key, Value::Int(choices(&VEHICLES)[3].value)).unwrap();
+        let vehicles = MULTIPLAYER.iter().position(|r| r.def.key == VEHICLES.def.key).unwrap() as i16;
+        assert_eq!(p.press(vehicles), Chosen::Open(crate::ui_kit::picker::NAME));
+        let held = crate::ui_kit::picker::current().unwrap();
+        assert_eq!(held.values, ["Native", "Halo 1", "Halo 2", "Halo 3"]);
+        assert_eq!(held.current, 3);
+        (held.set)(0);
+        assert_eq!(p.press(vehicles), Chosen::Open(crate::ui_kit::picker::NAME));
+        assert_eq!(crate::ui_kit::picker::current().unwrap().values, ["Native", "Halo 1", "Halo 2"]);
+        // The campaign's picker and stepping keep to the set too.
+        let camp = pick_with(&s, &CAMPAIGN_SANDBOX, &set);
+        assert_eq!(camp.values, ["Native", "Halo 1", "Halo 2"]);
+        assert!((camp.set)(2).contains("Halo 2"));
+        step_with(&s, &CAMPAIGN_SANDBOX, &set);
+        assert_eq!(current_label(&s, &CAMPAIGN_SANDBOX), "Native", "Halo 2 wraps past Halo 3");
+        // Only Native when no store level is served.
+        let none = |id: &str| id == "native" || id == "custom";
+        assert_eq!(pick_with(&s, &CAMPAIGN_SANDBOX, &none).values, ["Native"]);
     }
 
     /// Physics is its own row, held for the sim.

@@ -1255,7 +1255,8 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 + crates.placements.len()
                 + sounds.placements.len()) as u32;
             // The block is the converted object's group: a crate with no
-            // collision model is scenery ([`crate::objects::halo2_group`]).
+            // shape to collide with is scenery
+            // ([`crate::objects::halo2_group`]).
             let (placed, ty, len) = match &to.group.0 {
                 b"scen" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),
                 b"bloc" => (&mut crates, object_type::CRATE, CRATE_PLACEMENT),

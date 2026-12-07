@@ -360,19 +360,14 @@ fn a_halo_pc_level_reads_the_disc_copy_of_its_own_level_kind() {
     let mp = src(SourceKind::Disc, "bloodgulch");
     let pc = src(SourceKind::Pc, "dangercanyon");
     let key = k("vehicles\\ghost\\ghost");
-    for (source, n) in [(&campaign, 1), (&mp, 2)] {
-        let scnr = key::key(g(b"scnr"), &format!("levels\\{0}\\{0}", source.stem)).unwrap();
-        s.put(source, 1, &tag(&scnr, n, &[]), h(n + 10)).unwrap();
-        let mut e = entry(&source.stem, &scnr);
-        e.kind = source.level;
-        s.add_level(e).unwrap();
-    }
     assert_eq!(s.put(&campaign, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
     // An older converter's line stays in the index; the latest one wins.
     assert!(matches!(s.put(&mp, 1, &tag(&key, 2, &[]), h(2)).unwrap(), Outcome::Variant(_)));
     let Outcome::Variant(v) = s.put(&mp, 2, &tag(&key, 3, &[]), h(3)).unwrap() else {
         panic!("want the multiplayer map's variant");
     };
+    disc_level(&mut s, &campaign, &[]);
+    disc_level(&mut s, &mp, &[(&key, &v)]);
     assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::Reuse { variant: Some(v) });
     // A Halo PC campaign level would read the campaign copy, the main file.
     let pc_campaign = Source {
@@ -380,6 +375,97 @@ fn a_halo_pc_level_reads_the_disc_copy_of_its_own_level_kind() {
         ..src(SourceKind::Pc, "pc_a10")
     };
     assert_eq!(s.decide(&key, &pc_campaign, h(9)).unwrap(), Action::DiscWins);
+}
+
+/// A disc level's entry, as the import writes it after the level's puts:
+/// its scenario, and the variants it reads.
+fn disc_level(s: &mut Store, source: &Source, variants: &[(&TagKey, &String)]) {
+    let scnr = key::key(g(b"scnr"), &format!("levels\\{0}\\{0}", source.stem)).unwrap();
+    s.put(source, 1, &tag(&scnr, 0, &[]), Inputs::new(1).source(source.stem.as_bytes()).finish())
+        .unwrap();
+    let mut e = entry(&source.stem, &scnr);
+    e.kind = source.level;
+    e.variants = variants.iter().map(|(k, v)| ((*k).clone(), (*v).clone())).collect();
+    s.add_level(e).unwrap();
+}
+
+/// A converter upgrade leaves the main file as the first converter's (a
+/// campaign map put it), and the new copy a variant. A multiplayer disc
+/// map with the same inputs reuses that variant and puts no index line,
+/// so its last line is still the old converter's main file; its entry
+/// names the variant. A Halo PC multiplayer level reads what the disc's
+/// multiplayer levels read, not the stale main file: an old converter's
+/// plasma grenade explosion damage, read on Gephyrophobia, hurt no one.
+#[test]
+fn a_halo_pc_level_reads_the_variant_disc_levels_reuse_not_a_stale_main_file() {
+    let (_d, mut s) = open();
+    let campaign = Source {
+        level: LevelKind::Campaign,
+        ..src(SourceKind::Disc, "a10")
+    };
+    let mp = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "gephyrophobia");
+    // `proj` stands in for the grenade's `jpt!`, whose root needs its extension.
+    let key = key::key(g(b"proj"), "weapons\\plasma grenade\\explosion").unwrap();
+    // Converter 1: both maps give the same tag, the main file.
+    assert_eq!(s.put(&campaign, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    assert_eq!(s.put(&mp, 1, &tag(&key, 1, &[]), h(2)).unwrap(), Outcome::Reused { variant: None });
+    // Converter 2: the campaign map puts the new tag first, a variant.
+    let new = Inputs::new(2).source(&[7]).finish();
+    let Outcome::Variant(v) = s.put(&campaign, 2, &tag(&key, 2, &[]), new).unwrap() else {
+        panic!("want converter 2's variant");
+    };
+    // The multiplayer map has the same inputs: reused, no line of its own.
+    assert_eq!(s.decide(&key, &mp, new).unwrap(), Action::Reuse { variant: Some(v.clone()) });
+    assert!(s.entries(&key).iter().filter(|e| e.map == "bloodgulch").all(|e| e.converter == 1));
+    disc_level(&mut s, &campaign, &[(&key, &v)]);
+    disc_level(&mut s, &mp, &[(&key, &v)]);
+    assert_eq!(s.disc_copy(&key, LevelKind::Multiplayer), Some(v.clone()));
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::Reuse { variant: Some(v.clone()) });
+    assert_eq!(s.disc_copies(LevelKind::Multiplayer).get(&key), Some(&v));
+}
+
+/// A key no disc level of the Halo PC level's kind reaches (the Banshee's
+/// bolt is in campaign maps only) is read as the disc's other levels read
+/// it: their current variant, not the stale main file.
+#[test]
+fn a_halo_pc_level_reads_a_key_only_other_kinds_reach_as_they_read_it() {
+    let (_d, mut s) = open();
+    let campaign = Source {
+        level: LevelKind::Campaign,
+        ..src(SourceKind::Disc, "b30")
+    };
+    let mp = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "deathisland");
+    let key = key::key(g(b"proj"), "vehicles\\banshee\\banshee bolt").unwrap();
+    assert_eq!(s.put(&campaign, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    let Outcome::Variant(v) = s.put(&campaign, 2, &tag(&key, 2, &[]), h(2)).unwrap() else {
+        panic!("want converter 2's variant");
+    };
+    disc_level(&mut s, &campaign, &[(&key, &v)]);
+    disc_level(&mut s, &mp, &[]);
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::Reuse { variant: Some(v) });
+}
+
+/// Where the disc's levels of one kind read different copies, the copy
+/// most of them read wins: two multiplayer maps on the main file outvote
+/// one map's own variant.
+#[test]
+fn a_halo_pc_level_reads_the_copy_most_disc_levels_of_its_kind_read() {
+    let (_d, mut s) = open();
+    let maps = ["bloodgulch", "sidewinder", "wizard"].map(|m| src(SourceKind::Disc, m));
+    let pc = src(SourceKind::Pc, "timberland");
+    let key = k("weapons\\plasma grenade\\bitmaps\\plasma grenade");
+    assert_eq!(s.put(&maps[0], 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    assert_eq!(s.put(&maps[1], 1, &tag(&key, 1, &[]), h(2)).unwrap(), Outcome::Reused { variant: None });
+    let Outcome::Variant(own) = s.put(&maps[2], 1, &tag(&key, 3, &[]), h(3)).unwrap() else {
+        panic!("want wizard's own variant");
+    };
+    disc_level(&mut s, &maps[0], &[]);
+    disc_level(&mut s, &maps[1], &[]);
+    disc_level(&mut s, &maps[2], &[(&key, &own)]);
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::DiscWins);
+    assert_eq!(s.disc_copy(&key, LevelKind::Multiplayer), None);
 }
 
 /// A level's BSP and lightmap are keyed by its base map's path, which every
@@ -1050,4 +1136,38 @@ fn level_entries_of_every_game_are_read_and_listed() {
     assert_eq!(LevelEntry::find(d.path(), "a30").unwrap().unwrap().0, Game::Halo1);
     assert!(LevelEntry::read(d.path(), "guardian").unwrap().is_some());
     assert!(LevelEntry::read(d.path(), "nowhere").unwrap().is_none());
+}
+
+/// A level whose closure reaches a Halo 1 `unic`, `snd!` or `sky ` without
+/// its payload in the copy it names is refused at entry, as the build would
+/// refuse it on load (`level_sandbox::settle`). Naming the variant with the
+/// payload enters it. A Halo 2 template of those groups needs none.
+#[test]
+fn a_level_naming_a_payload_less_copy_is_not_entered() {
+    let (_d, mut s) = open();
+    let a30 = src(SourceKind::Disc, "a30");
+    let text = key::key(g(b"unic"), "h1\\ui\\shell\\solo_game\\player_help\\player_help_text_b30").unwrap();
+    let h2_text = TagKey::new(g(b"unic"), "ui\\shell\\strings".to_owned());
+    s.repo().put(&tag(&h2_text, 0, &[])).unwrap();
+    let mut with_rows = tag(&text, 2, &[]);
+    if let Body::Tree(t) = &mut with_rows.body {
+        t.raws.push(tags::repo::RawRes {
+            origin: tags::repo::Origin::Local,
+            len: 4,
+            hash: tags::repo::sha256(b"rows"),
+        });
+    }
+    assert_eq!(s.put(&a30, 17, &tag(&text, 1, &[]), h(1)).unwrap(), Outcome::New);
+    let Outcome::Variant(v) = s.put(&a30, 20, &with_rows, h(2)).unwrap() else {
+        panic!("other bytes under the same key are a variant")
+    };
+    let scnr = key::key(g(b"scnr"), "levels\\b30\\b30").unwrap();
+    s.put(&a30, 20, &tag(&scnr, 1, &[&text, &h2_text]), h(3)).unwrap();
+    let e = s.add_level(entry("b30", &scnr)).unwrap_err();
+    assert!(matches!(&e, Error::NoPayload { keys, .. } if keys == std::slice::from_ref(&text)), "{e}");
+    assert!(s.level("b30").is_none());
+    let mut named = entry("b30", &scnr);
+    named.variants.insert(text.clone(), v);
+    s.add_level(named).unwrap();
+    assert!(s.level("b30").is_some());
 }

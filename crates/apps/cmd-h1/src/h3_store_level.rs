@@ -458,13 +458,13 @@ pub struct LevelStep {
     /// native shaders the object models name: their maps join each BSP's
     /// texture pack (docs/games/h3/materials.md, "Object materials").
     pub object_methods: BTreeSet<String>,
-    /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
+    /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `jmad`, `sky `).
     pub objects: Counts,
     /// Objects and skies converted, and those that did not convert.
     pub objects_converted: usize,
     pub objects_failed: usize,
     /// The Halo 3 item tags put (`weap`, `eqip`, `proj`, `jpt!` and their
-    /// `hlmt`, `mode`, `coll`; [`item_step`]).
+    /// `hlmt`, `mode`, `coll`, `jmad`; [`item_step`]).
     pub items: Counts,
     /// Halo 3 global materials ported into the sheet ([`material_step`]).
     pub materials_ported: usize,

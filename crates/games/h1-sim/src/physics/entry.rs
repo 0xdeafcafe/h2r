@@ -1,8 +1,9 @@
-//! `0x84d40` (**E**): the physics entry of a staged `phys` (radius not
-//! positive): the powered inputs' matrices, the body frame (`0x81900`),
-//! the mass point forces (`0x83970`), the queued and passed force and
-//! torque, the integrate and sweep (`0x81b90`), then object against object
-//! (`0x84c00`).
+//! `0x84d40` (**E**): the physics entry. A `phys` whose radius word is
+//! positive goes to the single-routine solver `0x824b0` ([`single`]) with
+//! the entry's own arguments. Otherwise the staged path: the powered
+//! inputs' matrices, the body frame (`0x81900`), the mass point forces
+//! (`0x83970`), the queued and passed force and torque, the integrate and
+//! sweep (`0x81b90`), then object against object (`0x84c00`).
 
 use std::fmt;
 
@@ -13,33 +14,30 @@ use super::forces;
 use super::frame::Frame;
 use super::integrate::{self, Motion};
 use super::record::Record;
+use super::single;
 use super::{Pose, Powered, cmp, ld, st};
 use crate::world::World;
 
 /// Why the entry did not run.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
-    /// A positive `phys` radius takes the single routine `0x824b0`, which
-    /// is not ported.
-    PositiveRadius(f32),
     /// The inputs hold fewer entries than the `phys` has powered mass
     /// points; `0x84d40` orients one per powered point.
     Powered { have: usize, points: usize },
     Forces(forces::Error),
     Integrate(integrate::Error),
+    Single(single::Error),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::PositiveRadius(r) => {
-                write!(f, "0x84d40: a phys of radius {r} takes 0x824b0, which is not ported")
-            }
             Error::Powered { have, points } => {
                 write!(f, "0x84d40: {have} powered inputs for {points} powered mass points")
             }
             Error::Forces(e) => e.fmt(f),
             Error::Integrate(e) => e.fmt(f),
+            Error::Single(e) => e.fmt(f),
         }
     }
 }
@@ -68,6 +66,11 @@ pub struct Inputs<'a> {
 /// filling `records` (one per mass point). Each powered input gets its
 /// matrix from its quaternion ([`Powered::orient`]).
 ///
+/// A positive `phys` radius (`fcomp` against 0 at `0x84d91`, **E**) runs
+/// `0x824b0` with the same arguments and returns (`0x84daf`): the queued
+/// cells are neither added nor cleared, `materials` is not read and
+/// `0x84c00` does not run.
+///
 /// `0x84c00` pairs the vehicle with the objects near it (`0x8d320`):
 /// another vehicle's mass points (`0x81160`) or a biped (`0x846e0`). Those
 /// contacts are Havok's (docs/games/h1/physics.md, "Havok interplay"),
@@ -84,21 +87,11 @@ pub fn entry(
     world: &mut dyn World,
 ) -> Result<Motion, Error> {
     if cmp::gt(ld(phys.radius), 0.0) {
-        return Err(Error::PositiveRadius(phys.radius));
+        let powered = orient(inputs.powered, phys)?;
+        return single::single(pose, phys, powered, inputs.force, inputs.torque, records, world).map_err(Error::Single);
     }
     let frame = Frame::new(handle, pose, phys);
-    let powered = match inputs.powered {
-        Some(p) => {
-            if p.len() < phys.powered.len() {
-                return Err(Error::Powered { have: p.len(), points: phys.powered.len() });
-            }
-            for input in p.iter_mut().take(phys.powered.len()) {
-                input.orient();
-            }
-            Some(&*p)
-        }
-        None => None,
-    };
+    let powered = orient(inputs.powered, phys)?;
     let sums = forces::forces(&frame, pose, phys, materials, powered, records, world).map_err(Error::Forces)?;
 
     let mut force: [f32; 3] = std::array::from_fn(|i| st(ld(sums.force[i]) + ld(queued.force[i])));
@@ -111,4 +104,17 @@ pub fn entry(
         torque = std::array::from_fn(|i| st(ld(torque[i]) + ld(t[i])));
     }
     integrate::integrate(phys, pose, force, torque, records, world).map_err(Error::Integrate)
+}
+
+/// The powered inputs' matrices (`0x84dcc` to `0x84e15`; `0x825a4` to
+/// `0x825ee` in `0x824b0`, the same loop): one per powered mass point.
+fn orient<'a>(inputs: Option<&'a mut [Powered]>, phys: &Phys) -> Result<Option<&'a [Powered]>, Error> {
+    let Some(p) = inputs else { return Ok(None) };
+    if p.len() < phys.powered.len() {
+        return Err(Error::Powered { have: p.len(), points: phys.powered.len() });
+    }
+    for input in p.iter_mut().take(phys.powered.len()) {
+        input.orient();
+    }
+    Ok(Some(&*p))
 }

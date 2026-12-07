@@ -13,7 +13,7 @@
 //! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type) or a red or blue powerup (over shield 2, active camouflage 3) |
 //! | `proj` | `proj` | object type 5, its model when it has one; flight ([`PROJECTILE_FIELDS`]), every damage slot, material responses |
 //! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, stun, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]); in Halo 3's format with the `jpt!` extension: flag bits 11 and 16 to 22, custom response label, area spike ([`h3_damage_flags`]) |
-//! | `hlmt`, `mode`, `coll` | the same | the world model as a rigid model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo` |
+//! | `hlmt`, `mode`, `coll`, `jmad` | the same | the world model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo`, built from the `phmo`'s solid shapes when the model has no `coll` ([`crate::physics_shapes`]); the world model's graph ([`crate::animation`]) |
 //!
 //! Nothing is dropped quietly: what a chain does not carry is in
 //! [`objects::Object::losses`] under the Halo 3 tag's key: effects and
@@ -843,35 +843,83 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(())
     }
 
-    /// The model chain of `hlmt` (`hlmt`, `mode`, `coll`): its keys, or
-    /// `None` when the object has no model.
-    fn model(&mut self, hlmt: Option<H3Id>, what: &str) -> Result<Option<(TagKey, TagKey)>> {
+    /// The model chain of `hlmt` (`hlmt`, `mode`, `coll`, `jmad`): its
+    /// keys, or `None` when the object has no model. `solid`: a model with
+    /// no collision model takes one from its physics model's shapes (a
+    /// weapon or equipment; a projectile flies as a point and takes none).
+    fn model(&mut self, hlmt: Option<H3Id>, what: &str, solid: bool) -> Result<Option<(TagKey, TagKey)>> {
         let Some(hlmt_id) = hlmt else { return Ok(None) };
         let hlmt_key = self.key(hlmt_id)?;
         let refs3 = ModelRefs::read(&self.set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
-        if let Some(a) = refs3.animation {
-            let k = self.key(a)?;
-            self.loss(&k, format!("{what}: its animation graph is not converted (the jmad lane): the world model does not animate"));
+        match (refs3.collision, refs3.physics) {
+            (Some(_), Some(p)) => {
+                let k = self.key(p)?;
+                self.loss(&k, format!("{what}: its physics model is not converted: Halo 2 items have none (the collision model is the item's shape)"));
+            }
+            (None, Some(p)) if !solid => {
+                let k = self.key(p)?;
+                self.loss(&k, format!("{what}: its physics model is not converted: a Halo 2 projectile flies as a point and has none"));
+            }
+            _ => {}
         }
-        if let Some(p) = refs3.physics {
-            let k = self.key(p)?;
-            self.loss(&k, format!("{what}: its physics model is not converted: Halo 2 items have none"));
-        }
+        // The world model's graph, as a vehicle's
+        // ([`crate::characters::graph_out`]); one that does not convert
+        // leaves the world model unanimated, named.
+        let graph = match refs3.animation {
+            Some(a) if self.done.contains(&self.key(a)?) => Some(self.key(a)?),
+            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix) {
+                Ok((out, lost)) => {
+                    let k = out.key.clone();
+                    for l in lost {
+                        self.loss(&k, l);
+                    }
+                    self.push(out);
+                    Some(k)
+                }
+                Err(e) => {
+                    let k = self.key(a)?;
+                    self.loss(&k, format!("{what}: its animation graph is not converted, the world model does not animate: {e}"));
+                    None
+                }
+            },
+            None => None,
+        };
         let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
         let mut losses = Vec::new();
         let (mode_key, m) = objects::render_model(self.set, render, self.prefix, &mut losses)?;
         let (h1, extra) = crate::model::to_halo1_skinned(&m, false)?;
         let mode = objects::mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
-        let coll = objects::collision_of(self.set, Some(hlmt_id), refs3.collision, self.prefix, self.halo2, what, &mut losses)?;
+        // The collision model; with none, the physics model's solid shapes
+        // ([`crate::physics_shapes`]), so the item is still shot and lands.
+        let coll = match (refs3.collision, refs3.physics) {
+            (None, Some(p)) if solid => crate::physics_shapes::collision_from_physics(
+                self.set,
+                p,
+                self.prefix,
+                self.halo2,
+                &m.nodes,
+                what,
+                &mut losses,
+            )?,
+            (c, _) => objects::collision_of(self.set, Some(hlmt_id), c, self.prefix, self.halo2, what, &mut losses)?,
+        };
+        if solid && refs3.collision.is_none() && refs3.physics.is_none() {
+            losses.push((
+                hlmt_key.clone(),
+                format!("{what}: no collision: its model names neither a collision model nor a physics model"),
+            ));
+        }
         self.losses.extend(losses);
         let mut hlmt_refs = Refs::new();
         let mode_id = hlmt_refs.id(&mode_key);
         let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
-        let hlmt_root = objects::hlmt_root(
+        let graph_id = graph.as_ref().map(|k| hlmt_refs.id(k));
+        let hlmt_root = objects::hlmt_root_animated(
             &h1,
             mode_id,
             coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
             None,
+            graph_id,
         )?;
         self.push(Out { key: hlmt_key.clone(), root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
         if let Some((coll_key, col, _)) = &coll {
@@ -885,10 +933,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(Some((hlmt_key, mode_key)))
     }
 
-    /// The model chain as the object's two references.
-    fn model_ids(&mut self, refs: &mut Refs, s: &Struct, what: &str) -> Result<Option<(TagId, TagId)>> {
+    /// The model chain as the object's two references ([`Cx::model`]).
+    fn model_ids(&mut self, refs: &mut Refs, s: &Struct, what: &str, solid: bool) -> Result<Option<(TagId, TagId)>> {
         let hlmt = reference(s, "model", "hlmt")?;
-        Ok(self.model(hlmt, what)?.map(|(h, m)| (refs.id(&h), refs.id(&m))))
+        Ok(self.model(hlmt, what, solid)?.map(|(h, m)| (refs.id(&h), refs.id(&m))))
     }
 
     /// The damage effect `id`, converted once.
@@ -987,7 +1035,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let d = def(b"proj");
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
-        let model = match self.model_ids(&mut refs, s, &what) {
+        let model = match self.model_ids(&mut refs, s, &what, false) {
             Ok(m) => m,
             Err(e) => {
                 self.loss(&key, format!("its model did not convert: drawn as nothing: {e}"));
@@ -1120,7 +1168,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let d = def(b"weap");
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
-        let model = self.model_ids(&mut refs, s, &what)?;
+        let model = self.model_ids(&mut refs, s, &what, true)?;
         if model.is_none() && !unit {
             return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
         }
@@ -1324,7 +1372,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let d = def(b"eqip");
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
-        let model = self.model_ids(&mut refs, s, &what)?;
+        let model = self.model_ids(&mut refs, s, &what, true)?;
         if model.is_none() {
             return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
         }

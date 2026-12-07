@@ -1065,6 +1065,13 @@ impl SandboxLevels {
         }
     }
 
+    /// The ids of the sandboxes the set offers, in the set's order: every
+    /// axis of a mix must name one ([`Resolved::compose`]), so the game's
+    /// Sandbox rows list no other.
+    pub fn offered(&self) -> Vec<String> {
+        self.sandboxes.sandboxes.iter().map(|s| s.id.clone()).collect()
+    }
+
     /// Shared, as the backend takes it.
     pub fn shared(self) -> vfs::level_map::SharedBuilds {
         vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))

@@ -4670,6 +4670,7 @@ name = "h3-convert"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "collision-build",
  "content-hash",
  "frame-types",
  "gfx",
