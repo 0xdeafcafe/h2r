@@ -290,6 +290,9 @@ fn preview_picture(
                 .map(|f| f.ids.clone())
         })
         .unwrap_or_default();
+    // A retail screen's model scenes: outlined, as the picture has no 3D
+    // scene to draw them with (app::ui_screens::menu).
+    let scenes = if rects { s.scene_viewports() } else { Vec::new() };
     let Some(shot) = s.shot() else {
         crate::theme::empty_state(ui, icon::SLIDERS, "No screen picked", "Pick a screen and a state in the list.");
         return None;
@@ -341,6 +344,12 @@ fn preview_picture(
                 1.5,
             );
         }
+    }
+    for [top, left, bottom, right] in &scenes {
+        let r = ui_rect(*top, *left, *bottom, *right);
+        boxed(r, theme::WARN, 1.5);
+        let [x, y, ..] = r.map(|v| v as f32);
+        dl.add_text(at([x + 3.0, y + 2.0]), theme::WARN, "model scene");
     }
     let bad: Vec<&str> = shot
         .findings
@@ -463,6 +472,16 @@ pub fn inspector(
         ui.text(t);
         f.pop();
     };
+    // The main menu's own screen, one click from anywhere in the tool
+    // (docs/apps/studio/main-menu.md).
+    if app.ui_screens.has_disc() {
+        let tag = crate::app::ui_screens::menu::MAIN_MENU_TAG;
+        let shown = matches!(app.ui_screens.pick.as_ref(), Some(Pick::Retail { tag: t, .. }) if t == tag);
+        if !shown && ui.button(format!("{} Main menu##ui-main-menu", icon::FLAG)) {
+            actions.push(Action::UiPick(Pick::retail(tag)));
+        }
+        ui.set_item_tooltip("Show the main menu screen of the disc's mainmenu.map");
+    }
     let s = &mut app.ui_screens;
     let native = matches!(s.pick.as_ref(), Some(Pick::Native { .. }));
     if native {
@@ -489,7 +508,7 @@ pub fn inspector(
     }
     if s.pick.is_some() {
         edit::selected(ui, app, &mut st.edit, fonts, actions);
-        if theme::fold(ui, "Widgets##ui-widgets", false) {
+        if theme::fold(ui, "Elements##ui-widgets", true) {
             edit::widget_list(ui, app, &mut st.edit, actions);
         }
         ui.spacing();
