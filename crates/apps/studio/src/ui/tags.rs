@@ -262,8 +262,39 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 /// The sheet's width from which the aside (preview, Links, history)
 /// stands beside the form instead of over it.
 const WIDE: f32 = 760.0;
-/// The aside's width on a wide sheet.
-const ASIDE: (f32, f32) = (260.0, 380.0);
+/// The aside's width on a wide sheet before it is dragged: its least and most.
+const ASIDE: (f32, f32) = (240.0, 340.0);
+/// A dragged aside's floor, and the form's beside it.
+const ASIDE_MIN: f32 = 200.0;
+const FORM_MIN: f32 = 380.0;
+/// The grip between the form and the aside.
+const GRIP: f32 = 8.0;
+
+/// The form and the aside side by side with a grip between them. Each
+/// takes the whole height left in the panel and scrolls on its own (one
+/// point short of it, so the panel itself never scrolls): `body` draws
+/// pane 0, `left` wide, then pane 1 in the rest. The aside's width while
+/// the grip is dragged.
+fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32> {
+    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    ui.child_window("##tag-form").size([left, height]).build(ui, || body(0));
+    ui.same_line_with_spacing(0.0, 0.0);
+    ui.invisible_button("##tag-aside-grip", [GRIP, height]);
+    let active = ui.is_item_active();
+    let hot = active || ui.is_item_hovered();
+    if hot {
+        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
+    }
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let x = ((min[0] + max[0]) * 0.5).round();
+    theme::splitter_line(&ui.get_window_draw_list(), [x, min[1]], [x, max[1]], hot, active);
+    let dragged = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left))
+        .then(|| right - ui.io().mouse_pos()[0] - GRIP * 0.5);
+    ui.same_line_with_spacing(0.0, 0.0);
+    ui.child_window("##tag-aside").size([0.0, height]).build(ui, || body(1));
+    dragged
+}
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"). The Bench head names the tag with its type chip; the sheet
@@ -311,28 +342,43 @@ pub fn fields(
     }
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    if width >= WIDE {
-        let spacing = ui.clone_style().item_spacing()[0];
-        let aside_w = (width * 0.3).clamp(ASIDE.0, ASIDE.1);
-        theme::side_by_side(
-            ui,
-            ["##tag-form", "##tag-aside"],
-            width - aside_w - spacing,
-            |pane| {
-                if pane == 0 {
-                    tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-                    return;
-                }
-                let edge = ui.content_region_avail()[0];
-                let well = preview::Visual::well_height(edge);
-                st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-                if sound {
-                    st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-                }
-                links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
-                more(ui, app, st, &t, actions);
-            },
-        );
+    if width >= WIDE && app.frame.widths.links_hidden {
+        // The aside is folded away: the form has the sheet.
+        let x = ui.cursor_pos()[0] + width - theme::control_h();
+        ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+        if theme::chevron_button(ui, "tag-aside-show", "Show the preview and Links", theme::Chevron::Left) {
+            app.frame.widths.links_hidden = false;
+        }
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
+    } else if width >= WIDE {
+        // The aside keeps the width it was dragged to (`Frame::widths`).
+        let most = (width - FORM_MIN - GRIP).max(ASIDE_MIN);
+        let aside_w = app.frame.widths.links.unwrap_or((width * 0.26).clamp(ASIDE.0, ASIDE.1)).clamp(ASIDE_MIN, most);
+        let mut fold = false;
+        let dragged = form_and_aside(ui, width - aside_w - GRIP, |pane| {
+            if pane == 0 {
+                tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
+                return;
+            }
+            let edge = ui.content_region_avail()[0];
+            ui.set_cursor_pos([ui.cursor_pos()[0] + edge - theme::control_h(), ui.cursor_pos()[1]]);
+            if theme::chevron_button(ui, "tag-aside-hide", "Fold the preview and Links away", theme::Chevron::Right) {
+                fold = true;
+            }
+            let well = preview::Visual::well_height(edge);
+            st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
+            if sound {
+                st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
+            }
+            links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
+            more(ui, app, st, &t, actions);
+        });
+        if let Some(w) = dragged {
+            app.frame.widths.links = Some(w.clamp(ASIDE_MIN, most));
+        }
+        if fold {
+            app.frame.widths.links_hidden = true;
+        }
     } else {
         let well = preview::Visual::well_height(ui.content_region_avail()[0]);
         st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
@@ -664,7 +710,8 @@ fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
 /// naming the field it is linked through, then what holds it, its
 /// placements and the maps it is in. Chips narrow to one kind; a long
 /// kind shows `rows` rows until **Show all**. A click previews the target
-/// in a tab, a double-click keeps the tab, Cmd/Ctrl-click opens it beside.
+/// in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle
+/// click opens it in a tab beside.
 fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
     theme::section(ui, "Links");
     if st.links_for.as_ref() != Some(address) {
@@ -772,10 +819,13 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
                 open = Some((i, g.id, beside, keep));
             }
+            if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle) {
+                open = Some((i, g.id, true, false));
+            }
             if g.id == "maps" {
                 ui.set_item_tooltip(format!("{} · Click opens this map with the tag selected", row.tip));
             } else {
-                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd-click opens beside", row.tip));
+                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
             }
         }
         if g.rows.len() > shown

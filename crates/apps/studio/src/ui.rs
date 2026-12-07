@@ -774,12 +774,14 @@ impl Studio {
         let typing = io.want_text_input();
         let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let map = app.surface().is_map();
-        if !typing && map && app.session.is_open() {
+        // Mouse buttons 4 and 5: Back and Forward through what the Bench
+        // showed (`frame::step`), as the tag head's two buttons.
+        if !typing {
             if ui.is_mouse_clicked(MouseButton::Extra1) {
-                actions.push(Action::Navigate(NavAction::Back));
+                frame::step(app, false);
             }
             if ui.is_mouse_clicked(MouseButton::Extra2) {
-                actions.push(Action::Navigate(NavAction::Forward));
+                frame::step(app, true);
             }
         }
         for chord in interact::pressed(ui) {
@@ -858,12 +860,8 @@ impl Studio {
                 }
                 // The chain's own hops; a refusal (nothing behind, nothing
                 // ahead) leaves it where it is.
-                C::ChainBack => {
-                    let _ = app.frame.chain.back(None);
-                }
-                C::ChainForward => {
-                    let _ = app.frame.chain.forward();
-                }
+                C::ChainBack => frame::step(app, false),
+                C::ChainForward => frame::step(app, true),
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
                         actions.push(Action::Navigate(if command == C::NavBack {

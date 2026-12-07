@@ -596,7 +596,8 @@ impl Studio {
     }
 
     /// ` steps the divider; Cmd+L shows the map's tags in a level and the
-    /// Tags home outside one.
+    /// Tags home outside one. Back and Forward (Cmd+[ and Cmd+], mouse
+    /// buttons 4 and 5) are `ui::shortcuts`, through [`step`].
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
         if io.want_text_input() || app.pairing.input.captured() {
