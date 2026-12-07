@@ -251,25 +251,43 @@ count spilling out of its box.
     The two lists share the panel's one scroll, so a short window scrolls
     the panel instead of squeezing a list.
 - **HUD** (centre): the HUD on a 640 by 480 screen.
-  - The menu at the top picks **fullscreen**, **half screen** or
-    **quarter screen** (split screen; each widget has its own placement
-    for each). **Zoom** makes it bigger. **Rects** outlines every widget
-    (blue: this HUD; amber: a HUD drawn with it; grey: hidden by its
-    state flags). **HUD frame** draws the frame the game hangs widgets
-    from (green): its corners and centre are the anchors.
+
+```text
+ [Full|Half|Quarter] | [Zoom ####....] | (rects)(frame)
+ +----------------------------------------------+
+ |  the HUD at 640 x 480, widgets outlined;     |
+ |  click one, drag it to move it               |
+ +----------------------------------------------+
+ State  [Shield ####] [Health #####] [Heat #] [Battery ##]
+        [Frags 2] [Plasmas 1] [Loaded 8] [Magazine 36]
+        [Frag|Plasma] (zoomed) (o) Gate by state flags
+        A [.... .... #... .#..]   B [...]   C [...]   D [...]   (with the gate on)
+ > Inputs   [input 3 ####] set by hand (x)
+```
+
+  - The first row picks **Full**, **Half** or **Quarter** screen (split
+    screen; each widget has its own placement for each), **Zoom** (a bar)
+    and two icon toggles: **Outline every widget** (blue: this HUD;
+    amber: a HUD drawn with it; grey: hidden by its state flags) and
+    **Draw the HUD frame**, the frame the game hangs widgets from
+    (green): its corners and centre are the anchors.
   - Click a widget to select it (white outline). Drag it to move it: that
     edits its offset for the screen mode shown, and the whole drag is one
     undo step. Hover to see the HUD pixel under the mouse and the widget
-    there.
-  - **State**, under the picture: shield and health, grenade counts and
-    which type is selected, zoomed, rounds loaded and the magazine, heat
-    and battery. Meters fill from these. **Gate widgets by their state
-    flags** hides what the game would hide in that state (off: every
-    widget is drawn). The game's state words are mostly not known yet, so
-    with the gate on you can type them in (Word A to D); the grenade type
-    and zoom set the bits that are known. **Inputs** lists the values the
-    HUD's widgets read; the ones the editor does not know are 1 until you
-    type a value.
+    there. The picture is the editor for positions: no number box sets an
+    offset.
+  - **State**, under the picture, is bars: shield, health, heat and
+    battery (0 to 100 percent), frags and plasmas (0 to 9), rounds loaded
+    and the magazine (0 to 999); a switch for the grenade type, an icon
+    toggle for zoomed. A bar shows its number on hover or while dragged;
+    a double-click types one. **Gate by state flags** hides what the game
+    would hide in that state (off: every widget is drawn). The game's
+    state words are mostly not known yet, so with the gate on each of the
+    four words (A to D) is a strip of sixteen bits you click; the grenade
+    type and zoom set the bits that are known. **Inputs** lists the values
+    the HUD's widgets read as bars (0 to 10); the ones the editor does not
+    know are 1 until you set one, and a value set by hand has a clear
+    tool.
 - **Inspector** (right):
   - **Widget**: the selected widget's fields, in the same field panel as
     the **Tags** tool (section 9): its name, inputs, the words that show
@@ -279,8 +297,10 @@ count spilling out of its box.
     a text widget has its string, fonts and offsets instead of art.
     Hover a field for what it means and where that comes from. A text's
     **Justification** sits above the panel under **HUD fields** (the
-    panel shows those bytes as a size it cannot change). Each change is
-    an undo step of the HUD tool (typing in one field is one step).
+    panel shows those bytes as a size it cannot change); an anchor is
+    five dots on a small frame, flags a strip of bits. Each change is
+    an undo step of the HUD tool (typing in one field is one step). The
+    header names the widget with a **bitmap** or **text** badge.
   - **Checks**: art that half covers other art, art off the screen or
     outside the frame, and text that spills out of the art it sits on, or
     over other text. Hover one to outline its widgets in red. Art that
@@ -288,7 +308,7 @@ count spilling out of its box.
     not a problem, and is not listed. Under the checks, notes about what
     could not be drawn (a missing sequence, art that did not decode).
   - **Draw with (weapon held, vehicle seat)**: the game draws the
-    player's HUD and the weapon's together. Tick a weapon's or vehicle's
+    player's HUD and the weapon's together. Switch on a weapon's or vehicle's
     HUD to draw it with this one (read-only; open it from the list to
     edit it). The checks then also catch the two overlapping.
   - **Placement rules and their proof**: how the editor places
