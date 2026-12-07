@@ -852,7 +852,8 @@ fn a_film_of_other_hooks_is_refused_and_another_builds_start_is_named() {
     let why = play.check_build(Some("hooks B"), "xbe A generator B codegen clang\n").unwrap_err();
     let why = format!("{why:#}");
     assert!(why.starts_with(ANOTHER_BUILD), "{why}");
-    assert!(why.contains("recorded on xbe A generator B codegen clang)"), "{why}");
+    assert!(why.contains(film::installed::OLDER_HOOKS), "{why}");
+    assert!(why.contains("Recorded on xbe A generator B codegen clang.)"), "{why}");
     // The same hooks on the same build: no note.
     play.check_build(Some("hooks A"), "xbe A generator B codegen clang\ntarget t\n").unwrap();
     assert_eq!(play.other_build, None);

@@ -127,6 +127,11 @@ pub struct LightBake {
     pub pick_tier: usize,
     /// The lens's last refusal or save, under its rows.
     pub note: Option<String>,
+    /// A bake failed: the window opens the console on its log (`ui`
+    /// takes this once).
+    pub show_log: bool,
+    /// The quality the one-click "Bake lightmaps" runs at (a [`TIERS`] index).
+    pub quick_tier: usize,
     /// The recipe editor of the tool's map, read on first show.
     pub recipe: Option<Result<RecipeEdit, String>>,
     /// Recipe writes so far; a bake started after the last one clears
@@ -152,6 +157,8 @@ impl Default for LightBake {
             pick_all: false,
             pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             note: None,
+            show_log: false,
+            quick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             recipe: None,
             recipe_saves: 0,
             rebake_needed: false,
@@ -386,12 +393,28 @@ impl BakeStatus {
             "done": self.done,
             "failed": self.failed,
             "seconds": (self.seconds * 10.0).round() / 10.0,
+            "progress": if self.done { self.state.clone() } else { self.progress() },
+            "percent": self.percent(&run.ask),
             "bsps": self.bsps.iter().map(BspOutcome::json).collect::<Vec<_>>(),
             "outputs": bundles,
             "error": self.error,
             "log_path": self.log_path,
             "reload": reload.json(),
         })
+    }
+
+    /// BSPs finished of those asked, as a percent: 100 when done and
+    /// well; `All` does not know the count, so a running one reads the
+    /// finished BSPs against the ones the log has met plus one.
+    pub fn percent(&self, ask: &BakeAsk) -> u32 {
+        if self.done {
+            return if self.failed { 0 } else { 100 };
+        }
+        let finished = self.bsps.iter().filter(|b| b.state != "running").count() as u32;
+        match ask.bsps {
+            Bsps::One(_) => 0,
+            Bsps::All => finished * 100 / (self.bsps.len() as u32 + 1),
+        }
     }
 
     /// The bake's progress for the lens: the BSP baking and the time.
@@ -445,12 +468,58 @@ impl App {
         Ok(job)
     }
 
-    /// Stops bake `job`'s process (`job.stop`).
+    /// "Bake lightmaps": every BSP of the open level at the one-click
+    /// quality ([`LightBake::quick_tier`]), as a console job. The result is
+    /// taken as `light_bake_settle` sees it end (the World's bakes and the
+    /// paired game's reload). Its id, or the one line that says why not.
+    pub fn light_bake_open_level(&mut self) -> Result<u64, String> {
+        if !self.session.is_open() {
+            return Err("open a level to bake its lightmaps".into());
+        }
+        let map = self.light_bake_map(None).ok_or("no map to bake: open a level")?;
+        let tier = TIERS[self.light_bake.quick_tier.min(TIERS.len() - 1)].to_owned();
+        let ask = BakeAsk { map, bsps: Bsps::All, tier, pages: Vec::new(), background: false, memory: None, resume: false };
+        let started = self.light_bake_start(ask);
+        match &started {
+            Ok(_) => self.light_bake.note = None,
+            Err(why) => {
+                self.light_bake.note = Some(why.clone());
+                self.light_bake.show_log = true;
+            }
+        }
+        started
+    }
+
+    /// The user's Cancel: stops bake `job`'s process (`job.stop`) and
+    /// everything that would start after it. Of a queue's bake it cancels the
+    /// whole queue (the maps waiting too), and the background bake is held:
+    /// only a new Bake, Generate or `lighting.bake` starts one.
     pub fn light_bake_cancel(&mut self, job: u64) -> Result<(), String> {
         if self.light_bake.run(job).is_none() {
             return Err(format!("{job} is no bake of this session"));
         }
+        self.light_bake_hold_auto();
+        if self.light_bake.queue.active() {
+            return self.light_queue_cancel().map(|_| ());
+        }
+        self.light_bake_stop(job)
+    }
+
+    /// Stops bake `job`'s process and nothing else (the scheduler's own
+    /// cancel of a stale piece, which plans the next one itself).
+    pub fn light_bake_stop(&mut self, job: u64) -> Result<(), String> {
+        if self.light_bake.run(job).is_none() {
+            return Err(format!("{job} is no bake of this session"));
+        }
         self.jobs.stop(job)
+    }
+
+    /// Holds the background bake after a Cancel (`lighting.bake.auto
+    /// {enabled: true}` lets it go on).
+    pub fn light_bake_hold_auto(&mut self) {
+        if let Some(s) = self.light_bake.auto.scheduler_mut() {
+            s.hold();
+        }
     }
 
     /// Bake `job` as its job's log reads now.
@@ -519,18 +588,27 @@ impl App {
                 continue;
             }
             match self.light_bake_status(run.job) {
-                Ok(s) if s.done => ended.push((i, !s.failed)),
+                Ok(s) if s.done => ended.push((i, !s.failed, (s.failed && s.state != "stopped").then_some(s.error))),
                 Ok(_) => {}
-                Err(_) => ended.push((i, false)),
+                Err(_) => ended.push((i, false, None)),
             }
         }
-        for (i, ok) in ended {
+        for (i, ok, failure) in ended {
             let run = &mut self.light_bake.runs[i];
             run.settled = true;
+            let (map, recipe_saves) = (run.ask.map.clone(), run.recipe_saves);
+            if let Some(why) = failure {
+                // One line, and the job log opens beside it.
+                let why = why.unwrap_or_else(|| "the bake failed".into());
+                let line = format!("Bake of {map} failed: {}", why.lines().next().unwrap_or_default());
+                self.light_bake.note = Some(line.clone());
+                self.light_bake.show_log = true;
+                self.error(line);
+            }
             if !ok {
                 continue;
             }
-            if run.recipe_saves == self.light_bake.recipe_saves {
+            if recipe_saves == self.light_bake.recipe_saves {
                 self.light_bake.rebake_needed = false;
             }
             self.light_bake.reload_outbox = true;

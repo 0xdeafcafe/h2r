@@ -31,7 +31,7 @@ use crate::run_plan::{compiled_render_hooks, register_telemetry};
 use crate::{
     agent_glue, agent_methods, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
     game_setup_help, h1_options, h1_options_row, head_look_glue, health, hud, hud_swap, layout_glue, level_boot, lockstep_glue,
-    map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
+    intro_hold, map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
     skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
 };
 
@@ -419,6 +419,10 @@ pub fn register_core_film(
     features
         .add(&map_copy::MapCopy)
         .map_err(|e| anyhow::anyhow!("map copy: {e}"))?;
+    // The intro holds the main menu back as retail's loading loop does.
+    features
+        .add(&intro_hold::IntroHold)
+        .map_err(|e| anyhow::anyhow!("intro hold: {e}"))?;
     features
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;

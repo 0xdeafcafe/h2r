@@ -308,7 +308,8 @@ impl Play {
         if let (Some(theirs), Some(ours)) = (film.hooks_sha256.as_deref(), hooks) {
             ensure!(
                 theirs == ours,
-                "{ANOTHER_BUILD} Its simulation hooks differ from this build's, so its game would not start as it did (recorded on {}).",
+                "{ANOTHER_BUILD} {} (Recorded on {}.)",
+                film::installed::OLDER_HOOKS,
                 build_line(&film.build)
             );
         }

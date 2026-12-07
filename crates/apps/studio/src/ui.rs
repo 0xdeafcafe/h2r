@@ -566,6 +566,9 @@ impl Studio {
         self.hint = None;
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
+        if std::mem::take(&mut app.light_bake.show_log) {
+            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+        }
         if let Some(d) = self.show_drawer.take() {
             app.frame.drawer = Some(d);
         }

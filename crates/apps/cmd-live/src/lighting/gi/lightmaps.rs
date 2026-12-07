@@ -54,7 +54,7 @@ static HELP: Help = Help {
         ("MEMORY AND GPU", &[
             ("low", "one 384 MiB page group at a time"),
             ("balanced, high", "larger groups, shading beside the next group's paths"),
-            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU; prints progress"),
+            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU"),
         ]),
         ("STATUS", &[
             ("baked", "a bundle was written"),

@@ -458,7 +458,7 @@ mod tests {
         game.abort(w);
         reader.release(1);
         // With the newest frame's slot held, the claim goes to the other.
-        let taken = reader.take_newest(1);
+        let taken = reader.take_newest(2);
         assert_eq!(taken, None, "no frame newer than 2");
         let held = reader.take_newest(0).unwrap();
         let other = game.begin_write().unwrap();

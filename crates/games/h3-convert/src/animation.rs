@@ -289,6 +289,15 @@ pub fn own_animation(graph: i16, animation: i16, count: usize) -> bool {
     graph <= 0 && animation >= 0 && (animation as usize) < count
 }
 
+/// A mode tree entry's `(graph, animation)` as the written graph keeps it:
+/// the graph is not carried with an inheritance list, so only an entry into
+/// this graph stays (graph `-1`; graph 0 where the list is empty, which can
+/// only mean this graph). `None` for an entry into an inherited graph:
+/// Halo 2 resolves such a clip through the list and has no parent to read.
+pub fn own_ref(graph: i16, animation: i16, inherits: usize) -> Option<(i16, i16)> {
+    (graph < 0 || (graph == 0 && inherits == 0)).then_some((-1, animation))
+}
+
 fn kind_index(kind: Kind) -> usize {
     match kind {
         Kind::Rotation => 0,
@@ -497,6 +506,42 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
         g.modes.push(Mode { label: sid(m, md, "label")?, classes, ik: ik(m, md, "mode_ik")? });
     }
     let animation_count = g.animations.len();
+    let inherits = block(r, "inheritance_list")?.len();
+    for mode in &mut g.modes {
+        for class in &mut mode.classes {
+            for ty in &mut class.types {
+                for a in ty.actions.iter_mut().chain(ty.overlays.iter_mut()) {
+                    match own_ref(a.graph, a.animation, inherits) {
+                        Some(r) => (a.graph, a.animation) = r,
+                        None => {
+                            (a.graph, a.animation) = (-1, -1);
+                            lose("mode tree entries of an inherited graph (no animation)", 1);
+                        }
+                    }
+                }
+                for d in &mut ty.damage {
+                    for (graph, animation) in d.directions.iter_mut().flatten() {
+                        match own_ref(*graph, *animation, inherits) {
+                            Some(r) => (*graph, *animation) = r,
+                            None => {
+                                (*graph, *animation) = (-1, -1);
+                                lose("mode tree entries of an inherited graph (no animation)", 1);
+                            }
+                        }
+                    }
+                }
+                for d in ty.transitions.iter_mut().flat_map(|t| t.destinations.iter_mut()) {
+                    match own_ref(d.graph, d.animation, inherits) {
+                        Some(r) => (d.graph, d.animation) = r,
+                        None => {
+                            (d.graph, d.animation) = (-1, -1);
+                            lose("mode tree entries of an inherited graph (no animation)", 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
     for e in block(r, "vehicle_suspension")? {
         let x = Suspension {
             label: sid(m, e, "label")?,

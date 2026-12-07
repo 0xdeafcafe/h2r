@@ -117,6 +117,9 @@ pub struct Scheduler {
     /// Pieces that finished and whose lighting the caller has not taken.
     applied: Vec<Piece>,
     failed: Option<String>,
+    /// The user stopped a bake: nothing starts, whatever is dirty and
+    /// whatever is edited, until [`Self::resume`].
+    held: bool,
     /// Seconds one BSP took last (a whole BSP's, for the large-map estimate).
     bsp_seconds: Option<f64>,
     baked_pieces: u64,
@@ -133,6 +136,7 @@ impl Scheduler {
             active: None,
             applied: Vec::new(),
             failed: None,
+            held: false,
             bsp_seconds: None,
             baked_pieces: 0,
         }
@@ -160,6 +164,22 @@ impl Scheduler {
     /// Pins the mode (`None`: by the level's size).
     pub fn pin_mode(&mut self, mode: Option<Mode>) {
         self.mode_override = mode;
+    }
+
+    /// Holds the scheduler: the user cancelled a bake, so nothing starts
+    /// until [`Self::resume`].
+    pub fn hold(&mut self) {
+        self.held = true;
+    }
+
+    /// Lets the held bake start again (the user asked for a bake).
+    pub fn resume(&mut self) {
+        self.held = false;
+    }
+
+    /// Whether a cancelled bake holds the scheduler.
+    pub fn held(&self) -> bool {
+        self.held
     }
 
     /// Takes edits in at `now_ms`.
@@ -213,10 +233,15 @@ impl Scheduler {
                     self.active = None;
                     self.failed = Some(why);
                 }
-                RunState::Stopped => self.active = None,
+                // Stopped from outside (the user's Cancel): a retry would be
+                // a bake nobody asked for.
+                RunState::Stopped => {
+                    self.active = None;
+                    self.held = true;
+                }
             }
         }
-        if self.active.is_some() || self.dirty.is_clean() || self.failed.is_some() {
+        if self.held || self.active.is_some() || self.dirty.is_clean() || self.failed.is_some() {
             return;
         }
         if now_ms.saturating_sub(self.last_edit_ms) < self.config.debounce_ms {
@@ -237,6 +262,9 @@ impl Scheduler {
     }
 
     pub fn phase(&self, now_ms: u64) -> Phase {
+        if self.held {
+            return Phase::Failed("cancelled; bake lightmaps to start again".into());
+        }
         if let Some(why) = &self.failed {
             return Phase::Failed(why.clone());
         }

@@ -1237,3 +1237,29 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
     assert_eq!(b.entry.unwrap().health, "halo2");
 }
+
+/// Halo 3's Guardian built from the machine's own tag store, under Halo 2's
+/// sandbox, as Studio's Open level and the game build it. Reads the real
+/// store (`H2_DATA`, else the app data folder), so it is ignored in a
+/// plain run: `cargo xtask test -p workspace -- --ignored halo3_guardian`.
+#[test]
+#[ignore = "reads the machine's real tag store"]
+fn halo3_guardian_builds_from_the_real_store() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    if !store.join("halo3").join("levels").join("guardian.toml").is_file() {
+        eprintln!("no imported Halo 3 Guardian at {}; nothing to check", store.display());
+        return;
+    }
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).expect("a checkout");
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let level = level_ref(&store, "halo3/guardian").unwrap();
+    let sheet = TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH);
+    let mut repo = tags::repo::TagRepo::open(&store).unwrap();
+    let mut view = h1_store::View::new(&mut repo, &level.variants);
+    let read = tags::repo::TagSource::read(&mut view, &sheet).unwrap();
+    assert!(read.is_some(), "the level's own reads miss {sheet}: variant {:?}", level.variants.get(&sheet));
+    let target = target_of(vfs::level_map::NATIVE, &level, &set).unwrap();
+    if let Err(e) = build_file(&store, &set, &level, &target) {
+        panic!("halo3/guardian under {target}: {e}");
+    }
+}

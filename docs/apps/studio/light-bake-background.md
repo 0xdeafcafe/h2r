@@ -25,7 +25,7 @@ line says where it stands, in the editor's words.
 ```text
 scan (the session, the package set or the recipe changed)  ──> Inputs { recipe, structure checksums, light state, materials }
 Inputs(last scan) ── diff ──> Edit { cause, reach } ──> Dirty (per BSP: whole | areas)
-Scheduler::tick: settled? one piece at a time? ──> bake-lightmaps --bsp N [--pages ..] --gpu-share low --memory low (niced)
+Scheduler::tick: settled? one piece at a time? ──> bake-lightmaps --bsp N (whole BSP: full share) | --bsp N --pages .. --gpu-share low --memory low (niced)
 done ──> Dirty::clean (what was edited since stays dirty) ──> reload the paired game's lighting ──> next piece
 an edit to the baking BSP ──> the bake is cancelled and planned again after the debounce
 ```
@@ -74,9 +74,12 @@ the bake sees is the saved state: a scenario edit counts once it is saved
 (`App::light_bake_saved`), as the bake process loads the map with the packages
 over the disc.
 
-**Priority.** A background bake is the console job `bake-lightmaps` with
-`--gpu-share low` (small submissions with a rest after each, about 12% of the
-device) and `--memory low`, run under `nice -n 10` as the game's rebake runs.
+**Priority.** A background bake is the console job `bake-lightmaps`
+(`JobRunner::ask`). A whole BSP (a first bake, a stale bundle) runs at the
+full share: about 40 s for Coagulation's BSP 0, where the low share took over
+20 minutes. An edit's pages run with `--gpu-share low` (small submissions
+with a rest after each, about 12% of the device) and `--memory low`, under
+`nice -n 10` as the game's rebake runs.
 It never starts while a bake from the lens runs (one GPU bake at a time) and
 starts the next piece when one ends. While the [Generate lightmaps](light-lens.md#generate-lightmaps)
 queue has work the background bake pauses (`Queue::active`). Not yet read: the editor's own frame

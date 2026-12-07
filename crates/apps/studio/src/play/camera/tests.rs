@@ -74,6 +74,31 @@ fn free_places_the_view_once_and_leaves_it() {
     assert_eq!(game.params("render.view")[1]["eye"], json!([4.0, 2.0, 3.0]));
 }
 
+/// A Free view stays where it was placed but takes the editor's lens when
+/// it changes; Editor is the default and needs no choosing.
+#[test]
+fn free_takes_the_editors_lens_and_editor_is_the_default() {
+    let t = Temp::new("camera-free-lens");
+    let mut game = StageGame::new(&t.0);
+    let mut cam = Sync::default();
+    assert_eq!(cam.mode(), Mode::Editor);
+    assert_eq!(cam.step(&mut game, at(1.0)), Ok(true), "the default follows the viewport");
+    cam.choose(Mode::Free, at(9.0));
+    cam.step(&mut game, at(1.0)).unwrap();
+    let wider = at(2.0).map(|p| Pose { fov: 90.0, ..p });
+    assert_eq!(cam.step(&mut game, wider), Ok(true));
+    let last = game.params("render.view").last().cloned().unwrap();
+    assert_eq!((last["eye"].clone(), last["fov"].clone()), (json!([9.0, 2.0, 3.0]), json!(90.0)));
+    assert_eq!(cam.step(&mut game, wider), Ok(false), "once");
+    // At rest the Spartan's view gives way to the editor's; while playing
+    // it stays.
+    cam.choose(Mode::Player, None);
+    cam.editor_at_rest(crate::play::warm::PlayState::Playing);
+    assert_eq!(cam.mode(), Mode::Player);
+    cam.editor_at_rest(crate::play::warm::PlayState::Warm);
+    assert_eq!(cam.mode(), Mode::Editor);
+}
+
 #[test]
 fn a_refused_call_is_tried_again_and_names_the_game() {
     let t = Temp::new("camera-refused");

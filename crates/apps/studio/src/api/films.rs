@@ -129,6 +129,9 @@ fn open(app: &mut App, p: &P) -> Reply {
     if let Some(why) = row.problem {
         return Err(invalid(format!("{}: {why}", path.display())));
     }
+    if let Some(why) = row.retired {
+        return Err(refused(format!("{}: {why}", path.display())));
+    }
     super::game_link::need_window(app)?;
     app.open_film(&path);
     Ok(app.films.player.json())

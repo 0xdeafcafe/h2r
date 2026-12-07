@@ -3,18 +3,18 @@
 //! scenario's sky model loaded by the walk's own loader ([`sky::load`]),
 //! planned by its own planner ([`sky::plan`]) into the objects' late run
 //! ([`ObjectsPass`]), with the rows the guest's sky would have made from
-//! the tags ([`TagSky`]) in place of guest memory.
+//! the tags ([`TagPose`]) in place of guest memory.
 //!
 //! ```text
 //!  map file + the executable's constants
 //!        |  HostSky::load: the sky tag -> its render model -> sky::load
 //!        v
-//!  HostSky::stage(scene, camera): TagSky rows -> sky::plan -> ObjectsPass
+//!  HostSky::stage(scene, camera): TagPose rows -> sky::plan -> ObjectsPass
 //!        v
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
 use super::*;
-use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagSky};
+use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
 pub use crate::native_map::{MapReader, NativeMap};
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
@@ -34,9 +34,9 @@ pub struct HostSky {
     sections: Vec<sky::Section>,
     /// Each drawn section's rigid node (`section +0x2c`), by section index.
     nodes: HashMap<u16, i16>,
-    /// The model's nodes and blend rows; [`TagSky::matrix`] is made per
+    /// The model's nodes and blend rows; [`TagPose::matrix`] is made per
     /// frame from the camera.
-    pose: TagSky,
+    pose: TagPose,
     placement: Placement,
     constants: SkyConstants,
     /// What of the sky does not draw here, each named.
@@ -55,11 +55,7 @@ impl HostSky {
         constants: SkyConstants, device: &wgpu::Device, queue: &wgpu::Queue,
     ) -> Result<Self, String> {
         let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
-        let word = |o: &Opened, tag: TagId, offset: u32| -> Result<u32, String> {
-            let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
-            let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
-            Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
-        };
+        let word = tag_word;
         let mode = TagId(word(&o, sky, 4)?);
         if mode == TagId::NULL {
             return Err("the sky names no render model".into());
@@ -71,11 +67,8 @@ impl HostSky {
         };
         let one_matrix = word(&o, mode, 4)? & 0x4 != 0;
         let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)).map_err(|e| e.to_string())?;
-        let inverse_binds: Vec<Matrix> = geo.nodes.iter().map(|n| {
-            let w = &n.wire.unknown_028;
-            Matrix::from_words(&std::array::from_fn(|i| w[i]))
-        }).collect();
-        let pose = TagSky {
+        let inverse_binds = inverse_binds(&geo);
+        let pose = TagPose {
             matrix: Matrix::IDENTITY,
             offset: constants.offset,
             // The default pose `0x0003ea60` makes is the one each node's
@@ -118,24 +111,24 @@ impl HostSky {
     pub fn stage(
         &self, scene: &mut frame_scene::SceneBuilder, camera: [f32; 3], inputs: frame_scene::LayerInputs,
         target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
-    ) -> Result<SkyStage, String> {
+    ) -> Result<HostStage, String> {
         let p = self.placement;
         let c = self.constants;
-        let pose = TagSky { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
+        let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
         let rows = |section: &sky::Section| {
             let node = self.nodes.get(&section.index).copied().unwrap_or(-1);
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
         Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, rows)? {
-            sky::Planned::Pass(pass) => SkyStage::Draw(Box::new(pass)),
-            sky::Planned::Nothing => SkyStage::Nothing,
-            sky::Planned::Held => SkyStage::Warming,
+            sky::Planned::Pass(pass) => HostStage::Draw(Box::new(pass)),
+            sky::Planned::Nothing => HostStage::Nothing,
+            sky::Planned::Held => HostStage::Warming,
         })
     }
 }
 
 /// What [`HostSky::stage`] gives a frame.
-pub enum SkyStage {
+pub enum HostStage {
     /// The game's stage that draws the sky.
     Draw(Box<dyn native_render::stage::Stage>),
     /// No part has a layer-15 pass: the game draws nothing either.
@@ -143,4 +136,570 @@ pub enum SkyStage {
     /// A pipeline is still compiling (they publish at a frame's end): a
     /// later frame draws it.
     Warming,
+}
+
+/// Each node's inverse bind (`mode` node `+0x28`), in node order.
+fn inverse_binds(geo: &RenderModelGeometry) -> Vec<Matrix> {
+    geo.nodes.iter().map(|n| {
+        let w = &n.wire.unknown_028;
+        Matrix::from_words(&std::array::from_fn(|i| w[i]))
+    }).collect()
+}
+
+/// A definition's default variant at rest, as a placement draws it
+/// (docs/engine/native-render/objects/native-objects-host.md): the
+/// sections its variant picks at their highest detail
+/// (`native_render::model_load::default_model`, the sun caster model's)
+/// and the pose their node rows are made from under the placement.
+#[derive(Debug)]
+pub(super) struct RestModel {
+    /// Each drawn section and its rigid node (`section +0x2c`; -1 for a
+    /// palette section, whose node map the model's coverage holds).
+    sections: Vec<(u16, i16)>,
+    /// The nodes at rest (each the inverse of its inverse bind) and the
+    /// drawn level's compound rows, under the identity.
+    pose: TagPose,
+    /// The model's bounding sphere in model space: its box's centre and
+    /// half diagonal (none drawn: the origin, 0).
+    sphere: ([f32; 3], f32),
+}
+
+impl RestModel {
+    /// The rest model of the definition whose default model `built` was
+    /// made from render model `geo`.
+    pub(super) fn of(geo: &RenderModelGeometry, built: &native_render::model_load::DefaultModel) -> Self {
+        let inverse_binds = inverse_binds(geo);
+        let pose = TagPose {
+            matrix: Matrix::IDENTITY,
+            offset: [0.0; 3],
+            rest: inverse_binds.iter().map(Matrix::inverse).collect(),
+            inverse_binds,
+            one_matrix: false,
+            blends: built.lod.and_then(|lod| geo.blend_group(lod)).map(|rows| rows.iter().map(|r| (r.indices, r.weights)).collect()),
+        };
+        let sections = built
+            .sections
+            .iter()
+            .filter_map(|&s| Some((u16::try_from(s).ok()?, geo.sections.get(s)?.wire.rigid_node)))
+            .collect();
+        let sphere = built.model.bounds.map_or(([0.0; 3], 0.0), |b| {
+            let centre = std::array::from_fn(|k| (b.min[k] + b.max[k]) * 0.5);
+            let radius = (0..3).map(|k| (b.max[k] - b.min[k]).powi(2)).sum::<f32>().sqrt() * 0.5;
+            (centre, radius)
+        });
+        Self { sections, pose, sphere }
+    }
+
+    /// The world node matrices of the model at rest under `placement`:
+    /// each node's the placement after its rest matrix.
+    fn nodes(&self, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
+        self.pose.rest.iter().map(|rest| node_matrix(placement.times(rest))).collect()
+    }
+
+    /// The bounding sphere under `placement`.
+    fn placed_sphere(&self, placement: &Matrix) -> ([f32; 3], f32) {
+        let (centre, radius) = self.sphere;
+        let point = placement.times(&Matrix { position: centre, ..Matrix::IDENTITY }).position;
+        (point, radius * placement.scale.abs())
+    }
+}
+
+/// The word at `offset` of `tag`'s root in the map's metadata.
+fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
+    let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
+    let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
+    Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
+}
+
+/// What a definition's tags give its object shadow, as the shadow list
+/// reads them of a live object (`scene_extract::layout::nearby_casters`):
+/// the type (`obje +0`), the shadow policy (`obje +0x18`, `0x0003d84c`)
+/// and its model's last LOD distance (`hlmt +0x28`, the count at `+0x4c`,
+/// `0x0004baf0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShadowTags {
+    object_type: u8,
+    policy: i16,
+    last_lod: f32,
+}
+
+impl ShadowTags {
+    fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
+        let head = tag_word(o, definition, 0)?;
+        let policy = tag_word(o, definition, 0x18)? as u16 as i16;
+        let model = TagId(tag_word(o, definition, 0x38)?);
+        // 0x0004baf0: no model reads detail 0; `4 - count` past the last
+        // distance draws every LOD.
+        let last_lod = if model == TagId::NULL {
+            0.0
+        } else {
+            let range = 4 - (tag_word(o, model, 0x4c)? & 0xffff) as i32;
+            if range <= 0 { f32::MAX } else { f32::from_bits(tag_word(o, model, 0x34 + range.min(4) as u32 * 4)?) }
+        };
+        Ok(Self { object_type: head as u16 as u8, policy, last_lod })
+    }
+
+    /// The facts the eligibility weighs for an object of these tags at
+    /// rest: alive, unhidden, uncamouflaged (its detail is made at the
+    /// camera's distance, `nearby_casters::host_casters`).
+    fn facts(&self) -> scene_extract::layout::nearby_casters::Facts {
+        scene_extract::layout::nearby_casters::Facts {
+            policy: self.policy,
+            body_kind: self.object_type as i8,
+            header_kind: self.object_type,
+            ..Default::default()
+        }
+    }
+}
+
+/// A placement's lighting sample as the shadow list reads it of a lit
+/// object (`nearby_casters`, `0x00032493`): its light's `+0xc` negated
+/// and made unit, towards the light, and the light's strength `+0x1c`,
+/// as the level light build writes them (`level_words`). With no light,
+/// the build's own fallback (a light of nothing): straight down at
+/// strength 1.
+fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
+    let none = engine::render::level_light::ObjectLight {
+        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+    };
+    let words = engine::render::object_lighting::light::level_words(light.unwrap_or(&none));
+    let word = |offset: u32| words.iter().find(|(o, _)| *o == offset).map(|&(_, v)| v);
+    let dir = [word(0xc)?, word(0x10)?, word(0x14)?];
+    let len = dir[0].hypot(dir[1]).hypot(dir[2]);
+    let strength = word(0x1c)?;
+    (len.is_finite() && len > 0.0 && strength.is_finite()).then(|| (dir.map(|x| -x / len), strength))
+}
+
+/// A placement as a root of the shadow list: at rest under its placement
+/// (`rest`'s nodes and sphere), its tags' facts, its light's sample.
+fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
+    let at = matrix(&p.placement);
+    scene_extract::layout::nearby_casters::HostRoot {
+        handle: p.key,
+        definition: p.definition.0,
+        sphere: rest.placed_sphere(&at),
+        facts: tags.facts(),
+        last_lod: tags.last_lod,
+        sample: shadow_sample(p.light.as_ref()),
+        nodes: rest.nodes(&at),
+    }
+}
+
+fn node_matrix(m: Matrix) -> frame_scene::NodeMatrix {
+    frame_scene::NodeMatrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
+}
+
+fn matrix(m: &frame_scene::NodeMatrix) -> Matrix {
+    Matrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
+}
+
+/// The light record's offset in an object's lighting copy: the light
+/// build's fields start at lighting `+0x10`
+/// (`scene_extract::layout::object_lighting`).
+const LIGHT_IN_LIGHTING: u32 = 0x10;
+
+/// An object's lighting copy holding the level's light `light` as the
+/// game's record would after `object_lighting::light::write_level`, no
+/// change colour and no owner: the per-object lighting a host gives in
+/// place of the sample the game makes under the object.
+pub fn level_lighting(light: &engine::render::level_light::ObjectLight) -> frame_scene::Lighting {
+    let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+    for (offset, value) in engine::render::object_lighting::light::level_words(light) {
+        words[((LIGHT_IN_LIGHTING + offset) / 4) as usize] = value.to_bits();
+    }
+    frame_scene::Lighting { words, root: None, functions: Default::default() }
+}
+
+/// One placed object for [`HostObjects::place`].
+#[derive(Clone, Debug)]
+pub struct HostPlacement {
+    /// Its key in the frame's scene (`InstanceKey`): unique in the frame.
+    pub key: u32,
+    /// Its object definition (a collection resolved to its entry).
+    pub definition: TagId,
+    /// Its placement: axes, scale and position.
+    pub placement: frame_scene::NodeMatrix,
+    /// Its light; `None` draws it with the game's default lighting (the
+    /// inputs' defaults), as an object with no lighting record.
+    pub light: Option<engine::render::level_light::ObjectLight>,
+}
+
+/// What [`HostObjects::place`] put in the scene.
+#[derive(Debug, Default)]
+pub struct Placed {
+    /// The scene's instances it pushed, by index.
+    pub instances: std::ops::Range<u32>,
+    /// The layer-3 parts it pushed.
+    pub parts: usize,
+    /// What it left out, each named (a definition that did not load, a
+    /// part with no layer-3 program, the sorted layer's parts).
+    pub left_out: Vec<String>,
+}
+
+impl HostObjects {
+    /// Pushes `placements` into the open view of `scene` as the game's
+    /// frame step pushes its objects (`frame.rs`): each an instance at
+    /// rest under its placement, with its lighting and `defaults` (the
+    /// inputs' defaults, from the executable), and each layer-3 part of
+    /// the sections its default variant draws, with the node rows its
+    /// rest pose makes and the implementation the game picks for an
+    /// object with no lightmap placement under an active lightmap (2,
+    /// `records::light_class`).
+    pub fn place(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+    ) -> Placed {
+        let (_, first) = scene.open_at().unwrap_or((0, 0));
+        let mut placed = Placed { instances: first..first, ..Placed::default() };
+        let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
+        let mut slot = 0;
+        for p in placements {
+            let Some((mode, rest)) = self.rest.get(&p.definition.0) else {
+                placed.left_out.push(format!("definition {:#010x}: not loaded", p.definition.0));
+                continue;
+            };
+            let Some(cover) = coverage.get(mode) else {
+                placed.left_out.push(format!("render model {:#010x}: no coverage", mode.0));
+                continue;
+            };
+            let at = matrix(&p.placement);
+            let nodes = rest.nodes(&at);
+            let instance = match scene.push_instance(frame_scene::InstanceInput {
+                key: InstanceKey(p.key),
+                definition: p.definition.0,
+                model: mode.0,
+                nodes: &nodes,
+                sphere: rest.placed_sphere(&at),
+                lighting: p.light.as_ref().map(level_lighting),
+                defaults,
+            }) {
+                Ok(instance) => instance,
+                Err(why) => {
+                    placed.left_out.push(format!("object {:#x}: instance {why:?}", p.key));
+                    continue;
+                }
+            };
+            let pose = TagPose { matrix: at, ..rest.pose.clone() };
+            for &(section, node) in &rest.sections {
+                let Some(view) = cover.view_sections.get(&section) else { continue };
+                let map = cover.node_maps.get(usize::from(section)).map(Vec::as_slice).unwrap_or(&[]);
+                let rows = match pose.rows(node, map) {
+                    Ok(rows) => rows,
+                    Err(why) => {
+                        placed.left_out.push(format!("model {:#010x} section {section}: its rows ({why})", mode.0));
+                        continue;
+                    }
+                };
+                for &(part, shader) in &view.layer3 {
+                    if !cover.ranges.contains_key(&(section, part)) {
+                        placed.left_out.push(format!("model {:#010x} section {section} part {part}: no layer-3 program", mode.0));
+                        continue;
+                    }
+                    let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
+                        PartFlags::NONE
+                    } else {
+                        PartFlags::STRIP
+                    };
+                    let key = frame_scene::ItemKey { record: 0, shader, section, part, implementation: IMPLEMENTATION };
+                    if scene.push_part_at_level(instance, slot, key, 3, flags, None, None, 0, &rows).is_ok() {
+                        slot += 1;
+                        placed.parts += 1;
+                    }
+                }
+                if !view.sorted.is_empty() {
+                    placed.left_out.push(format!("model {:#010x} section {section}: {} sorted-layer parts", mode.0, view.sorted.len()));
+                }
+            }
+            placed.instances.end = instance + 1;
+        }
+        placed
+    }
+}
+
+impl HostObjects {
+    /// The placements' object shadows for `camera`'s view, as the game's
+    /// shadow list picks a view's from its live objects: each placement a
+    /// root at rest with its tags' policy, type and LOD distance and its
+    /// light's sample, ranked across frames (the view's history) by the
+    /// list's own code (`nearby_casters::host_casters`).
+    pub fn casters(&self, placements: &[HostPlacement], camera: &frame_scene::Camera) -> Vec<frame_scene::NearbyCaster> {
+        let roots: Vec<_> = placements
+            .iter()
+            .filter_map(|p| Some(host_root(p, &self.rest.get(&p.definition.0)?.1, self.shadow.get(&p.definition.0)?)))
+            .collect();
+        let mut ranking = self.ranking.lock().unwrap_or_else(|e| e.into_inner());
+        scene_extract::layout::nearby_casters::host_casters(&roots, camera, &mut ranking, 0)
+    }
+
+    /// Offers the loaded definitions' sun caster models for scenes of map
+    /// `map_epoch`, as the game's object load does for its map
+    /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
+    /// casters from them.
+    pub fn offer_casters(&self, map_epoch: u64) {
+        native_render::sun_casters::set_models(map_epoch, self.models.sun_models.as_ref());
+    }
+
+    /// Places `placements` ([`Self::place`]) and plans their layer-3 draws
+    /// with the game's own planner (`plan::opaque`, the render thread's
+    /// for the game's objects), from the open view of `scene` and the plan
+    /// inputs a host has: the material clock `time` and nothing guest-read
+    /// (no `c[20]` row, no fade, no structure-lit streams). An object whose
+    /// pipeline is still compiling is held whole, as in the game; the
+    /// draws that are ready make the game's objects stage (`ObjectsPass`,
+    /// the opaque slot), which lights the parts with the live sun and its
+    /// cascades' shadow under Dynamic (`LitObjects::set_sun_live`).
+    /// `target` is the device and formats the pipelines are made for.
+    pub fn stage(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    ) -> Result<ObjectsDraw, String> {
+        let placed = self.place(scene, placements, defaults);
+        // The view's object shadows: the Dynamic cascades cast them
+        // (`Stage::set_casters` hands them to the world's sun frame).
+        let shadows = scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch));
+        if let Some((casters, epoch)) = shadows.filter(|(casters, _)| !casters.is_empty()) {
+            self.offer_casters(epoch);
+            scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
+        }
+        let mut out = ObjectsDraw { stage: None, warming: false, placed };
+        if out.placed.parts == 0 {
+            return Ok(out);
+        }
+        let index = scene
+            .push_object_plan(frame_scene::ObjectPlanInputs { instances: out.placed.instances.clone(), time, ..Default::default() })
+            .map_err(|why| format!("objects plan: {why:?}"))?;
+        let built = scene.scene().ok_or("objects: no scene is open")?;
+        let (view, instances, inputs) = built.object_plan(index).ok_or("objects: the plan is not in the scene")?;
+        let (draws, states) = match plan::opaque(&self.models, built, view, instances, inputs, || target) {
+            plan::Opaque::Draws(draws, states) => (draws, states),
+            plan::Opaque::Dropped => return Err("objects: the mounted geometry is unavailable".into()),
+        };
+        let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
+        let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
+        out.warming = waits;
+        if !draws.is_empty() {
+            let texaccum = frame_accumulation(&draws);
+            out.stage = Some(Box::new(ObjectsPass {
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(),
+            }));
+        }
+        Ok(out)
+    }
+}
+
+/// What [`HostObjects::stage`] gives a frame.
+pub struct ObjectsDraw {
+    /// The game's objects stage for the opaque slot; `None` when no draw
+    /// is ready.
+    pub stage: Option<Box<dyn native_render::stage::Stage>>,
+    /// An object's pipeline is still compiling (they publish at a frame's
+    /// end): a later frame draws it.
+    pub warming: bool,
+    /// What the placement pushed and left out.
+    pub placed: Placed,
+}
+
+/// The layer-3 implementation a placed object draws: the light class of
+/// a record with no lightmap placement under an active lightmap group
+/// (`render_bridge::native_scene_lists::records::light_class`).
+const IMPLEMENTATION: usize = 2;
+
+/// Placed objects' definitions loaded by the game's loader for a host
+/// with no game (Studio's Edit view;
+/// docs/engine/native-render/objects/native-objects-host.md): each
+/// definition's render model, its programs and textures
+/// ([`load_definition`], as the map load makes them), its sun caster
+/// model and its rest model.
+pub struct HostObjects {
+    models: Arc<Models>,
+    /// Per definition datum, its render model and rest model.
+    rest: HashMap<u32, (TagId, Arc<RestModel>)>,
+    /// Per definition datum, what its tags give its object shadow.
+    shadow: HashMap<u32, ShadowTags>,
+    /// The view's object-shadow history across frames.
+    ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
+    /// What of the objects does not draw here, each named.
+    gaps: Vec<String>,
+}
+
+impl HostObjects {
+    /// Loads `definitions` (object tags of `map`) with the game's loader
+    /// on `device`. `files`, `palettes` and `formats` are as for
+    /// [`HostSky::load`]. A definition that does not load is a named gap;
+    /// the others draw.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load(
+        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue,
+    ) -> Result<Self, String> {
+        let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
+        let mut loaded = Loaded::default();
+        loaded.casters.rest = Some(HashMap::new());
+        let mut index = HashMap::new();
+        let mut gaps = Vec::new();
+        let mut seen = HashSet::new();
+        let mut shadow = HashMap::new();
+        for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
+            match load_definition(&mut o, &mut loaded, (device, queue), definition, &mut |_| None) {
+                Ok(Some((mode, _))) => {
+                    index.insert(definition.0, mode);
+                    match ShadowTags::read(&o, definition) {
+                        Ok(tags) => {
+                            shadow.insert(definition.0, tags);
+                        }
+                        Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
+                    }
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
+                    gaps.push(format!("object {name}: {why}"));
+                }
+            }
+        }
+        // Flush queued texture writes before the models draw.
+        queue.submit([]);
+        let Loaded { coverage, lit, h1, h3, mut casters } = loaded;
+        let kept = casters.rest.take().unwrap_or_default();
+        let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
+        let mut models = Models::default();
+        models.lit = Mutex::new(lit);
+        models.h1 = Arc::new(Mutex::new(h1));
+        models.h3 = Arc::new(Mutex::new(h3));
+        models.coverage = RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect());
+        models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
+        models.palettes = o.decoder.used().clone();
+        models.sun_models = Some(Arc::new(casters.finish()));
+        Ok(Self { models: Arc::new(models), rest, shadow, ranking: Mutex::default(), gaps })
+    }
+
+    /// How many definitions loaded, each with a rest model to place.
+    pub fn loaded(&self) -> usize {
+        self.rest.len()
+    }
+
+    /// What of the objects does not draw here, each named.
+    pub fn gaps(&self) -> &[String] {
+        &self.gaps
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model of a turned node and a palette: two nodes, the second
+    /// moved up one, and one compound node halfway between.
+    fn rest_model() -> RestModel {
+        let bind = |z: f32| Matrix { position: [0.0, 0.0, -z], ..Matrix::IDENTITY };
+        let inverse_binds = vec![bind(0.0), bind(1.0)];
+        RestModel {
+            sections: vec![(0, 1), (1, -1)],
+            pose: TagPose {
+                matrix: Matrix::IDENTITY,
+                offset: [0.0; 3],
+                rest: inverse_binds.iter().map(Matrix::inverse).collect(),
+                inverse_binds,
+                one_matrix: false,
+                blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.0, 0.0])]),
+            },
+            sphere: ([0.0, 0.0, 0.5], 1.0),
+        }
+    }
+
+    /// At rest every node's rows, and every palette entry's, compound
+    /// ones included, are the placement's own: the vertices land where
+    /// the placement puts their model-space positions.
+    #[test]
+    fn a_placed_objects_rows_at_rest_are_its_placements() {
+        let model = rest_model();
+        let at = Matrix { scale: 2.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [5.0, 6.0, 7.0] };
+        let pose = TagPose { matrix: at, ..model.pose.clone() };
+        let close = |a: &[[f32; 4]], b: &[[f32; 4]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() < 1e-5);
+        let one = at.rows().to_vec();
+        assert!(close(&pose.rows(1, &[]).unwrap(), &one));
+        let palette: Vec<_> = [one.clone(), one.clone(), one].concat();
+        assert!(close(&pose.rows(-1, &[0, 1, 2]).unwrap(), &palette));
+        // Its nodes are the placement after each rest matrix; its sphere
+        // is placed and scaled.
+        let nodes = model.nodes(&at);
+        assert_eq!(nodes[1].position, [5.0, 6.0, 9.0]);
+        assert_eq!(model.placed_sphere(&at), ([5.0, 6.0, 8.0], 2.0));
+    }
+
+    /// A level's light lands in the lighting copy where the light build
+    /// leaves it: ambient at `+0x10`, primary at `+0x30`, its direction at
+    /// `+0x3c`, the sample length and strength 1.
+    #[test]
+    fn a_level_light_is_the_lighting_copys_light() {
+        let light = engine::render::level_light::ObjectLight {
+            ambient: [0.25, 0.5, 2.0],
+            primary: [0.5; 3],
+            primary_direction: [0.0, 0.0, -2.0],
+            secondary: [0.125; 3],
+            secondary_direction: [0.0, 0.0, 1.0],
+        };
+        let l = level_lighting(&light);
+        let v = |o: u32| l.vector(o).map(f32::from_bits);
+        assert_eq!(v(0x10), [0.25, 0.5, 1.0]);
+        assert_eq!(v(0x30), [0.5; 3]);
+        assert_eq!(v(0x3c), [0.0, 0.0, -1.0]);
+        assert_eq!(v(0x48), [0.125; 3]);
+        assert_eq!([0x28, 0x2c].map(|o| f32::from_bits(l.word(o))), [1.0, 1.0]);
+        assert_eq!(l.colour_count(), 0);
+    }
+
+    /// A placed scenery object above the ground casts: the shadow list
+    /// keeps it (policy 2, at full strength, above the draw threshold)
+    /// with its nodes at rest under its placement, and under a sun the
+    /// cascade puts the ground below it along the sun in the same texel
+    /// as its top, deeper: its shadow. A scenery object whose tags allow
+    /// bipeds and vehicles only (policy 0) casts none, as in the game.
+    #[test]
+    fn a_placed_object_shadows_the_ground_below_it() {
+        let rest = rest_model();
+        let at = Matrix { position: [6.0, 0.0, 3.0], ..Matrix::IDENTITY };
+        let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None };
+        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX };
+        let camera = frame_scene::Camera {
+            position: [0.0, 0.0, 2.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,
+            viewport: [0, 0, 480, 640], near: 0.1, far: 500.0,
+        };
+        let ranking = &mut scene_extract::layout::nearby_casters::Ranking::default();
+        let casters = scene_extract::layout::nearby_casters::host_casters(&[host_root(&placement, &rest, &scenery)], &camera, ranking, 0);
+        assert_eq!(casters.len(), 1);
+        let caster = &casters[0];
+        assert_eq!((caster.handle, caster.definition), (7, 0xe001_0002));
+        assert!(caster.strength > native_render::sun_casters::DRAW_THRESHOLD, "{}", caster.strength);
+        assert_eq!(caster.towards_light, [0.0, 0.0, 1.0], "no light: the build's own, straight down");
+        assert_eq!(caster.nodes, rest.nodes(&at));
+        // The top of the object (its second node) and the ground below it
+        // along the sun share the cascade's texel; the ground is deeper.
+        let top = caster.nodes[1].position;
+        assert_eq!(top, [6.0, 0.0, 4.0]);
+        let to_sun = { let v = [0.3f32, -0.2, 1.0]; let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); v.map(|x| x / n) };
+        let c = native_render::sun_world::fit(&camera, to_sun, 300.0)[0];
+        let row = |r: [f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+        let k = top[2] / to_sun[2];
+        let ground: [f32; 3] = std::array::from_fn(|i| top[i] - to_sun[i] * k);
+        assert!(ground[2].abs() < 1e-4);
+        for r in 0..2 {
+            assert!((row(c.rows[r], ground) - row(c.rows[r], top)).abs() < 1e-3, "the shadow is in the top's texel");
+        }
+        assert!(row(c.rows[2], ground) > row(c.rows[2], top), "and deeper than the caster");
+        let biped_only = ShadowTags { policy: 0, ..scenery };
+        let fresh = &mut scene_extract::layout::nearby_casters::Ranking::default();
+        let none = scene_extract::layout::nearby_casters::host_casters(&[host_root(&placement, &rest, &biped_only)], &camera, fresh, 0);
+        assert!(none.is_empty(), "a policy-0 scenery object is not admitted");
+    }
+
+    /// The sample a placement's shadow takes: its level light's direction
+    /// towards the light, strength 1; with no light, straight up.
+    #[test]
+    fn a_placements_shadow_sample_is_its_lights() {
+        assert_eq!(shadow_sample(None), Some(([0.0, 0.0, 1.0], 1.0)));
+        let light = engine::render::level_light::ObjectLight {
+            ambient: [0.0; 3], primary: [0.5; 3], primary_direction: [1.0, 0.0, 0.0], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+        };
+        assert_eq!(shadow_sample(Some(&light)), Some(([-1.0, 0.0, 0.0], 1.0)));
+    }
 }

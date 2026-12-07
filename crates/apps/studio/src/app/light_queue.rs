@@ -596,6 +596,7 @@ impl App {
         if !self.light_bake.queue.active() {
             return Err("no bake queue is running".into());
         }
+        self.light_bake_hold_auto();
         if let Some(job) = self.light_bake.queue.cancel() {
             // A job that ended on its own is read as it ended.
             let _ = self.jobs.stop(job);

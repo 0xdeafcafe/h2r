@@ -222,7 +222,7 @@ right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 | **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
 | **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
-**Run mission** or **Start round** starts the test from the scenario. The session
+**Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
 A multiplayer level with authored [camera points](cinematics.md#camera-points)
@@ -751,22 +751,49 @@ with the game's renderer on Studio's device, no game running (Draft).
 game in the background with the simulation unmounted, and the Render
 view shows that game's frames, on the editor camera
 ([game-view.md](game-view.md#the-game-at-rest)). Play mounts the
-simulation in that game; Stop unmounts it and the picture goes on. Opening geometry
-or entering Block-out brings the local editor forward while the test keeps
-running. **Play here** in Block-out brings the test forward at the camera's
+simulation in that game; Stop unmounts it and the picture goes on.
+**Play here** in Block-out brings the test forward at the camera's
 ground point.
 
 The World has two views, chosen in the View menu (`app/world_view.rs`,
-`view.lighting`'s `view`). Choosing one sets `world.source`
-(`Source::of_view`):
+`view.lighting`'s `view`). The view alone sets what the World asks for
+(`App::set_world_view`, `Source::of_view`), and Play: no other code writes
+it (`world.source` is for tests). A mode that draws in Studio's own frame,
+Block-out (its drafts) and the BSP's geometry (edits before they are
+saved), moves the picker to **Edit** and gives the view it had back when
+it ends (`App::world_mode_sync`). Choosing **Render** during such a mode
+shows the game, and it stays Render after.
+
+| Mode | On | Off |
+|---|---|---|
+| Block-out, the BSP's geometry | the view is kept; the picker goes to Edit | the kept view comes back, unless the owner chose another meanwhile |
 
 | View | The level | Over it |
 |---|---|---|
 | **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); Studio's captions, gizmo and selection label with the Free or Editor camera ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
-With `game.settings {live_world: false}` no game starts and Render draws
-Studio's own frame, as Edit does, with no overlays.
+The Render view never draws Studio's frame in the game's place. While no
+game picture of this level is shown (booting, an exit, the restart, a game
+on another level) it keeps the game's last frame of the level, greyed,
+under one line: why (the exit code or signal and the game's last log
+line), `<reason>. Restarting…`, or `Preparing the live view of <level>…`,
+with **Restart** after a failure (`PlayUi::render_wait`,
+[game-view.md](game-view.md#when-the-game-exits)). `world.get` and
+`view.stats`' `world` answer `source: game` with the `why`.
+
+With `game.settings {live_world: false}` (tests) no game starts, so there
+is no game to show: Render draws Studio's own frame, as Edit does, with no
+overlays.
+
+**One editor camera.** Studio's viewport camera is the only editor
+camera. Edit draws from it and the Render view sends the same pose and
+lens to the game on the Editor camera, every frame it changes, in either
+view; so a switch finds the game already on the pose, and nothing on a
+switch moves, resets or reframes the camera. Flying over the game's
+picture moves this camera, and Edit stands where Render was left. Play and
+Stop do not move it: after Stop the World is where the camera was before
+Play.
 
 The Lighting looks are the game renderer's own views, pickable in both
 views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
@@ -815,15 +842,29 @@ bake of ours draws the no-bake path (the sky's own sun, live) at once, with
 no wait on a bake.
 
 Nothing else draws the level. What the game's renderer cannot draw is a
-gap, named over the picture (`viewport/level.rs`, `gap_overlay`) and in
-`view.stats` (`native.gaps`, each BSP's `gap`), never a stand-in:
+gap, never a stand-in, written `part: reason`.
 
-| Gap | Why | What is missing |
+Over the picture (`viewport/level.rs`, `gap_overlay`) one plain line names
+the parts, for example `Edit view can't draw yet: objects, sky model`, and
+its tooltip gives the first reason on one line. With no gap there is no
+line. `view.stats` lists every reason (`native.gaps`, each BSP's `gap`).
+
+| Part | Why | What is missing |
 |---|---|---|
-| a BSP in the Game look | the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
-| the sky model | its load or its plan refused (`sky model: <why>`: no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
-| objects | the game's object stage (game-render `native_objects_glue`: lit object programs, shadows cast and received) reads nodes and the scene walk from the running game | a host-fed object input (`FrameScene` instances at rest, lit programs from the tags); meanwhile they draw through the game's model pass (`model_gpu::GpuModels`, the bodies stage's) at rest, unshadowed |
+| world | a BSP in the Game look: the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
+| sky model | its load or its plan refused (no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
+| objects | a definition did not load, a part has no layer-3 program, or the sorted layer's parts (transparents) are left out | what the reason names |
+| object lighting | the game's lightmap sample under each object runs on its memory: the objects take the game's default lighting and cast straight down at full strength | a tag-fed sample ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)) |
 | collision | the level's collision BSP did not read | |
+
+In the Game look the placed objects are the game's object stage
+(`HostObjects`, [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)):
+each at rest in the frame's scene, its layer-3 parts planned by the game's
+planner and drawn by its objects stage after the world, lit by the live sun
+and its cascades under Dynamic. The game's shadow list picks which of them
+cast, and the world's sun frame casts them into the cascades. In Flat, Lightmap only and Collision they
+draw through the game's model pass (`model_gpu::GpuModels`) in the frame's
+debug mode.
 
 The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
 the day's path), read each frame, so dragging the sun or the time of day
@@ -833,7 +874,9 @@ choice (Studio's default Dynamic), the fog the sky tag's. The map's sky
 choice (**Original sky** or **3D sky**, the Environment tool) is in force in
 the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
 draw in this frame under Dynamic, lit by the live sun, at the authored sun
-as well as a moved one
+as well as a moved one, and a sun behind the arch dims the level's direct
+light and its shadows as in the game (`sky_bodies::eclipse` in the sun
+block the world stage writes)
 ([the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)).
 
 The picture stays in the renderer's targets
@@ -866,8 +909,8 @@ h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.pn
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
-and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or
-**Start round** starts simulation. Projection and lighting options affect the
+and editing handles (`scenario_edit::render::Viewport::antialiased`). **Walk here** or
+**Launch** starts simulation. Projection and lighting options affect the
 picture. A launch failure preserves the editor camera and selection and puts
 retry and details next to the run action. The trace and render comparison
 remain under Controls.

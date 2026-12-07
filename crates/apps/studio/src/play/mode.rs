@@ -258,6 +258,8 @@ fn keys(list: Vec<&Script>) -> String {
 #[derive(Debug, Default)]
 pub struct Modes {
     by_document: HashMap<String, Mode>,
+    /// The last mode chosen for any document.
+    last: Option<Mode>,
 }
 
 impl Modes {
@@ -269,10 +271,23 @@ impl Modes {
         if mode == Mode::Default {
             self.by_document.remove(document);
         } else {
+            self.last = Some(mode.clone());
             self.by_document.insert(document.to_owned(), mode);
         }
     }
+
+    /// The game type **Launch** starts a multiplayer level in: the
+    /// document's, else the last one chosen, else Slayer.
+    pub fn launch_mode(&self, document: &str) -> Mode {
+        match self.get(document) {
+            Mode::Default => self.last.clone().unwrap_or_else(|| Mode::GameType(SLAYER.into())),
+            mode => mode,
+        }
+    }
 }
+
+/// The game type **Launch** starts in when none was chosen.
+pub const SLAYER: &str = "slayer";
 
 #[cfg(test)]
 mod tests;

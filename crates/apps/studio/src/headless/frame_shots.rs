@@ -268,7 +268,7 @@ fn the_frame_screens_render_with_one_shape() {
         );
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
         assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
-        let run = h.scene.find("###run-scenario").unwrap().0;
+        let run = h.scene.find("###launch-level").unwrap().0;
         let more = h.scene.find("###toolbar-more").unwrap().0;
         let camera = h.scene.find("Camera###Camera mode").unwrap().0;
         let view = h.scene.find("View###viewport-overlays").unwrap().0;

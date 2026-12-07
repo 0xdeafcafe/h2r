@@ -244,6 +244,7 @@ pub mod method {
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
+    pub const LIGHTING_STATUS: &str = "lighting.status";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
     pub const LIGHTING_BAKE_QUEUE: &str = "lighting.bake.queue";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
