@@ -25,7 +25,7 @@ use crate::{Step, biped};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 
 /// What an object lacks to step ([`H1Store::missing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

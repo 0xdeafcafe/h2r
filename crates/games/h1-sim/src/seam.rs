@@ -240,6 +240,7 @@ pub fn tick(
             // The driver's and gunner's power (object `+0x2e8`, `+0x2ec`):
             // Halo 2's unit carries no such words; full power.
             power: [1.0, 1.0],
+            ai: control.ai,
         },
         attached: head.attached,
     };

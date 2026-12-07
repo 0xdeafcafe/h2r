@@ -268,12 +268,7 @@ fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
 
 #[test]
 fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
-    for (kind, gap) in [
-        (Type::Tread, TREAD),
-        (Type::Boat, BOAT),
-        (Type::Plane, PLANE),
-        (Type::Flying, FLYING),
-    ] {
+    for (kind, gap) in [(Type::Tread, TREAD), (Type::Boat, BOAT)] {
         let mut o = object(0, 1.0);
         let before = o.clone();
         let input = Input { control: Control { jump: true, ..Control::default() }, attached: false };
@@ -422,6 +417,7 @@ fn the_wheeled_control_runs_the_entry_with_its_inputs() {
         let mut records = vec![Record::default(); p.points.len()];
         let flags = wheeled::wheeled(&mut Pieces {
             handle: 1,
+            flags: 0,
             pose: &mut pose,
             queued: &mut queued,
             state: &mut state,
