@@ -354,7 +354,7 @@ dd360 (Halo 2 update)
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |
-| contacts and the slide | the editor-less path: the guest `collision_query` (`0x1697c0`) rays from the sphere centres, combined with exact `step_hulls` when the host has them |
+| contacts and the slide | exact `step_hulls` when the host has them, and against the level's structure and objects a sphere sweep (`step_host::sweep_sphere`: each pill sphere advanced by its gap to the nearest surface, from `BipedHost::step_surface_near`, the guest sphere contact query `0x16a8e0`: an edge or a corner stops it). A host with no sweep (`step_sweeps` false) falls back to the guest `collision_query` (`0x1697c0`) rays from the sphere centres |
 | the `H3` store | `sim_objects::steps::register_store` (called by `h3_sim::register`); the process holds it, an entry takes it for its ticks, and `sim-bridge`'s world attaches a proxy so save and hash see it |
 | damage | `CxTags` is a `TagBytes` over the entry's memory; `strike_h3_flags` reads the model's `h3_damage_flags`; the section comes from the model's damage sections; the amount is `scale::registered_amount` |
 
@@ -366,7 +366,7 @@ Named gaps (each logs once, never silently neutral):
 | the airborne animation's trigger | `step_host::finish` sets the unit's airborne bit (the biped part's flag bit 2, which [`Motion::unit_airborne`] reads back) when the step leaves no ground and clears it otherwise; that Halo 2's animation state selects its airborne clip from that bit is not yet checked on a running game |
 | the player's traits, the `matg` player information, the difficulty scales | neutral numbers |
 | moving ground: the ground object is Halo 2's support velocity | a biped is carried by the ground's velocity (`step_host::prepare` fills `Motion::ground_velocity`; `h3_sim::ground::tick` adds it), but the object it reads is Halo 2's support contact, which the character physics component fills; not yet checked on a vehicle roof or a lift in a running game. The velocity cap on moving ground (`0x820e83c0`) is not ported |
-| rays are not a sweep | edges and corners of the level are missed |
+| the sphere sweep reads `0x16a8e0` unchecked | the query's distance word is not read (the sweep takes the nearest point and measures it); the flags are the ground probe's, not checked against the query's own. Advancement is by gap, so a graze is stopped after 32 rounds at most; a host with no sweep is on rays, which miss edges and corners |
 | the damage record's hit material and flags, the shield lock a depletion asks for | neutral |
 | the aftermath: the globals' stun penalty is learned from the first stunning hit; a hit on a biped not yet in the `H3` store is dropped | `damage_steps::DamageStep::aftermath` runs from `damage::instance` through `InstanceHost::strike_aftermath` (sim-bridge `InstanceCalls`), with the `H3` store and the random word |
 

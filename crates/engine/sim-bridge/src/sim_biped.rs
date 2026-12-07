@@ -684,6 +684,30 @@ impl BipedHost for BipedCalls {
         Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
     }
 
+    fn step_sweeps(&self) -> bool {
+        true
+    }
+
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        // The sphere contact query `16a8e0` (a guest callout, as the light
+        // link's: `entry/live_in/table.rs` has it): flags, the centre, the
+        // radius, the object it ignores, none, the nearest surface point out
+        // at `+10` and its distance out at `+1c`. The biped is the object it
+        // ignores; the ray's flags are the structure's and the objects'.
+        let s = self.scratch(0x20);
+        let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        self.put(s.at(0x10), &[0; 0x10]);
+        let flags = self.read32(RAY_FLAGS);
+        let ignore = self.object;
+        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, NONE, s.at(0x10), s.at(0x1c)]));
+        if self.go("biped step sphere 16a8e0", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let at = s.at(0x10);
+        Some([0, 4, 8].map(|off| f32::from_bits(self.read32(at + off))))
+    }
+
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
         // The first channel's clip, sampled by `1cbfd0` at its frame; `None`
         // (no animation plays) leaves the step on `WALK_SPEED`.
@@ -840,6 +864,7 @@ const CALLS: &[u32] = &[
     CONTACT_ORIENT,
     ACTOR_SPEED,
     points::SIM_COLLISION_QUERY.base,
+    points::COLLISION_SPHERE_CONTACT.base,
     STUCK_REPORT,
     WORLD_MATRIX,
     PHYSICS_PREPARE,

@@ -16,10 +16,13 @@
 //!
 //! The move is a slide of a pill ([`sim_collision::pill`]) over two worlds:
 //! the convex hulls the collision world holds ([`BipedHost::step_hulls`]),
-//! swept exactly along their faces, and the level's structure and objects,
-//! which a host answers by rays only ([`BipedHost::step_ray`]): a ray from
-//! each sphere's centre along the move, a ray down from the lower one for
-//! the ground. A ray is not a sweep, so an edge or a corner the rays miss is
+//! swept exactly along their faces, and the level's structure and objects.
+//! A host that can ([`BipedHost::step_sweeps`]) has each sphere swept
+//! against them ([`sweep_sphere`], by conservative advancement on
+//! [`BipedHost::step_surface_near`]), so an edge or a corner is met. A host
+//! that cannot has rays only ([`BipedHost::step_ray`]): a ray from each
+//! sphere's centre along the move, a ray down from the lower one for the
+//! ground. A ray is not a sweep, so an edge or a corner the rays miss is
 //! missed (a named loss, not a fall back to Halo 2's physics).
 //!
 //! Halo 2's character physics does not run for an object the step moved:
@@ -150,6 +153,65 @@ pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
     Pill::upright(origin, height, bipd.radius)
 }
 
+/// How far past a sphere's surface the sweep looks for the level, and so
+/// the most it advances through open space in one round.
+const LOOK: f32 = 0.25;
+/// The gap at which a sphere counts as touching what it swept into.
+const TOUCH: f32 = 2e-3;
+/// The least a sweep advances along or away from a surface it touches.
+const MIN_ADVANCE: f32 = 0.05;
+/// The rounds a sweep takes before it stops advancing (a move of a metre
+/// and a half along a surface it touches).
+const ROUNDS: usize = 32;
+
+/// A sphere of `radius` at `start` swept by `delta` against the level's
+/// structure and objects: where its centre stops (`fraction` of `delta`) and
+/// the unit normal of the surface it touches. It advances by the gap to the
+/// nearest surface ([`BipedHost::step_surface_near`] within `radius + LOOK`)
+/// until the gap closes, so the surface a ray along the centre misses (an
+/// edge, a corner) stops it. A sphere that touches a surface it is not
+/// moving into goes on. `None` for a clear move.
+pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f32; 3], radius: f32) -> Option<RayHit> {
+    let len = length(delta);
+    if len == 0.0 {
+        return None;
+    }
+    let dir = scale(delta, 1.0 / len);
+    let mut t = 0.0_f32;
+    let mut approaching = None;
+    for _ in 0..ROUNDS {
+        let center = add(start, scale(dir, t));
+        let Some(point) = host.step_surface_near(center, radius + LOOK).await else {
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + LOOK).min(len);
+            continue;
+        };
+        let off = sub(center, point);
+        let dist = length(off);
+        if dist < 1e-6 {
+            // The centre is on the surface: no side to push to but back.
+            return Some(RayHit { fraction: t / len, normal: scale(dir, -1.0) });
+        }
+        let normal = scale(off, 1.0 / dist);
+        let gap = dist - radius;
+        let into = dot(dir, normal) < 0.0;
+        if into && gap <= TOUCH {
+            return Some(RayHit { fraction: t / len, normal });
+        }
+        approaching = into.then_some(normal);
+        if t >= len {
+            return None;
+        }
+        let step = if into { gap } else { gap.clamp(MIN_ADVANCE, LOOK) };
+        t = (t + step).min(len);
+    }
+    // Out of rounds while closing on a surface at a graze: it stops there.
+    approaching.map(|normal| RayHit { fraction: (t / len).min(1.0), normal })
+}
+
 /// The hulls' and the world's contacts of `pill` within `margin`: each hull
 /// face the pill touches, and the surface a ray down from the lower
 /// sphere's centre finds within the sphere's radius.
@@ -166,6 +228,17 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
             out.push(pill::Contact { point, normal: hit.normal, gap });
         }
     }
+    if out.is_empty() && host.step_sweeps() {
+        // The ray under the foot missed: the sphere may still rest on an
+        // edge or a corner.
+        if let Some(point) = host.step_surface_near(pill.bottom, reach).await {
+            let off = sub(pill.bottom, point);
+            let dist = length(off);
+            if dist > 1e-6 && dist - pill.radius <= margin {
+                out.push(pill::Contact { point, normal: scale(off, 1.0 / dist), gap: dist - pill.radius });
+            }
+        }
+    }
     out
 }
 
@@ -180,6 +253,16 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
     let dir = scale(left, 1.0 / len);
     let reach = len + pill.radius;
     let from = if pill.bottom == pill.top { vec![pill.bottom] } else { vec![pill.bottom, pill.top] };
+    if host.step_sweeps() {
+        // Each sphere swept, not a ray from its centre.
+        for start in from {
+            let Some(hit) = sweep_sphere(host, start, left, pill.radius).await else { continue };
+            if best.is_none_or(|b| hit.fraction < b.fraction) {
+                best = Some(Hit { fraction: hit.fraction, normal: hit.normal });
+            }
+        }
+        return best;
+    }
     for start in from {
         let Some(hit) = host.step_ray(start, scale(dir, reach)).await else { continue };
         // A face the move runs into: the sphere's centre stops where its
@@ -708,6 +791,69 @@ mod tests {
         assert_eq!(moved.hits.len(), 1);
         near(moved.pill.bottom[2], RADIUS, 1e-3);
         assert!(f.rays.iter().all(|(_, d)| d[2] < 0.0), "every ray went down");
+    }
+
+    /// A pill (feet at `origin`, 1.5 tall) moved by `delta` over the fake's
+    /// boxes, with the sphere sweep on or off.
+    fn slid_over(boxes: Vec<([f32; 3], [f32; 3])>, sweeps: bool, origin: [f32; 3], delta: [f32; 3]) -> pill::Moved {
+        let mut f = Fake::default();
+        // A floor far below, so the rays run and miss.
+        f.floor = Some(-100.0);
+        f.boxes = sweeps.then_some(boxes);
+        block_on(slide(&mut f, &Pill::upright(origin, 1.5, RADIUS), delta))
+    }
+
+    #[test]
+    fn a_sweep_stops_at_a_corner_the_rays_miss() {
+        // A wall from x = 1, its face from y = 0.2 on: the rays from the
+        // spheres' centres along +x (y = 0) pass it by; the sphere's
+        // surface (radius 0.3) meets its corner edge.
+        let wall = vec![([1.0, 0.2, -5.0], [2.0, 5.0, 5.0])];
+        let rays = slid_over(wall.clone(), false, [0.0; 3], [1.5, 0.0, 0.0]);
+        assert!(rays.hits.is_empty(), "the rays miss the corner");
+        near(rays.pill.bottom[0], 1.5, 1e-5);
+
+        let swept = slid_over(wall, true, [0.0; 3], [1.5, 0.0, 0.0]);
+        assert!(!swept.hits.is_empty(), "the sphere meets the corner");
+        let n = swept.hits[0].normal;
+        assert!(n[0] < -0.5 && n[1] < 0.0, "pushed back and off the wall: {n:?}");
+        assert!(swept.pill.bottom[0] < 1.0, "it stopped short of the wall's plane: {}", swept.pill.bottom[0]);
+        assert!(swept.pill.bottom[0] > 0.6, "and not far short: {}", swept.pill.bottom[0]);
+    }
+
+    #[test]
+    fn a_sweep_lands_on_a_ledge_edge_the_ray_down_misses() {
+        // A ledge whose top (z = 0) ends at x = 1; the pill is 0.1 past the
+        // edge, over nothing the ray below its centre can find.
+        let ledge = vec![([-5.0, -5.0, -1.0], [1.0, 5.0, 0.0])];
+        let rays = slid_over(ledge.clone(), false, [1.1, 0.0, 0.1], [0.0, 0.0, -0.3]);
+        assert!(rays.hits.is_empty());
+        near(rays.pill.bottom[2], 0.1 + RADIUS - 0.3, 1e-5);
+
+        let swept = slid_over(ledge, true, [1.1, 0.0, 0.1], [0.0, 0.0, -0.3]);
+        assert!(!swept.hits.is_empty(), "the sphere lands on the edge");
+        let n = swept.hits[0].normal;
+        assert!(n[2] > 0.8 && n[0] > 0.1, "a normal up and out from the edge: {n:?}");
+        assert!(swept.pill.bottom[2] > 0.2, "it did not fall through: {}", swept.pill.bottom[2]);
+    }
+
+    #[test]
+    fn a_sweep_does_not_stop_a_pill_walking_along_a_floor_it_touches() {
+        let floor = vec![([-5.0, -5.0, -1.0], [5.0, 5.0, 0.0])];
+        let moved = slid_over(floor, true, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(moved.hits.is_empty(), "{:?}", moved.hits);
+        near(moved.pill.bottom[0], 1.0, 1e-5);
+    }
+
+    #[test]
+    fn a_host_that_sweeps_finds_a_ground_contact_under_an_edge() {
+        let mut f = Fake::default();
+        f.floor = Some(-100.0);
+        f.boxes = Some(vec![([-5.0, -5.0, -1.0], [1.0, 5.0, 0.0])]);
+        let pill = Pill::upright([1.1, 0.0, 0.0], 1.5, RADIUS);
+        let contacts = block_on(contacts_of(&mut f, &pill, 0.05));
+        assert_eq!(contacts.len(), 1);
+        assert!(contacts[0].normal[2] > 0.8, "{:?}", contacts[0].normal);
     }
 
     /// A step that reads the motion, walks forward at 1 a second and writes

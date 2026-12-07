@@ -308,6 +308,21 @@ pub trait BipedHost {
         None
     }
 
+    /// Whether [`Self::step_surface_near`] answers: the host can sweep a
+    /// sphere against the level's structure and objects. A host that cannot
+    /// leaves the move on [`Self::step_ray`] alone.
+    fn step_sweeps(&self) -> bool {
+        false
+    }
+
+    /// The nearest point of the level's structure and objects within
+    /// `radius` of `center`, `None` when there is none. The sphere sweep of
+    /// [`step_host`] is built on it.
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        let _ = (center, radius);
+        None
+    }
+
     /// `object`'s root motion this frame for a registered step (forward,
     /// left, up, per frame, in the object's frame; [`crate::steps::Motion`]);
     /// `None` when the host cannot read the animation's.
@@ -403,6 +418,9 @@ pub(crate) mod fake {
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
         pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        /// The boxes (`[min, max]`) the fake's sphere queries answer from;
+        /// `None` is a host that cannot sweep.
+        pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
         /// The hulls the fake's collision world holds.
         pub(crate) hulls: Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>>,
     }
@@ -672,6 +690,20 @@ pub(crate) mod fake {
             }
             let t = (start[2] - floor) / -delta[2];
             (t <= 1.0).then_some(super::step_host::RayHit { fraction: t, normal: [0.0, 0.0, 1.0] })
+        }
+        fn step_sweeps(&self) -> bool {
+            self.boxes.is_some()
+        }
+        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+            let mut best: Option<([f32; 3], f32)> = None;
+            for (lo, hi) in self.boxes.as_deref()? {
+                let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));
+                let d = (0..3).map(|i| (center[i] - p[i]).powi(2)).sum::<f32>().sqrt();
+                if d <= radius && best.is_none_or(|(_, b)| d < b) {
+                    best = Some((p, d));
+                }
+            }
+            best.map(|(p, _)| p)
         }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root
