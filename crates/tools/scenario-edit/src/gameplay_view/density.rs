@@ -286,105 +286,140 @@ pub fn pack_projected(
     hover: Option<Target>,
 ) -> Projected {
     let mut frame = Projected::default();
-    if size.contains(&0) {
-        return frame;
-    }
-    let view = View::new(camera, size);
-    let mut bins = BTreeMap::new();
-    let mut focused = Vec::new();
-    for a in annotations {
-        let at = a.anchor();
-        let pixel = view.pixel(at);
-        let distance = a.distance(view.eye, at);
-        let s = selection_state(a, selected, selected_volume, hover);
-        if pixel.is_none() && ((distance >= FAR && s == State::Rest) || !view.intersects(&a.bounds))
-        {
-            continue;
-        }
-        let tier = if s != State::Rest || distance < NEAR {
-            0
-        } else if distance < FAR {
-            1
-        } else {
-            2
-        };
-        frame.counts[tier] += 1;
-        let near = if s != State::Rest {
-            1.0
-        } else {
-            ((NEAR - distance) / (NEAR * 0.25)).clamp(0.0, 1.0)
-        };
-        if tier < 2 {
-            frame.glyphs.extend(a.targets().map(|t| (t, near)));
-            if hover.is_some_and(|h| a.covers(h)) {
-                frame.hovered.extend(a.targets());
-            }
-        }
-        let dot_alpha = 1.0 - ((FAR - distance) / ((FAR - NEAR) * 0.25)).clamp(0.0, 1.0);
-        if s != State::Rest {
-            focused.push((s, distance, a));
-        } else if dot_alpha < 1.0 {
-            a.push_rest(&mut frame.batches, palette, 1.0 - dot_alpha);
-        }
-        let Some(pixel) = pixel.filter(|_| dot_alpha > 0.0) else {
-            continue;
-        };
-        let d = Dot {
-            target: a.target,
-            at,
-            pixel,
-            distance,
-            color: a.rest_colour(palette),
-        };
-        if tier == 2 && view.cluster {
-            let cell = (
-                (pixel[0] / CELL) as u32,
-                (pixel[1] / CELL) as u32,
-                a.kind(),
-                a.team,
-            );
-            bins.entry(cell)
-                .and_modify(|bin: &mut Bin| bin.include(d, a, &mut frame.clustered))
-                .or_insert(Bin {
-                    seed: a,
-                    representative: d,
-                    count: 1,
-                    bounds: a.bounds,
-                    first: d.target,
-                });
-        } else {
-            if s == State::Rest {
-                view.draw_dot(&mut frame.batches, &d, dot_alpha, 1);
-            }
-            frame.dots.push(d);
-        }
-    }
-    for bin in bins.into_values() {
-        let d = bin.representative;
-        view.draw_dot(&mut frame.batches, &d, 1.0, bin.count);
-        if bin.count > 1 {
-            frame.clusters.push(Cluster {
-                count: bin.count,
-                bounds: bin.bounds,
-                center: d.pixel,
-                first: bin.first,
-                number_width: digits::width(bin.count as u32) * NUMBER_HEIGHT,
-            });
-        } else {
-            frame.dots.push(d);
-        }
-    }
-    frame.clusters.sort_by_key(|c| c.first);
-    // Focused geometry is submitted last so coincident resting marks cannot
-    // cover it. The selected, nearer and lower row wins in that order.
-    focused.sort_by(|(sa, da, a), (sb, db, b)| {
-        (*sa == State::Selected)
-            .cmp(&(*sb == State::Selected))
-            .then(db.total_cmp(da))
-            .then(b.target.cmp(&a.target))
-    });
-    for (s, _, a) in focused {
-        push_annotation(&mut frame.batches, a, palette, Some(view.eye), s);
-    }
+    frame.repack(
+        annotations,
+        palette,
+        camera,
+        size,
+        selected,
+        selected_volume,
+        hover,
+    );
     frame
+}
+
+impl Projected {
+    /// Evaluate into the same CPU buffers used by the last upload. A hidden
+    /// layer, an empty viewport or a smaller visible set clears stale hits.
+    pub fn repack(
+        &mut self,
+        annotations: &[Annotation],
+        palette: &Palette,
+        camera: &Camera,
+        size: [u32; 2],
+        selected: &[(BlockKind, usize)],
+        selected_volume: Option<usize>,
+        hover: Option<Target>,
+    ) {
+        self.batches.fills.clear();
+        self.batches.wires.clear();
+        self.batches.glyphs.clear();
+        self.clusters.clear();
+        self.counts = [0; 3];
+        self.glyphs.clear();
+        self.dots.clear();
+        self.hovered.clear();
+        self.clustered.clear();
+        if size.contains(&0) {
+            return;
+        }
+        let view = View::new(camera, size);
+        let mut bins = BTreeMap::new();
+        let mut focused = Vec::new();
+        for a in annotations {
+            let at = a.anchor();
+            let pixel = view.pixel(at);
+            let distance = a.distance(view.eye, at);
+            let s = selection_state(a, selected, selected_volume, hover);
+            if pixel.is_none()
+                && ((distance >= FAR && s == State::Rest) || !view.intersects(&a.bounds))
+            {
+                continue;
+            }
+            let tier = if s != State::Rest || distance < NEAR {
+                0
+            } else if distance < FAR {
+                1
+            } else {
+                2
+            };
+            self.counts[tier] += 1;
+            let near = if s != State::Rest {
+                1.0
+            } else {
+                ((NEAR - distance) / (NEAR * 0.25)).clamp(0.0, 1.0)
+            };
+            if tier < 2 {
+                self.glyphs.extend(a.targets().map(|t| (t, near)));
+                if hover.is_some_and(|h| a.covers(h)) {
+                    self.hovered.extend(a.targets());
+                }
+            }
+            let dot_alpha = 1.0 - ((FAR - distance) / ((FAR - NEAR) * 0.25)).clamp(0.0, 1.0);
+            if s != State::Rest {
+                focused.push((s, distance, a));
+            } else if dot_alpha < 1.0 {
+                a.push_rest(&mut self.batches, palette, 1.0 - dot_alpha);
+            }
+            let Some(pixel) = pixel.filter(|_| dot_alpha > 0.0) else {
+                continue;
+            };
+            let d = Dot {
+                target: a.target,
+                at,
+                pixel,
+                distance,
+                color: a.rest_colour(palette),
+            };
+            if tier == 2 && view.cluster {
+                let cell = (
+                    (pixel[0] / CELL) as u32,
+                    (pixel[1] / CELL) as u32,
+                    a.kind(),
+                    a.team,
+                );
+                bins.entry(cell)
+                    .and_modify(|bin: &mut Bin| bin.include(d, a, &mut self.clustered))
+                    .or_insert(Bin {
+                        seed: a,
+                        representative: d,
+                        count: 1,
+                        bounds: a.bounds,
+                        first: d.target,
+                    });
+            } else {
+                if s == State::Rest {
+                    view.draw_dot(&mut self.batches, &d, dot_alpha, 1);
+                }
+                self.dots.push(d);
+            }
+        }
+        for bin in bins.into_values() {
+            let d = bin.representative;
+            view.draw_dot(&mut self.batches, &d, 1.0, bin.count);
+            if bin.count > 1 {
+                self.clusters.push(Cluster {
+                    count: bin.count,
+                    bounds: bin.bounds,
+                    center: d.pixel,
+                    first: bin.first,
+                    number_width: digits::width(bin.count as u32) * NUMBER_HEIGHT,
+                });
+            } else {
+                self.dots.push(d);
+            }
+        }
+        self.clusters.sort_by_key(|c| c.first);
+        // Focused geometry is submitted last so coincident resting marks cannot
+        // cover it. The selected, nearer and lower row wins in that order.
+        focused.sort_by(|(sa, da, a), (sb, db, b)| {
+            (*sa == State::Selected)
+                .cmp(&(*sb == State::Selected))
+                .then(db.total_cmp(da))
+                .then(b.target.cmp(&a.target))
+        });
+        for (s, _, a) in focused {
+            push_annotation(&mut self.batches, a, palette, Some(view.eye), s);
+        }
+    }
 }

@@ -511,6 +511,24 @@ mod density {
     }
 
     #[test]
+    fn repacking_reuses_storage_and_drops_stale_hits() {
+        let a = [flag(0, 0.0, 1), flag(1, 0.0, 1)];
+        let cam = camera(50.0);
+        let mut f = rest(&a, &cam);
+        let capacity = f.batches.glyphs.capacity();
+        assert!(capacity > 0 && f.contains_cluster_member(a[0].target));
+        f.repack(&a[..1], &Palette::default(), &cam, SIZE, &[], None, None);
+        assert!(f.clusters.is_empty());
+        assert!(!f.contains_cluster_member(a[0].target));
+        assert_eq!(f.dot_at([50.0; 2]), Some(a[0].target));
+        f.repack(&[], &Palette::default(), &cam, SIZE, &[], None, None);
+        assert_eq!(f.batches.classes(), 0);
+        assert_eq!(f.batches.glyphs.capacity(), capacity);
+        assert!(f.dot_at([50.0; 2]).is_none());
+        assert_eq!(f.counts, [0; 3]);
+    }
+
+    #[test]
     fn culling_preserves_the_floor_of_an_enclosing_volume() {
         let volumes = Volumes {
             triggers: vec![TriggerVolume {
