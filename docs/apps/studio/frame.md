@@ -749,14 +749,18 @@ or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
-The picture is the game's own renderer's. With the game's Lighting
-(`native_view::Lighting::Game`) and a native world, the sky model, the world
-(layers 1, 5, 7, 8, 15, 20) and the placed objects are stages of a
-`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
-own `wgpu` device (`viewport/level.rs`): the sky model and layer 1 and the
-base in the Opaque slot, the objects after them, the later layers in
-AfterLights, and the graph's sun, clouds, volumes, shadows and post around
-them. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
+The picture is the game's own renderer's, whatever the Lighting menu
+says: with a native world, the sky model, the world and the placed objects
+are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
+draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
+the sky model, layer 1 and the world in the Opaque slot, the objects after
+them, the later layers (5, 8, 20, 7, 15) in AfterLights, and the graph's sun,
+clouds, volumes, shadows and post around them. In the Game value the world is
+the game's own layer 3: its material programs compiled as the game compiles
+them, the sky groups with the sun the level's sky names, the cascades
+([level-world.md](../../engine/native-render/world/level-world.md)); Flat,
+Lightmap only and Collision swap the images the base look draws, in the same
+frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
 off the day's path), the clouds the layer in force (`sky_clouds::get`), the
 Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
 tag's.
@@ -764,13 +768,29 @@ tag's.
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
 depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
-which stay Studio's. What stays on Studio's older path: the Flat, Lightmap
-only and Collision views (editor views, not the game's picture), a map with no
-native world, and a window with no `gfx::GfxContext` (the popped-out Game
-window). Objects are not yet scene instances (no shadows cast or received),
-and lights, decals, decorators, water and the HUD-side post are not drawn:
-the spike's table of what remains is in
-[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+which stay Studio's.
+
+The camera flies (right mouse, WASD) and the sun's
+handle drags over this picture in every state: there is one view, Studio's
+own, and Play is not needed for either. It is drawn at the pane's pixel size
+(the pane's points times the display scale), the lens fitted to that aspect
+(`level_frame::fit_aspect`), so nothing stretches.
+
+What stays on Studio's older path: a map with no native world, and a window with no
+`gfx::GfxContext` (the popped-out Game window). Objects are not yet scene
+instances (no shadows cast or received), and lights, decals, decorators,
+water and the HUD-side post are not drawn: the spike's table of what remains
+is in [the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+
+Studio's picture beside the game's at one camera, by the agent API:
+
+```sh
+h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky
+h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
+h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
 and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or

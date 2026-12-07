@@ -677,7 +677,7 @@ impl ViewportView {
         // device; the glyphs, overlays and edge smoothing go over it.
         let based = gpu
             .ctx
-            .filter(|_| level::LevelView::applies(app.lighting, vp))
+            .filter(|_| level::LevelView::applies(vp))
             .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px));
         let hosted = based.is_some();
         let resized = match based {

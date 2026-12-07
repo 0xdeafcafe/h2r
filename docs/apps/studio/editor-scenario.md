@@ -794,22 +794,22 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   `native_view::DEPTH_RULE`), so a mark on a surface passes the depth
   test against it. A map whose BSPs the native loader does not read (a Halo 1
   reference) draws its textured scene instead.
-- **Layer 3.** In the Game mode each BSP draws its materials' own
-  translated layer-3 passes in place of the base look
-  (`layers_load::load_layer3`, compiled as the game's world glue
-  compiles them, with the game view's constants, engine texture 1 the
-  rasterizer data's vector normalisation cube and 18 its default
-  texture; drawn in the base look's set, `native_view::base_parts`, a
-  cube or volume stage from the layers' `LayersView::layered`). A material whose layer 3 is
-  refused, a part its pass does not take, and a part whose pass does not
-  bind on the GPU, draw the base look, and `view.stats` counts each by
-  cause (`by_layer`, layer 3: `refused`, `parts_refused`; the BSP's
-  `parts_refused`). The layer-3 plan's sampled constants reach the
-  passes that animate them. A part only layer 3 draws (no base map) counts in
-  the BSP's `draws` and is picked in the Game mode only: what is
-  picked and counted is what the mode shows
-  (`NativeLoad::triangles`, `NativeLoad::stats`). Flat, Lightmap only
-  and Collision draw the base look alone.
+- **Layer 3.** In the Game mode each BSP draws the game's own layer 3
+  ([level-world.md](../../engine/native-render/world/level-world.md)):
+  its materials' programs compiled by the game's compile
+  (`level_world::Layer3Compiler`, under the bundle scope, so the lightmap
+  stage is the arm), uploaded as the game uploads them (`ProgramSet`,
+  Dynamic's sky groups with the sun the level's sky names, the cascades)
+  and drawn by the game's world draw under the frame's Lighting
+  (`level_world::GameWorldDraw`). A material whose pass does not
+  compile, a part its program does not take and a batch that cannot take
+  the sky term are left out, and `view.stats` counts each by cause (the
+  BSP's `parts_refused`, `layer 3: ...`). What is picked and counted is
+  what the mode shows (`NativeLoad::triangles`, `NativeLoad::stats`: the
+  game's world in the Game mode). Flat, Lightmap only and Collision draw
+  the base look alone (`native_view::base_parts`), and so does the Game
+  mode of a world none of whose materials compile, named in
+  `base_look.fallback`.
 
   The Game view selects the lighting implementation per part. A
   vertex-lit placement uses its baked vertex colours. A part missing a
