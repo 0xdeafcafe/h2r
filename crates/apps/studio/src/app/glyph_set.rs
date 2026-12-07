@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(runs("\u{e100}"), [Run::Icon(0xe100)]);
         assert!(runs("").is_empty());
         // The edges of the range, and a character just outside it.
-        assert_eq!(runs("\u{dfff}\u{e000}\u{f8ff}\u{f900}").len(), 4);
+        assert_eq!(runs("\u{d7ff}\u{e000}\u{f8ff}\u{f900}").len(), 4);
         assert_eq!(runs("é雪"), [Run::Text("é雪")]);
     }
 
