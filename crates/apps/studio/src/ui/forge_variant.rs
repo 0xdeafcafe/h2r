@@ -70,6 +70,48 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+/// The variant's upload to Live, under the header. Who is signed in, and
+/// the sign-in itself, are the bar's Live menu ([`crate::ui::bar`]); signed
+/// out this says so and opens it ([`crate::app::live_account`]).
+fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let off = app.live_account.busy().then_some("Live is busy with the last request");
+    match app.shown_gamertag() {
+        Some(_) => {
+            if controls::action_off(ui, "Preview", "forge-live-preview", off) {
+                actions.push(Action::Forge(ForgeAction::Preview));
+            }
+            ui.set_item_tooltip("Render the view as this variant's picture on Live");
+            ui.same_line();
+            if controls::action_off(ui, "Upload to Live", "forge-live-upload", off) {
+                actions.push(Action::Forge(ForgeAction::Upload {
+                    preview: app.live_account.preview.as_ref().map(|p| p.display().to_string()),
+                }));
+            }
+            ui.set_item_tooltip("Put this variant in your Live account's list");
+            if let Some(path) = &app.live_account.preview {
+                ui.same_line();
+                ui.text_disabled(format!(
+                    "Picture: {}",
+                    path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+                ));
+            }
+        }
+        None => {
+            if controls::ghost(ui, "Sign in to Live", "forge-live-sign-in") {
+                actions.push(Action::Live(crate::app::live_account::LiveAction::Menu));
+            }
+            ui.set_item_tooltip("Open the Live menu in the bar to sign in");
+            ui.same_line();
+            ui.text_disabled("Upload to Live needs a sign-in");
+        }
+    }
+    match &app.live_account.note {
+        Some(Ok(line)) => ui.text_disabled(line),
+        Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
+        None => {}
+    }
+}
+
 /// Forge mode's block: the budget readout, the variant file and what the
 /// mode does not offer, each with its reason
 /// (docs/apps/studio/studio-flow.md, "Forge mode").
@@ -249,6 +291,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 crate::ui::states::failed(ui, "The variant was not changed", e);
             }
             live(ui, app, actions);
+            live_account(ui, app, actions);
             if app.forge_mode_on() {
                 mode_block(ui, app, open, actions);
             }

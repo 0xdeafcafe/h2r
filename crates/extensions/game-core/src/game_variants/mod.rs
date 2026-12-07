@@ -80,6 +80,8 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     if let Some(h) = &boot.live {
         let _ = LIVE.set(Arc::clone(h));
     }
+    // The Live map variants are fetched into the same data root.
+    crate::map_variants_live::install(&boot.data_root, boot.live.as_ref());
     // A host with no data root (the browser) keeps the store in memory and
     // has no saves to port.
     if boot.data_root.as_os_str().is_empty() {

@@ -1,0 +1,117 @@
+//! The Live account over a fake Live and a vault in memory: the sign-in is
+//! kept as the Keychain keeps it, read back, and forgotten on sign out; a
+//! request on its thread finishes at the next poll.
+
+use std::sync::{Arc, Mutex};
+
+use live_proto::sign::KeyPair;
+
+use super::*;
+
+pub(crate) fn entry(gamertag: &str) -> LocalEntry {
+    LocalEntry {
+        xuid: live_proto::Xuid(0x9000_0000_0000_0001),
+        gamertag: gamertag.into(),
+        id: "acct:9000000000000001@live.test".into(),
+        server: "https://live.test".into(),
+        server_id: "live.test".into(),
+        key: Arc::new(KeyPair::generate()),
+    }
+}
+
+/// A Live that knows one gamertag and its code, and keeps what is sent.
+#[derive(Default)]
+pub(crate) struct Fake {
+    pub sent: Mutex<Vec<(String, Option<usize>)>>,
+    pub refuse_with: Mutex<Option<String>>,
+}
+
+impl LiveClient for Fake {
+    fn sign_in(&self, _: &str, gamertag: &str, code: &str) -> Result<LocalEntry, String> {
+        if gamertag == "Maker" && code.replace('-', "") == "123456" {
+            Ok(entry("Maker"))
+        } else {
+            Err("Wrong code. Wait for the next one and try again.".into())
+        }
+    }
+
+    fn upload(&self, _: &LocalEntry, document: &str, preview: Option<&[u8]>) -> Result<Uploaded, String> {
+        if let Some(why) = self.refuse_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        self.sent.lock().unwrap().push((document.to_owned(), preview.map(<[u8]>::len)));
+        Ok(Uploaded { id: "ab".repeat(32), name: "Castle".into(), created: true })
+    }
+}
+
+pub(crate) fn account() -> (LiveAccount, Arc<MemoryVault>, Arc<Fake>) {
+    let (vault, fake) = (Arc::new(MemoryVault::default()), Arc::new(Fake::default()));
+    (LiveAccount::with(vault.clone(), fake.clone()), vault, fake)
+}
+
+#[test]
+fn the_sign_in_is_kept_in_the_vault_and_read_back() {
+    let (mut live, vault, _) = account();
+    assert_eq!(live.gamertag(), None);
+    live.sign_in("Maker", "123-456", "https://live.test").unwrap();
+    assert_eq!(live.gamertag().as_deref(), Some("Maker"));
+    // What the Keychain holds is one printable word, not a file's JSON.
+    let kept = vault.get().unwrap();
+    assert!(kept.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+    // A new session reads it back as the same account, with its key.
+    let mut next = LiveAccount::with(vault.clone(), Arc::new(Fake::default()));
+    let again = next.entry().expect("signed in again");
+    assert_eq!(again.gamertag, "Maker");
+    assert_eq!(again.xuid, live_proto::Xuid(0x9000_0000_0000_0001));
+    next.sign_out().unwrap();
+    assert_eq!(vault.get(), None);
+    assert_eq!(next.gamertag(), None);
+}
+
+#[test]
+fn a_sign_in_that_cannot_work_is_refused_in_one_line() {
+    let (mut live, vault, _) = account();
+    assert_eq!(live.sign_in("Maker", "12", "s").unwrap_err(), "The sign-in code is 6 digits");
+    assert_eq!(live.sign_in("9 bad", "123456", "s").unwrap_err(), "That gamertag can't be used");
+    assert!(live.sign_in("Maker", "654321", "s").unwrap_err().starts_with("Wrong code"));
+    assert_eq!(vault.get(), None, "a refused sign-in keeps nothing");
+}
+
+#[test]
+fn an_upload_needs_a_sign_in() {
+    let (mut live, _, fake) = account();
+    let e = live.upload("{}", None).unwrap_err();
+    assert!(e.starts_with("Sign in to Live first"), "{e}");
+    assert!(fake.sent.lock().unwrap().is_empty());
+}
+
+fn finished(live: &mut LiveAccount) -> Result<String, String> {
+    loop {
+        if let Some(line) = live.poll() {
+            return line;
+        }
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_request_on_its_thread_finishes_at_the_poll() {
+    let (mut live, _, fake) = account();
+    live.start_sign_in("Maker", "123456", "https://live.test").unwrap();
+    assert!(live.busy());
+    assert!(live.start_sign_in("Maker", "123456", "s").is_err(), "one request at a time");
+    assert_eq!(finished(&mut live).unwrap(), "Signed in to Live as Maker");
+    assert!(!live.busy());
+    *fake.refuse_with.lock().unwrap() = Some("Live refused: the name may not hold a link".into());
+    live.start_upload("{}".into(), None).unwrap();
+    assert_eq!(finished(&mut live).unwrap_err(), "Live refused: the name may not hold a link");
+}
+
+#[test]
+fn a_preview_is_a_png_of_at_most_512_kb() {
+    assert!(check_picture(b"\x89PNG\r\n\x1a\nbody").is_ok());
+    assert_eq!(check_picture(b"GIF89a").unwrap_err(), "The preview picture is not a PNG");
+    let mut big = b"\x89PNG\r\n\x1a\n".to_vec();
+    big.resize(MAX_PREVIEW + 1, 0);
+    assert_eq!(check_picture(&big).unwrap_err(), "The preview picture is over 512 KB");
+}

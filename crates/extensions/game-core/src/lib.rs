@@ -52,6 +52,7 @@ pub mod cheats;
 pub mod community_variants;
 // Game variants as bundles: the store, the list, porting (docs/formats/rules/rules-engine.md).
 pub mod game_variants;
+pub mod map_variants_live;
 pub mod controls_text;
 pub mod coop_jip;
 pub mod coop_latency;

@@ -476,11 +476,15 @@ from an approved account only, the author's own converted models.
 | Edited geometry | the mesh ops | the result |
 | Imported models, textures, animations and sounds, and tags converted from them | a slot: name, chassis, content hash; the bundle itself only from an account approved for model uploads | every byte, from any other account |
 
-- **Store.** A document is a content-store blob by SHA-256
-  (`crates/live/live-server/src/content.rs`), announced by a signed
-  `ForgePublished` event beside `MapPublished`. The server parses it with
-  `forge-doc`'s validator and refuses anything else under that kind: a
-  blob that is not a valid document, a document over 8 MiB, an op with a
+- **Store.** A map variant (the variant tier, at most 1 MiB) is kept
+  whole in a signed `ForgePublished` event under its document id
+  (`crates/live/live-server/src/map_variants.rs`, routes in
+  [live-api-rules.md](../../live/live-server/api/live-api-rules.md#map-variants)).
+  A document of the map tier is a content-store blob by SHA-256
+  (`crates/live/live-server/src/content.rs`), announced beside
+  `MapPublished`. The server parses either with `forge-doc`'s validator
+  and refuses anything else under that kind: a document that is not
+  valid, a map variant over 1 MiB or a map over 8 MiB, an op with a
   payload type the schema does not have. There is no field that can hold
   a file.
 - **Joining.** `live_hle::maps::MapGate` treats a Forge `MapId` as a

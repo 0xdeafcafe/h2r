@@ -494,6 +494,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_cards();
+        app.poll_live();
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
