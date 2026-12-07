@@ -188,7 +188,22 @@ pub fn sky_radiance(sky_dirs: &[V3], baseline_sky: &[V3], sky: u32, dir: V3) -> 
 }
 
 pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
-    let mut w = Writer(Vec::new());
+    // The size up front: the file is 100 MB and more, and a vector grown by
+    // doubling copies it a dozen times.
+    let size = 4 * (t.surfel_links.offsets.len()
+        + t.surfel_links.packed.len()
+        + t.receiver_links.offsets.len()
+        + t.receiver_links.packed.len()
+        + t.probe_links.offsets.len()
+        + t.probe_links.packed.len())
+        + 4 * t.probe_dirs.len()
+        + 80 * t.surfels.len()
+        + 56 * t.receivers.len()
+        + 48 * t.probes.len()
+        + 12 * (b.surfels.len() + b.receivers.len() + b.fill.len())
+        + 108 * b.probes.len()
+        + (1 << 16);
+    let mut w = Writer(Vec::with_capacity(size));
     w.0.extend_from_slice(MAGIC);
     w.u32(VERSION);
     w.str(&key.map);
@@ -470,6 +485,7 @@ impl Writer {
         self.0.extend_from_slice(s.as_bytes());
     }
     fn links(&mut self, l: &Links) {
+        self.0.reserve(4 * (l.offsets.len() + l.packed.len()) + 8);
         self.u32(l.offsets.len() as u32);
         l.offsets.iter().for_each(|&o| self.u32(o));
         self.u32(l.packed.len() as u32);
