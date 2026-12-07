@@ -266,7 +266,7 @@ fn load_objects(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Resu
 /// The objects' lighting gap: the game lights each object by its
 /// lightmap sample under it, which runs on the game's memory.
 pub(crate) const OBJECT_LIGHT_GAP: &str =
-    "object lighting: the game's lightmap sample under each object (0x0003dfe0) runs on its memory; the objects take the game's default lighting";
+    "object lighting: the game's lightmap sample under each object (0x0003dfe0) runs on its memory; the objects take the game's default lighting and cast straight down at full strength";
 
 /// The scenario's sky model as the game's sky stage draws it
 /// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
@@ -357,6 +357,15 @@ impl LevelLayer for WorldStage {
             && let Some(first) = lock(&self.worlds).first().filter(|w| !w.draws_game_world())
         {
             first.sky_frame(device, queue);
+        }
+    }
+
+    /// The game's world's sun frame casts the frame's object shadows.
+    fn set_casters(&mut self, map_epoch: u64, casters: Vec<frame_scene::NearbyCaster>) {
+        if self.phase != Phase::After {
+            for world in lock(&self.worlds).iter_mut() {
+                world.set_casters(map_epoch, casters.clone());
+            }
         }
     }
 
@@ -684,5 +693,58 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(differing > 640 * 480 / 10, "the sky model drew {differing} pixels over the frame's sky");
+    }
+
+    /// Coagulation's placed objects, loaded by the game's loader with no
+    /// game (`HostObjects`) through the Edit view's own layer, draw: the
+    /// frame looking at the first placed object differs from the one
+    /// without them, the stage names no error, and placed objects cast
+    /// into the sun's cascades (the shadow list keeps some, above the draw
+    /// threshold, and the scene carries them).
+    #[test]
+    #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+    fn the_coagulation_objects_draw_and_cast() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let iso = std::env::var_os("H2_DISC")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(&iso).unwrap())).unwrap();
+        let entry = disc.find("default.xbe").unwrap();
+        let bytes = disc.read(&entry).unwrap();
+        let xbe = xbe::Xbe::parse(&bytes).unwrap();
+        let mut session = scenario_edit::Session::new();
+        session.scene_palette = Some(scenario_edit::native_view::ScenePalette::read(&xbe).unwrap());
+        session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
+        session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
+        let maps = scenario_edit::MapSource::disc_maps(&iso).unwrap();
+        let (_, source) = maps.into_iter().find(|(n, _)| n == "coagulation").unwrap();
+        session.open_named(source, "coagulation").unwrap();
+        let mut layer = load_objects(&session, &ctx).unwrap();
+        assert!(layer.objects.gaps().is_empty(), "{:?}", layer.objects.gaps());
+        layer.place(session.markers());
+        assert!(!layer.placements.is_empty(), "Coagulation places objects");
+        // Some placed object casts, seen from just behind and above it.
+        let looking_at = |at: [f32; 3]| level_frame::camera([at[0] - 6.0, at[1], at[2] + 3.0], [0.9, 0.0, -0.44], [0.0, 0.0, 1.0], 1.2);
+        let casting = layer.placements.iter().find(|p| !layer.objects.casters(&layer.placements, &looking_at(p.placement.position)).is_empty());
+        let first = casting.expect("a placed object casts an object shadow").placement.position;
+        let camera = looking_at(first);
+        let layer = Arc::new(Mutex::new(layer));
+        let mut renderer = Renderer::new(ctx, (640, 480));
+        let frame = |scene: Vec<SharedScene>| LevelFrame { camera, opaque: Vec::new(), after_lights: Vec::new(), scene, look: Look::noon() };
+        let bare = frame(Vec::new()).capture(&mut renderer, (640, 480), 1);
+        // The objects' pipelines compile off the frame: they draw once made.
+        let mut differing = 0;
+        for tick in 2..200 {
+            let with = frame(vec![Arc::clone(&layer) as SharedScene]).capture(&mut renderer, (640, 480), tick);
+            assert_eq!(lock(&layer).error, None);
+            differing = with.rgba.chunks_exact(4).zip(bare.rgba.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(p, q)| p.abs_diff(*q) > 8)).count();
+            if differing > 640 * 480 / 50 && !lock(&layer).warming {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(differing > 640 * 480 / 50, "the objects drew {differing} pixels");
+        let left_out = lock(&layer).left_out.clone();
+        eprintln!("left out: {} ({:?})", left_out.len(), left_out.first());
     }
 }

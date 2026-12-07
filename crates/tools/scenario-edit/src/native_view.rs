@@ -881,6 +881,10 @@ pub struct NativeWorld {
     /// (`level_world::GameWorldDraw`); `None` for a load whose game world
     /// compiled nothing, or that has none.
     game_parts: Option<Vec<(Owner, u8)>>,
+    /// The frame's object shadow casters and the map epoch of their caster
+    /// models ([`Self::set_casters`]): the game's world's sun frame casts
+    /// them under Dynamic.
+    casters: (u64, Vec<frame_scene::NearbyCaster>),
 }
 
 /// Each part's bounds centre, the layered draws' and the transparents',
@@ -1097,6 +1101,7 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts,
+            casters: (0, Vec::new()),
         }
     }
 
@@ -1127,7 +1132,16 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts: Some(game.parts.clone()),
+            casters: (0, Vec::new()),
         }
+    }
+
+    /// The object shadow casters of the frame's view (its scene's, as the
+    /// game's world stage takes them, `Stage::set_casters`) and the map
+    /// epoch their caster models are offered for: the game's world casts
+    /// them into the sun's cascades under Dynamic.
+    pub fn set_casters(&mut self, map_epoch: u64, casters: Vec<frame_scene::NearbyCaster>) {
+        self.casters = (map_epoch, casters);
     }
 
     /// Whether this world draws the game's world programs (a map whose
@@ -1588,7 +1602,8 @@ impl NativeWorld {
                     if let Some(parts) = &world.game_parts {
                         // The game's world stage's draw (`level_world::GameWorldDraw`):
                         // its packets under the Lighting row, its sun frame.
-                        let draw = native_render::level_world::GameWorldDraw { parts, camera: view, stencil: structure.clone(), time: None };
+                        let casters = (world.casters.0, world.casters.1.as_slice());
+                        let draw = native_render::level_world::GameWorldDraw { parts, camera: view, stencil: structure.clone(), time: None, casters };
                         let on = native_render::level_world::On { uploads: arena, device, queue, color, depth, depth_format, size: extent };
                         let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
                         let inputs = inputs_of(world);

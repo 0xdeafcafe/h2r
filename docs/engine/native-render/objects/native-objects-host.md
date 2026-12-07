@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
-Status: Partial. Loading, placement and the draw are built; shadows are not.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). Tests: `native_objects_glue::host::tests`, `object_lighting::tests::the_defaults_read_from_the_executables_image`.
+Status: Partial. Loading, placement, the draw and the cast shadows are built; the lighting sample is not.
+Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests`, `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc test `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast`.
 Switch: none.
 
 A host with no game (Studio's Edit view) draws a scenario's placed objects
@@ -75,4 +75,38 @@ device both feed it), and the result is an `ObjectsPass` stage, the one the
 game's frame draws after the world. `ObjectsDraw` carries the stage, whether
 pipelines are still compiling (`warming`: the host draws again next frame)
 and what placement left out.
+
+## Shadows
+
+The placed objects cast through the game's own shadow list and its sun
+cascades:
+
+```text
+ HostObjects::casters --> nearby_casters::host_casters --> add_nearby_casters
+ (a root per placement)    (eligibility, ranking, threshold)        |
+                                                                    v
+ sun_casters::set_models <-- offer_casters        Stage::set_casters (world)
+                                                                    |
+                                    GameWorldDraw.casters --> sun_world::caster_meshes
+```
+
+Each placement is a root as the list reads a live object
+(`nearby_casters::HostRoot`): its sphere and nodes at rest, its tags'
+type, shadow policy (`obje +0x18`) and last LOD distance (`ShadowTags`),
+and its light's sample (`shadow_sample`). The list's own code admits,
+ranks across frames and thresholds them (`host_casters`, the code
+`extract` runs on the pool's objects), so a scenery object whose policy
+allows bipeds and vehicles only casts nothing, as in the game. The caster
+models are offered for the scene's map epoch (`offer_casters`), and the
+world's sun frame skins the scene's casters into the cascades under
+Dynamic (`GameWorldDraw::casters`). The objects receive the cascades
+through their own programs (`LitObjects::set_sun_live`).
+
+| Input | Game | Host |
+|---|---|---|
+| roots | the pool's objects in the view's reach | the placements in the view's reach |
+| policy, type | the definition in memory, the object header | the same words of the tags |
+| detail | the camera's distance, scaled; the model's LOD distances | the camera's distance; the same LOD distances from the tags |
+| sample | the object's lighting copy, `+0x10 + 0xc` and `+0x1c` | the placement's level light; with none, the light build's own (down, strength 1) |
+| depth row, pixel scale | the view globals | the camera's forward row and its vertical pixels per projection unit |
 

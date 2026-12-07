@@ -66,6 +66,12 @@ pub trait LevelLayer: Send {
         None
     }
 
+    /// The frame's object shadow casters of its view, and the scene's map
+    /// epoch, as the graph hands the game's world stage its scene's
+    /// (`Stage::set_casters`; none under Shadows Off): the world's sun
+    /// frame casts them under Dynamic.
+    fn set_casters(&mut self, _map_epoch: u64, _casters: Vec<frame_scene::NearbyCaster>) {}
+
     /// The pass the layer is, as the game's stage of it says
     /// (`Stage::pass`): the sky's is `Pass::Sky`, which the clouds' sky
     /// cube replays (`Walk::sky_cube`) and `render.toggle pass.sky` skips.
@@ -146,6 +152,18 @@ impl Stage for LayerStage {
 
     fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         self.drawn(t, view)
+    }
+
+    fn set_casters(&mut self, scene: &FrameScene, shadows: native_render::options::Shadows) {
+        let casters = if shadows == native_render::options::Shadows::Off {
+            Vec::new()
+        } else {
+            scene.nearby_casters.iter()
+                .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key.kind == ViewKind::Game))
+                .map(|(_, c)| c.clone())
+                .collect()
+        };
+        self.layer.lock().unwrap_or_else(|e| e.into_inner()).set_casters(scene.id.map_epoch, casters);
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {

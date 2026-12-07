@@ -9173,6 +9173,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-hash",
+ "frame-scene",
  "game-markers",
  "gfx",
  "level-light",

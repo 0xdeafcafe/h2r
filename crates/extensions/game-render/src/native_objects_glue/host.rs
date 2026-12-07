@@ -55,11 +55,7 @@ impl HostSky {
         constants: SkyConstants, device: &wgpu::Device, queue: &wgpu::Queue,
     ) -> Result<Self, String> {
         let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
-        let word = |o: &Opened, tag: TagId, offset: u32| -> Result<u32, String> {
-            let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
-            let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
-            Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
-        };
+        let word = tag_word;
         let mode = TagId(word(&o, sky, 4)?);
         if mode == TagId::NULL {
             return Err("the sky names no render model".into());
@@ -208,6 +204,87 @@ impl RestModel {
     }
 }
 
+/// The word at `offset` of `tag`'s root in the map's metadata.
+fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
+    let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
+    let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
+    Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
+}
+
+/// What a definition's tags give its object shadow, as the shadow list
+/// reads them of a live object (`scene_extract::layout::nearby_casters`):
+/// the type (`obje +0`), the shadow policy (`obje +0x18`, `0x0003d84c`)
+/// and its model's last LOD distance (`hlmt +0x28`, the count at `+0x4c`,
+/// `0x0004baf0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShadowTags {
+    object_type: u8,
+    policy: i16,
+    last_lod: f32,
+}
+
+impl ShadowTags {
+    fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
+        let head = tag_word(o, definition, 0)?;
+        let policy = tag_word(o, definition, 0x18)? as u16 as i16;
+        let model = TagId(tag_word(o, definition, 0x38)?);
+        // 0x0004baf0: no model reads detail 0; `4 - count` past the last
+        // distance draws every LOD.
+        let last_lod = if model == TagId::NULL {
+            0.0
+        } else {
+            let range = 4 - (tag_word(o, model, 0x4c)? & 0xffff) as i32;
+            if range <= 0 { f32::MAX } else { f32::from_bits(tag_word(o, model, 0x34 + range.min(4) as u32 * 4)?) }
+        };
+        Ok(Self { object_type: head as u16 as u8, policy, last_lod })
+    }
+
+    /// The facts the eligibility weighs for an object of these tags at
+    /// rest: alive, unhidden, uncamouflaged (its detail is made at the
+    /// camera's distance, `nearby_casters::host_casters`).
+    fn facts(&self) -> scene_extract::layout::nearby_casters::Facts {
+        scene_extract::layout::nearby_casters::Facts {
+            policy: self.policy,
+            body_kind: self.object_type as i8,
+            header_kind: self.object_type,
+            ..Default::default()
+        }
+    }
+}
+
+/// A placement's lighting sample as the shadow list reads it of a lit
+/// object (`nearby_casters`, `0x00032493`): its light's `+0xc` negated
+/// and made unit, towards the light, and the light's strength `+0x1c`,
+/// as the level light build writes them (`level_words`). With no light,
+/// the build's own fallback (a light of nothing): straight down at
+/// strength 1.
+fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
+    let none = engine::render::level_light::ObjectLight {
+        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+    };
+    let words = engine::render::object_lighting::light::level_words(light.unwrap_or(&none));
+    let word = |offset: u32| words.iter().find(|(o, _)| *o == offset).map(|&(_, v)| v);
+    let dir = [word(0xc)?, word(0x10)?, word(0x14)?];
+    let len = dir[0].hypot(dir[1]).hypot(dir[2]);
+    let strength = word(0x1c)?;
+    (len.is_finite() && len > 0.0 && strength.is_finite()).then(|| (dir.map(|x| -x / len), strength))
+}
+
+/// A placement as a root of the shadow list: at rest under its placement
+/// (`rest`'s nodes and sphere), its tags' facts, its light's sample.
+fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
+    let at = matrix(&p.placement);
+    scene_extract::layout::nearby_casters::HostRoot {
+        handle: p.key,
+        definition: p.definition.0,
+        sphere: rest.placed_sphere(&at),
+        facts: tags.facts(),
+        last_lod: tags.last_lod,
+        sample: shadow_sample(p.light.as_ref()),
+        nodes: rest.nodes(&at),
+    }
+}
+
 fn node_matrix(m: Matrix) -> frame_scene::NodeMatrix {
     frame_scene::NodeMatrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
 }
@@ -339,6 +416,28 @@ impl HostObjects {
 }
 
 impl HostObjects {
+    /// The placements' object shadows for `camera`'s view, as the game's
+    /// shadow list picks a view's from its live objects: each placement a
+    /// root at rest with its tags' policy, type and LOD distance and its
+    /// light's sample, ranked across frames (the view's history) by the
+    /// list's own code (`nearby_casters::host_casters`).
+    pub fn casters(&self, placements: &[HostPlacement], camera: &frame_scene::Camera) -> Vec<frame_scene::NearbyCaster> {
+        let roots: Vec<_> = placements
+            .iter()
+            .filter_map(|p| Some(host_root(p, &self.rest.get(&p.definition.0)?.1, self.shadow.get(&p.definition.0)?)))
+            .collect();
+        let mut ranking = self.ranking.lock().unwrap_or_else(|e| e.into_inner());
+        scene_extract::layout::nearby_casters::host_casters(&roots, camera, &mut ranking, 0)
+    }
+
+    /// Offers the loaded definitions' sun caster models for scenes of map
+    /// `map_epoch`, as the game's object load does for its map
+    /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
+    /// casters from them.
+    pub fn offer_casters(&self, map_epoch: u64) {
+        native_render::sun_casters::set_models(map_epoch, self.models.sun_models.as_ref());
+    }
+
     /// Places `placements` ([`Self::place`]) and plans their layer-3 draws
     /// with the game's own planner (`plan::opaque`, the render thread's
     /// for the game's objects), from the open view of `scene` and the plan
@@ -354,6 +453,13 @@ impl HostObjects {
         time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
     ) -> Result<ObjectsDraw, String> {
         let placed = self.place(scene, placements, defaults);
+        // The view's object shadows: the Dynamic cascades cast them
+        // (`Stage::set_casters` hands them to the world's sun frame).
+        let shadows = scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch));
+        if let Some((casters, epoch)) = shadows.filter(|(casters, _)| !casters.is_empty()) {
+            self.offer_casters(epoch);
+            scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
+        }
         let mut out = ObjectsDraw { stage: None, warming: false, placed };
         if out.placed.parts == 0 {
             return Ok(out);
@@ -407,6 +513,10 @@ pub struct HostObjects {
     models: Arc<Models>,
     /// Per definition datum, its render model and rest model.
     rest: HashMap<u32, (TagId, Arc<RestModel>)>,
+    /// Per definition datum, what its tags give its object shadow.
+    shadow: HashMap<u32, ShadowTags>,
+    /// The view's object-shadow history across frames.
+    ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
     /// What of the objects does not draw here, each named.
     gaps: Vec<String>,
 }
@@ -427,10 +537,17 @@ impl HostObjects {
         let mut index = HashMap::new();
         let mut gaps = Vec::new();
         let mut seen = HashSet::new();
+        let mut shadow = HashMap::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
             match load_definition(&mut o, &mut loaded, (device, queue), definition, &mut |_| None) {
                 Ok(Some((mode, _))) => {
                     index.insert(definition.0, mode);
+                    match ShadowTags::read(&o, definition) {
+                        Ok(tags) => {
+                            shadow.insert(definition.0, tags);
+                        }
+                        Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
+                    }
                 }
                 Ok(None) => {}
                 Err(why) => {
@@ -452,7 +569,7 @@ impl HostObjects {
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = o.decoder.used().clone();
         models.sun_models = Some(Arc::new(casters.finish()));
-        Ok(Self { models: Arc::new(models), rest, gaps })
+        Ok(Self { models: Arc::new(models), rest, shadow, ranking: Mutex::default(), gaps })
     }
 
     /// How many definitions loaded, each with a rest model to place.
@@ -529,5 +646,60 @@ mod tests {
         assert_eq!(v(0x48), [0.125; 3]);
         assert_eq!([0x28, 0x2c].map(|o| f32::from_bits(l.word(o))), [1.0, 1.0]);
         assert_eq!(l.colour_count(), 0);
+    }
+
+    /// A placed scenery object above the ground casts: the shadow list
+    /// keeps it (policy 2, at full strength, above the draw threshold)
+    /// with its nodes at rest under its placement, and under a sun the
+    /// cascade puts the ground below it along the sun in the same texel
+    /// as its top, deeper: its shadow. A scenery object whose tags allow
+    /// bipeds and vehicles only (policy 0) casts none, as in the game.
+    #[test]
+    fn a_placed_object_shadows_the_ground_below_it() {
+        let rest = rest_model();
+        let at = Matrix { position: [6.0, 0.0, 3.0], ..Matrix::IDENTITY };
+        let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None };
+        let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX };
+        let camera = frame_scene::Camera {
+            position: [0.0, 0.0, 2.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,
+            viewport: [0, 0, 480, 640], near: 0.1, far: 500.0,
+        };
+        let ranking = &mut scene_extract::layout::nearby_casters::Ranking::default();
+        let casters = scene_extract::layout::nearby_casters::host_casters(&[host_root(&placement, &rest, &scenery)], &camera, ranking, 0);
+        assert_eq!(casters.len(), 1);
+        let caster = &casters[0];
+        assert_eq!((caster.handle, caster.definition), (7, 0xe001_0002));
+        assert!(caster.strength > native_render::sun_casters::DRAW_THRESHOLD, "{}", caster.strength);
+        assert_eq!(caster.towards_light, [0.0, 0.0, 1.0], "no light: the build's own, straight down");
+        assert_eq!(caster.nodes, rest.nodes(&at));
+        // The top of the object (its second node) and the ground below it
+        // along the sun share the cascade's texel; the ground is deeper.
+        let top = caster.nodes[1].position;
+        assert_eq!(top, [6.0, 0.0, 4.0]);
+        let to_sun = { let v = [0.3f32, -0.2, 1.0]; let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); v.map(|x| x / n) };
+        let c = native_render::sun_world::fit(&camera, to_sun, 300.0)[0];
+        let row = |r: [f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+        let k = top[2] / to_sun[2];
+        let ground: [f32; 3] = std::array::from_fn(|i| top[i] - to_sun[i] * k);
+        assert!(ground[2].abs() < 1e-4);
+        for r in 0..2 {
+            assert!((row(c.rows[r], ground) - row(c.rows[r], top)).abs() < 1e-3, "the shadow is in the top's texel");
+        }
+        assert!(row(c.rows[2], ground) > row(c.rows[2], top), "and deeper than the caster");
+        let biped_only = ShadowTags { policy: 0, ..scenery };
+        let fresh = &mut scene_extract::layout::nearby_casters::Ranking::default();
+        let none = scene_extract::layout::nearby_casters::host_casters(&[host_root(&placement, &rest, &biped_only)], &camera, fresh, 0);
+        assert!(none.is_empty(), "a policy-0 scenery object is not admitted");
+    }
+
+    /// The sample a placement's shadow takes: its level light's direction
+    /// towards the light, strength 1; with no light, straight up.
+    #[test]
+    fn a_placements_shadow_sample_is_its_lights() {
+        assert_eq!(shadow_sample(None), Some(([0.0, 0.0, 1.0], 1.0)));
+        let light = engine::render::level_light::ObjectLight {
+            ambient: [0.0; 3], primary: [0.5; 3], primary_direction: [1.0, 0.0, 0.0], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+        };
+        assert_eq!(shadow_sample(Some(&light)), Some(([-1.0, 0.0, 0.0], 1.0)));
     }
 }
