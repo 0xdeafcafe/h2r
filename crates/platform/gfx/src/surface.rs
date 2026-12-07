@@ -167,6 +167,18 @@ impl SharedSurface {
         Ok(SharedSurface { surface, size })
     }
 
+    /// Whether `device` can wrap shared surfaces ([`Self::texture`]): Metal
+    /// with unified memory.
+    pub fn supported(device: &wgpu::Device) -> Result<(), String> {
+        use objc2_metal::MTLDevice;
+        // SAFETY: the HAL device is only asked a property.
+        let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }.ok_or("the device is not Metal")?;
+        if !hal.raw_device().hasUnifiedMemory() {
+            return Err("the Metal device has no unified memory".to_owned());
+        }
+        Ok(())
+    }
+
     /// The id another process opens it by.
     pub fn id(&self) -> u32 {
         self.surface.id()
@@ -184,13 +196,11 @@ impl SharedSurface {
     pub fn texture(&self, device: &wgpu::Device, label: &'static str, usage: wgpu::TextureUsages) -> Result<wgpu::Texture, String> {
         use objc2_metal::{MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
         let (w, h) = self.size;
+        Self::supported(device)?;
         // SAFETY: the HAL device is used for the texture call below and
         // not kept.
         let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }.ok_or("the device is not Metal")?;
         let metal = hal.raw_device();
-        if !metal.hasUnifiedMemory() {
-            return Err("the Metal device has no unified memory".to_owned());
-        }
         // SAFETY: plain descriptor setup and a texture over our own
         // retained surface (the texture retains it too).
         let raw = unsafe {
