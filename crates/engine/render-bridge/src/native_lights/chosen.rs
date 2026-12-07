@@ -209,6 +209,54 @@ mod tests {
         assert!(!casts.contains(&1), "the lowest score is the one over the cap");
     }
 
+    fn constants(colour_a: [f32; 3], colour_b: [f32; 3], animated_gel: bool) -> LightConstants {
+        LightConstants {
+            frame: [0; 36],
+            flags: 3,
+            colour_a: colour_a.map(f32::to_bits),
+            colour_b: colour_b.map(f32::to_bits),
+            mode: 0,
+            definition_flags: NO_SHADOW,
+            definition_8a: 0,
+            definition_80: 0,
+            falloff_0: 0,
+            default_colour: [0; 3],
+            gel: None,
+            animated_gel,
+        }
+    }
+
+    fn with_constants(c: LightConstants) -> SceneLight {
+        let mut l = light(1, 1.0, false);
+        let candidate = l.candidate.as_mut().unwrap();
+        candidate.constants = Some(frame_scene::LightVariants { unshadowed: c, shadowed: c, projection: None });
+        l.guest_selected = true;
+        l
+    }
+
+    /// A ranked light the view hands the host draws as its sphere with
+    /// the colours its constants carry (the record's `+0xd4`, `+0xe0`
+    /// through the light's globals): a blue light stays blue, not white.
+    #[test]
+    fn a_ranked_light_draws_its_sphere_in_its_own_colour() {
+        let blue = constants([0.1, 0.2, 0.9], [0.05, 0.1, 0.45], false);
+        let draw = ready(&with_constants(blue), false).expect("a light with constants draws");
+        assert_eq!((draw.origin, draw.radius), ([0.0, 0.0, 5.0], 8.0));
+        assert_eq!(draw.constants.colour_a.map(f32::from_bits), [0.1, 0.2, 0.9]);
+        assert_eq!(draw.constants.colour_b.map(f32::from_bits), [0.05, 0.1, 0.45]);
+        assert!(!draw.shadowed);
+    }
+
+    /// A light whose gel a shader draws into target 13 has no native
+    /// producer for the gel: it is not ready (the host counts and names
+    /// it), and neither is a light without constants.
+    #[test]
+    fn a_shader_gel_or_missing_constants_is_not_ready() {
+        let gelled = constants([1.0; 3], [1.0; 3], true);
+        assert!(ready(&with_constants(gelled), false).is_none());
+        assert!(ready(&light(1, 1.0, false), false).is_none(), "no constants");
+    }
+
     /// The scene's own lights are untouched: the byte is on the copies Vibey
     /// draws.
     #[test]
