@@ -54,10 +54,18 @@ pub fn first_person_graph(prefix: &str, path: &str) -> TagKey {
 
 /// The graph `id` as a Halo 2 `jmad` under `prefix`, and what it loses.
 pub fn graph_out<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<(Out, Vec<String>)> {
+    let (out, lost, _) = graph_out_modes(set, id, prefix)?;
+    Ok((out, lost))
+}
+
+/// [`graph_out`] and the graph's mode labels (a vehicle's seats are
+/// checked against them).
+pub fn graph_out_modes<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<(Out, Vec<String>, Vec<String>)> {
     let k = h3_key(&set.main, id, prefix)?;
     let g = animation::read(set, id)?;
     let (root, raw) = animation::convert(&g)?;
-    Ok((Out { key: k, root, raw, refs: Refs::new() }, g.losses))
+    let modes = g.modes.iter().map(|m| m.label.clone()).collect();
+    Ok((Out { key: k, root, raw, refs: Refs::new() }, g.losses, modes))
 }
 
 /// The render model `id` as a Halo 2 `mode`, skinned vertices kept.

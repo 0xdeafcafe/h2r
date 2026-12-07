@@ -258,6 +258,10 @@ fn converted_vehicles_scale_attachments_by_their_functions() {
             for f in &fs {
                 let i = text(f, "import_name", &[]);
                 assert!(known.contains(&i), "{level} {}: import {i}", t.name);
+                // Halo 2 looks a turn-off name up in the handlers alone
+                // (0x000baac7): an export there would hold the function at 0.
+                let off = text(f, "turn_off_with", &[]);
+                assert!(off.is_empty() || known.contains(&off), "{level} {}: turns off with {off}", t.name);
                 let data = match f.at("default_function") {
                     Some(Val::Data(d)) => d.clone(),
                     x => panic!("{x:?}"),
@@ -382,51 +386,10 @@ fn needler_flare_functions_convert() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The retail `default.xbe` from the disc image in `$var`.
-fn xbe_bytes(var: &str, name: &str) -> Vec<u8> {
-    let mut iso = xiso::Xiso::open(BufReader::new(File::open(disc(var, name)).unwrap())).unwrap();
-    let e = iso
-        .entries()
-        .unwrap()
-        .into_iter()
-        .find(|e| e.path.trim_start_matches(['/', '\\']).eq_ignore_ascii_case("default.xbe"))
-        .unwrap();
-    iso.read(&e).unwrap()
-}
-
-/// Halo 1's periodic waves (function kinds 2 to 11) are Halo 2's: Halo
-/// 2's wave slots 1 to 11 (`0x00468d48`, 1024 bytes each, slot 0 unused)
-/// lie in Halo 1's executable in the same order, so a converted function
-/// of kind *k* reads Halo 1's table through Halo 2's periodic wave *k*
-/// (`h1_objects::functions`, `periodic`).
-#[test]
-#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn halo1_wave_table_is_halo2s() {
-    let h2 = xbe_bytes("H2_DISC", "halo2.iso");
-    let h2 = xbe::Xbe::parse(&h2).unwrap();
-    let waves = h2.bytes_at(0x0046_8d48, 12 * 1024).unwrap();
-    let h1 = xbe_bytes("H1_ISO", "halo1.iso");
-    let slots = &waves[1024..];
-    let at = h1
-        .windows(slots.len())
-        .position(|w| w == slots)
-        .unwrap_or_else(|| {
-            let found: Vec<usize> = (1..12)
-                .filter(|&k| h1.windows(1024).any(|w| w == &waves[k * 1024..(k + 1) * 1024]))
-                .collect();
-            panic!("Halo 2's waves 1 to 11 are not in Halo 1's executable in order; slots found alone: {found:?}")
-        });
-    let h1x = xbe::Xbe::parse(&h1).unwrap();
-    let va = h1x
-        .sections
-        .iter()
-        .find(|s| (s.raw_addr as usize..(s.raw_addr + s.raw_size) as usize).contains(&at))
-        .map(|s| (s.name.clone(), s.va + (at as u32 - s.raw_addr) - 1024));
-    println!("Halo 1's wave slot 0 at file offset {:#x} ({va:x?})", at - 1024);
-}
-
 /// Every function the conversion of `tree` holds whose blob is a periodic
-/// wave, as (tag, export, wave).
+/// wave, as (tag, export, wave), or a wave carried for Halo 1's evaluator
+/// (wave `0xff`). Halo 1's tables against Halo 2's: `h1-sim`'s
+/// `h1_wave_tables_disc`.
 fn periodic_functions(tree: &Tree) -> Vec<(String, String, u8)> {
     use tags::effects::function::{Function, FunctionType};
     let mut out = Vec::new();
@@ -440,6 +403,12 @@ fn periodic_functions(tree: &Tree) -> Vec<(String, String, u8)> {
                 let Ok(blob) = Function::parse(data) else { continue };
                 if blob.kind == FunctionType::Periodic {
                     out.push((name.clone(), text(f, "output", &[]), blob.sub_types[0]));
+                }
+                // A wave Halo 2's tables don't hold is carried for Halo 1's
+                // evaluator (`functions::carry`): its header is of no Halo 2
+                // type (`h1_contract::functions::HALO2_KIND`).
+                if blob.kind == FunctionType::Unknown(h1_contract::functions::HALO2_KIND) {
+                    out.push((name.clone(), text(f, "output", &[]), 0xff));
                 }
             }
         }
