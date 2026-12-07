@@ -46,10 +46,6 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .collect()
 }
 
-/// The panel's state around [`Play`].
-/// The tint of the game's last frame while no new one comes: greyed.
-const STILL_TINT: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
-
 /// The Render view's line while the game is not shown: why it ended or did
 /// not start, the restart under way, or the level being prepared.
 pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> String {
@@ -786,7 +782,7 @@ impl PlayUi {
             let room = [w, h.max(1.0)];
             let fit = crate::play::pane_size::letterbox(room, size);
             ui.set_cursor_pos([at[0] + (w - fit[0]).max(0.0) * 0.5, at[1] + (h - fit[1]).max(0.0) * 0.5]);
-            ui.image_with_bg(texture, fit, [0.0, 0.0, 0.0, 1.0], STILL_TINT);
+            ui.image_with_bg(texture, fit, crate::theme::black(1.0), crate::theme::PICTURE_STILL);
             ui.set_cursor_pos(at);
         }
         let text = render_wait_line(app, self.play.restarting(), &level);
