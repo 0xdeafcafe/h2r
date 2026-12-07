@@ -118,7 +118,7 @@ pub mod method {
     /// render override: the sim never sees it.
     pub const RENDER_SUN: &str = "render.sun";
     /// The map's environment as Studio's Light/Sky panel holds it
-    /// (docs/extensions/agent/agent-api-render-passes.md, "render.environment"):
+    /// (docs/extensions/agent/agent-api-render-passes.md, the method table):
     /// optional `{sky: "original" | "3d", bodies: [..], clouds: {field: value}
     /// | null}`; answers what is in force. A private render override: the sim
     /// never sees it.
