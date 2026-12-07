@@ -166,6 +166,7 @@ pub struct Session {
     /// Bumped whenever the markers or the selection change, so a viewport
     /// knows to rebuild its marker buffer.
     markers_rev: u64,
+    placement_rev: u64,
     /// Bumped whenever a map is opened, so a viewport re-uploads the world.
     world_rev: u64,
     drag: Option<Drag>,
@@ -209,6 +210,7 @@ impl Session {
             camera: Camera::default(),
             markers: Vec::new(),
             markers_rev: 0,
+            placement_rev: 0,
             world_rev: 0,
             drag: None,
             gesture: None,
@@ -736,7 +738,14 @@ impl Session {
     pub fn markers_rev(&self) -> u64 {
         self.markers_rev
     }
+    /// Revision of the authored placement data (including edits and undo).
+    /// Selection alone leaves the cached placement forms valid.
+    pub fn placement_rev(&self) -> u64 {
+        self.placement_rev
+    }
+
     fn refresh_markers(&mut self) {
+        self.placement_rev += 1;
         self.markers = match (&self.doc, &self.reference) {
             (Some(d), _) => geometry::markers(&d.scenario),
             (None, Some(r)) => r.markers.clone(),
@@ -911,13 +920,26 @@ impl Session {
         layers: &Layers,
         linked: &BTreeSet<(BlockKind, usize)>,
     ) -> Option<(BlockKind, usize)> {
+        self.pick_filtered_linked(ray, layers, linked, |_, _| true)
+    }
+
+    /// Keep mesh picks on their geometry. Suppress the old glyph hit sphere
+    /// for rows represented by projected dots or counted clusters.
+    pub fn pick_filtered_linked(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        glyph_visible: impl Fn(BlockKind, usize) -> bool,
+    ) -> Option<(BlockKind, usize)> {
         if let Some(scene) = self.scene() {
-            return scene.pick_visible(&self.markers, ray, layers, &self.selection(), linked);
+            return scene.pick_visible(&self.markers, ray, layers, &self.selection(), linked, glyph_visible);
         }
         if !layers.visible(LayerId::Markers) {
             return None;
         }
-        let markers = self.markers.iter().filter(|m| layers.placement(m.block));
+        let markers = self.markers.iter()
+            .filter(|m| layers.placement(m.block) && glyph_visible(m.block, m.index));
         geometry::pick_glyph(markers, ray).map(|(_, block, index)| (block, index))
     }
 
