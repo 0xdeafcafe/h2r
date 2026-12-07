@@ -1,7 +1,9 @@
 //! Studio's keyboard command bar (docs/apps/studio/studio-redesign.md,
 //! "Command bar"; docs/apps/studio/frame.md, "Command bar"): a floating
 //! panel with one input over results in sections, each with a dim header
-//! and its count, and a preview of the selected result at the right. With a tag open its fields come first
+//! and its count, and a preview of the selected result at the right: by
+//! kind a tag's picture or sound, a voice, an item or a level, over a row
+//! of quick actions (`Quick`). With a tag open its fields come first
 //! (`fields::find` through `command.list`), then commands, tags and the
 //! other destinations. Local clicks and keyboard picks run on the same
 //! API instance as socket clients (`command.list`, `command.run`),
@@ -14,10 +16,12 @@ use studio_proto::method as m;
 
 use super::controls::fit_text;
 use super::map_list::MapListUi;
+use super::palette_pane::{ItemInfo, VoiceInfo};
 use super::tags::preview::{Sound, Visual};
 use crate::api::Api;
-use crate::app::App;
+use super::controls;
 use crate::app::graph::Address;
+use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 use map::FourCC;
@@ -45,6 +49,8 @@ const LIST_SHARE: f32 = 0.58;
 /// How long the selection holds still before its preview is read, so
 /// typing and arrowing never wait on one.
 const SETTLE: f32 = 0.15;
+/// The action row under the preview, rule included.
+const ACTIONS_H: f32 = 44.0;
 /// Maps a tag's "used by" line names before `+N`.
 const MAPS_SHOWN: usize = 6;
 
@@ -375,6 +381,31 @@ pub(super) struct PaletteUi {
     info: Option<TagInfo>,
     visual: Visual,
     sound: Sound,
+    voice: Option<VoiceInfo>,
+    item: Option<ItemInfo>,
+    /// The row whose slow preview has had its "Loading" frame; the read
+    /// follows on the next frame, so the pane answers before it waits.
+    loading: String,
+    /// The quick action clicked this frame.
+    quick: Option<Quick>,
+    /// The tag a **Reveal in Tags** asks the window to show.
+    reveal: Option<Address>,
+    /// The row whose path was just copied.
+    copied: String,
+}
+
+/// A button of the preview pane's action row.
+#[derive(Clone, Debug)]
+enum Quick {
+    /// Enter on the row: what it opens, runs or goes to.
+    Open,
+    /// A tag of the shown map in a kept tab beside the front one.
+    Beside(map::TagId),
+    /// The tag in the Tags home.
+    Reveal(Address),
+    Copy(String),
+    /// Play the previewed sound, or stop it.
+    Sound,
 }
 
 impl PaletteUi {
@@ -509,7 +540,9 @@ impl PaletteUi {
             let moved = opening.is_some() || previous != self.cursor;
             let clicked = self.body(ui, app, gpu, pictures, width, moved);
             self.footer(ui);
-            if enter || clicked {
+            if let Some(quick) = self.quick.take() {
+                self.run_quick(ui, app, api, quick);
+            } else if enter || clicked {
                 self.activate(ui, app, api);
             }
         }
@@ -613,12 +646,97 @@ impl PaletteUi {
             self.held.1 += ui.io().delta_time();
         } else {
             self.held = (id, 0.0);
+            self.loading.clear();
         }
         let settled = self.held.1 >= SETTLE;
         theme::fixed_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
-            self.preview(ui, app, gpu, pictures, settled);
+            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(ROW_H * 2.0);
+            theme::fixed_pane(ui, "##palette-preview-body", [0.0, body], || {
+                self.preview(ui, app, gpu, pictures, settled);
+            });
+            self.quick = self.actions(ui, app, settled);
         });
         activated
+    }
+
+    /// The pane's action row: buttons for the selected row's kind, each
+    /// one an action Studio already has.
+    fn actions(&mut self, ui: &Ui, app: &mut App, settled: bool) -> Option<Quick> {
+        let at = self.selected()?;
+        let entry = &self.entries[at];
+        let id = text(entry, "id");
+        let kind = text(entry, "kind");
+        let off = (!entry["enabled"].as_bool().unwrap_or(true)).then_some("Not available right now");
+        ui.separator();
+        let mut quick = None;
+        let mut button = |ui: &Ui, label: &str, key: &str, off: Option<&str>, what: Quick| {
+            if controls::action_off(ui, label, &format!("palette-{key}"), off) {
+                quick = Some(what);
+            }
+            ui.same_line();
+        };
+        if let Some((_, group, path)) = tag_parts(id) {
+            let key = TagKey::new(group, path);
+            button(ui, "Open", "open", off, Quick::Open);
+            let tag = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key));
+            let beside = match tag {
+                Some(tag) => (None, Quick::Beside(tag)),
+                None => (Some("Open its level first: a tag opens in a tab of the shown level"), Quick::Open),
+            };
+            button(ui, "Open in new tab", "beside", beside.0, beside.1);
+            button(ui, "Reveal in Tags", "reveal", None, Quick::Reveal(Address::tag(&key)));
+            button(ui, "Copy path", "copy", None, Quick::Copy(path.to_owned()));
+            if has_sound(group) {
+                let ready = settled && tag.is_some_and(|tag| !self.sound.is_cold(app, tag));
+                let playing = app.audition.state().playing;
+                let label = if playing { "Stop sound" } else { "Play sound" };
+                button(ui, label, "sound", (!ready).then_some("The sound is not read yet"), Quick::Sound);
+            }
+        } else if kind == "voice" {
+            let label = if self.voice.as_ref().is_some_and(|v| v.id() == id && v.needs_setup()) { "Set up voice" } else { "Open" };
+            button(ui, label, "open", off, Quick::Open);
+        } else {
+            let label = match kind {
+                "command" | "method" => "Run",
+                "object" | "placement" => "Go to",
+                "field" => "Go to field",
+                "level" | "map" => "Open level",
+                _ => "Open",
+            };
+            button(ui, label, "open", off, Quick::Open);
+        }
+        if self.copied == id {
+            ui.align_text_to_frame_padding();
+            ui.text_disabled("Copied");
+        }
+        quick
+    }
+
+    fn run_quick(&mut self, ui: &Ui, app: &mut App, api: &mut Api, quick: Quick) {
+        self.focus.ask();
+        match quick {
+            Quick::Open => self.activate(ui, app, api),
+            Quick::Beside(tag) => {
+                app.dispatch(Action::OpenTagBeside(tag));
+                self.close(ui, api);
+            }
+            Quick::Reveal(address) => {
+                self.reveal = Some(address);
+                self.close(ui, api);
+            }
+            Quick::Copy(path) => {
+                super::interact::set_system_text(ui, &path);
+                if let Some(at) = self.selected() {
+                    self.copied = text(&self.entries[at], "id").to_owned();
+                }
+            }
+            Quick::Sound => self.sound.toggle(app),
+        }
+    }
+
+    /// The tag **Reveal in Tags** was clicked for, once.
+    pub fn take_reveal(&mut self) -> Option<Address> {
+        self.reveal.take()
     }
 
     fn list(&mut self, ui: &Ui, width: f32, height: f32, reveal: bool) -> bool {
@@ -712,11 +830,60 @@ impl PaletteUi {
             ui.spacing();
             if has_picture(group) {
                 let height = Visual::well_height(width).min(ui.content_region_avail()[1]);
-                self.visual.draw_in_well(ui, app, &key, gpu, pictures, "palette-preview", height);
+                // A render takes a moment: the pane shows "Loading" for a
+                // frame, then reads it.
+                if self.visual.is_cold(app, &key) && self.loading != id {
+                    self.loading = id.to_owned();
+                    Visual::loading(ui, height);
+                } else {
+                    self.visual.draw_in_well(ui, app, &key, gpu, pictures, "palette-preview", height);
+                }
             } else if has_sound(group)
                 && let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))
             {
-                self.sound.draw(ui, app, tag, false);
+                if self.sound.is_cold(app, tag) && self.loading != id {
+                    self.loading = id.to_owned();
+                    ui.text_disabled("Loading preview\u{2026}");
+                } else {
+                    self.sound.draw(ui, app, tag, false);
+                }
+            }
+            return;
+        }
+        if kind == "voice" {
+            if !settled {
+                ui.text(text(entry, "label"));
+                return;
+            }
+            if self.voice.as_ref().is_none_or(|v| v.id() != id) {
+                self.voice = VoiceInfo::read(app, id);
+            }
+            match &self.voice {
+                Some(voice) => voice.draw(ui),
+                None => {
+                    ui.text(text(entry, "label"));
+                    dim_wrapped(ui, text(entry, "detail"));
+                }
+            }
+            return;
+        }
+        if kind == "item" {
+            ui.text_colored(theme::DIM, icon::ZAP);
+            ui.same_line();
+            ui.text(text(entry, "label"));
+            dim_wrapped(ui, text(entry, "detail"));
+            if !settled {
+                return;
+            }
+            if self.item.as_ref().is_none_or(|i| i.id() != id) {
+                self.item = Some(ItemInfo::read(app, id));
+            }
+            ui.spacing();
+            if let Some(pic) = self.item.as_ref().and_then(|i| i.picture()).cloned()
+                && let Some(tex) = pictures.picture(gpu, "palette-item", &pic)
+            {
+                let fit = (width / pic.width.max(1) as f32).min(2.0);
+                ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
             }
             return;
         }
@@ -726,6 +893,9 @@ impl PaletteUi {
             ui.same_line();
             ui.text(text(entry, "label"));
             dim_wrapped(ui, text(entry, "detail"));
+            if app.loaded_map() == Some(stem) {
+                ui.text_disabled("Open now");
+            }
             ui.spacing();
             let card = app.halo2_card(stem).map(|c| (c.picture.clone(), c.description.clone()));
             if let Some((picture, description)) = card {

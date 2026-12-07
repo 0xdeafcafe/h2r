@@ -569,6 +569,9 @@ pub const WARN: [f32; 4] = rgb(236, 194, 116);
 /// A neutral notice, running, the agent is working; a refusal that
 /// protects the owner.
 pub const INFO: [f32; 4] = rgb(142, 184, 232);
+/// The VR Performance tab's read-back stage segment, between the GPU's
+/// accent and the copy's grey.
+pub const STAGE_READBACK: [f32; 4] = [0.62, 0.55, 0.86, 1.0];
 /// A banner's or chip's fill on [`PANEL`]: the state colour at 14 %,
 /// pre-mixed. Text on it is [`TEXT`]; only the glyph takes the state colour.
 pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);
@@ -774,6 +777,9 @@ pub const SCRIPT_FRAME: [f32; 4] = RAISED;
 
 /// The script editor's highlight on each use of the name at the cursor.
 pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
+
+/// The band across the script's cursor line.
+pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
 
 #[cfg(feature = "native")]
 /// A semantic token's colour in the script editor.
@@ -2733,6 +2739,18 @@ pub(crate) fn empty_well(ui: &Ui, icon: &str, title: &str, hint: &str, height: f
         ui.set_cursor_screen_pos([x, y + height]);
         ui.dummy([0.0, 0.0]);
     }
+}
+
+/// [`empty_well`] with one secondary button under the hint. Whether it was
+/// pressed.
+pub(crate) fn empty_well_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str, height: f32) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let pressed = empty_block(ui, icon, title, hint, Some(action), Some(height), None);
+    if ui.item_rect_max()[1] < y + height {
+        ui.set_cursor_screen_pos([x, y + height]);
+        ui.dummy([0.0, 0.0]);
+    }
+    pressed
 }
 
 /// [`empty_state`] with one secondary button under it. Whether it was

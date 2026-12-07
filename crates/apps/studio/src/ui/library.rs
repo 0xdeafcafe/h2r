@@ -266,6 +266,13 @@ pub fn draw(
     _actions: &mut Vec<Action>,
 ) {
     st.follow(app);
+    if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
+        st.text.clear();
+        st.ty = 0;
+        st.origin = 0;
+        st.bible = false;
+        app.frame.tags_home.maps.clear();
+    }
     let map = if id == "map-tags" {
         let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
             ui.text_disabled("Open a scenario to browse its tags.");

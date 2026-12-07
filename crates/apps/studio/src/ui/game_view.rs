@@ -33,6 +33,8 @@ struct Texture {
     size: (u32, u32),
     /// The frame's `rev` last uploaded.
     rev: u64,
+    /// The picture ([`Picture::serial`]) the texture holds frames of.
+    serial: u64,
 }
 
 /// The picture's UI-only state.
@@ -186,7 +188,7 @@ impl GameViewUi {
                     return None;
                 }
             };
-            self.vr = Some(Texture { texture, id, size, rev: u64::MAX });
+            self.vr = Some(Texture { texture, id, size, rev: u64::MAX, serial: 0 });
         }
         let t = self.vr.as_mut()?;
         if t.rev != shot.rev {
@@ -245,10 +247,11 @@ impl GameViewUi {
                 id,
                 size,
                 rev: 0,
+                serial: picture.serial(),
             });
         }
         let t = self.texture.as_mut()?;
-        if t.rev != frame.rev {
+        if t.rev != frame.rev || t.serial != picture.serial() {
             gpu.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &t.texture,
@@ -269,6 +272,7 @@ impl GameViewUi {
                 },
             );
             t.rev = frame.rev;
+            t.serial = picture.serial();
         }
         self.uploaded = Some((t.rev, [size.0, size.1]));
         Some(t.id.texture_id())

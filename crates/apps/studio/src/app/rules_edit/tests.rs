@@ -798,3 +798,26 @@ fn a_scenario_runs_the_script_on_the_fake_game() {
     let err = run_scenario(rules::builtin::SLAYER, r#"{"nope":1}"#, false).unwrap_err();
     assert!(err.starts_with("scenario:"), "{err}");
 }
+
+#[test]
+fn a_completion_inside_a_string_starts_after_its_quote() {
+    let text = "set_loadout(p, \"objects/weapons/ri";
+    assert_eq!(string_start(text, text.len()), Some(16));
+    assert_eq!(completion_start(text, text.len()), 16);
+    // Closed, escaped and commented quotes.
+    assert_eq!(string_start("say(p, \"hi\") x", 14), None);
+    assert_eq!(string_start("say(p, \"a\\\"b", 12), Some(8));
+    assert_eq!(string_start("x // \"not", 9), None);
+    // Outside a string it is the word's start.
+    assert_eq!(completion_start("score(kil", 9), 6);
+}
+
+#[test]
+fn a_tag_path_replaces_the_string_up_to_the_cursor() {
+    let text = "on spawn(p) {\n    set_loadout(p, \"bat\", none)\n}\n";
+    let cursor = text.find("bat").unwrap() + 3;
+    let items = rules::ide::complete(text, position_at(text, cursor));
+    let choices = completion_choices(text, cursor, &items);
+    let br = choices.iter().find(|c| c.label.ends_with("battle_rifle")).expect("battle rifle offered");
+    assert!(br.edit.text.contains("set_loadout(p, \"objects/weapons/rifle/battle_rifle/battle_rifle\", none)"), "{}", br.edit.text);
+}

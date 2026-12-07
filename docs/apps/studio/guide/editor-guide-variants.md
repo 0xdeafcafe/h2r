@@ -42,8 +42,15 @@ text for the next open.
   The hover wraps at about 60 characters, with code in a monospace
   font. Inside a call, the line under the text shows the call's
   parameters.
-- **Open in VS Code** and **Open in Zed** save the script and open its
-  file in that editor at the cursor's line; **Open in editor** opens it
+- **Inside a string** where the script wants a `weapon`, `tag` or
+  `sound` (a `set_loadout` argument, a `weapon` option's default), the
+  list offers tag paths: the open map's weapons, object definitions and
+  sounds, with the stock multiplayer weapons and vehicles when no map is
+  open (`rules::ide::complete_with`, `TagCatalog`; `sync_tags` in
+  `ui/game_script.rs`). Typing `"` or `/` opens it, and a pick replaces
+  the string's text up to the cursor.
+- **Open in ▾** **VS Code** and **Zed** save the script and open its
+  file in that editor at the cursor's line; **Default editor** opens it
   in the first editor Studio finds. A script with no file goes to
   `scripts/<name>.rules` under the data root, named after the script
   (`slayer.rules`; `slayer-2.rules` when that name is in use). For
@@ -54,10 +61,10 @@ text for the next open.
   `extension_installed`). A command that fails within three seconds
   hands over to the next. Studio then checks the file once a second.
   Each save there comes into Studio's text, and into the paired game
-  while **Reload on save** is ticked; the status line shows how the
+  while **Reload on save** is on; the status row shows how the
   reload went. Studio's own edits go to the file
   ([Scripts in VS Code and Zed](#scripts-in-vs-code-and-zed)). If
-  Studio's text has unsaved changes too, a row under the title asks:
+  Studio's text has unsaved changes too, a row under the toolbar asks:
   **Keep mine** or **Take the file's**
   (`crates/apps/studio/src/app/rules_edit.rs`, `prepare_external` and
   `poll_disk`).
@@ -69,31 +76,48 @@ text for the next open.
   [rules-editors.md](../../../formats/rules/rules-editors.md) has the rest, and
   [Security and usability](../../../formats/rules/rules-engine.md#security-and-usability)
   has Helix and Neovim.
-- **Problems** lists every error and warning, errors first; each is
-  underlined in the text, and clicking one puts the cursor on it. Each
-  fix the language offers is a button on its row, and **Cmd+.** lists
-  the fixes at the cursor.
+- The text is in the code font with line numbers beside it; a line with
+  a problem has a dot in its severity's colour, and the cursor's line
+  has a faint band.
+- Under the text, a segmented control switches the pane: **Issues** (the
+  script's own problems; the drawer's **Problems** is the workspace's),
+  **Check** and, when the script names settings or Quick Options,
+  **Settings**. The status row under it shows the cursor's line and
+  column, the problem count, the call's parameters while typing (else
+  the last reload), and the file, marked **Unsaved** while it differs.
+- **Issues** lists every error and warning, errors first, one row
+  each: where, what, and each fix the language offers as a button. Each
+  is underlined in the text, and clicking one puts the cursor on it.
+  **Cmd+.** lists the fixes at the cursor.
 - **Rename** (**F2**) renames the name at the cursor and every use of
   it; the language refuses a keyword or a name the script has already.
   **F12** or **Cmd+click** goes to where a name is declared.
 - **Escape** never throws typing away: with the list open it closes the
   list, otherwise it leaves the text as it is.
 - **Check** is the [workbench](../../../formats/rules/rules-engine.md#workbench)
-  report: the worst tick against the op budget and each handler's cost,
-  the variables used against their limits, the size, and the
-  capabilities the script asks for. **Settings and Quick Options**
-  under it lists the record settings the script's `settings` block names
-  with their values, and the rows its `quick` line marks, in order,
-  each tagged as a setting or an option.
-- **Export game variant...** writes the script's own variant as a
+  report: the worst tick and the size as bars against their limits, each
+  handler's cost, the variables used against their limits, the
+  capabilities the script asks for, and its SHA-256 with **Copy**.
+  **Settings** lists the record settings the script's `settings` block
+  names with their values, and the rows its `quick` line marks, in
+  order, each tagged as a setting or an option.
+- **Export ▾ > Script file…** writes the `.rules` file; **Game
+  variant…** writes the script's own variant as a
   `.h2variant` file: the record of the script, its options at their
   defaults, and the script with its source
   (`variants::portable::from_script`, as `h2 variants from-script`
   does). The script has to build and fit its budget. A `.h2variant`
   you were given ports to a script with `h2 variants port`.
 
-**In game** compiles the script and queues a reload into Studio's own
-game. With **Reload on save** ticked, **Save** (Cmd/Ctrl+S) also requests
+The toolbar groups the file (**New…**, **Open…**, **Save**), the text
+(**Format**, **Rename**) and where it goes (**Export ▾**, **Open in ▾**).
+**New…** opens a dialog: a search over the blank script, the built-in
+game types and the examples, grouped, with the picked one's source
+beside the list; **Create**, **Enter** or a double-click opens it.
+
+At the right, **Reload in game** compiles the script and queues a
+reload into Studio's own game; it is off while the script does not
+build. With **Reload on save** on, **Save** (Cmd/Ctrl+S) also requests
 a reload after writing the script. The game chooses how to reload in
 ([Reloading a running script](../../../formats/rules/rules-engine.md#reloading-a-running-script)):
 
@@ -105,9 +129,9 @@ a reload after writing the script. The game chooses how to reload in
   variant with the new script, and the editor's row says why it could
   not go in place.
 
-The mode list next to **Reload on save** picks **Auto** (the above), **In
-place** (refuse rather than restart) or **Restart** (always). The
-result shows at the bottom of the window and in the Game panel. The
+The segmented control before **Reload in game** picks **Auto** (the
+above), **In place** (refuse rather than restart) or **Restart**
+(always). The result shows in the status row and in the Game panel. The
 game refuses a reload in a Theater film, in a matchmade Live game, on a
 guest's machine, and outside a multiplayer game; a Live custom game
 reloads in place only.

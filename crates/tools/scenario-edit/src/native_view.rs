@@ -583,6 +583,14 @@ impl NativeLoad {
         self.game.as_deref()
     }
 
+    /// The game's world when `lighting` draws it: the Game mode, and the
+    /// world has a compiled program. A world none of whose materials
+    /// compile draws the base look ([`Self::upload`]), so stats and picking
+    /// read the base look's.
+    fn game_drawn(&self, lighting: Lighting) -> Option<&native_render::level_world::GameWorld> {
+        self.game().filter(|g| lighting == Lighting::Game && !g.programs.is_empty())
+    }
+
     /// The parts the viewport's world leaves out on the GPU, as `layer N:
     /// material M: cause` with how many parts: a part its set did not
     /// bind, and one the draw skips (`FogSet::refused`). Empty until a
@@ -607,7 +615,7 @@ impl NativeLoad {
     /// What `lighting` draws: in the Game mode the game's world's parts.
     pub fn stats(&self, lighting: Lighting) -> NativeStats {
         let mut s = self.stats;
-        if let Some(g) = self.game().filter(|_| lighting == Lighting::Game) {
+        if let Some(g) = self.game_drawn(lighting) {
             let all = s.draws + s.untextured;
             s.draws = g.world.draws.len();
             s.batches = g.world.batches.len();
@@ -630,7 +638,7 @@ impl NativeLoad {
     /// The world `lighting` draws: the game's in the Game mode (its
     /// vertices and indices are the load's), the base look's else.
     fn drawn(&self, lighting: Lighting) -> &World {
-        match self.game().filter(|_| lighting == Lighting::Game) {
+        match self.game_drawn(lighting) {
             Some(g) => &g.world,
             None => &self.world,
         }
@@ -1192,7 +1200,7 @@ impl NativeWorld {
         // A world none of whose materials compile (an invented level with
         // no templates) draws the base look, named in `view.stats`.
         let mut refused = BTreeMap::new();
-        let game = load.game().filter(|g| lighting == Lighting::Game && !g.programs.is_empty());
+        let game = load.game_drawn(lighting);
         let (mut gpu, game_parts) = match game {
             Some(g) => {
                 let (gpu, sky) = g.upload(device, queue, load.bake.as_ref());

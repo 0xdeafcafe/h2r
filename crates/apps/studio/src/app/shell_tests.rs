@@ -414,6 +414,21 @@ fn the_script_is_a_document_tab() {
     assert!(app.rules.show, "the script's tab is picked among the panels");
 }
 
+/// Playlists is asked for while the script's tab is in front: the script
+/// shares the Playlists surface, so the request must not stay on the script.
+#[test]
+fn playlists_leaves_the_script_in_front() {
+    let t = Temp::new("playlists-over-script");
+    let mut app = app(&t.0);
+    app.rules.open_starter("slayer").unwrap();
+    app.sync_tabs();
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    app.dispatch(Action::SetTool(ToolKind::Playlists));
+    assert_eq!(app.surface(), Surface::Playlists);
+    assert_ne!(app.front_doc(), Some(Doc::Rules));
+    assert!(docs(&app).contains(&Doc::Rules), "the script's tab stays open");
+}
+
 /// The window has no tool tabs: a surface is asked for by an action and
 /// read back from the app.
 #[test]

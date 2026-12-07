@@ -446,7 +446,8 @@ impl App {
         let args = super::chat_session::send_args(&id);
         let text = text.to_owned();
         std::thread::spawn(move || {
-            let mut cmd = Command::new("rush");
+            let Ok(rush) = crate::ui::console::chat::find_rush() else { return };
+            let mut cmd = Command::new(rush);
             for k in super::chat_session::inherited_agent_env() {
                 cmd.env_remove(k);
             }

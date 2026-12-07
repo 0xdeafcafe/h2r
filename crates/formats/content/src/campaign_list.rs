@@ -133,7 +133,41 @@ pub struct LevelInfo {
     pub scenario: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
+    /// The game the level's map is from ([`GAMES`]): which store its map
+    /// is read from. Omitted, the campaign's own: Halo 1's for `halo1`, the
+    /// disc's otherwise. A campaign may mix games (docs/apps/studio/game-setup.md,
+    /// "Campaigns").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// The difficulty the level starts on ([`DIFFICULTIES`]). Omitted, the
+    /// player's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<String>,
+    /// Skulls on for the level, by key (`skull_set::KEYS`), each once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skulls: Vec<String>,
+    /// The most players the level seats in co-op, 1 to [`MAX_COOP`].
+    /// Omitted, the game's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coop: Option<u8>,
+    /// The starting location (its index) the level begins at. Omitted,
+    /// the scenario's own start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
+    /// The trigger volume (its name) whose entry ends the level. Omitted,
+    /// the level's own ending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
 }
+
+/// The games a level may be from.
+pub const GAMES: [&str; 3] = ["halo1", "halo2", "halo3"];
+/// The difficulties a level may start on, easiest first.
+pub const DIFFICULTIES: [&str; 4] = ["easy", "normal", "heroic", "legendary"];
+/// The most co-op seats.
+pub const MAX_COOP: u8 = 4;
+/// The longest trigger volume name: the scenario's 32-byte string.
+pub const MAX_VOLUME_NAME: usize = 31;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("campaign manifest: {0}")]
@@ -158,6 +192,12 @@ impl CampaignManifest {
         let m: Self = toml::from_str(text).map_err(|e| CampaignError(e.to_string()))?;
         m.validate()?;
         Ok(m)
+    }
+
+    /// The file's text, once it validates.
+    pub fn to_text(&self) -> Result<String, CampaignError> {
+        self.validate()?;
+        toml::to_string(self).map_err(|e| CampaignError(e.to_string()))
     }
 
     pub fn validate(&self) -> Result<(), CampaignError> {
@@ -213,6 +253,7 @@ impl CampaignManifest {
             {
                 return err(format!("{key}: {}: picture {p:?} is not a map name", l.map));
             }
+            l.check_setup().map_err(|why| CampaignError(format!("{key}: {}: {why}", l.map)))?;
         }
         Ok(())
     }
@@ -255,6 +296,58 @@ impl CampaignManifest {
 }
 
 impl LevelInfo {
+    /// A level of `map` named `name`, with nothing else set.
+    pub fn new(map: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            map: map.into(),
+            name: name.into(),
+            description: None,
+            scenario: None,
+            picture: None,
+            game: None,
+            difficulty: None,
+            skulls: Vec::new(),
+            coop: None,
+            start: None,
+            end: None,
+        }
+    }
+
+    /// The level's own settings: a known game and difficulty, known skulls
+    /// each once, 1 to [`MAX_COOP`] seats and a volume name that fits.
+    pub fn check_setup(&self) -> Result<(), String> {
+        if let Some(g) = &self.game
+            && !GAMES.contains(&g.as_str())
+        {
+            return Err(format!("game {g:?}: {}", GAMES.join(", ")));
+        }
+        if let Some(d) = &self.difficulty
+            && !DIFFICULTIES.contains(&d.as_str())
+        {
+            return Err(format!("difficulty {d:?}: {}", DIFFICULTIES.join(", ")));
+        }
+        let mut seen = BTreeSet::new();
+        for s in &self.skulls {
+            if !crate::skull_set::KEYS.contains(&s.as_str()) {
+                return Err(format!("no skull {s:?}"));
+            }
+            if !seen.insert(s.as_str()) {
+                return Err(format!("skull {s} twice"));
+            }
+        }
+        if let Some(n) = self.coop
+            && !(1..=MAX_COOP).contains(&n)
+        {
+            return Err(format!("co-op seats are 1 to {MAX_COOP}, not {n}"));
+        }
+        if let Some(e) = &self.end
+            && (e.is_empty() || e.len() > MAX_VOLUME_NAME || !e.is_ascii())
+        {
+            return Err(format!("end volume {e:?}: 1 to {MAX_VOLUME_NAME} ASCII characters"));
+        }
+        Ok(())
+    }
+
     /// The scenario path its records hold: its own, else
     /// `scenarios\solo\<map>\<map>`. 1.0 loads the map from the basename.
     pub fn scenario_path(&self) -> String {

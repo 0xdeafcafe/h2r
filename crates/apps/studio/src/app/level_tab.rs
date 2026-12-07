@@ -19,18 +19,25 @@ pub enum LevelTab {
     Geometry,
     /// A campaign level's squads, spawns, zones and orders.
     Encounters,
+    /// Firefight's drops, defend points, crates and wave table
+    /// (docs/apps/studio/game-setup.md, "Firefight").
+    Firefight,
+    /// Siege's phases, sites, spawns and gates (docs/apps/studio/game-setup.md, "Siege").
+    Siege,
     Playtest,
     Scripts,
     Cinematics,
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Outliner,
         Self::Tags,
         Self::Environment,
         Self::Geometry,
         Self::Encounters,
+        Self::Firefight,
+        Self::Siege,
         Self::Playtest,
         Self::Scripts,
         Self::Cinematics,
@@ -43,6 +50,8 @@ impl LevelTab {
             Self::Environment => "Environment",
             Self::Geometry => "Geometry",
             Self::Encounters => "Encounters",
+            Self::Firefight => "Firefight",
+            Self::Siege => "Siege",
             Self::Playtest => "Playtest",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
@@ -62,6 +71,8 @@ impl LevelTab {
             Self::Environment => "environment",
             Self::Geometry => "geometry",
             Self::Encounters => "encounters",
+            Self::Firefight => "firefight",
+            Self::Siege => "siege",
             Self::Playtest => "playtest",
             Self::Scripts => "scripts",
             Self::Cinematics => "cinematics",

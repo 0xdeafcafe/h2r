@@ -19,7 +19,7 @@ use crate::ui::controls;
 const STAGES: [(&str, &str, [f32; 4]); 6] = [
     ("draw", "Draw", theme::INFO),
     ("gpu", "GPU", theme::ACCENT),
-    ("readback", "Read back", [0.62, 0.55, 0.86, 1.0]),
+    ("readback", "Read back", theme::STAGE_READBACK),
     ("copy", "Copy", theme::FAINT),
     ("encode", "Encode", theme::WARN),
     ("send", "Send", theme::OK),

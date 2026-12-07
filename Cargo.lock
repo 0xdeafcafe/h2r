@@ -10466,6 +10466,7 @@ dependencies = [
  "dev-texture",
  "editor-core",
  "film",
+ "firefight",
  "firefight-kit",
  "font",
  "forge",

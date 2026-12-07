@@ -199,6 +199,21 @@ pub struct RulesEditor {
     /// The text waiting to go to the file, and since when it has been
     /// that.
     pending: Option<(String, Instant)>,
+    /// The tag paths a string completes with: the open map's, else the
+    /// stock list (`ui::game_script` sets it), and what they were built
+    /// from.
+    pub tags: Option<(u64, Arc<ide::TagCatalog>)>,
+    /// The pane under the text: Problems, Check or Settings.
+    pub pane: Pane,
+}
+
+/// The pane under the script's text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pane {
+    #[default]
+    Problems,
+    Check,
+    Settings,
 }
 
 impl Default for RulesEditor {
@@ -230,6 +245,8 @@ impl Default for RulesEditor {
             launched: None,
             sync_to_file: true,
             pending: None,
+            tags: None,
+            pane: Pane::Problems,
         }
     }
 }
@@ -500,7 +517,16 @@ impl RulesEditor {
 
     /// Completions at the cursor.
     pub fn completions(&self) -> Vec<ide::CompletionItem> {
-        ide::complete(&self.text, self.cursor_position())
+        self.completions_at(self.cursor)
+    }
+
+    /// Completions at a byte, a string's tag paths from [`Self::tags`].
+    fn completions_at(&self, cursor: usize) -> Vec<ide::CompletionItem> {
+        let pos = position_at(&self.text, cursor);
+        match &self.tags {
+            Some((_, catalog)) => ide::complete_with(&self.text, pos, catalog),
+            None => ide::complete(&self.text, pos),
+        }
     }
 
     /// The signature of the call around the cursor, as one line.
@@ -584,14 +610,15 @@ impl RulesEditor {
         let manual = menu.manual;
         let selected = menu.selected;
         let cursor = self.cursor.min(self.text.len());
-        let from = word_start(&self.text, cursor);
+        let in_string = string_start(&self.text, cursor).is_some();
+        let from = completion_start(&self.text, cursor);
         let word = &self.text[from..cursor];
         let after_dot = self.text[..from].ends_with('.');
-        if !manual && word.is_empty() && !after_dot {
+        if !manual && word.is_empty() && !after_dot && !in_string {
             self.menu = None;
             return;
         }
-        let items = ide::complete(&self.text, position_at(&self.text, cursor));
+        let items = self.completions_at(cursor);
         let choices = completion_choices(&self.text, cursor, &items);
         let only_itself = choices.len() == 1 && choices[0].label == word;
         if choices.is_empty() || (!manual && only_itself) {
@@ -1541,7 +1568,7 @@ fn expand_into(s: &str, indent: &str, out: &mut String, stops: &mut Vec<(u32, us
 /// item's text (a snippet expanded, its lines indented as the cursor's).
 pub fn completion_edit(text: &str, cursor: usize, item: &ide::CompletionItem) -> Edit {
     let cursor = cursor.min(text.len());
-    let from = word_start(text, cursor);
+    let from = completion_start(text, cursor);
     let line_start = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
     let indent: String = text[line_start..]
         .chars()
@@ -1599,7 +1626,7 @@ pub fn rank<'a>(items: &'a [ide::CompletionItem], word: &str) -> Vec<&'a ide::Co
 /// edit.
 pub fn completion_choices(text: &str, cursor: usize, items: &[ide::CompletionItem]) -> Vec<Choice> {
     let cursor = cursor.min(text.len());
-    let word = &text[word_start(text, cursor)..cursor];
+    let word = &text[completion_start(text, cursor)..cursor];
     rank(items, word)
         .into_iter()
         .take(COMPLETIONS)
@@ -1628,7 +1655,7 @@ pub fn fix_choices(text: &str, cursor: usize, actions: &[ide::CodeAction]) -> Ve
 /// What a typed character does to the completions: a name's character or
 /// a `.` opens (or narrows) them; anything else closes them.
 pub fn trigger(c: char) -> Trigger {
-    if c.is_alphanumeric() || c == '_' || c == '.' {
+    if c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '"') {
         Trigger::Open
     } else {
         Trigger::Close
@@ -1779,6 +1806,36 @@ pub fn hover_blocks(markdown: &str) -> Vec<HoverBlock> {
 }
 
 /// The start of the identifier that ends at `byte`.
+/// Where a completion's text starts: after the opening quote inside a
+/// string (a tag path holds `/`), else the word's start.
+pub fn completion_start(text: &str, byte: usize) -> usize {
+    string_start(text, byte).unwrap_or_else(|| word_start(text, byte))
+}
+
+/// The byte after a string's opening quote when `byte` is inside a string
+/// on its line, outside a comment.
+pub fn string_start(text: &str, byte: usize) -> Option<usize> {
+    let byte = byte.min(text.len());
+    let line_start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+    let mut open = None;
+    let mut escaped = false;
+    for (i, c) in text[line_start..byte].char_indices() {
+        let at = line_start + i;
+        match (open, c) {
+            (Some(_), '\\') if !escaped => {
+                escaped = true;
+                continue;
+            }
+            (Some(_), '"') if !escaped => open = None,
+            (None, '"') => open = Some(at + 1),
+            (None, '/') if text[at..].starts_with("//") => return None,
+            _ => {}
+        }
+        escaped = false;
+    }
+    open
+}
+
 pub fn word_start(text: &str, byte: usize) -> usize {
     let byte = byte.min(text.len());
     let before = &text[..byte];

@@ -55,6 +55,7 @@ mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
 mod palette;
+mod palette_pane;
 mod menu_commands;
 mod native_menu;
 mod history;
@@ -98,6 +99,7 @@ mod hud;
 mod image_gen;
 mod asset_maker;
 mod textures;
+mod game_setup;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 mod content_home;
@@ -215,6 +217,7 @@ pub struct Studio {
     held: Option<Held>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
+    pub game_setup: game_setup::GameSetupUi,
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
@@ -408,6 +411,7 @@ impl Studio {
             defer_slow: true,
             held: None,
             states: Vec::new(),
+            game_setup: game_setup::GameSetupUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
@@ -604,6 +608,9 @@ impl Studio {
             }
         }
         self.palette.draw(ui, app, api, gpu, &mut self.map_list);
+        if let Some(address) = self.palette.take_reveal() {
+            frame::open_in_tags(app, &mut self.library, &address);
+        }
         self.perf.draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
@@ -1205,6 +1212,30 @@ impl Studio {
         for &item in items {
             self.window_menu_item(ui, app, item, actions);
         }
+    }
+
+    /// Game setup's Skulls and Campaigns pages (docs/apps/studio/game-setup.md):
+    /// the page switch and the page's list, its cards or missions, and its
+    /// inspector.
+    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
+        use crate::app::game_setup::SetupPage;
+        let page = app.game_setup.page;
+        let gs = &mut self.game_setup;
+        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
+            game_setup::page_switch(ui, app, actions);
+            match page {
+                SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
+                SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+            }
+        });
+        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
+            SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
+            SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+        });
+        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
+            SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
+            SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+        });
     }
 
     /// The game type script editor over the whole bench.

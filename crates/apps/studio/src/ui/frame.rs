@@ -1307,11 +1307,11 @@ impl Studio {
             }
             (Address::Tag { .. }, "vr") => {
                 let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts, &mut self.map_list));
             }
             (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
                 let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts, &mut self.map_list));
             }
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
@@ -1498,6 +1498,7 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
+            (Some(Doc::GameSetup), _) => self.game_setup_windows(ui, app, three, actions),
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),

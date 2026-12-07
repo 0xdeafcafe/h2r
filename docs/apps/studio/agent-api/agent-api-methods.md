@@ -159,7 +159,7 @@ Notes on some:
   `rules.save` and `doc.save {doc: "rules"}` write a `rules` item in the
   edit target and answer `NO_TARGET` when it is unset. A `path` in
   `rules.save` exports a copy. For a package save, `reload` overrides
-  the editor's Reload on save checkbox.
+  the editor's Reload on save switch.
   `rules.reload` compiles and verifies the text here, queues the blob for
   the game link and answers `{queued: hash}`; the game's answer arrives as
   `rules.get`'s `reload`: `{state: sending}`, then `{state: done, mode:

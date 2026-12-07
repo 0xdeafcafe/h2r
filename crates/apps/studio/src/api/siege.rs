@@ -84,7 +84,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
 }
 
 /// The rows the recipe reads, from the open map's scenario as edited.
-fn map_of(s: &scenario_edit::Scenario) -> Result<SiegeMap, String> {
+pub(crate) fn map_of(s: &scenario_edit::Scenario) -> Result<SiegeMap, String> {
     let flags = BlockKind::NetgameFlags;
     let starts = BlockKind::StartingLocations;
     let get = |kind: BlockKind, i: usize, field: &str| s.get(kind, i, field).map_err(|e| format!("{} {i}: {e}", kind.name()));

@@ -65,7 +65,18 @@ name = "The Pillar of Autumn"
 description = "..."           # optional
 scenario = "..."              # optional; default scenarios\solo\<map>\<map>
 picture = "01b_spacestation"  # optional: a Halo 2 level whose picture it shows
+game = "halo1"                # optional: halo1, halo2 or halo3
+difficulty = "heroic"         # optional: easy, normal, heroic or legendary
+skulls = ["iron"]             # optional: skull keys, each once
+coop = 2                      # optional: 1 to 4 seats
+start = 0                     # optional: a starting location index
+end = "tv_end"                # optional: a trigger volume name, up to 31 bytes
 ```
+
+Studio's Campaigns page writes and validates the optional `game`,
+`difficulty`, `skulls`, `coop`, `start` and `end` fields
+([game-setup.md](../../apps/studio/game-setup.md#campaigns)). The picker
+parses them and does not use them yet.
 
 `campaign_list::HALO1` is Halo 1's ten levels (a10, a30, a50, b30, b40, c10,
 c20, c40, d20, d40), with descriptions written for this project.

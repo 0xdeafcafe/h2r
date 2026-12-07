@@ -86,6 +86,7 @@ pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod game_setup;
 pub mod encounters_live;
 pub mod recordings;
 pub mod script_edit;
@@ -127,6 +128,7 @@ pub mod problems;
 pub mod reference;
 pub mod review;
 pub mod chat_session;
+pub mod rush_bin;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
@@ -649,6 +651,9 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A game setup edit: a skull set, a campaign, the Firefight or Siege
+    /// tool (docs/apps/studio/game-setup.md).
+    GameSetup(game_setup::SetupAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -724,7 +729,7 @@ impl Action {
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // The script's text stays in the editor when its tab closes.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
-            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::SourceAsset(_)) => None,
+            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::GameSetup | Doc::SourceAsset(_)) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
         }
@@ -885,6 +890,9 @@ pub struct App {
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    /// Skull sets, campaigns and the Firefight and Siege tools
+    /// (docs/apps/studio/game-setup.md).
+    pub game_setup: game_setup::GameSetup,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
@@ -1102,6 +1110,7 @@ impl App {
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under Dynamic lighting (the live sun, the
             // day cycle, the clouds); the World's Lighting menu changes it.
             pairing: {
@@ -1931,11 +1940,13 @@ impl App {
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
+                self.leave_script_for(tool);
             }
             Action::Show(surface) => {
                 let tool = surface.tool();
                 self.set_tool(tool);
                 self.follow_tool(tool);
+                self.leave_script_for(tool);
             }
             Action::Quit => self.quit = true,
             Action::RestartStudio => {
@@ -2007,6 +2018,7 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::GameSetup(a) => self.run_game_setup(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

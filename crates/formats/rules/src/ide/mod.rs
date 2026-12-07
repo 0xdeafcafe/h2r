@@ -18,6 +18,8 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 
 mod complete;
+mod tags;
+pub use tags::TagCatalog;
 mod fix;
 mod fold;
 mod format;
@@ -474,7 +476,18 @@ pub fn rename(src: &str, pos: Position, new_name: &str) -> Result<Vec<TextEdit>,
 /// `label` line, fields after `.`, labels after `is`, and in a body names,
 /// API entries and statements, those of the type the place wants first.
 pub fn complete(src: &str, pos: Position) -> Vec<CompletionItem> {
-    with(src, |m| complete::complete(m, m.li.offset(pos)))
+    complete_with(src, pos, tags::stock())
+}
+
+/// [`complete`] with the client's tags: inside a string literal where a
+/// `tag`, `weapon` or `sound` is wanted (a call argument, or the default of
+/// a `T: weapon` option, var or const), the catalog's paths. A `weapon`
+/// place gets the weapons, a `tag` place the weapons then the objects, a
+/// `sound` place the sounds. Each item's `insert_text` is the whole path
+/// and replaces the string's contents: the client replaces from just after
+/// the opening quote to the caret.
+pub fn complete_with(src: &str, pos: Position, catalog: &TagCatalog) -> Vec<CompletionItem> {
+    with(src, |m| complete::complete(m, m.li.offset(pos), catalog))
 }
 
 /// What the token at `pos` is: a name's declaration and its type there,

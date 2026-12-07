@@ -7,7 +7,7 @@ Switch: Studio Cargo feature `rules-web` (native macOS, off by default).
 ```text
  Slayer+ *   hill.rules                           native document tabs
 +----------------------------------------------+-------------------------+
-| Save   In game   Auto v   [x] Reload on save | Agent                   |
+| New… Save  Auto|In place  Reload in game  (o)| Agent                   |
 +----------------------------------------------+                         |
 |  1  rules "Slayer+" 1                        | Changes                 |
 |  2  type slayer                              | Slayer+   +4 -1  [Undo] |

@@ -3,7 +3,7 @@
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, new maps, game type markers and block-out pieces. The index is [agent-api.md](agent-api.md).
+The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, game setup (skulls, campaigns, Firefight and Siege), new maps, game type markers and block-out pieces. The index is [agent-api.md](agent-api.md).
 
 ## Extension points
 
@@ -607,6 +607,47 @@ phases, document, written}`, `document` the labels-only layout, and with
 The open map is not changed. A bad `attack` or
 barrier is `INVALID_PARAMS`, a map without both stands or a start for a
 side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
+
+## Game setup
+
+`api/game_setup.rs` covers the Skulls and Campaigns pages and the
+Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
+goes to `package`, or else to the edit target. It answers `{package,
+path}`, and with neither `package` nor a target it is `NO_TARGET`. A
+refused edit changes nothing, even when the call made several.
+
+| Method | Params | Does |
+|---|---|---|
+| `skulls.list` | | every skull's card (`index`, `key`, `name`, `effect`, `level`, `tier`, `ours`, `multiplayer`, `on`, `dials`), the open set and the saved `sets` |
+| `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
+| `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
+| `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
+| `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
+| `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
+| `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |
+| `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
+| `campaign.save` | `package?` | writes it; `REFUSED` with no mission or a bad manifest |
+| `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game (`started` true); `settings_sent` is false |
+| `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty` |
+| `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |
+| `firefight.set` | `home?`, `pool_start?`, `per_round_bonus?`, `set_skulls?`, `round?`, `overlay?` | sets the team, lives, set skulls (an endless set's only), table round and overlay |
+| `firefight.waves` | `def?` or `reset?` | replaces the wave set or goes back to Holdout |
+| `firefight.round` | `round?`, `add?`, `remove?`, `skulls?` | adds, removes or sets a round's skulls |
+| `firefight.squad` | `round`, `wave`, `squad?`, `set?`, `remove?` | merges a squad's fields, adds one, or removes one |
+| `firefight.supply` | `index?`, `kind?`, `item?`, `position?`, `facing?`, `remove?` | places, moves or removes a crate |
+| `firefight.save` | `package?` | writes `map-variants/<map>/firefight.h2mapvariant`; `REFUSED` with no drop |
+| `siege.status` | | sites, goal, spawns and gates with their positions, the `timeline`, `refusal`, `dirty` |
+| `siege.plan` | `attack?`, `per_side?`, `barriers?` | Plan from map, with `siege.layout`'s recipe |
+| `siege.set` | `phase?`, `site?` `{flag, phase}`, `goal?`, `start?` `{start, side, phase}`, `gate?` `{block, index, phase}`, `overlay?` | edits the layout; a `null` phase takes the entry out |
+| `siege.save` | `package?` | writes `map-variants/<map>/siege.h2mapvariant` |
+
+These errors apply to every method in the table:
+
+- A bad param, or an entry the map lacks, is `INVALID_PARAMS`.
+- An edit the validator refuses is `REFUSED`.
+- A Firefight or Siege call with no map open is `NO_DOCUMENT`.
+
+The tests are in `api/tests/game_setup_tests.rs`.
 
 ## New maps
 

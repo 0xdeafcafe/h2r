@@ -424,7 +424,7 @@ pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     if s.collision == CollisionState::Stale {
         controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Collision behind", theme::WARN);
-        ui.set_item_tooltip("The surface changed and the level collision did not follow it: turn Keep collision in step on");
+        ui.set_item_tooltip("Collision no longer matches the surface: turn on Keep collision in step");
     }
     if let Some(why) = refusal.filter(|_| s.edited > 0) {
         ui.text_wrapped(format!("Save refused: {why}"));

@@ -418,6 +418,10 @@ pub struct Frame {
     pub widths: Widths,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
+    /// The bar's Content > All asked the Tags home to show everything: its
+    /// next draw clears the search, type, origin and map filters (and the
+    /// Art bible mode) once.
+    pub tags_show_all: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
 }

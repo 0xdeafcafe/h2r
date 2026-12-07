@@ -113,7 +113,9 @@ fn spike(x: f32, y: f32) -> Ink {
 /// The firebomb grenade (Halo 3): a round flask with a neck and a bright
 /// flame on its wick.
 fn fire(x: f32, y: f32) -> Ink {
-    let flask = ellipse(x, y, 11.0, 14.6, 8.4, 7.4);
+    // The flask spans the glyph's width and reaches its bottom edge: ink on
+    // every side, as retail's glyphs are flush to their box.
+    let flask = ellipse(x, y, 11.0, 14.0, 11.0, 8.0);
     let neck = bar(x, y, 8.8, 6.0, 13.2, 9.6);
     let flame = ellipse(x, y, 11.0, 3.2, 2.6, 3.0);
     if flame <= 1.0 {
