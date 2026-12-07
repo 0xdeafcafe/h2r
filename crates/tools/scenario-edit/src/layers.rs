@@ -364,6 +364,8 @@ impl Preset {
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
     pub xray: bool,
+    /// Draw blended scene geometry, including the native transparent passes.
+    pub transparent_geometry: bool,
     /// Show the construction plane while editing a blockout.
     pub construction_grid: bool,
     /// Mark visible borders and creases of blockout geometry.
@@ -383,6 +385,7 @@ impl Default for Layers {
                 .chain(LayerId::PLAYTEST)
                 .collect(),
             xray: false,
+            transparent_geometry: true,
             construction_grid: true,
             blockout_edges: true,
             all_labels: false,
