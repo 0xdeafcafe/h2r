@@ -25,6 +25,7 @@ mod ribbons;
 mod shadows;
 mod stereo_run;
 pub mod targets;
+mod volumes;
 
 use std::collections::HashMap;
 
@@ -220,6 +221,11 @@ impl Cameras {
         self.sealed.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
+    /// The view's fog block words; `None` for a view with none.
+    pub fn view_fog(&self, view: u8) -> Option<frame_scene::ViewFog> {
+        self.fog.iter().find(|(v, _)| *v == view).map(|(_, f)| *f)
+    }
+
     /// The view's `c[12..17]` for its camera as drawn
     /// ([`frame_scene::ViewFog::constants`]); `None` for a view with no
     /// fog block.
@@ -344,6 +350,9 @@ fn graph_stages(
     add(reflections::plan_early(ops, cameras, scene.halo1, reflections::march(), probes, early));
     add(reflections::plan(ops, cameras, *options, reflections::march(), lakes, probes));
     add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
+    // Dynamic's air (dynamic-live-gi.md, "Haze and shafts") over the opaque
+    // surfaces, before the particles and transparents at the same op.
+    add(volumes::plan(ops, cameras, scene, options.lighting));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -689,9 +698,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
         let scope = self.open(gfx::timing::StageKey::frame("clouds"));
+        // The clouds' block is copied in record order, ahead of its passes.
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
         let passes = self.targets.clouds(self.gpu.device).apply(
-            self.gpu.device,
-            &mut self.encoder,
+            &mut uploads,
             &scene.view,
             scene.size,
             &depth.texture,
@@ -912,6 +927,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     ) {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting)
             || crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
+            || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
         {
             return;
         }
@@ -1642,6 +1658,16 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic
         // solves it all live (dynamic-live-gi.md, "Bright Dynamic").
         crate::live_bounce::note_lighting(options.lighting == crate::lighting::Lighting::Dynamic);
+        // Dynamic's attached lights into the live solve (slice 3): the
+        // first game view's chosen lights, offered before the world stage
+        // plans the solve; none under any other value.
+        crate::live_bounce::attached::offer(if options.lighting == crate::lighting::Lighting::Dynamic {
+            crate::live_bounce::attached::choose(&frame.scene)
+        } else {
+            Vec::new()
+        });
+        // No view has its air yet (the clouds read which have, `volumes::drawn`).
+        crate::volumes::note_walk();
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
@@ -1754,6 +1780,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
                     self.walk.sky_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
+                    // Its painted cloud layers alone, which the painted
+                    // shape takes the clouds' shape from.
+                    if look.paint_shape > 0.0 {
+                        self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
+                    }
                     self.walk.clouds(game_view, &camera, look);
                 }
             }

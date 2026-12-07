@@ -12,11 +12,13 @@ pub mod accumulate;
 pub mod bsp;
 pub mod bvh;
 pub mod cache;
+pub mod denoise;
 pub mod finish;
 pub mod fit;
 pub mod flat;
 pub mod gpu;
 pub mod gpu_paths;
+mod gpu_sums;
 pub mod level;
 pub mod live;
 pub mod mask;
@@ -26,13 +28,14 @@ pub mod paths;
 pub mod placed;
 pub mod rays;
 pub mod receivers;
+pub mod receivers_cache;
 pub mod rooms;
 pub mod shade;
 pub mod solve;
 pub mod sun;
 pub mod transport;
 
-pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp};
+pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp, bake_bsp_progressive};
 pub use memory::Memory;
 /// The wgpu the bake runs on, for a caller that hands it the game's device.
 pub use wgpu;
@@ -289,6 +292,37 @@ pub struct Sources {
     pub glows: u32,
     /// Light definitions (`PointLight::definition` indexes these).
     pub definitions: u32,
+    /// Each light definition's colour: its `ligh` tag's diffuse colour at
+    /// the upper intensity bound (`ligh +0x64`), what retail colours a
+    /// placement of it with. The fit scales a definition by one strength
+    /// over this hue ([`Sources::tint`]); a definition past the end, or
+    /// with a black colour, is white.
+    pub light_colours: Vec<V3>,
+}
+
+impl Sources {
+    /// The hue group `g`'s fitted strength is held to
+    /// (docs/engine/native-render/lighting/fit-tints.md): a placed light
+    /// definition's colour, its brightest channel 1; white for a glow,
+    /// whose emission carries its material's colour already; `None` for a
+    /// sun or a sky, fitted per channel.
+    pub fn tint(&self, g: Group) -> Option<V3> {
+        match g {
+            Group::Sun(_) | Group::Sky(_) => None,
+            Group::Glow(_) => Some([1.0; 3]),
+            Group::Light(k) => Some(hue(self.light_colours.get(k as usize).copied().unwrap_or([1.0; 3]))),
+        }
+    }
+}
+
+/// `c` with its brightest channel 1; white when it has no light or does
+/// not read.
+pub fn hue(c: V3) -> V3 {
+    let top = c.iter().copied().fold(0.0f32, f32::max);
+    if !(top > 0.0 && top.is_finite()) || c.iter().any(|x| !x.is_finite()) {
+        return [1.0; 3];
+    }
+    c.map(|x| x.max(0.0) / top)
 }
 
 /// The static level the bake traces.

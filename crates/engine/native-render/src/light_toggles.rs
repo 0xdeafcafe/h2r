@@ -12,9 +12,13 @@
 //!
 //! A light is named by its origin (the frame's first three words): the
 //! first draw of an origin gives it the next number ([`ordinal`]), and
-//! the game logs the number with the origin. `light.skip<N>` exists from
-//! the first `render.toggle` that names it
-//! (`hot_render::Hub::declare_toggle_family`).
+//! the game logs the number with the origin. An origin within
+//! [`TOLERANCE`] world units on every axis of a numbered one is that
+//! light: a light the game recomputes each frame lands a few low bits
+//! apart and keeps its number. Origins are kept in cells of
+//! [`TOLERANCE`], so a lookup reads the 27 cells around it, whatever the
+//! count. `light.skip<N>` exists from the first `render.toggle` that
+//! names it (`hot_render::Hub::declare_toggle_family`).
 //!
 //! A light that moves (a projectile's, a muzzle flash, a light carried
 //! with the view) has a new origin each frame, so the table is bounded:
@@ -49,16 +53,54 @@ static ANY_SKIP: AtomicBool = AtomicBool::new(false);
 static SKIPPED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 static SEEN: Mutex<Option<Numbers>> = Mutex::new(None);
 
-/// Origins by number and numbers by origin.
+/// How far apart, in world units on any axis, two origins may be and
+/// still be one light: a few low bits of a recomputed position, well
+/// under the spacing of two lights.
+pub const TOLERANCE: f32 = 0.01;
+
+/// Origins by number, and numbers by the [`TOLERANCE`] cell their origin
+/// falls in (an origin that is not finite by its exact bits).
 #[derive(Default)]
 struct Numbers {
     origins: Vec<[u32; 3]>,
-    by_origin: HashMap<[u32; 3], u32>,
+    cells: HashMap<[i64; 3], Vec<u32>>,
+    exact: HashMap<[u32; 3], u32>,
+}
+
+/// The [`TOLERANCE`] cell of a finite origin.
+fn cell(origin: [f32; 3]) -> [i64; 3] {
+    origin.map(|v| (v / TOLERANCE).floor() as i64)
 }
 
 impl Numbers {
+    /// The number of the light within [`TOLERANCE`] of `origin`, the
+    /// nearest when several are.
+    fn find(&self, origin: [u32; 3]) -> Option<u32> {
+        let at = origin.map(f32::from_bits);
+        if !at.iter().all(|v| v.is_finite()) {
+            return self.exact.get(&origin).copied();
+        }
+        let [x, y, z] = cell(at);
+        let mut best: Option<(f32, u32)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let key = [x.saturating_add(dx), y.saturating_add(dy), z.saturating_add(dz)];
+                    for &n in self.cells.get(&key).into_iter().flatten() {
+                        let o = self.origins[n as usize].map(f32::from_bits);
+                        let far = (0..3).map(|k| (o[k] - at[k]).abs()).fold(0.0, f32::max);
+                        if far <= TOLERANCE && best.is_none_or(|(d, _)| far < d) {
+                            best = Some((far, n));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, n)| n)
+    }
+
     fn number(&mut self, origin: [u32; 3], limit: usize) -> (u32, bool) {
-        if let Some(&n) = self.by_origin.get(&origin) {
+        if let Some(n) = self.find(origin) {
             return (n, false);
         }
         if self.origins.len() >= limit {
@@ -66,7 +108,12 @@ impl Numbers {
         }
         let n = self.origins.len() as u32;
         self.origins.push(origin);
-        self.by_origin.insert(origin, n);
+        let at = origin.map(f32::from_bits);
+        if at.iter().all(|v| v.is_finite()) {
+            self.cells.entry(cell(at)).or_default().push(n);
+        } else {
+            self.exact.insert(origin, n);
+        }
         (n, true)
     }
 }
@@ -151,14 +198,62 @@ mod tests {
     #[test]
     fn a_moving_light_does_not_grow_the_numbers_past_the_bound() {
         let mut numbers = Numbers::default();
+        let at = |x: f32| [x.to_bits(), 0, 0];
         for frame in 0..100u32 {
-            numbers.number([frame, 0, 0], 8);
+            numbers.number(at(frame as f32 * 0.5), 8);
         }
         assert_eq!(numbers.origins.len(), 8);
-        assert_eq!(numbers.by_origin.len(), 8);
-        assert_eq!(numbers.number([3, 0, 0], 8), (3, false), "a numbered light keeps its number");
-        assert_eq!(numbers.number([500, 0, 0], 8), (UNNUMBERED, false));
+        assert_eq!(numbers.cells.values().map(Vec::len).sum::<usize>(), 8);
+        assert_eq!(numbers.number(at(1.5), 8), (3, false), "a numbered light keeps its number");
+        assert_eq!(numbers.number(at(500.0), 8), (UNNUMBERED, false));
         assert!(light_drawn(UNNUMBERED));
+    }
+
+    /// The light the owner's log numbered 34 to 114: one origin the game
+    /// recomputes each frame, a few low bits apart. It keeps its first
+    /// number.
+    #[test]
+    fn a_light_whose_origin_jitters_keeps_its_number() {
+        let mut numbers = Numbers::default();
+        let base = [96.00097f32, -159.94739, -2.4001];
+        let (n, new) = numbers.number(base.map(f32::to_bits), NUMBERED);
+        assert!(new);
+        for k in 1..200u32 {
+            // Up to 64 ulps either way on every axis.
+            let jitter = |v: f32, axis: u32| {
+                let ulps = ((k * 37 + axis * 11) % 129) as i32 - 64;
+                f32::from_bits((v.to_bits() as i32 + ulps) as u32)
+            };
+            let origin = [jitter(base[0], 0), jitter(base[1], 1), jitter(base[2], 2)];
+            assert_eq!(numbers.number(origin.map(f32::to_bits), NUMBERED), (n, false), "frame {k}: {origin:?}");
+        }
+        assert_eq!(numbers.origins.len(), 1);
+    }
+
+    /// Two lights a little more than [`TOLERANCE`] apart stay two, on
+    /// either side of a cell edge, and an origin between them takes the
+    /// nearer.
+    #[test]
+    fn lights_past_the_tolerance_are_apart_and_the_nearest_wins() {
+        let mut numbers = Numbers::default();
+        let at = |x: f32, y: f32| [x.to_bits(), y.to_bits(), 1.0f32.to_bits()];
+        let (a, _) = numbers.number(at(0.995, 5.0), NUMBERED);
+        let (b, new) = numbers.number(at(1.010, 5.0), NUMBERED);
+        assert!(new && a != b, "0.015 apart is two lights");
+        assert_eq!(numbers.number(at(1.004, 5.0), NUMBERED), (b, false), "across the cell edge, the nearer");
+        assert_eq!(numbers.number(at(0.999, 5.0), NUMBERED), (a, false));
+        let (c, new) = numbers.number(at(0.995, 5.02), NUMBERED);
+        assert!(new && c != a, "another axis past the tolerance");
+    }
+
+    #[test]
+    fn an_origin_that_is_not_finite_is_named_by_its_bits() {
+        let mut numbers = Numbers::default();
+        let nan = [f32::NAN.to_bits(), 0, 0];
+        let (n, new) = numbers.number(nan, NUMBERED);
+        assert!(new);
+        assert_eq!(numbers.number(nan, NUMBERED), (n, false));
+        assert!(numbers.number([f32::INFINITY.to_bits(), 0, 0], NUMBERED).1);
     }
 
     #[test]
@@ -169,10 +264,11 @@ mod tests {
         set_layer(LAYER_SPECULAR, true);
         assert!(layer_drawn(LAYER_SPECULAR));
 
-        let (a, new_a) = ordinal([1, 2, 3]);
-        let (b, new_b) = ordinal([4, 5, 6]);
+        let at = |o: [f32; 3]| o.map(f32::to_bits);
+        let (a, new_a) = ordinal(at([1.0, 2.0, 3.0]));
+        let (b, new_b) = ordinal(at([4.0, 5.0, 6.0]));
         assert!(new_a && new_b && a != b);
-        assert_eq!(ordinal([1, 2, 3]), (a, false));
+        assert_eq!(ordinal(at([1.0, 2.0, 3.0])), (a, false));
         apply(&format!("light.skip{b}"), false).unwrap();
         assert!(light_drawn(a) && !light_drawn(b));
         apply(&format!("light.skip{b}"), true).unwrap();

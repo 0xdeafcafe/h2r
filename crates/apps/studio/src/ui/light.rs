@@ -56,7 +56,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         live_sun_off(ui, app);
     }
 
-    for group in [Group::Lightmaps, Group::Bounce] {
+    for group in [Group::Lightmaps, Group::Bounce, Group::Volumes] {
         let rows: Vec<&Dial> = dials.iter().filter(|d| d.group == group).collect();
         if rows.is_empty() {
             continue;
@@ -65,7 +65,18 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         if group == Group::Bounce && !dynamic {
             controls::readout(ui, "The live bounce draws under Lighting \u{b7} Dynamic", None);
         }
+        if group == Group::Volumes && !dynamic {
+            controls::readout(ui, "The haze and shafts draw under Lighting \u{b7} Dynamic", None);
+        }
         for d in rows {
+            dial(ui, app, d);
+        }
+    }
+
+    let sky: Vec<&Dial> = dials.iter().filter(|d| d.group == Group::Atmosphere).collect();
+    if !sky.is_empty() {
+        theme::section(ui, Group::Atmosphere.label());
+        for d in sky {
             dial(ui, app, d);
         }
     }
@@ -181,8 +192,11 @@ fn dial(ui: &Ui, app: &mut App, d: &Dial) {
         if controls::ghost(ui, "Reset", &format!("{id}-reset")) {
             app.pairing.engine.set_param(&d.name, None);
         }
-        let back =
-            if d.group == Group::Clouds { "Back to the map's item's value" } else { "Back to the game's default" };
+        let back = if matches!(d.group, Group::Clouds | Group::Atmosphere) {
+            "Back to the map's item's value"
+        } else {
+            "Back to the game's default"
+        };
         ui.set_item_tooltip(back);
     }
     if let Some(v) = set {
@@ -205,12 +219,14 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if clicked && off.is_none() {
         let e = &app.pairing.engine;
-        st.plan = e.cloud_layer.as_ref().map(|layer| look::plan_save(layer, e.sky_dir().as_deref()));
+        st.plan = e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()));
         st.opening = true;
         st.said = None;
     }
     if off.is_none() {
-        ui.set_item_tooltip("Write the set cloud fields into this map's item in content/sky; shows the change first");
+        ui.set_item_tooltip(
+            "Write the set cloud and sky fields into this map's items in content/sky; shows the change first",
+        );
     }
     if let Some(said) = &st.said {
         controls::readout(ui, said, None);

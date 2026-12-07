@@ -32,6 +32,7 @@ fn pair() -> LiveBounce {
         texel_sky: vec![0; 2],
         texel_cluster: vec![0; 2],
         texel_fill: vec![[0.0; 3]; 2],
+        texel_normal: vec![normal_word([1.0, 0.0, 0.0]), normal_word([-1.0, 0.0, 0.0])],
         clusters: vec![ClusterLight { sky: [0.2, 0.3, 0.5], key: 1.0 }],
         water: Vec::new(),
         water_rows: Vec::new(),
@@ -87,6 +88,26 @@ fn a_bundle_texel_finds_its_grid_texel() {
     none.texels[0] = NO_GATHER;
     assert_eq!(none.gather_at(1, 0), None, "a texel with no gather");
     assert_eq!(pair().gather(1).iter().map(|&w| surfel_of(w)).collect::<Vec<_>>(), vec![0]);
+}
+
+/// A page the grid's size reads each texel's own gather; a page twice the
+/// grid's blends the four gathers about the texel's centre, so the live
+/// light ramps across a level-1 grid instead of stepping every two texels;
+/// a tap with no gather drops out and the rest carry the whole.
+#[test]
+fn a_bundle_texel_blends_the_grid_texels_about_it() {
+    let p = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![0, 1] };
+    assert_eq!(p.grid_taps(1, 0, [2, 1]), Some(vec![(1, 1.0)]), "the grid's own size: its own texel");
+    // Page texel 1 of 4 sits at grid x 0.25 between the centres 0 and 1.
+    let taps = p.grid_taps(1, 0, [4, 1]).unwrap();
+    assert_eq!(taps.len(), 2);
+    assert!((taps[0].1 - 0.75).abs() < 1e-6 && taps[0].0 == 0 && (taps[1].1 - 0.25).abs() < 1e-6 && taps[1].0 == 1, "{taps:?}");
+    // Page texel 0 sits at grid x -0.25: the only tap on the grid is gather 0.
+    assert_eq!(p.grid_taps(0, 0, [4, 1]), Some(vec![(0, 1.0)]));
+    let holed = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![0, NO_GATHER] };
+    assert_eq!(holed.grid_taps(1, 0, [4, 1]), Some(vec![(0, 1.0)]), "the tap with no gather drops out");
+    let none = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![NO_GATHER; 2] };
+    assert_eq!(none.grid_taps(1, 0, [4, 1]), None);
 }
 
 #[test]
@@ -209,9 +230,28 @@ fn the_bright_fields_round_trip_and_a_bad_lamp_or_cluster_is_refused() {
     let mut cluster = lb.clone();
     cluster.texel_cluster[1] = 4;
     assert!(LiveBounce::from_bytes(&cluster.to_bytes()).is_err(), "a cluster outside the file");
-    let mut fill = lb;
+    let mut fill = lb.clone();
     fill.texel_fill.pop();
     assert!(LiveBounce::from_bytes(&fill.to_bytes()).is_err(), "a fill a gather");
+    let mut normal = lb;
+    normal.texel_normal.pop();
+    assert!(LiveBounce::from_bytes(&normal.to_bytes()).is_err(), "a normal a gather");
+}
+
+/// A normal word reads back as its unit vector, a texel of it as
+/// `Rgba8Snorm` reads `(n, 1)`, and the zero vector is the zero word: a
+/// texel with no normal, which the arm lights on the geometric one.
+#[test]
+fn normal_words_carry_a_unit_vector_and_none_is_zero() {
+    let n = normal_of(normal_word([0.0, 0.6, 0.8])).unwrap();
+    assert!(n[0].abs() < 1e-6 && (n[1] - 0.6).abs() < 1.0 / 127.0 && (n[2] - 0.8).abs() < 1.0 / 127.0, "{n:?}");
+    let long = normal_of(normal_word([0.0, 0.0, 5.0])).unwrap();
+    assert!((long[2] - 1.0).abs() < 1e-6, "stored unit: {long:?}");
+    let w = normal_word([1.0, 0.0, 0.0]);
+    assert_eq!((w >> 24) as u8 as i8, 127, "the snorm alpha reads 1");
+    assert_eq!(normal_word([0.0; 3]), 0);
+    assert_eq!(normal_word([f32::NAN, 0.0, 0.0]), 0);
+    assert_eq!(normal_of(0), None);
 }
 
 #[test]
@@ -418,4 +458,140 @@ fn water_lights_what_sees_it_and_the_dial_and_the_shadow_turn_it_off() {
     // A gather's row follows the surfels'.
     let g = water_in(&lb, lb.surfels.len() + 1, sun, 1.0, &sunlit[3..], false, &knobs);
     assert!((g[0] - 0.5 * 2.0 * 0.383).abs() < 0.04, "gather 1 gets {g:?}");
+}
+
+/// An attached light's change stirs a settled live phase into a trickle
+/// of `TRICKLE_FRAMES`, with no burst; the reference and a burst are left
+/// as they are.
+#[test]
+fn a_stir_trickles_a_settled_live_phase_without_a_burst() {
+    let baked = [1.0, 0.0, 0.0];
+    let knobs = Knobs::default();
+    let mut s = Schedule::new();
+    s.stir();
+    assert_eq!(s.stage(), Stage::Reference, "the reference is not stirred");
+    while !s.live() {
+        s.next(baked, baked, 1.0, Mode::Live);
+    }
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+    assert_eq!(w.bounce, Some((1, 0)));
+    s.stir();
+    assert_eq!(s.stage(), Stage::Burst, "a burst runs on");
+    while !s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle() {}
+    assert_eq!(s.stage(), Stage::Settled);
+    s.stir();
+    assert_eq!(s.stage(), Stage::Trickle);
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    for _ in 1..TRICKLE_FRAMES {
+        assert!(!s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle());
+    }
+    assert!(s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle(), "settled again after the trickle");
+}
+
+/// The SH of a sky whose radiance at `d` is `f(d)` over the upper
+/// hemisphere and nothing below, projected numerically, as
+/// `native_render::atmosphere` projects the model.
+fn hemisphere_sh(f: impl Fn([f32; 3]) -> [f32; 3]) -> [[f32; 3]; 9] {
+    let (nz, nphi) = (32, 64);
+    let mut sh = [[0.0f32; 3]; 9];
+    let dw = 2.0 * std::f32::consts::PI / (nz * nphi) as f32;
+    for i in 0..nz {
+        let z = (i as f32 + 0.5) / nz as f32;
+        let r = (1.0 - z * z).sqrt();
+        for j in 0..nphi {
+            let phi = 2.0 * std::f32::consts::PI * (j as f32 + 0.5) / nphi as f32;
+            let d = [r * phi.cos(), r * phi.sin(), z];
+            let (y, v) = (sh9(d), f(d));
+            for k in 0..9 {
+                for c in 0..3 {
+                    sh[k][c] += v[c] * y[k] * dw;
+                }
+            }
+        }
+    }
+    sh
+}
+
+/// Slice 2's sky shape: the flat shape draws as slice 1 at every texel;
+/// an open floor under the authored sky gathers the fitted sky exactly; a
+/// narrow cone overhead sees more of a sky bright at the zenith than one
+/// towards the horizon; the clouds dim it; no shape is slice 1.
+#[test]
+fn the_sky_shape_keeps_the_authored_floor_and_moves_the_rest() {
+    let flat = SkyShape::flat();
+    for word in [sky_word([0.0, 0.0, 1.0], 1.0), sky_word([1.0, 0.0, 0.0], 0.4), sky_word([0.0; 3], 0.0)] {
+        let s = sky_scale(Some(&flat), word);
+        assert!(s.iter().all(|v| (v - 1.0).abs() < 1e-3), "flat: {s:?} for {word:#x}");
+    }
+    assert_eq!(sky_scale(None, sky_word([1.0, 0.0, 0.0], 0.4)), [1.0; 3], "no shape: slice 1");
+    let blue = [0.2, 0.4, 0.8];
+    let sh = hemisphere_sh(|_| blue);
+    let reference = cone_mean(&sh, [0.0, 0.0, 1.0], 0.0);
+    for c in 0..3 {
+        assert!((reference[c] - blue[c]).abs() < 0.15 * blue[c], "the open mean is near the sky's radiance (order 2 of a hemisphere step): {reference:?}");
+    }
+    let authored = SkyShape { sh, reference, cloud: 0.0, sun: [1.0; 3] };
+    let floor = sky_scale(Some(&authored), sky_word([0.0, 0.0, 1.0], 1.0));
+    assert!(floor.iter().all(|v| (v - 1.0).abs() < 1e-4), "the open floor at the authored sun: {floor:?}");
+    let zenith = hemisphere_sh(|d| [0.2 + 0.4 * d[2]; 3]);
+    let shaped = SkyShape { sh: zenith, reference: cone_mean(&zenith, [0.0, 0.0, 1.0], 0.0), cloud: 0.0, sun: [1.0; 3] };
+    let up = sky_scale(Some(&shaped), sky_word([0.0, 0.0, 1.0], 0.3));
+    let side = sky_scale(Some(&shaped), sky_word([1.0, 0.0, 0.0], 0.3));
+    assert!(up[1] > 1.0 && side[1] < up[1], "overhead sees the bright zenith, the wall the horizon: {up:?} {side:?}");
+    let cloudy = SkyShape { cloud: 0.5, ..authored };
+    let dim = sky_scale(Some(&cloudy), sky_word([0.0, 0.0, 1.0], 1.0));
+    assert!(dim.iter().all(|v| (v - 0.5).abs() < 1e-3), "half cover halves an open floor's sky: {dim:?}");
+    assert!((open_sky(Some(&cloudy)) - 0.5).abs() < 1e-3);
+    let lb = lit_pair();
+    let radiance = [[0.0; 3]; 3];
+    let slice1 = terms(&lb, 0, &radiance, &Knobs::default());
+    let slice2 = terms(&lb, 0, &radiance, &Knobs { shape: Some(flat), ..Knobs::default() });
+    for c in 0..3 {
+        assert!((slice1.sky[c] - slice2.sky[c]).abs() < 1e-4 && (slice1.fill[c] - slice2.fill[c]).abs() < 1e-4, "flat equals slice 1");
+    }
+}
+
+/// The sun's colour change (`k' / k`) scales the sun on the surfels
+/// under Live; Drawn keeps the fitted sun.
+#[test]
+fn the_shapes_sun_tints_the_live_sun_only() {
+    let lb = lit_pair();
+    let up = [0.0, 0.0, 1.0];
+    let plain = Knobs { sky: 0.0, lamps: 0.0, ..Knobs::default() };
+    let tinted = Knobs { shape: Some(SkyShape { sun: [1.0, 0.5, 0.25], ..SkyShape::flat() }), ..plain };
+    let a = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Live, &plain);
+    let b = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Live, &tinted);
+    for i in 0..3 {
+        for (c, t) in [1.0f32, 0.5, 0.25].iter().enumerate() {
+            assert!((b.direct[i][c] - a.direct[i][c] * t).abs() < 1e-6);
+        }
+    }
+    let drawn = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Drawn, &tinted);
+    assert_eq!(drawn.direct, direct(&lb, up, 1.0, &[1.0; 3]));
+}
+
+/// Drifting clouds hold a Live solve in its trickle without a new burst;
+/// a restart bursts again.
+#[test]
+fn drifting_clouds_keep_the_trickle_and_a_restart_bursts() {
+    let baked = [1.0, 0.0, 0.0];
+    let mut s = Schedule::new();
+    while !s.live() {
+        s.next(baked, baked, 1.0, Mode::Live);
+    }
+    let k = Knobs::default();
+    for _ in 0..(k.bounces + TRICKLE_FRAMES + 1) {
+        s.next_with(baked, baked, 1.0, Mode::Live, k);
+    }
+    assert_eq!(s.stage(), Stage::Settled);
+    s.keep_trickling();
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, k);
+    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    for _ in 0..200 {
+        s.keep_trickling();
+        assert!(!s.next_with(baked, baked, 1.0, Mode::Live, k).is_idle(), "it never settles while the clouds drift");
+    }
+    s.restart();
+    assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).bounce, Some((1, 0)), "a restart bursts");
 }
