@@ -21,6 +21,7 @@
 //! | emitter initial velocity | the initial speed |
 //! | emitter size times its two scale multiples | the size |
 //! | emitter alpha | the emitter alpha |
+//! | the scale and alpha functions of the particle's age (a curve of type 8) | the `prt3`'s `size` and `alpha` properties, a four-key linear function over the particle's life ([`age_samples`], [`with_curves`]) |
 //! | the system's `location_index` | the system's location |
 //!
 //! A Halo 3 function holds its output range as two big-endian floats at
@@ -33,8 +34,8 @@
 //! Left out, named by [`LOSSES`]: the palette's colour over a particle's
 //! age (one colour for its life), the emission shape (every system is
 //! Halo 2's point emitter), the collider, wind and swarm movements, the
-//! rotation, the scale and alpha curves over the particle's age, and the
-//! `prt3` attachments.
+//! rotation, curves of another input or with an output modifier, curve
+//! shapes of type `0xa`, and the `prt3` attachments.
 
 use std::io::{Read, Seek};
 
@@ -51,7 +52,7 @@ use tags::repo::TagKey;
 use crate::shader;
 
 /// What a converted particle does not carry, for the effect's losses.
-pub const LOSSES: &str = "particle systems: the palette's colour over a particle's age (one colour for its life), the emission shape, the collider, wind and swarm movements, rotation and the curves over a particle's age are not carried";
+pub const LOSSES: &str = "particle systems: the palette's colour over a particle's age (one colour for its life), the emission shape, the collider, wind and swarm movements, rotation, curves of another input or with an output modifier and curve shapes beyond four keys are not carried";
 
 /// The Halo 1 blend function code of a Halo 3 `blend_mode` option: 3 is
 /// additive (Halo 2's `particle_additive`), 0 alpha blend. Every other
@@ -95,6 +96,12 @@ pub struct SystemSpec {
     /// The `pmov` the caller wrote for [`SystemSpec::physics`]
     /// ([`movement_tag`]).
     pub movement: Option<TagKey>,
+    /// The size over the particle's age ([`Emitter::size_curve`]); the
+    /// caller writes a `prt3` that carries it ([`with_curves`]) and names
+    /// it in [`SystemSpec::prt3`].
+    pub size_curve: Option<[f32; CURVE_KEYS]>,
+    /// The alpha over the particle's age ([`Emitter::alpha_curve`]).
+    pub alpha_curve: Option<[f32; CURVE_KEYS]>,
 }
 
 impl SystemSpec {
@@ -166,6 +173,100 @@ pub struct Emitter {
     /// stage (parameter ids 0, 1, 2; Halo 3's values, kept as they are),
     /// `None` without the physics flag or with every value 0.
     pub physics: Option<[f32; 3]>,
+    /// The size's change over the particle's age, as a fraction of the
+    /// largest size, sampled at 0, 1/3, 2/3 and 1 of its life: the product
+    /// of the two scale functions' curves, `None` when neither is a curve
+    /// of the age ([`age_samples`]).
+    pub size_curve: Option<[f32; CURVE_KEYS]>,
+    /// The alpha's change over the particle's age, as a fraction of the
+    /// largest alpha, `None` when it is not a curve of the age.
+    pub alpha_curve: Option<[f32; CURVE_KEYS]>,
+}
+
+/// Samples of an age curve: the particle's age 0, 1/3, 2/3 and 1.
+pub const CURVE_KEYS: usize = 4;
+
+/// One piece of a Halo 3 curve function: it holds up to `end`.
+struct Piece {
+    end: f32,
+    /// A line (slope, intercept; type 4) or a cubic (`x^3`, `x^2`, `x`,
+    /// constant; type 7) of the age, in the order the data stores them.
+    coefficients: Vec<f32>,
+}
+
+/// The pieces of the curve a Halo 3 function holds at `at`: a count, then
+/// per piece a header word (its type in the first byte), the age it holds
+/// up to (`f32::MAX` for the last) and its coefficients. Type 4 has two
+/// coefficients, type 7 four; any other type (type `0xa` has seven, with
+/// the re-parameterisation of Halo 2's spline 2) is not read.
+fn curve_pieces(blob: &[u8], at: usize) -> Option<(Vec<Piece>, usize)> {
+    let word = |o: usize| blob.get(o..o + 4).and_then(|w| w.try_into().ok()).map(u32::from_be_bytes);
+    let count = word(at)? as usize;
+    let mut o = at + 4;
+    let mut pieces = Vec::new();
+    for _ in 0..count.min(8) {
+        let kind = *blob.get(o)?;
+        let n = match kind {
+            4 => 2,
+            7 => 4,
+            _ => return None,
+        };
+        let end = be_f32(blob, o + 4)?;
+        let coefficients = (0..n).map(|k| be_f32(blob, o + 8 + 4 * k)).collect::<Option<Vec<_>>>()?;
+        pieces.push(Piece { end, coefficients });
+        o += 8 + 4 * n;
+    }
+    (count > 0 && count <= 8).then_some((pieces, o))
+}
+
+fn piece_value(pieces: &[Piece], x: f32) -> f32 {
+    let p = pieces.iter().find(|p| x <= p.end).or(pieces.last());
+    let Some(p) = p else { return 0.0 };
+    let v = p.coefficients.iter().fold(0.0, |acc, c| acc * x + c);
+    v.clamp(0.0, 1.0)
+}
+
+/// The change over the particle's age of a Halo 3 function's bytes: a
+/// curve (type 8, a piecewise line or cubic of the age; **D**: read off
+/// weapon effects' data, each piece continuous with the next on every
+/// curve checked), sampled at [`CURVE_KEYS`] ages, each as a fraction of
+/// the function's larger output limit (the limits are the words at `+4` and
+/// `+8`, the curve maps `0..1` onto them). A ranged function (flag bit 0)
+/// holds two curves, taken as their mean. `None` for another type, a
+/// curve piece of another type, or a curve that stays at its maximum.
+pub fn age_samples(blob: &[u8]) -> Option<[f32; CURVE_KEYS]> {
+    if blob.first() != Some(&8) {
+        return None;
+    }
+    let (a, b) = (be_f32(blob, 4)?, be_f32(blob, 8)?);
+    let top = a.max(b);
+    if top <= 0.0 {
+        return None;
+    }
+    let sets = 1 + usize::from(blob.get(1)? & 1);
+    let mut curves = Vec::new();
+    let mut at = 0x20;
+    for _ in 0..sets {
+        let (pieces, next) = curve_pieces(blob, at)?;
+        curves.push(pieces);
+        at = next;
+    }
+    let mut out = [0.0f32; CURVE_KEYS];
+    for (i, v) in out.iter_mut().enumerate() {
+        let x = i as f32 / (CURVE_KEYS - 1) as f32;
+        let c = curves.iter().map(|p| piece_value(p, x)).sum::<f32>() / curves.len() as f32;
+        *v = ((a + (b - a) * c) / top).clamp(0.0, 1.0);
+    }
+    out.iter().any(|v| *v < 0.98).then_some(out)
+}
+
+/// The age curve of the emitter function `name`, when its input is the
+/// particle's age and it has no output modifier.
+fn age_curve(e: &Struct, name: &str, input: &str, modifier: &str) -> Option<[f32; CURVE_KEYS]> {
+    if e.int(input) != Some(0) || e.int(modifier).unwrap_or(0) != 0 {
+        return None;
+    }
+    age_samples(&function(e, name)?)
 }
 
 /// The physics stage of emitter `e` ([`Emitter::physics`]).
@@ -202,6 +303,18 @@ pub fn read_emitter(e: &Struct) -> Emitter {
             r("particle_scale_multiple_of_size_function_2").map_or(1.0, |v| v[1]),
         ],
         alpha: r("particle_alpha_function").map_or(1.0, |v| v[1]).clamp(0.0, 1.0),
+        size_curve: {
+            let one = age_curve(e, "particle_scale_multiple_of_size_function", "particle_scale_multiple_of_size_input_variable", "particle_scale_multiple_of_size_output_modifier");
+            let two = age_curve(e, "particle_scale_multiple_of_size_function_2", "particle_scale_multiple_of_size_input_variable_2", "particle_scale_multiple_of_size_output_modifier_2");
+            match (one, two) {
+                (None, None) => None,
+                (a, b) => {
+                    let (a, b) = (a.unwrap_or([1.0; CURVE_KEYS]), b.unwrap_or([1.0; CURVE_KEYS]));
+                    Some(std::array::from_fn(|i| a[i] * b[i]))
+                }
+            }
+        },
+        alpha_curve: age_curve(e, "particle_alpha_function", "particle_alpha_input_variable", "particle_alpha_output_modifier"),
     }
 }
 
@@ -246,6 +359,8 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
         },
         physics: emitter.physics,
         movement: None,
+        size_curve: emitter.size_curve,
+        alpha_curve: emitter.alpha_curve,
     })
 }
 
@@ -320,6 +435,40 @@ fn with_animation(root: &Block) -> Result<Block, String> {
     r.set("frame.input", Val::Int(0)).map_err(|e| e.to_string())?;
     r.set("frame.function", Val::Data(ramp.to_bytes())).map_err(|e| e.to_string())?;
     defs::to_built(d, &r, &mut |_| None).map_err(|e| e.to_string())
+}
+
+/// The Halo 2 function of an age curve: a linear key function through
+/// `samples` at 0, 1/3, 2/3 and 1 of the particle's life, valued 0 to 1.
+fn curve_function(samples: [f32; CURVE_KEYS]) -> Result<Function, String> {
+    use tags::effects::function::{Key, Set};
+    let line = Function { kind: FunctionType::Identity, flags: 0, sub_types: [0; 2], range: [0.0, 1.0], unknown_0c: [0; 8], payload: Vec::new() };
+    let mut f = line.with_kind(FunctionType::LinearKey).map_err(|e| e.to_string())?;
+    let step = 1.0 / (CURVE_KEYS - 1) as f32;
+    let keys = std::array::from_fn(|k| Key { value: samples[k + 1] - samples[k], position: k as f32 * step, inverse_span: 1.0 / step });
+    f.write_set(0, &Set::LinearKey { base: samples[0], keys }).map_err(|e| e.to_string())?;
+    Ok(f)
+}
+
+/// The `prt3` `root` with its `size` and `alpha` properties the age curves
+/// `size` and `alpha` (input 0, the particle's age fraction; the emitter's
+/// size and alpha are the curves' maximum). `None` leaves a property as it
+/// is.
+pub fn with_curves(root: &Block, size: Option<[f32; CURVE_KEYS]>, alpha: Option<[f32; CURVE_KEYS]>) -> Result<Block, String> {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).ok_or("no Halo 2 prt3 definition")?;
+    let mut r = defs::from_built(d, root).map_err(|e| e.to_string())?;
+    for (name, samples) in [("size", size), ("alpha", alpha)] {
+        let Some(samples) = samples else { continue };
+        r.set(&format!("{name}.input"), Val::Int(0)).map_err(|e| e.to_string())?;
+        r.set(&format!("{name}.function"), Val::Data(curve_function(samples)?.to_bytes())).map_err(|e| e.to_string())?;
+    }
+    defs::to_built(d, &r, &mut |_| None).map_err(|e| e.to_string())
+}
+
+/// The key of the `prt3` `base` with the age curves `size` and `alpha`: the
+/// base's path and the samples in 255ths, as hex.
+pub fn curve_key(base: &TagKey, size: Option<[f32; CURVE_KEYS]>, alpha: Option<[f32; CURVE_KEYS]>) -> TagKey {
+    let q = |c: Option<[f32; CURVE_KEYS]>| c.map_or_else(|| "x".to_owned(), |v| v.iter().map(|x| format!("{:02x}", (x * 255.0).round() as u8)).collect());
+    TagKey::new(base.group, format!("{}_c{}_{}", base.path, q(size), q(alpha)))
 }
 
 /// The tint of the gradient bitmap `path` of `set` ([`gradient_tint`]).

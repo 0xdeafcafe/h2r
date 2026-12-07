@@ -288,3 +288,23 @@ fn planned_particle_systems_are_written_and_left_out_ones_named() {
     assert_eq!(e.parts, 1);
     assert!(e.losses.iter().any(|l| l.contains("particle system 0 left out: its size is 0")), "{:?}", e.losses);
 }
+
+/// A projectile part (a firebomb's sibling) is kept as a Halo 2 part of type
+/// `obje` whose reference names the projectile.
+#[test]
+fn a_projectile_part_is_an_object_part() {
+    let s = invented(&[(b"proj", 7)]);
+    let key = TagKey::new(FourCC(*b"proj"), "halo3\\weapons\\firebomb\\primary_impact");
+    let e = convert(&s, &[String::new()], &mut |group, datum| {
+        assert_eq!((group.to_string().as_str(), datum.index()), ("proj", 7));
+        Part::Kept(FourCC(*b"proj"), key.clone())
+    })
+    .unwrap();
+    assert_eq!(e.parts, 1);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"obje").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+    assert_eq!(type_group(FourCC(*b"snd!")), FourCC(*b"snd!"));
+}
