@@ -311,22 +311,29 @@ play copy, unsaved edits included, is written under the document's own name
 in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
 store by its manifest). No package is made and no build step is asked for;
-the panel shows "Preparing the live view of <level>…" while the level loads. The level boots
+the panel shows "Preparing the live view of <level>…" while the level loads, and never again once the live picture is up on that level (`play::world_cut`). The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**Cameras.** The panel's toolbar picks one. **Editor** is the default,
-and outside Play (the simulation unmounted) the Render view is always on
-it: choosing Render, Stop and a game at rest leave Player for Editor
-(`Sync::editor_at_rest`), so the camera moves the game's picture. During
-Play the Spartan's camera (Player) is the default, and Free and Editor
-stay pickable.
+**Cameras.** Outside Play (the simulation unmounted) there is one
+camera, the editor camera, flown over the picture with the editor's
+controls (right mouse and WASD, Alt + left orbit, middle pan, wheel), and
+it drives the game's `render.view` every frame it moves. Choosing Render,
+Stop and a game at rest leave any other camera for it
+(`Sync::editor_at_rest`), and a connected game's follow mode goes back to
+free flight. The Camera menu offers no choice then. During Play its
+**Play** row offers two (`play::camera::Mode::PLAY`), **Spartan** being
+the default:
 
-- **Player**: the game's own first-person view, with the HUD and the
-  game's own lens.
+| In the menu | `game.camera` mode | What the game draws |
+|---|---|---|
+| **Spartan** | `player` | the game's own first-person view, with the HUD and the game's own lens |
+| **Free cam** | `editor` | the editor camera, flown with the editor's controls while the simulation runs |
+
+A third mode, `free`, is for the API and the cinematics alone (below).
 
 **Out of his head.** The frame the World stops showing the Spartan's view
-(Stop, the Edit view, Free or Editor picked while playing), the editor
+(Stop, the Edit view, Free cam picked while playing), the editor
 camera is put in his eye with his lens, and flies back and up to a spot
 3 m behind and 1.5 m above, looking at him, brought in short of the
 first surface between (`play::fly_out`, `Play::drive_fly_out`):
@@ -340,19 +347,20 @@ first surface between (`play::fly_out`, `Play::drive_fly_out`):
 Any camera input ends the flight where it is. The camera ends there, so
 Edit and Render both start from it; the flight back into his eye is not
 drawn.
-- **Free**: a private world view (`render.view`,
+- `free`: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
-  eye, or at the `eye` `game.camera` gives, and left there; it takes the
-  editor's lens when that changes. The player stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
-- **Editor**: the free view driven by Studio's viewport camera every
+  eye, or at the `eye` `game.camera` gives, or at a cinematic's camera
+  (look-through), and left there; it takes the editor's lens when that
+  changes. Placed at a pose it stays outside Play; with no pose it gives
+  way to the editor camera there. It is never offered in the UI.
+- `editor` (Free cam): the view driven by Studio's viewport camera every
   frame, so the viewport and the Game panel show the same eye. The eye
   is sent at most once a frame, and only when it changed. Choosing
-  Player resets `render.view`. A new game is told the camera again. In
+  Spartan resets `render.view`. A new game is told the camera again. In
   the Render view the editor camera flies over the game's picture
-  itself (right mouse, WASD: `Viewport::camera_input`, called from
-  `game_view::edit`).
+  itself (`Viewport::camera_input`, called from `game_view::edit`).
 
-Free and Editor send the editor lens with every pose (`fov`): the
+`free` and `editor` send the editor lens with every pose (`fov`): the
 Camera menu's **Field of view**, 70 degrees by default (30 to 110,
 `camera::DEFAULT_FOV`, `view.camera {fov}`), in the game's measure,
 horizontal degrees across a 4:3 picture. The game is Hor+, so a wider
@@ -581,15 +589,15 @@ with no line under it: no size, no rate, no "no new frame"
 
 Input goes to a launched game only, and only while the panel holds it.
 
-- **Take control** in the viewport (or a click on the picture
-  while the camera is Player, which has no pose to edit from) captures the
-  keyboard, the mouse and the gamepad; the button reads **Release**.
-  Escape, the button, a lost focus, a hidden panel and a lost game
-  release. While captured, Studio's shortcuts are off (`Studio::shortcuts`
-  returns at once) and the camera picker is disabled.
-- The camera goes to **Player** on capture and back to the mode it was in
-  on release, so the game's own view is played from. While released, the
-  Free and Editor cameras edit in the picture as
+- A click on the picture while the camera is Spartan (which has no pose
+  to edit from), or **Take control** in the popped-out Game window,
+  captures the keyboard, the mouse and the gamepad. Escape, a lost
+  focus, a hidden panel and a lost game release. While captured, Studio's
+  shortcuts are off (`Studio::shortcuts` returns at once) and the Camera
+  menu's Play row is disabled.
+- The camera goes to Spartan on capture and back to the mode it was in
+  on release, so the game's own view is played from. While released,
+  Free cam edits in the picture as
   [Editing in the panel](#editing-in-the-panel) says.
 - `play::input` (`Capture`) turns the captured devices into the game's
   pad with the game window's bindings: the same
@@ -618,7 +626,7 @@ The own game plays inside the level's viewport. A new game or pairing
 switches the surface to **Game**. Use **Viewport** or **Game** on the
 surface to switch views (`ui/play.rs`, `level_view_switch`).
 
-With the Free or Editor camera, the picture is edited like the
+With a pose Studio sent (the editor camera, Free cam), the picture is edited like the
 viewport: the viewport's toolbar sits over it, and its tools take the
 picture's presses through the viewport's own code.
 
@@ -632,7 +640,7 @@ picture's presses through the viewport's own code.
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed and camera modes. **View** holds shading and layer visibility. The game picture has its own **Render mode** for inspecting geometry and lighting. **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading, Lighting (Retail, Evolved, Dynamic and the sun) and layer visibility. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
@@ -711,7 +719,7 @@ close button bring it back. No Studio control opens it: the View menu has no ent
 | Part | How |
 |---|---|
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
-| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; Player, Free, Editor; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
+| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
 | Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`) |
 | Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |

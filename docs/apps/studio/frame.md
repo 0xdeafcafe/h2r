@@ -788,12 +788,23 @@ overlays.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. Edit draws from it and the Render view sends the same pose and
-lens to the game on the Editor camera, every frame it changes, in either
-view; so a switch finds the game already on the pose, and nothing on a
+lens to the game, every frame it changes, in either view (outside Play
+it is the only camera: no picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras"); so a switch finds the game already on the pose, and nothing on a
 switch moves, resets or reframes the camera. Flying over the game's
 picture moves this camera, and Edit stands where Render was left. Play and
 Stop do not move it: after Stop the World is where the camera was before
 Play.
+
+**One home per control.** The World's strip holds the editing tools,
+**Walk here** and **Launch**; nothing under it repeats a menu.
+
+| Control | Its one home |
+|---|---|
+| The view (Render, Edit), Shading, Bake lightmaps, Presets, layers | **View** |
+| Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | **View**, under Shading (`ui::play::lighting_rows`) |
+| Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
+| Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
+| Taking control of the Spartan | a click on his picture; Escape gives it back |
 
 The Lighting looks are the game renderer's own views, pickable in both
 views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
