@@ -305,6 +305,8 @@ in-flight GPU work, and heap pages the allocator keeps for reuse.
 | `native.world_cpu_geometry_bytes`, `native.object_geometry_buffer_bytes` | Retained world vertex/index vector capacity and live object vertex/index buffer size |
 | `native.object_programs`, `native.object_program_wgsl_bytes` | Object material programs alive, and the distinct WGSL source bytes they share |
 | `native.sun_caster_model_bytes` | CPU vertex and index capacity of the sun-shadow caster models, one per render model |
+| `native.sun_caster_mesh_bytes` | GPU bytes of the Dynamic cascades' kept caster meshes, one per game view and object (`sun_world::caster_meshes`) |
+| `gfx.churn_buffers`, `gfx.churn_buffer_bytes`, `gfx.churn_textures`, `gfx.churn_texture_bytes`, `gfx.churn_bind_groups` | Process totals of the buffers, textures and bind groups made through `gfx::churn` (`gfx::churn::totals`), never reset: two reads apart give the creation rate, which a settled frame keeps at zero ([dynamic-gpu-memory.md](../../engine/native-render/lighting/dynamic-gpu-memory.md)) |
 | `native.world_buffer_cache_bytes`, `native.world_section_payload_bytes`, `native.transparent_packed_bytes` | Indexed draw caches and packed transparent geometry |
 | `native.world_section_windows`, `native.transparent_packed_bindings` | Live indexed windows and packed binding entries |
 | `gfx.pipeline_cache_entries`, `gfx.shader_cache_entries`, `gfx.texture_group_cache_entries` | Entries across live renderers or binding sets |

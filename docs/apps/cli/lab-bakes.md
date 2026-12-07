@@ -20,7 +20,7 @@ h2 lab bake --host lab-mac --branch master --map 05a_deltaapproach --map 03a_old
 |---|---|
 | `--name TEXT` | required job label |
 | `--map MAP`, repeated, or `--all` | every BSP of those maps, or of every map on the disc but `shared` and `single_player_shared` |
-| `--tier standard\|final` | the tier; none bakes at the recipe's (`content/lighting`: Final) |
+| `--tier preview\|standard\|final` | the tier; none bakes at the recipe's (`content/lighting`: Final). `preview` writes the Preview bundle, then the Standard one over it, and logs a `phases` line for each |
 | `--memory low\|balanced\|high` | the bake's memory profile, passed to `h2 lighting lightmaps --memory`; none bakes under the host's `lighting.bake_memory` setting (`balanced`). Every profile writes the same bundle, so a BSP baked under one is kept under another with `--resume` ([gpu-paths.md](../../engine/native-render/lighting/gpu-paths.md#memory-profiles)) |
 | `--branch`, `--rev`, `--current`, `--no-sync`, `--feature`, `--build-env` | the image, as for a run |
 | `--mem-limit SIZE` | the footprint cap (the host default, 12 GiB, when absent) |
@@ -50,7 +50,7 @@ as the game serves them, one BSP at a time, then exits before the game runs
 |---|---|
 | Consent and queue | the player is asked first, as `bake lightmaps` (`build, bake` with an uncached build), on their own data; never offered alongside their game, since a bake takes the GPU and gigabytes for minutes a BSP. It queues behind other jobs under the one activity lock |
 | Stop | `h2 lab stop <id>` ends the process group; a BSP stopped part way writes nothing (`Bundle::write` stages and renames) |
-| Resume | `--resume`: a BSP whose bundle of this state at the tier asked (or higher) is there is kept without reading its geometry, so the job run again carries on; the trace cache `transport.h2gi` is reused across tiers |
+| Resume | `--resume`: a BSP whose bundle of this state at the tier asked (or higher) is there is kept without reading its geometry, so the job run again carries on; the trace cache `transport.h2gi` is reused across tiers, and the receivers' cache `receivers-<density>x.h2gi` across tiers of one density |
 | Memory | one BSP at a time; the host samples the process's footprint as it does a game's and stops it past `--mem-limit` |
 | Progress | `run.log`: `lightmaps: <map> BSP <n>: baking at <tier>` as each starts, the trace and fit times, the bake's line with a `phases, memory <profile>:` line of each step's seconds under it, then `lightmaps: <map> BSP <n> <tier>: <status> in <s> s, <bytes> bytes` |
 | Results | `runs/<id>/bake.tsv`, a row a BSP as it ends: `map`, `bsp`, `tier`, `seconds`, `bytes`, `status` (`baked`, `kept`, `none`: no lightmap, `failed`; `bsp` is `-` when the map failed before its BSPs were read). `h2 lab runs` and `wait` show the counts, seconds and gigabytes written, and each BSP that failed |

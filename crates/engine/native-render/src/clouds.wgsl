@@ -16,7 +16,12 @@
 //                 sky's light, the ground's bounce, the haze and the cap
 //                 come from the map's sky cube (`sky`, `sky_cube`); the sun
 //                 is the block's (the Dynamic lighting's, else the noted
-//                 or the item's), never the cube's.
+//                 or the item's), never the cube's. With the item's
+//                 `paint_shape` the cloud's shape is the sky's painted
+//                 cloud layers (the paint cube, `paint_cube`) read along
+//                 the direction from the map's origin and stood up the
+//                 slab (`paint_at`, `painted_cloud`), marched in
+//                 PAINT_STEPS jittered steps (`march_painted`).
 //   fs_resolve    the same size: the march blended with last frame's
 //                 result reprojected through its camera, clamped to the
 //                 march's 3x3 neighbourhood in YCoCg. Writes the history.
@@ -25,8 +30,14 @@
 //                 screen (one channel).
 //   fs_composite  full size, over the scene: the history upsampled, and
 //                 zero where the pixel's surface is in front of the cloud,
-//                 plus the shafts in the sun's colour.
+//                 its opacity carved by the painting's full-resolution
+//                 grain (`grained`, the item's `paint_grain`), plus the
+//                 shafts in the sun's colour.
 //                 The blend state does scene * a + rgb.
+//   fs_cloud_shadow  one band of the cloud shadow map (Dynamic,
+//                 `cloud_shadow`): each texel the layer's optical depth
+//                 along the sun from the layer's base over its place on
+//                 the BSP, in 12 steps.
 //
 // Lengths are world units; `t` along a ray is view depth (the ray's
 // direction has a unit component along the camera's forward), so it
@@ -52,10 +63,13 @@ struct Params {
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
     light3: vec4f,    // the sky's light's strength, the edge's softness, the contrast, the paint grade
     cirrus: vec4f,    // the cirrus's amount, its altitude, 1 / its tile size, its stretch along the wind
-    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; unused
+    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; 1 when the froxel grid drew this view (the shafts then light sky pixels alone)
     shadow_tone: vec4f, // the painted shadow tone (display); unused
     mid_tone: vec4f,  // the painted middle tone (display); unused
     lit_tone: vec4f,  // the painted lit tone (display); unused
+    paint_map: vec4f, // the painted shape's share, the painted value's gain, its fine texture's carving, the top's follow of the opacity
+    paint_form: vec4f, // a typical painted cloud's opacity, the opacity's spread, the paint cube's texel angle at level 0 (radians), the slant (how much the density follows the elevation's sine)
+    paint_look: vec4f, // the painted cloud's clear share, its opaque share, the painting's grain at the composite; unused
     prev: mat4x4f,    // last frame's world-to-clip for this eye
 };
 
@@ -70,6 +84,15 @@ struct SkyStats {
     sun_hue: vec4f,   // the lobe's light at luma 1; the mean luma
 };
 
+// The paint cube's numbers (`clouds_paint.wgsl`): the mean painted value
+// over the directions that hold painted cloud, their share, the peak, and
+// 1 when any does (0: no painted layer drew; the procedural weather stays);
+// and the painting's histogram as a cumulative share per bin (`paint_rank`).
+struct PaintStats {
+    v: vec4f,
+    cdf: array<vec4f, 8>,
+};
+
 @group(0) @binding(0) var<uniform> cp: Params;
 @group(0) @binding(1) var tile_smp: sampler;
 @group(0) @binding(2) var edge_smp: sampler;
@@ -79,12 +102,24 @@ struct SkyStats {
 @group(0) @binding(6) var scene_depth: texture_depth_2d;
 @group(0) @binding(7) var<uniform> sky: SkyStats;
 @group(0) @binding(8) var sky_cube: texture_cube<f32>;
+// The sky's painted cloud layers alone over black (`clouds::PaintCube`,
+// `clouds_paint.wgsl`): their visible light, premultiplied, the faces
+// drawn with world z turned as the sky cube's; and its numbers.
+@group(0) @binding(9) var paint_cube: texture_cube<f32>;
+@group(0) @binding(10) var<uniform> paint: PaintStats;
 // The resolve, the shafts and the composite; the march reads nothing of
 // the group (it is bound for the layout).
 @group(1) @binding(0) var tex_a: texture_2d<f32>;
 @group(1) @binding(1) var tex_b: texture_2d<f32>;
 @group(1) @binding(2) var dist_tex: texture_2d<f32>;
 @group(1) @binding(3) var shaft_tex: texture_2d<f32>;
+// fs_cloud_shadow's block (`cloud_shadow::DrawBlock`), in a group of its own.
+struct ShadowDraw {
+    map: vec4f,   // xy: the map's world x, y at texel (0, 0)'s corner; zw: its world size
+    sun: vec4f,   // xyz: towards the sun; w: the map's plane (the layer's base)
+    info: vec4f,  // x: the map's edge in texels
+};
+@group(1) @binding(4) var<uniform> shadow_draw: ShadowDraw;
 
 // A coarse step is COARSE fine ones; at most MAX_STEPS samples a ray. A
 // fine step is the item's shortest (`cp.march.z`: a share of the layer's
@@ -172,6 +207,50 @@ const DETAIL_REACH: f32 = 0.8;
 const AMBIENT_PROBE: f32 = 150.0;
 const AMBIENT_OCC: f32 = 0.8;
 const OWN_BASE: f32 = 0.6;
+// The painted shape (`clouds::light`'s twins): a column's profile rises
+// over its lower PAINT_BASE and fades from PAINT_CORE to its top, its
+// integral PAINT_PROFILE; a thin column's top at the item's
+// `paint_height` 1 is PAINT_LOW_TOP of the slab and its base PAINT_LIFT
+// of it; the densest column's opacity is PAINT_MAX; the painting's
+// blurred twin is PAINT_BLUR levels down; the opacity ramps over PAINT_EDGE
+// of the painting's ranks at its clear and opaque ends, its plateau
+// runs from PAINT_PLATEAU_LOW to PAINT_PLATEAU_HIGH times the mean at
+// `paint_spread` 1; the sun's slant through a column is at most PAINT_SLANT; a painted value at
+// or under PAINT_CLEAR of the typical cloud is clear sky; the histogram's
+// PAINT_BINS bins span 0 to PAINT_BIN_TOP times the typical cloud; the
+// elevation's sine the density follows is at least PAINT_MIN_SINE.
+const PAINT_CLEAR: f32 = 0.01;
+const PAINT_BASE: f32 = 0.2;
+const PAINT_CORE: f32 = 0.45;
+const PAINT_PROFILE: f32 = 0.625;
+const PAINT_LOW_TOP: f32 = 0.3;
+const PAINT_LIFT: f32 = 0.15;
+const PAINT_MAX: f32 = 0.985;
+const PAINT_BLUR: f32 = 2.0;
+const PAINT_EDGE: f32 = 0.1;
+const PAINT_PLATEAU_LOW: f32 = 0.6;
+const PAINT_PLATEAU_HIGH: f32 = 1.5;
+const PAINT_SLANT: f32 = 4.0;
+const PAINT_BINS: u32 = 32u;
+const PAINT_BIN_TOP: f32 = 3.0;
+const PAINT_MIN_SINE: f32 = 0.05;
+// The painted march (`march_painted`): PAINT_STEPS jittered steps across
+// the slab; PAINT_LIGHT_STEPS light samples out to PAINT_LIGHT_REACH of the
+// slab's thickness, the column beyond them analytic; PAINT_OCTAVES
+// octaves; the phase's eccentricity from PAINT_G_DEEP (deep in shadow) to
+// PAINT_G_OPEN (lit and seen through clear air) (Patry, Ghost of
+// Tsushima).
+const PAINT_STEPS: i32 = 16;
+const PAINT_LIGHT_STEPS: i32 = 2;
+const PAINT_LIGHT_REACH: f32 = 0.25;
+const PAINT_OCTAVES: i32 = 2;
+const PAINT_G_DEEP: f32 = -0.15;
+const PAINT_G_OPEN: f32 = 0.85;
+// The painting's grain at the composite: the full-resolution value over
+// its blurred twin, each offset by PAINT_GRAIN_FLOOR, held within
+// 1 / PAINT_GRAIN_SPAN to PAINT_GRAIN_SPAN.
+const PAINT_GRAIN_FLOOR: f32 = 0.02;
+const PAINT_GRAIN_SPAN: f32 = 4.0;
 // The edge noise (the detail again, `cp.shape2.w` of its size) at
 // EDGE_OFFSET of a tile, so its strands are not the detail's.
 const EDGE_OFFSET: vec3f = vec3f(0.29, 0.53, 0.81);
@@ -585,6 +664,271 @@ fn weather_cloud(layer: f32, deck: f32, kind: f32, w: vec4f) -> vec3f {
     return vec3f(cover, top, flat);
 }
 
+// ---------------------------------------------------------------- the painted shape
+// `clouds::light` holds the same on the CPU, under test.
+
+// The painted shape's share of the cloud: the item's `paint_shape` where
+// the paint cube holds painted cloud, else 0 (the procedural weather).
+fn paint_weight() -> f32 {
+    return cp.paint_map.x * paint.v.w;
+}
+
+// The painted value at a point over the painting's `typical` cloud (1 at a
+// typical cloud): the painting's light there `m` (premultiplied luma) plus
+// `detail` of its fine texture (`m` over its blurred value), times `gain`.
+fn paint_value(m: f32, blurred: f32, typical: f32, gain: f32, detail: f32) -> f32 {
+    let v = m + detail * (m - blurred);
+    return max(gain * v / max(typical, 1e-3), 0.0);
+}
+
+// The cumulative share of the painting's histogram (`PaintStats.cdf`) at
+// bin `b`.
+fn paint_cdf(b: u32) -> f32 {
+    return paint.cdf[b / 4u][b % 4u];
+}
+
+// The rank of a painted value `r` (over the typical cloud) among the
+// painting's cloudy directions, 0 to 1: the histogram's cumulative share,
+// linear within a bin.
+fn paint_rank(r: f32) -> f32 {
+    let x = clamp(r, 0.0, PAINT_BIN_TOP) * f32(PAINT_BINS) / PAINT_BIN_TOP;
+    let b = min(u32(x), PAINT_BINS - 1u);
+    let below = select(0.0, paint_cdf(max(b, 1u) - 1u), b > 0u);
+    return mix(below, paint_cdf(b), clamp(x - f32(b), 0.0, 1.0));
+}
+
+// A painted column's opacity at rank `rank` in its painting: clear below
+// the `clear` share (times `spread`), rising over PAINT_EDGE of the ranks
+// to the plateau's low end, `mean` at the median, the plateau's high end
+// PAINT_EDGE short of the `opaque` share (times `spread`), and PAINT_MAX
+// over it. The plateau runs PAINT_PLATEAU_LOW to PAINT_PLATEAU_HIGH times
+// the mean at `spread` 1 and is the mean alone at 0; so most of the painted cloud is
+// near the mean whatever the painting's own histogram, with patches from
+// opaque to clear.
+fn paint_opacity(rank: f32, mean: f32, spread: f32, clear: f32, opaque: f32) -> f32 {
+    let s = clamp(spread, 0.0, 1.0);
+    let m = clamp(mean, 0.02, 0.95);
+    let c = clamp(clear, 0.0, 0.3) * s;
+    let o = clamp(opaque, 0.0, 0.3) * s;
+    let lo = m * mix(1.0, PAINT_PLATEAU_LOW, s);
+    let hi = min(m * mix(1.0, PAINT_PLATEAU_HIGH, s), PAINT_MAX);
+    let top = mix(hi, PAINT_MAX, s);
+    let f = clamp(rank, 0.0, 1.0);
+    if f <= c {
+        return 0.0;
+    }
+    if f >= 1.0 - o {
+        return top;
+    }
+    if f < c + PAINT_EDGE {
+        return lo * smoothstep(c, c + PAINT_EDGE, f);
+    }
+    if f < 0.5 {
+        return mix(lo, m, (f - c - PAINT_EDGE) / max(0.5 - c - PAINT_EDGE, 1e-4));
+    }
+    let knee = 1.0 - o - PAINT_EDGE;
+    if f < knee {
+        return mix(m, hi, (f - 0.5) / max(knee - 0.5, 1e-4));
+    }
+    return mix(hi, top, smoothstep(knee, 1.0 - o, f));
+}
+
+// A painted value's opacity (`paint_value`, `paint_rank`,
+// `paint_opacity`): none at or under PAINT_CLEAR of the typical cloud, so
+// clear sky stays clear and the march strides over it.
+fn paint_alpha(r: f32) -> f32 {
+    if r <= PAINT_CLEAR {
+        return 0.0;
+    }
+    return paint_opacity(paint_rank(r), cp.paint_form.x, cp.paint_form.y, cp.paint_look.x, cp.paint_look.y);
+}
+
+// A painted column's top as a share of the slab, by the opacity of the
+// blurred painting `alpha`: with `height` 1 a thin one rises to
+// PAINT_LOW_TOP and a dense one (0.6 and over) the whole slab; with
+// `height` 0 every column fills it.
+fn paint_top(alpha: f32, height: f32) -> f32 {
+    return mix(1.0, mix(PAINT_LOW_TOP, 1.0, smoothstep(0.0, 0.6, alpha)), height);
+}
+
+// A painted column's base and top as shares of the slab, by the blurred
+// painting's opacity `alpha`: a thin column's base lifted PAINT_LIFT of the
+// slab, a dense one's at the slab's floor, so a bank is domed above and
+// below by its broad shape, never by its fine texture.
+fn paint_column(alpha: f32, height: f32) -> vec2f {
+    let a = clamp(alpha, 0.0, 1.0);
+    return vec2f(PAINT_LIFT * (1.0 - a) * height, paint_top(a, height));
+}
+
+// The profile up a painted column at `hn` (0 its base, 1 its top): a soft
+// base over PAINT_BASE, a full core, a soft top from PAINT_CORE.
+fn paint_profile(hn: f32) -> f32 {
+    return smoothstep(0.0, PAINT_BASE, hn) * (1.0 - smoothstep(PAINT_CORE, 1.0, hn));
+}
+
+// The smoothstep's integral from 0 to `t` (0 to 1): `t^3 - t^4 / 2`.
+fn smooth_below(t: f32) -> f32 {
+    let x = clamp(t, 0.0, 1.0);
+    return x * x * x - 0.5 * x * x * x * x;
+}
+
+// The profile's integral from the base to `hn`: PAINT_PROFILE at the top.
+fn paint_profile_below(hn: f32) -> f32 {
+    let h = clamp(hn, 0.0, 1.0);
+    if h < PAINT_BASE {
+        return PAINT_BASE * smooth_below(h / PAINT_BASE);
+    }
+    if h < PAINT_CORE {
+        return 0.5 * PAINT_BASE + h - PAINT_BASE;
+    }
+    let t = (h - PAINT_CORE) / (1.0 - PAINT_CORE);
+    return 0.5 * PAINT_BASE + PAINT_CORE - PAINT_BASE + (1.0 - PAINT_CORE) * (t - smooth_below(t));
+}
+
+// The optical depth of a whole painted column of opacity `alpha`.
+fn paint_tau(alpha: f32) -> f32 {
+    return -log(1.0 - clamp(alpha, 0.0, PAINT_MAX));
+}
+
+// The extinction per world unit at a painted column's fullest, for
+// opacity `alpha`, its height `span` (a share of the slab) and the slab's
+// `thickness`: the column's profile then holds `paint_tau(alpha)`.
+fn paint_sigma(alpha: f32, span: f32, thickness: f32) -> f32 {
+    return paint_tau(alpha) / max(thickness * span * PAINT_PROFILE, 1e-3);
+}
+
+// The optical depth from `hn` up a painted column of opacity `alpha` to
+// its top, slanted towards a sun at `sun_z` (at most PAINT_SLANT times):
+// the column's own shadow, so a bank's top is lit and its underside
+// shaded whatever its depth.
+fn paint_light_depth(alpha: f32, hn: f32, sun_z: f32) -> f32 {
+    let left = max(1.0 - paint_profile_below(hn) / PAINT_PROFILE, 0.0);
+    return paint_tau(alpha) * left / max(sun_z, 1.0 / PAINT_SLANT);
+}
+
+// The density's scale by the elevation's sine `up` from the map's origin,
+// with the item's slant `slant`: at 1 a ray from the origin through the
+// slab at any elevation meets the painted column's optical depth (the
+// slab's `1 / sin` length taken out), so the painting's opacity holds from
+// the zenith to the horizon; at 0 the slab's own physical depth.
+fn paint_slant(up: f32, slant: f32) -> f32 {
+    return mix(1.0, max(up, PAINT_MIN_SINE), clamp(slant, 0.0, 1.0));
+}
+
+// The painted column at world point `w` for a footprint of `foot` world
+// units: its opacity (x), the blurred painting's opacity (y, its base and
+// top), and its density's scale (z, `paint_slant`). The paint cube is read
+// along the direction from the map's origin to `w` itself, so every
+// sample of a ray from the origin reads one painted texel and the
+// painting's fine texture stays where it is painted at every thickness
+// and elevation; at the cube's level for the footprint, carved by the
+// painting's fine texture (`paint_value`, `paint_alpha`). 0 where the
+// shape is not painted.
+fn paint_at(w: vec3f, foot: f32) -> vec4f {
+    if paint_weight() <= 0.0 {
+        return vec4f(0.0);
+    }
+    let len = max(length(w), 1.0);
+    let dir = w / len;
+    if dir.z <= 0.0 {
+        return vec4f(0.0);
+    }
+    let lod = max(log2(max(foot / (len * max(cp.paint_form.z, 1e-6)), 1e-4)), 0.0);
+    let at = vec3f(dir.xy, -dir.z);
+    let m = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod).rgb);
+    let blurred = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod + PAINT_BLUR).rgb);
+    let alpha = paint_alpha(paint_value(m, blurred, paint.v.x, cp.paint_map.y, cp.paint_map.z));
+    if alpha <= 0.0 {
+        return vec4f(0.0);
+    }
+    let broad = paint_alpha(paint_value(blurred, blurred, paint.v.x, cp.paint_map.y, 0.0));
+    return vec4f(alpha, broad, paint_slant(dir.z, cp.paint_form.w), 0.0);
+}
+
+// The painted cloud at layer height `h` in the column `p` (`paint_at`):
+// its density as the march's share of `cp.layer.w` (x, so a step's
+// extinction is `x * cp.layer.w`), and the height in the column (y); the
+// column's base and top frayed by the detail `d` (the item's `detail` and
+// `style`), weighted by the painted shape's share.
+fn painted_cloud(h: f32, p: vec4f, d: vec4f) -> vec2f {
+    if p.x <= 0.0 || h <= 0.0 {
+        return vec2f(0.0);
+    }
+    let col = paint_column(p.y, cp.paint_map.w);
+    let span = col.y - col.x;
+    let hn = (h - col.x) / max(span, 1e-3);
+    if hn <= 0.0 || hn >= 1.0 {
+        return vec2f(0.0);
+    }
+    let pr = erode(paint_profile(hn), d, hn, cp.scale.w, cp.ray_y.w);
+    let sigma = paint_sigma(p.x, span, cp.layer.y - cp.layer.x) * p.z;
+    return vec2f(paint_weight() * sigma * pr / max(cp.layer.w, 1e-6), hn);
+}
+
+// The height in its own painted column `p` of layer height `h`.
+fn painted_height(h: f32, p: vec4f) -> f32 {
+    let col = paint_column(p.y, cp.paint_map.w);
+    return (h - col.x) / max(col.y - col.x, 1e-3);
+}
+
+// The detail at world point `w` for a footprint of `foot` world units,
+// drawn out along the wind by the item's `streak`, at its share `near`
+// (past DETAIL_REACH its mean, no fetch).
+fn painted_detail(w: vec3f, foot: f32, near: f32) -> vec4f {
+    if near <= 0.0 {
+        return vec4f(0.5);
+    }
+    let pd = vec3f(along_wind(w.xy + cp.wind.xy * 1.5, cp.shape2.y), w.z) * cp.scale.y;
+    let detail_lod = lod_of(foot, cp.scale.y, f32(textureDimensions(detail_tex).x));
+    return mix(vec4f(0.5), textureSampleLevel(detail_tex, tile_smp, pd, detail_lod), near);
+}
+
+// The sun's light a painted point scatters to the eye, over the sun's,
+// under optical depth `d` towards the sun, at cosine `cos_sun` to it, with
+// `seen` of the view ray's light left in front of it (Patry, "Real-Time
+// Samurai Cinema"): one Henyey-Greenstein lobe whose eccentricity runs
+// from PAINT_G_OPEN where the point is lit and seen through clear air
+// (the silver lining) to PAINT_G_DEEP deep in shadow (dark edges, the
+// light turned back); PAINT_OCTAVES octaves (`multi` each over the last)
+// for the light scattered more than once. No powder: a thin veil is lit
+// through.
+fn painted_scatter(d: f32, cos_sun: f32, seen: f32, multi: f32) -> f32 {
+    let through = beer(d) * clamp(seen, 0.0, 1.0);
+    let g = mix(PAINT_G_DEEP, PAINT_G_OPEN, through);
+    var sum = 0.0;
+    var a = 1.0;
+    var b = 1.0;
+    var k = 1.0;
+    for (var i = 0; i < PAINT_OCTAVES; i++) {
+        sum += b * beer(a * d) * 4.0 * PI * henyey_greenstein(cos_sun, g * k);
+        a *= MS_ATTEN;
+        b *= multi;
+        k *= MS_ECC;
+    }
+    return sum;
+}
+
+// The optical depth from painted point `w` (column `p`) towards the sun
+// `sun`: PAINT_LIGHT_STEPS samples out to PAINT_LIGHT_REACH of the slab
+// (the neighbours' columns and the eroded rim, at the detail's mean), then
+// the point's own column above where they end (`paint_light_depth`), so
+// nothing is counted twice and the deep shadow costs no samples.
+fn painted_light(w: vec3f, sun: vec3f, p: vec4f, foot: f32) -> f32 {
+    let reach = PAINT_LIGHT_REACH * (cp.layer.y - cp.layer.x);
+    var od = 0.0;
+    var at = 0.0;
+    for (var i = 0; i < PAINT_LIGHT_STEPS; i++) {
+        // A third of the reach, then the rest.
+        let len = reach * select(2.0 / 3.0, 1.0 / 3.0, i == 0);
+        let q = w + sun * (at + 0.5 * len);
+        at += len;
+        od += painted_cloud(height_of(q.z), paint_at(q, max(foot, 0.5 * len)), vec4f(0.5)).x * len;
+    }
+    let end = w + sun * reach;
+    let beyond = paint_light_depth(p.x, painted_height(height_of(end.z), p), sun.z) * p.z;
+    return od * cp.layer.w + paint_weight() * beyond;
+}
+
 // ---------------------------------------------------------------- march
 
 fn height_of(z: f32) -> f32 {
@@ -617,13 +961,33 @@ const EDGE_FINE: i32 = 3;
 // coverage and no curl.
 const NO_LARGE: vec4f = vec4f(1.0, 0.5, 0.5, 0.5);
 
-// The weather at world point `w` (`weather_cloud`: coverage, top, deck),
-// its coverage ending with the distance across the ground from the eye
+// The weather at a point: the procedural weather (`c`: coverage, top,
+// deck) and the painted column (`p`, `paint_at`: opacity, the blurred
+// painting's opacity, the density's scale).
+struct Weather {
+    c: vec3f,
+    p: vec4f,
+};
+
+// The weather at world point `w` for a footprint of `foot` world units:
+// the procedural weather (`weather_cloud`), its coverage taken down by the
+// painted shape's share, and the painted column (`paint_at`); both
+// ending with the distance across the ground from the eye
 // (`distance_cover`).
-fn weather_at(w: vec3f) -> vec3f {
-    let weather = textureSampleLevel(weather_tex, tile_smp, along_wind(w.xy + cp.wind.xy, cp.ray0.w) * cp.scale.z, 0.0);
-    let wc = weather_cloud(cp.layer.z, cp.march.w, cp.sun_light.w, weather);
-    return vec3f(wc.x * distance_cover(length(w.xy - cp.eye.xy), cp.depth.z), wc.yz);
+fn weather_at(w: vec3f, foot: f32) -> Weather {
+    let fade = distance_cover(length(w.xy - cp.eye.xy), cp.depth.z);
+    let k = paint_weight();
+    var wc = Weather(vec3f(0.0, 1.0, 0.0), vec4f(0.0));
+    if k < 1.0 {
+        let weather = textureSampleLevel(weather_tex, tile_smp, along_wind(w.xy + cp.wind.xy, cp.ray0.w) * cp.scale.z, 0.0);
+        let c = weather_cloud(cp.layer.z, cp.march.w, cp.sun_light.w, weather);
+        wc.c = vec3f(c.x * fade * (1.0 - k), c.yz);
+    }
+    if k > 0.0 && fade > 0.0 {
+        let p = paint_at(w, foot);
+        wc.p = vec4f(p.x * fade, p.yzw);
+    }
+    return wc;
 }
 
 // World point `w` in the shape's tiles (in the wind's frame).
@@ -642,9 +1006,24 @@ fn large_at(w: vec3f, foot: f32) -> vec4f {
 // (y, 0 base, 1 top), under the weather `wc` (`weather_at`) and the larger
 // shape sample `big` (`large_at`), built to `detail`, for a footprint of
 // `foot` world units (the volumes' mip levels); `near` is the detail's
-// share (0 beyond DETAIL_REACH of the reach: its mean, no fetch). Zero
-// outside the layer and in clear sky.
-fn cloud_in(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f32) -> vec2f {
+// share (0 beyond DETAIL_REACH of the reach: its mean, no fetch): the
+// procedural cloud (`shaped_cloud`) and the painted one (`painted_cloud`)
+// together. Zero outside the layer and in clear sky.
+fn cloud_in(w: vec3f, wc: Weather, big: vec4f, detail: i32, foot: f32, near: f32) -> vec2f {
+    let shaped = shaped_cloud(w, wc.c, big, detail, foot, near);
+    if wc.p.x <= 0.0 {
+        return shaped;
+    }
+    // The detail frays the painted column's base and top, drawn out along
+    // the wind by the item's `streak`; past DETAIL_REACH its mean.
+    let d = painted_detail(w, foot, select(0.0, near, detail >= FINE));
+    let pc = painted_cloud(height_of(w.z), wc.p, d);
+    return vec2f(shaped.x + pc.x, select(shaped.y, pc.y, pc.x > shaped.x));
+}
+
+// The procedural cloud at world point `w` (`cloud_in`) under the
+// procedural weather `wc` (coverage, top, deck).
+fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f32) -> vec2f {
     let h = height_of(w.z);
     let cover = wc.x;
     let top = wc.y;
@@ -697,19 +1076,28 @@ fn cloud_in(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f32) 
 // themselves; the rest the shape eroded by the detail's mean. The samples
 // take the weather `wc` and the larger sample `big` of the point itself:
 // both span far more than a light march, and it saves two fetches a
-// sample.
-fn light_depth(w: vec3f, sun: vec3f, wc: vec3f, big: vec4f, foot: f32, near: f32) -> f32 {
+// sample. A painted column shades itself whole (`paint_light_depth`), not
+// by samples: it is deeper than the light march reaches.
+fn light_depth(w: vec3f, sun: vec3f, wc: Weather, big: vec4f, foot: f32, near: f32) -> f32 {
     let n = f32(LIGHT_STEPS);
     let stride = LIGHT_REACH / (n * (n + 3.0) * 0.25);
+    let shaped = Weather(wc.c, vec4f(0.0));
     var od = 0.0;
     var at = 0.0;
-    for (var i = 0; i < LIGHT_STEPS; i++) {
-        let len = stride * (1.0 + f32(i) * 0.5);
-        at += len;
-        let detail = select(SHADE, FINE, i < FINE_LIGHT);
-        od += cloud_in(w + sun * (at - 0.5 * len), wc, big, detail, max(foot, 0.5 * len), near).x * len;
+    if wc.c.x > 0.0 {
+        for (var i = 0; i < LIGHT_STEPS; i++) {
+            let len = stride * (1.0 + f32(i) * 0.5);
+            at += len;
+            let detail = select(SHADE, FINE, i < FINE_LIGHT);
+            od += cloud_in(w + sun * (at - 0.5 * len), shaped, big, detail, max(foot, 0.5 * len), near).x * len;
+        }
     }
-    return od * cp.layer.w;
+    var own = 0.0;
+    if wc.p.x > 0.0 {
+        let hn = painted_height(height_of(w.z), wc.p);
+        own = paint_weight() * paint_light_depth(wc.p.x, hn, sun.z) * wc.p.z;
+    }
+    return od * cp.layer.w + own;
 }
 
 // The ray (unit along forward) through scene texel position `px`.
@@ -777,6 +1165,9 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     if r.x >= r.y {
         return nothing();
     }
+    if paint_weight() >= 1.0 {
+        return march_painted(d, r);
+    }
     // Fine steps where there is cloud, COARSE times longer in clear sky:
     // a coarse step that lands in cloud backs up one and goes on fine, and
     // EMPTY_RUN fine steps without cloud go back to coarse. A step is the
@@ -814,10 +1205,10 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         let w = cp.eye.xyz + d * t;
         let dist = t * len;
         let foot = max(dist * spread, FOOT_STEP * dt * len);
-        let wc = weather_at(w);
+        let wc = weather_at(w, foot);
         if coarse {
             let big = dt * COARSE;
-            if wc.x <= 0.0 {
+            if wc.c.x <= 0.0 && wc.p.x <= 0.0 {
                 // Clear weather: it changes slowly, so a longer stride.
                 t += big * CLEAR_STRIDE;
             } else if cloud_in(w, wc, NO_LARGE, SHAPE, foot, 0.0).x > 0.0 {
@@ -842,7 +1233,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let hl = height_of(w.z);
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE), wc, large, SHAPE, 4.0 * foot, 0.0).x;
             let lift = bounce(hl, cp.light2.z);
-            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * above) + ground * lift;
+            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * min(above, 1.0)) + ground * lift;
             let s = sun_light * sun + ambient;
             let open_light = open_sun + open_sky + ground_luma * lift;
             // Never below the floor: a wisp stays see-through.
@@ -861,9 +1252,18 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         }
         t += dt;
     }
+    return marched(light, lit, front, trans, dir, len, cos_sun);
+}
+
+// The march's result from what it gathered along the ray `dir` (`len`
+// long per unit of view depth, at cosine `cos_sun` to the sun): the light
+// scattered to the eye, its lit share and its front's view depth (each
+// summed by the cover it came with), and the transmittance left.
+fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32, cos_sun: f32) -> Marched {
     if trans >= 1.0 {
         return nothing();
     }
+    let reach = cp.depth.z;
     let cover = 1.0 - trans;
     let front_t = front / max(cover, 1e-4);
     let dist = front_t * len;
@@ -885,6 +1285,72 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         return nothing();
     }
     return Marched(vec4f(colour * alpha, 1.0 - alpha), front_t);
+}
+
+// The painted layer alone (`paint_shape` 1) along the ray `d` (unit along
+// forward) over its slab span `r` (view depths): PAINT_STEPS steps evenly
+// across the span, the first jittered by the march's dither so the history
+// averages them (Hillaire; Toft, Bowles, Zimmermann). A painted veil is
+// soft and its columns' density low, so a few long steps hold it; the
+// radial lookup (`paint_at`) keeps a ray from the map's origin in one
+// painted texel however long the step. The sun's light through
+// `painted_light` (two samples and the column's own shadow), the phase
+// `painted_scatter`'s, the sky's light under the column above
+// (`paint_light_depth` straight up), no probe fetch.
+fn march_painted(d: vec3f, r: vec2f) -> Marched {
+    let len = length(d);
+    let dir = d / len;
+    let reach = cp.depth.z;
+    let spread = cone();
+    let sun_dir = to_sun();
+    let cos_sun = dot(dir, sun_dir);
+    let sun_light = sun_colour();
+    let sky_lit = sky_light();
+    let ground = ground_light();
+    let multi = cp.light2.y;
+    let open_sun = luma_of(sun_light) * painted_scatter(0.0, cos_sun, 1.0, multi);
+    let open_sky = luma_of(sky_lit);
+    let ground_luma = luma_of(ground);
+    let detail_reach = DETAIL_REACH * reach;
+    let dt = (r.y - r.x) / f32(PAINT_STEPS);
+    var t = r.x + dt * dither(dir);
+    var trans = 1.0;
+    var light = vec3f(0.0);
+    var lit = 0.0;
+    var front = 0.0;
+    for (var i = 0; i < PAINT_STEPS; i++) {
+        if trans <= cp.march.y * 1.001 || t >= r.y {
+            break;
+        }
+        let w = cp.eye.xyz + d * t;
+        let dist = t * len;
+        let foot = max(dist * spread, FOOT_STEP * dt * len);
+        let wc = weather_at(w, foot);
+        if wc.p.x > 0.0 {
+            let near = 1.0 - smoothstep(0.75 * detail_reach, detail_reach, dist);
+            let hl = height_of(w.z);
+            let c = painted_cloud(hl, wc.p, painted_detail(w, foot, near));
+            if c.x > 0.0 {
+                let sigma = c.x * cp.layer.w;
+                let od = painted_light(w, sun_dir, wc.p, foot);
+                let sun = painted_scatter(od, cos_sun, trans, multi);
+                // The sky's light, darker low in the layer and under the
+                // column above; the ground's bounce from below.
+                let above = paint_weight() * paint_light_depth(wc.p.x, c.y, 1.0) * wc.p.z;
+                let lift = bounce(hl, cp.light2.z);
+                let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * min(above, 1.0)) + ground * lift;
+                let s = sun_light * sun + ambient;
+                let open_light = open_sun + open_sky + ground_luma * lift;
+                let tr = max(exp(-sigma * dt * len), cp.march.y / trans);
+                light += trans * s * (1.0 - tr);
+                lit += trans * clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0) * (1.0 - tr);
+                front += t * trans * (1.0 - tr);
+                trans *= tr;
+            }
+        }
+        t += dt;
+    }
+    return marched(light, lit, front, trans, dir, len, cos_sun);
 }
 
 // The cirrus along a ray: its display colour, its alpha and its view depth.
@@ -1086,17 +1552,70 @@ fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 // ---------------------------------------------------------------- composite
 
+// The painting's grain over the half-resolution cloud `c` (premultiplied,
+// transmittance in a) at the full-resolution ray `d` (unit along forward)
+// whose cloud's front is at view depth `front`: its opacity times the
+// painting's value over its blurred twin there (`(m / m_blur)^k`, `k` the
+// item's `paint_grain`), read along the direction from the map's origin
+// as the march reads it (`paint_at`), so the painted tile's texture is
+// sharp over a soft body (Sea of Thieves's full-resolution detail).
+fn grained(c: vec4f, d: vec3f, front: f32) -> vec4f {
+    let k = cp.paint_look.z;
+    let alpha = 1.0 - c.a;
+    if k <= 0.0 || paint_weight() <= 0.0 || alpha <= 1e-3 || front >= 0.5 * FAR {
+        return c;
+    }
+    let w = cp.eye.xyz + d * front;
+    let len = max(length(w), 1.0);
+    let dir = w / len;
+    if dir.z <= 0.0 {
+        return c;
+    }
+    let foot = front * length(d) * cone() / max(cp.march.x, 1.0);
+    let lod = max(log2(max(foot / (len * max(cp.paint_form.z, 1e-6)), 1e-4)), 0.0);
+    let at = vec3f(dir.xy, -dir.z);
+    let m = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod).rgb);
+    let blurred = luma_of(textureSampleLevel(paint_cube, edge_smp, at, lod + PAINT_BLUR).rgb);
+    let ratio = clamp((m + PAINT_GRAIN_FLOOR) / (blurred + PAINT_GRAIN_FLOOR), 1.0 / PAINT_GRAIN_SPAN, PAINT_GRAIN_SPAN);
+    let a = clamp(alpha * pow(ratio, k * paint_weight()), 0.0, 1.0);
+    return vec4f(c.rgb * (a / alpha), 1.0 - a);
+}
+
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let uv = pos.xy / (cp.march.x * cp.sizes.xy);
-    let c = textureSampleLevel(tex_a, edge_smp, uv, 0.0);
     let q = min(vec2i(floor(pos.xy / cp.march.x)), vec2i(cp.sizes.xy) - 1);
     let front = textureLoad(dist_tex, q, 0).r;
+    let c = grained(textureSampleLevel(tex_a, edge_smp, uv, 0.0), ray_at(pos.xy), front);
     let surface = surface_t(textureLoad(scene_depth, vec2i(floor(pos.xy)), 0));
     // 0 where the pixel's surface stands in front of the cloud.
     let shown = smoothstep(front * 0.9, front, surface);
     // The shafts light the air in front of whatever is there, in the sun's
-    // colour.
-    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour();
+    // colour. When Dynamic's froxel grid drew this view it lights the air in
+    // front of surfaces in true depth, so the screen shafts keep to the sky.
+    let froxels = cp.blend.w > 0.5 && surface < FAR;
+    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour() * select(1.0, 0.0, froxels);
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
+}
+
+// ---------------------------------------------------------------- cloud shadow
+
+const SHADOW_STEPS: i32 = 12;
+
+@fragment
+fn fs_cloud_shadow(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let uv = pos.xy / shadow_draw.info.x;
+    let start = vec3f(shadow_draw.map.xy + uv * shadow_draw.map.zw, shadow_draw.sun.w);
+    let s = shadow_draw.sun.xyz;
+    let span = slab(start.z, s.z, cp.layer.x, cp.layer.y);
+    if s.z <= 0.0 || span.x >= span.y {
+        return vec4f(0.0);
+    }
+    let len = (span.y - span.x) / f32(SHADOW_STEPS);
+    var od = 0.0;
+    for (var i = 0; i < SHADOW_STEPS; i++) {
+        let w = start + s * (span.x + (f32(i) + 0.5) * len);
+        od += cloud_in(w, weather_at(w, len), large_at(w, len), SHADE, len, 0.0).x * len;
+    }
+    return vec4f(od * cp.layer.w, 0.0, 0.0, 0.0);
 }

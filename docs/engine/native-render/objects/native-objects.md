@@ -502,6 +502,8 @@ A material that reads the object's lighting is drawn only with the game's own in
 
 The lighting record's sample is one point under the object (`0x0003dfe0`, `engine::render::object_lighting::refresh`). Where the BSP's lightmap bundle draws and the Lightmaps row is Rebaked, that sample's light colour is the bundle's `ambient` and first sun at the same page texel (`engine::sim_lightmap::bundle`, `relight::ObjectLight`; [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"); the tick's samples stay the page's.
 
+Under Lighting Dynamic's live mode the `ambient` is the live ambient the world draws at that texel, read from the live bounce's last readback of the page (`native_render::live_bounce::live_ambient_at`, bundle page and mip 0 texel; `ObjectLight::at`), the first sun's term as before and the transfer after. Where the readback has no answer (before the first, outside the received crops, any other mode) the bundle's `ambient` stands. The world's arm multiplies its whole light by the exposure (`xps_lm_expose`); an object's sample takes none, so an object is lit in page units, not exposed.
+
 A level that lights its objects itself answers the level-light seam (`engine::render::level_light`, [multi-game.md](../../../dev/multi-game.md), "Seams"):
 
 | Step | What |

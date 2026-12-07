@@ -27,6 +27,7 @@ h2 agent render.capture '{"pass": 3}'          # the next tick's frame, pass 3
 h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private draw
 h2 agent render.capture '{"lighting":"vibey","tick":42}' # use the first reply's tick
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
+h2 agent render.capture '{"gi":"converged"}'   # Lighting Dynamic: the frame after the live bounce's fixed point
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, with ranges
@@ -50,7 +51,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
 | `head.testcard` | act | `{on: bool}` | `{on, was}` |
 | `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, overtaken_yaw, overtaken_pitch, applied: [{view, player, yaw, pitch}]}` |
-| `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
+| `render.capture` | read | `{tick?, pass?, lighting?, game_id?, gi?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
@@ -310,6 +311,17 @@ h2 agent render.parity '{"arm": true}'
   uses. `digest` is the SHA-256 of the exact PNG the display writer saves.
   The Live CLI adds the capture permit when it submits the image.
   `game_id` cannot be combined with `pass` or `lighting`.
+
+  `gi: "converged"` is for Lighting Dynamic's live bounce
+  ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
+  "Bounces"). It calls `native_render::live_bounce::request_converged` when
+  armed and binds the frame to the first present at which `converged()` is
+  true, so the PNG shows the fixed point. After
+  `FrameCaptureParams::GI_WAIT_PRESENTS` (120) presents without it the call
+  answers `unavailable`, `gi converged: the live bounce had not converged...`.
+  With no live bounce drawn `converged()` is already true and the capture is
+  the next frame. It captures the displayed frame, so it cannot be combined
+  with `lighting` or `options`; any value but `"converged"` is refused.
 - **`render.object`.** Why one object is or is not drawn in the last
   sealed frame, by the stage of the native gather that decided it. Types
   in `crates/extensions/agent-proto-render/src/render.rs`

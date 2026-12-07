@@ -442,7 +442,7 @@ fn compile_with_sun(
     if let Some(found) = &t.arm_bump {
         note_arm_bump(look, found);
     }
-    if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
+    if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") && !t.wgsl.contains("xps_sun_lit_soft(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
     }
     Ok(MaterialProgram {
@@ -2835,6 +2835,11 @@ struct BundleBatches {
     /// The live `ambient` each page with live bounce gathers draws under
     /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
+    /// The smooth shading normals of each page whose live bounce gathers
+    /// carry them ([`crate::live_bounce::live_normal`]): Dynamic's arm
+    /// binds them in the `shade` layer's place, which it does not read,
+    /// and lights the live sun's facing on them (live-sun-facing.md).
+    live_normal: HashMap<u16, wgpu::TextureView>,
     /// The live sun's bounce, when the bundle has its file.
     live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
     /// The unit vector towards the bundle's sun, when it has one.
@@ -2846,11 +2851,18 @@ impl BundleBatches {
     /// arms bind the page's live `ambient` where it has one, which holds
     /// Evolved's ambient (the baked one with the sun's bounce moved) or
     /// Dynamic's, whichever the walk draws (`crate::live_bounce::mode`).
+    /// Dynamic's arm (`n` 1) binds the page's smooth normals, where it has
+    /// them, in the `shade` layer's place; its block says so.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
         let (views, blocks) = self.pages.get(&page)?;
         let mut views = views.clone();
         if let Some(live) = self.live_ambient.get(&page) {
             views[0] = live.clone();
+        }
+        if n == 1
+            && let Some(normal) = self.live_normal.get(&page)
+        {
+            views[5] = normal.clone();
         }
         Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
     }
@@ -3052,6 +3064,8 @@ impl Gpu {
         // its layers ([`crate::bundle_world`]).
         if program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::bundle_world::layout_entries());
+            // And the cloud shadow map under Dynamic ([`crate::cloud_shadow`]).
+            entries.extend(crate::cloud_shadow::arm_layout_entries());
         }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program textures"),
@@ -3303,10 +3317,16 @@ impl Gpu {
             (Some(_), None) => Some(crate::bundle_world::registered(device)?),
             _ => None,
         };
+        // The arm binds the device's one cloud shadow map, whose block
+        // reads no shadow unless Dynamic's clouds drew it.
+        let cloud = options.lightmap_arm.is_some().then(|| crate::cloud_shadow::registered(device));
         if options.lightmap_arm.is_some()
             && let Some(layers) = layers.or(retail_layers.as_ref())
         {
             entries.extend(layers.entries());
+        }
+        if let Some(cloud) = &cloud {
+            entries.extend(cloud.entries(shaders::psh::CLOUD_SHADOW_BINDINGS[0]));
         }
         Some(gfx::churn::create_bind_group(
             device,
@@ -4202,6 +4222,7 @@ impl ProgramSet {
             batches: [Vec::new(), Vec::new()],
             pages: HashMap::new(),
             live_ambient: HashMap::new(),
+            live_normal: HashMap::new(),
             live: None,
             to_sun,
         };
@@ -4223,13 +4244,22 @@ impl ProgramSet {
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
-                let blocks = [false, true].map(|live| crate::bundle_world::block(device, crate::bundle_world::page_block(page, base(live))));
-                if live_pages.contains_key(&page.index)
+                if let Some(lp) = live_pages.get(&page.index)
                     && let Some((texture, view)) = crate::live_bounce::live_ambient(device, queue, page)
                 {
                     out.live_ambient.insert(key.page, view);
                     live_inputs.push((key.page, texture, [page.width, page.height]));
+                    if let Some(lb) = live
+                        && let Some(normal) = crate::live_bounce::live_normal(device, queue, lb, lp)
+                    {
+                        out.live_normal.insert(key.page, normal);
+                    }
                 }
+                let smooth = out.live_normal.contains_key(&key.page);
+                let blocks = [false, true].map(|live| {
+                    let block = crate::bundle_world::page_block(page, base(live)).with_live_normal(live && smooth);
+                    crate::bundle_world::block(device, block)
+                });
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {

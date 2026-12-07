@@ -469,6 +469,9 @@ struct SunPass {
     /// The live sun's bounce and this frame's work for it (planned once a
     /// frame, by the first view: [`crate::live_bounce::LiveBounce::plan`]).
     bounce: Option<(Arc<crate::live_bounce::LiveBounce>, crate::live_bounce::Planned)>,
+    /// Under Dynamic's live light, the atmosphere's LUTs that are due and
+    /// the view's aerial perspective ([`crate::atmosphere::Atmosphere::plan`]).
+    atmosphere: Option<(Arc<crate::atmosphere::Atmosphere>, crate::atmosphere::Planned, wgpu::Device)>,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -483,6 +486,9 @@ impl SunFrame {
         // its passes and its pages' copies, before any world draw samples them.
         if let Some((bounce, planned)) = &p.bounce {
             bounce.record(encoder, planned, &p.geometry);
+        }
+        if let Some((atmosphere, planned, device)) = &p.atmosphere {
+            atmosphere.record(device, encoder, planned);
         }
         if p.cascades_drawn {
             return;
@@ -840,9 +846,9 @@ impl GpuWorld {
         let sun = self.sun.as_ref()?;
         let lb = self.programs.as_ref().and_then(ProgramSet::live_bounce)?;
         let to_sun = self.note_sun()?;
-        let (planned, write) = lb.plan(to_sun, crate::sun_live::scale())?;
+        let (planned, writes) = lb.plan(to_sun, crate::sun_live::scale())?;
         Some(SunFrame {
-            writes: vec![write],
+            writes,
             pass: SunPass {
                 shared: sun.shared.clone(),
                 depth_draws: Arc::clone(&sun.depth),
@@ -853,23 +859,28 @@ impl GpuWorld {
                 // bounce and stops.
                 cascades_drawn: true,
                 bounce: Some((Arc::clone(lb), planned)),
+                atmosphere: None,
             },
         })
     }
 
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
-    /// programs read for `view`, with `casters` (the scene's objects,
-    /// [`crate::sun_tiles_gpu::SunMesh`] in world space) drawn into the
-    /// cascades after the static world. `None` when the world has no sun
-    /// bake or the view's clip rows cannot be inverted.
+    /// programs read for `view`, with the meshes `casters` gives (the
+    /// scene's objects, [`crate::sun_tiles_gpu::SunMesh`] in world space,
+    /// `crate::sun_world::caster_meshes`) drawn into the cascades after the
+    /// static world. `casters` is called only for a frame that draws the
+    /// cascades, with the frame's writes to push its bytes to. `None` when
+    /// the world has no sun bake or the view's clip rows cannot be
+    /// inverted; `casters` is then not called.
     ///
     /// In a two-eye draw ([`crate::immersive::walk_eyes`]) the cascades are
     /// fitted to the cover of both eyes ([`crate::immersive::cover`]), not
     /// to `camera` (the retail lens, which hand aim turns), and drawn once:
     /// the draw's later walks reuse them, each with its own block.
     pub fn sun_frame(
-        &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
+        &self, view: &ViewInputs, camera: &RenderCamera,
+        casters: impl FnOnce(&mut Vec<crate::sun_tiles_gpu::BufferWrite>) -> Vec<crate::sun_tiles_gpu::SunMesh>,
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
@@ -893,7 +904,12 @@ impl GpuWorld {
         } else {
             None
         };
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
+        // Under the live light, the atmosphere's sun colour (`k' / k`,
+        // dynamic-live-gi.md, "Sky light") on the arm's sun.
+        let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());
+        let shape = live_bounce.map(|lb| crate::atmosphere::shape(to_sun, lb.authored_sun()));
+        let tint = shape.map(|s| s.sun);
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -904,7 +920,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((
@@ -920,8 +936,8 @@ impl GpuWorld {
         // bounce"), where the Lightmaps row draws the bundle.
         let bounce = if crate::options::lightmaps_rebaked() {
             self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
-                let (planned, write) = lb.plan(to_sun, strength)?;
-                writes.push(write);
+                let (planned, bounce_writes) = lb.plan(to_sun, strength)?;
+                writes.extend(bounce_writes);
                 Some((Arc::clone(lb), planned))
             })
         } else {
@@ -929,9 +945,36 @@ impl GpuWorld {
         };
         // A later walk of a two-eye draw keeps the frame the first walk
         // published: the plan is the draw's (one offer, the eyes' cover),
-        // so planning it again would only make the buffers, and every
-        // local receiver's texture group, a second time.
-        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
+        // so planning it again would only write the lights' buffers and
+        // face rows a second time.
+        // The cloud shadow map's block the arm and the surfels read
+        // (strength 0 unless the clouds drew it for the live light), and
+        // the atmosphere's LUTs and the view's aerial perspective; the
+        // aerial seam's block goes back to no haze outside the live light.
+        writes.push(crate::cloud_shadow::registered(&sun.device).write());
+        // The froxel grid reads the same map and the view's aerial volume
+        // (volumes.rs's seams).
+        crate::cloud_shadow::offer_to_volumes(&sun.device);
+        crate::atmosphere::offer_to_volumes(&sun.device, shape.is_some());
+        // The LUTs are made at the first Dynamic frame; after it, a frame
+        // under any other value writes the aerial seam back to no haze.
+        let lut = if shape.is_some() { Some(crate::atmosphere::registered(&sun.device)) } else { crate::atmosphere::existing(&sun.device) };
+        let atmosphere = lut.and_then(|lut| {
+            let look = crate::atmosphere::in_force();
+            let light = match (live_bounce, shape.as_ref()) {
+                (Some(lb), Some(s)) => crate::atmosphere::sun_light(lb.k(), s).map(|c| c * strength.max(0.0)),
+                _ => [0.0; 3],
+            };
+            let ground = live_bounce.and_then(|lb| lb.bounds()).map_or(0.0, |b| b[0][2]);
+            let atmo = crate::atmosphere::AtmoBlock::new(&look, to_sun, light, camera.position, ground, crate::clouds::rays(camera), shape.is_some());
+            let (planned, atmo_writes) = lut.plan(atmo, shape.is_some());
+            writes.extend(atmo_writes);
+            planned.map(|p| (lut, p, sun.device.clone()))
+        });
+        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights, &mut writes) };
+        // The casters are skinned and their bytes written only where this
+        // walk draws the cascades.
+        let casters = if cascades_drawn { Vec::new() } else { casters(&mut writes) };
         // A family's surfaces that read the view's cascades and local
         // shadows through a light list of their own (docs/games/h3/dynamic-lighting.md)
         // get it written live.
@@ -945,10 +988,11 @@ impl GpuWorld {
                 shared: sun.shared.clone(),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
-                casters: casters.to_vec(),
+                casters,
                 local,
                 cascades_drawn,
                 bounce,
+                atmosphere,
             },
         })
     }
@@ -961,6 +1005,7 @@ impl GpuWorld {
     /// lit. `None` when no light is offered.
     fn local_frame(
         &self, sun: &SunState, camera: &RenderCamera, lights: &[crate::local_shadows::Candidate],
+        writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>,
     ) -> Option<(crate::local_shadows::LocalPass, wgpu::Device)> {
         use crate::local_shadows as local;
         if lights.is_empty() {
@@ -979,7 +1024,9 @@ impl GpuWorld {
             );
         }
         let mut maps = sun.local.lock().unwrap_or_else(|e| e.into_inner());
-        maps.prepare(&sun.device, &plan);
+        maps.prepare(&sun.device, &plan, writes);
+        let rows: Vec<[[f32; 4]; 4]> = plan.faces.iter().map(|f| f.rows).collect();
+        sun.depth.face_writes(&sun.device, &rows, writes);
         local::publish(&sun.device, maps.published(placed));
         Some((maps.pass(plan), sun.device.clone()))
     }
@@ -1390,6 +1437,8 @@ impl GpuWorld {
     }
 
     fn write_run(&mut self, queue: &wgpu::Queue, run: crate::world::SectionRun) {
+        // The local lights' faces drawn over the old vertices are drawn again.
+        crate::sun_world::world_edited();
         let range = run.first_vertex as usize..(run.first_vertex + run.vertex_count) as usize;
         let offset = (run.first_vertex as usize * std::mem::size_of::<WorldVertex>()) as u64;
         let separate = self.world.program_vertices.len() == self.world.vertices.len()
