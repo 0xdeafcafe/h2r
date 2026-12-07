@@ -132,7 +132,7 @@ The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its c
 
 | Part | Where |
 |---|---|
-| Charge | the weapon step publishes the charge amount after every trigger run (`h3_sim::weapon` `triggers`, `sim_objects::hud_aux::publish_charge`), forgotten with the weapon (`H3Store::remove`) |
+| Charge | `sim_objects::hud_aux::publish_charge` keeps a weapon's charge amount for the meter; no step publishes one (Halo 2's update fires the laser and keeps no amount, [weapons.md](weapons.md#what-halo-2s-update-does-not-do)), so the input reads 0 |
 | Seam | `render_bridge::native_hud::charge`: input byte `0x2a` answers the charge of the unit's held weapon (`hud_aux::charge_of`: the unit's `weapon_index` slot of its `weapons`), 0 to 1, as `hud_input1`. Registered by the walk on entry; Halo 2 definitions never use the byte |
 
 ## The scoreboard

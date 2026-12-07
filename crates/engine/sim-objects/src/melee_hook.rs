@@ -190,7 +190,7 @@ pub fn swap(current: (u32, u32), blow: Blow) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::weapon_steps::{BarrelNow, HeatRule, MeleeOut, NoHost, TriggerOut, TriggerTick, Unported, WeaponStep};
+    use crate::weapon_steps::{MeleeOut, NoHost, Unported, WeaponStep};
     use std::sync::Arc;
 
     const PLAYER: Blow = Blow { damage: 1, response: 2 };
@@ -203,12 +203,6 @@ mod tests {
         }
         fn claims(&self, format: TagFormat) -> bool {
             format == TagFormat::Halo3
-        }
-        fn triggers(&self, _: u32, _: &TriggerTick, _: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported> {
-            Ok(TriggerOut::default())
-        }
-        fn heat(&self, _: u32, _: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
-            Ok(HeatRule::default())
         }
         fn melee(&self, _: u32, _: &MeleeIn, _: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
             self.0
@@ -316,12 +310,6 @@ mod tests {
         }
         fn claims(&self, format: TagFormat) -> bool {
             format == TagFormat::Halo3
-        }
-        fn triggers(&self, _: u32, _: &TriggerTick, _: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported> {
-            Ok(TriggerOut::default())
-        }
-        fn heat(&self, _: u32, _: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
-            Ok(HeatRule::default())
         }
         fn lunge(&self, _: u32, _: &LungeIn, _: &mut dyn WeaponStepHost) -> Result<Option<[f32; 3]>, Unported> {
             Ok(self.0)

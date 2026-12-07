@@ -124,7 +124,6 @@ pub fn register() {
     // process holds it, the world saves and hashes it through a proxy).
     steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
     steps::register_report(crate::store::KIND, crate::report::NAME, crate::report::read);
-    steps::register_report(crate::store::KIND, crate::report_weapon::WEAPON, crate::report_weapon::read_weapon);
     steps::register_report(crate::store::KIND, crate::report_weapon::GRENADE, crate::report_weapon::read_grenade);
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));

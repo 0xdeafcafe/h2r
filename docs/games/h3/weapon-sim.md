@@ -1,36 +1,36 @@
 # Halo 3 weapon kinds
 
-Status: Layouts and converter built (slices 0, 2 and 3: the `weap`, `proj` and `matg` extensions, the readers, the converter writing them; disc tests written, not run). The behaviour is Design: the converter maps the Spartan laser to a rocket launcher type, folds the spike and firebomb grenades into the plasma grenade, and drops the fields listed in [Data read from Halo 3](#data-read-from-halo-3) ([weapons.md](weapons.md), [sandbox-audit.md](sandbox-audit.md)). The slices at the end are the build order.
-Code: `crates/games/h3-sim/` (the system, shared with [h3-bipeds.md](bipeds.md); new: `weapon/`, `grenade/`), `crates/engine/sim-objects/src/weapon_steps.rs` (the seam), `src/weapon/registered.rs` (the hook), `src/weapon/triggers.rs`, `src/grenade_steps.rs` (the grenade seam), `src/unit_update/state.rs`, `src/kinds/unit.rs` (the branches), `crates/formats/tag-defs-data/defs/item.txt`, `proj.txt`, `matg.txt` (the `weap`, `proj` and `matg` extensions), `crates/engine/sim-tags/src/grenade.rs` (the slot reader), `crates/games/h3-map/src/weapon.rs` (the Halo 3 readers), `crates/games/h3-convert/src/arsenal.rs` (the writer), `crates/engine/sim-net/src/events.rs` (events 14 and 22). Tests: `crates/games/h3-sim/src/weapon/tests.rs`, `melee_tests.rs`, `src/grenade/`, `src/projectile/tests.rs`.
+Status: Built in parts, not run in a game. Halo 2's weapon update fires every converted Halo 3 weapon from its Halo 2 fields (triggers, barrels, rate of fire, error, heat, charge); the Halo 3 step adds only what Halo 2 has no field for: the type-7 heat latch and spew-charge's fresh press and tracer ([weapons.md](weapons.md#what-halo-2s-update-does-not-do)), the melee blows, the four grenade slots and the grenade projectile blocks. The slices at the end are the build order.
+Code: `crates/games/h3-sim/` (the system, shared with [h3-bipeds.md](bipeds.md); new: `weapon/`, `grenade/`), `crates/engine/sim-objects/src/weapon_steps.rs` (the seam), `src/weapon/registered.rs` (the rules' hook), `src/weapon/triggers.rs` (the charge rule's two places), `src/weapon/state.rs` (the heat rule's), `src/grenade_steps.rs` (the grenade seam), `src/unit_update/state.rs`, `src/kinds/unit.rs` (the branches), `crates/formats/tag-defs-data/defs/item.txt`, `proj.txt`, `matg.txt` (the `weap`, `proj` and `matg` extensions), `crates/engine/sim-tags/src/grenade.rs` (the slot reader), `crates/games/h3-map/src/weapon.rs` (the Halo 3 readers), `crates/games/h3-convert/src/arsenal.rs` (the writer), `crates/engine/sim-net/src/events.rs` (events 14 and 22). Tests: `crates/games/h3-sim/src/weapon/tests.rs`, `melee_tests.rs`, `src/grenade/`, `src/projectile/tests.rs`.
 Switch: none. A weapon, projectile or globals tag carries the Halo 3 marker or it does not ([Which objects](#which-objects)).
 Research: [notes/2026-12-06-h3-weapons-research.md](notes/2026-12-06-h3-weapons-research.md).
 
 ```text
  halo3.iso                    tag store                                   sim tick, 30 Hz
  ─────────                    ─────────                                   ───────────────
- weap (H3)  ──┐               spartan_laser.weap     retail bytes: the     weapon::update trigger loop
- proj (H3)  ──┼─ h3-convert ─► same-meaning fields    ─────────────────────► (Halo 2's, sim-objects)
- matg (H3)  ──┘               extension past retail:                         │ weap·h3 and an H3-only kind?
- chgd, chdt ─► nhdt           H3-only fields; marker weap·h3                 ├─ no ──► Halo 2's arms, unchanged
-                                                                             └─ yes ─► h3_sim::weapon::*
+ weap (H3)  ──┐               spartan_laser.weap     retail bytes: the     weapon::update: Halo 2's trigger loop,
+ proj (H3)  ──┼─ h3-convert ─► same-meaning fields    ─────────────────────► barrels, heat and charge (sim-objects)
+ matg (H3)  ──┘               extension past retail:                         │ weap·h3 under the halo3 model?
+ chgd, chdt ─► nhdt           H3-only fields; marker weap·h3                 ├─ no ──► Halo 2's rules
+                                                                             └─ yes ─► + h3_sim::weapon rules (heat, charge)
  unit control ─ throw, switch grenade ───────────────────────────────────►  h3_sim::grenade (four slots)
 ```
 
-Halo 3's weapon kinds that Halo 2 lacks run Halo 3's behaviour, ported by hand to Rust from the Xbox 360 `default.xex` and written as systems of the native sim: the Spartan laser's charge trigger (`spew_charge`, weapon type 7), the sword charge (`sword_charge`), the spike and firebomb grenades with their projectile blocks, and the lock-on timing. No Halo 3 code is lifted. Their data rides in an engine extension of the converted tags (the `vehi` scheme), not in the nearest Halo 2 field. A weapon of an ordinary kind (a rifle) keeps Halo 2's update on its retail fields.
+Halo 2's systems are not duplicated: the converter writes Halo 3's numbers into Halo 2's `weap` fields and Halo 2's weapon update fires the weapon, the Spartan laser included ([weapons.md](weapons.md#triggers)). Where Halo 2 has no field or behaviour, Halo 3's rule is ported by hand to Rust from the Xbox 360 `default.xex` and asked through a seam: the type-7 heat latch, spew-charge's fresh press and tracer, the melee blows, the spike and firebomb grenades with their projectile blocks and the four grenade slots. No Halo 3 code is lifted. Their data rides in an engine extension of the converted tags (the `vehi` scheme), not in the nearest Halo 2 field.
 
 ## Which objects
 
 | Object | Halo 3 behaviour | Rule |
 |---|---|---|
-| `weap` with trigger behaviour 6 or 7, or weapon type 7 | charge, discharge, heat latch ([The trigger arms](#the-trigger-arms)) | runs `h3_sim::weapon` when the tag is `weap·h3` and carries the extension |
-| `weap` with lock-on times | hold, acquire and grace ([Lock-on](#lock-on)) | the same |
+| `weap` with trigger behaviour 6, or weapon type 7 | fresh press and tracer on Halo 2's charge arm, heat latch ([The trigger arms](#the-trigger-arms)) | `h3_sim::weapon` answers the rules when the tag is `weap·h3` and the match's model is `halo3`; Halo 2's update fires it |
+| `weap` with lock-on times | none: Halo 2's arm and tracking fire it ([Lock-on](#lock-on)) | the times stay in the sidecar |
 | `weap` with the Halo 3 melee fields | combo, lunge, clang (choice 8) | the blows and the clang are chosen by `h3_sim::weapon::melee` ([Melee](#melee)); the hit test's hook calls it |
 | `proj` with `brute_grenade`, `fire_bomb_grenade` or `conical_spread` | spike attach, firebomb spread ([Grenade projectiles](#grenade-projectiles)) | `proj·h3` |
 | `matg` | four grenade slots, each with throw effect, pickup and projectile | `matg·h3`; read for the unit's slots |
 | `bipd`/`unit` holding grenades | counts and selection for four types | `h3_sim::grenade` when the match's globals are `matg·h3` |
 | everything else (rifles, rockets, the sword's held model) | Halo 2's update on the converted retail fields | unchanged |
 
-Without the extension a marked tag logs a named gap once per definition and runs Halo 2's arm ([h3-bipeds.md](bipeds.md), "Which objects"). The match's `movement` model does not gate these kinds: Halo 2 has no behaviour of them to fall back to, and the converter already refuses them under the `halo1` and `halo2` sandboxes (aliases in `halo2.sandbox.yaml`).
+Without the extension a marked tag logs a named gap once per definition and takes Halo 2's rules ([h3-bipeds.md](bipeds.md), "Which objects"). The match's `movement` model does not gate these kinds: Halo 2 has no behaviour of them to fall back to, and the converter already refuses them under the `halo1` and `halo2` sandboxes (aliases in `halo2.sandbox.yaml`).
 
 ## What Halo 3 does
 
@@ -91,41 +91,23 @@ Halo 2's trigger and barrel blocks are fixed-stride elements of the retail root,
 
 ```mermaid
 flowchart TD
-  A[weapon::update, trigger loop: the state byte] --> B{weap·h3 and sidecar trigger behaviour 6 or 7, or type 7?}
+  A[weapon::update, Halo 2's trigger loop: the state byte] --> B{idle arm 3 or state 1?}
   B -- no --> C[Halo 2's arm]
-  B -- yes --> D[h3_sim::weapon::trigger]
-  D --> E[idle: press with can_fire and bit 0: begin charge, state 1]
-  E --> F[charging: countdown charging_time; tracer barrel runs]
-  F --> G{released first?}
-  G -- yes --> H[cancel: reset, barrels stopped]
-  G -- no --> I[state 2: charge amount ramps by charged_drain_rate]
-  I --> J[overcharged_action or release]
-  J --> K[discharge: discharge effect, spew_time or start the beam barrel]
-  K --> L[heat latch: overheated deferred while the beam burst runs]
+  B -- yes --> D{weap·h3 under the halo3 model?}
+  D -- no --> C
+  D -- yes --> E[h3_sim::weapon::charge: ChargeRule from the sidecar's behavior_h3]
+  E --> F[Halo 2's arm with a fresh press per charge and the first barrel each held tick of state 1]
 ```
 
-The hook is `weapon/registered.rs`, called at the top of `weapon/triggers.rs` `run`. It asks the game-neutral seam `sim_objects::weapon_steps` (a registry like `steps.rs` and `damage_steps.rs`) whether a step claims the weapon's format and the session's movement model enables it. If so, `h3_sim::weapon::Halo3Weapon` runs the whole loop on the Halo 3 record (countdown `+4`, flags `+6`), kept in the `H3` store (`weapon_mut`), and the host executes the commands it returns (barrel request and unlatch against the Halo 2 body, the rest through `WeaponHost::step_command`). Otherwise, or when the step answers a named gap (lock-on with a host that answers no lock facts), Halo 2's loop runs. The Halo 3 loop is the whole loop, not arm by arm, because the record layout differs; the arms that match Halo 2's are written once in `h3_sim::weapon::trigger`. The gate is the movement key; no separate weapons axis exists yet.
+The converter writes spew-charge (6) as Halo 2's charge (3): charging time, charged time, overcharged action and the two barrels are Halo 2's fields of the same meaning, and Halo 2's callees (`103ce0`, `102d60`, `102f10`) begin, complete and discharge the charge ([weapons.md](weapons.md#triggers) walks the laser). The hook is `weapon/registered.rs` `charge`, asked from `weapon/triggers.rs` `idle_three` and `state_one`; it asks the game-neutral seam `sim_objects::weapon_steps` whether a step claims the weapon's format and the match's movement model enables it. Every other arm, and every other weapon, is Halo 2's alone. The gate is the movement key; no separate weapons axis exists yet.
 
 ### The heat latch
 
-Weapon type 7 changes the overheat rule: the update does not raise the overheated state while a barrel that generates heat is inside its burst, and the can't-fire test (`0x823512d0`) refuses by heat. `h3_sim::weapon::heat::rule` answers it from `h3_weapon_type` and the barrels; `weapon/state.rs` `heat()` in `sim-objects` skips the overheat start and the cooling while the rule says latched. Source: [the slice 4 note](notes/2026-12-06-h3-weapons-slice-4.md).
+Weapon type 7 changes the overheat rule: the update does not raise the overheated state, and does not cool, while a barrel that generates heat is inside its burst. `h3_sim::weapon::heat::of` answers it from `h3_weapon_type` and the barrels' `heat_generated_per_round`; `weapon/state.rs` `heat()` in `sim-objects` asks `weapon/registered.rs` `heat` at the limit. Source: [the slice 4 note](notes/2026-12-06-h3-weapons-slice-4.md).
 
 ### Lock-on
 
-```text
- trigger state 0 --press--> arm 5 (grace byte, held lock?) --> 5 acquiring (acquire time)
- tracking latch (arm 1) ----------------------------------+--> 6 locked   (hold time)
- track action (arm 2) --> 3 tracking --held lock--> 5      |     a player's countdown at 0 drops the lock
- release in 3, 5: fire barrel 0 on the rocket arm or an unexpired grace, reset
-```
-
-States 3, 5, 6 and 7 and arm 5 acquire and hold a target (`0x82351028`, `0x82351120`, entries `0x8234e510` for state 6, `0x8234e608` for 5, `0x8234e498` for 3); the hold, acquire and grace times come from the trigger sidecar (`lock_on_hold_time`, `lock_on_acquire_time`, `lock_on_grace_time`, in ticks by the same fused multiply-add as the charge times). `h3_sim::weapon::trigger` runs them on the Halo 3 trigger record; the weapon's lock handle and marker (`+0x1a4`, `+0x17e`) are in `WeaponState` (store version 4).
-
-The world's side comes in as `TriggerTick::lock` (`LockFacts`): whether the holder is a player, whether the lock was refreshed this second, the target's state, and what `0x82351028` finds on the holder and on the owner. The lock sets two commands: `Cmd::TrackIndicator` (the owner unit's indicator, `0x82324878`) and `Cmd::TargetWarn` (the target is told it is tracked, mode 2, or locked, mode 4, `0x82322390`).
-
-The facts are Halo 2's own lock-on, not a second targeting system: `weapon/registered.rs` `lock_facts` calls Halo 2's `106280` and `1061c0` for a player's weapon ([the slice 5 note](notes/2026-12-07-h3-weapons-slice-5.md#where-the-facts-come-from-halo-2s-lock-on) lists the differences). A host that answers none makes the step name the gap once and Halo 2's loop run. The two commands have no Halo 2 counterpart and are named gaps in the bridge.
-
-The missile pod and the Hornet missile use it; no weapon uses behaviour 5. Source: [the slice 5 note](notes/2026-12-07-h3-weapons-slice-5.md).
+Halo 3's lock-on times (`lock_on_hold_time`, `_acquire_time`, `_grace_time`, trigger `+0x84..+0x8c`) are carried in the trigger sidecar and not run: Halo 2 has no field for them. The missile pod and the Hornet missile fire on Halo 2's latch arm and their shots track by Halo 2's `tracking_type` and aim ([weapons.md](weapons.md#what-halo-2s-update-does-not-do)). The lock-on states Halo 3's loop runs (`0x82351028`, `0x82351120`, entries `0x8234e510`, `0x8234e608`, `0x8234e498`) are in [the slice 5 note](notes/2026-12-07-h3-weapons-slice-5.md). No weapon uses behaviour 5.
 
 ### Grenade slots
 
@@ -201,6 +183,7 @@ Halo 3's HUD lays four grenade anchors (`grenade_human`, `_plasma`, `_brute`, `_
 
 | Part | Why |
 |---|---|
+| The trigger loop, the charge, the heat and overheat | the converter writes Halo 3's trigger, charge and heat numbers into Halo 2's fields; only the rules Halo 2 has no field for are asked of the step ([weapons.md](weapons.md#what-halo-2s-update-does-not-do)) |
 | Barrel and projectile launch, the magazine, reload, ammunition | the converted retail fields already carry Halo 3's numbers |
 | Halo 3 damage effects (`jpt!`) | the `jpt!` extension of [h3-bipeds.md](bipeds.md) (choice 3) |
 | Effects and sounds of each slot | the converter's effect and sound conversion ([weapons.md](weapons.md)) |
@@ -211,11 +194,11 @@ Halo 3's HUD lays four grenade anchors (`grenade_human`, `_plasma`, `_brute`, `_
 
 | Concern | Design |
 |---|---|
-| State | an `H3` store of `sim-world` (the bipeds' store, a new section per owner kind): per weapon the charge amount, lock timers and the heat latch bit; per unit the counts and selection of slots 2 and 3 |
+| State | an `H3` store of `sim-world` (the bipeds' store, a new section per owner kind): per unit the counts and selection of slots 2 and 3, per projectile its flight state. A weapon keeps no state of its own: Halo 2's body holds the trigger, barrel, charge and heat |
 | `World::save`, `sim_hash` | the section is saved and hashed; a save without it starts weapons uncharged and units at their loadout |
 | Arithmetic | f32 per op as the bipeds page: `mul_add` where the XEX fuses (`fmadds` in `0x820fe428`'s ramps) |
 | Events 14 and 22 | one bit `w0` today (`events.rs`: valid 0 or 1), which cannot name four types; choice 6 |
-| Charge, lock and heat | replicated from the host as the bipeds' state is (their choice 8); a client's prediction runs the same step |
+| Charge and heat | Halo 2's body bytes, replicated as Halo 2's; a client's prediction asks the same rules |
 | Held trigger input | the unit control record's trigger bits are unchanged; the laser needs only the held bit |
 
 ## Tests
@@ -224,15 +207,16 @@ There is no Halo 3 oracle: the recompiler runs x86. The port is checked by formu
 
 | Tier | What | Where |
 |---|---|---|
-| Formula | charge: the countdown is `charging_time × 30 + 0.5` ticks, the ramp is `charged_drain_rate` per second clamped to 1; the overcharge fires at the countdown; the heat latch defers the overheated state for the burst; lock-on: hold, then acquire, then a grace that survives a lost target; the grenade cycle skips empty slots; counts never go below 0 | `h3-sim` tests |
+| Formula | the heat latch defers the overheated state for the burst of type 7 only; spew-charge's rule and no other behaviour's; the grenade cycle skips empty slots; counts never go below 0 | `h3-sim` tests |
 | Layout | `h3-map` reads every `weap`, `proj` and `matg` of the multiplayer maps through the definitions; a converted `weap·h3` carries the extension and round trips; a retail `weap` round trips at `0x31c` | `h3-map`, `tags` and `h3-convert` tests |
-| Branch | a weapon without the extension, or an ordinary kind with it, runs Halo 2's arms byte-equal over a recorded tick series; a laser with the extension never reaches the Halo 2 idle arm for behaviour 6 | `sim-objects` tests |
+| Branch | Halo 2's charge arm with the rule: a held press does not charge again, a fresh one does, state 1 marks the first barrel while held, a release owes a fresh press; without a claiming step the arm is Halo 2's; the heat rule at the limit only | `sim-objects` `weapon/tests/registered.rs` |
+| Converter | the laser's trigger as Halo 2's charge with its times, actions and barrels; heat and tracking in Halo 2's fields; the missile pod's and the rocket launcher's tracking type and behaviours | `h3-convert` `arsenal_tests.rs` |
 | Save | save, load, run 600 ticks: `sim.hashes` equal | `h3-sim` tests |
-| Run | Guardian under the `halo3` sandbox, headless: spawn the laser, hold the trigger 150 ticks with `session.step`, read the weapon (`probe.weapon`, slice 10): state 1 then 2, the tracer barrel running, the charge amount, the discharge and the heat; a grenade cycle through four slots with counts; a spike grenade attached to a wall; a firebomb detonation's spawn count | agent API |
+| Run | Guardian under the `halo3` sandbox, headless: spawn the laser, hold the trigger 150 ticks with `session.step`, read the weapon (`probe.weapon`, slice 10): trigger state 1 then 2, the tracer barrel running, the discharge and the heat; a grenade cycle through four slots with counts; a spike grenade attached to a wall; a firebomb detonation's spawn count | agent API |
 
 ## Rules and limits
 
-- A weapon of a kind Halo 2 lacks never runs a Halo 2 arm in its place; without its data it names the gap and runs Halo 2's arm for that trigger (**Design**).
+- Halo 2's update fires every weapon. A step answers only a rule Halo 2 has no field for; without its data, or under a model that does not enable it, the gap is named and Halo 2's rule holds.
 - No executable constant is typed in beyond the named constants the port needs; reference numbers stay on the owner's disc.
 - The tick is 30 Hz; Halo 3's times are seconds and its trigger countdowns are `seconds × tick rate + 0.5` truncated (`0x8234e700`, `0x8234cfa8`).
 
@@ -240,8 +224,7 @@ There is no Halo 3 oracle: the recompiler runs x86. The port is checked by formu
 
 | Risk | Guard |
 |---|---|
-| The H3 trigger arms 0 to 5 differ from Halo 2's (arms 0, 1, 2, 3 and 5 do; 4 matches) and the trigger state record differs (countdown at `+4`, flags at `+6`) | the Halo 3 loop is its own port with Halo 2's start, stop and fire as host methods; formula tests per arm |
-| The names of states 3 to 7 are inferred from calls, not from a trace | formula tests on closed forms of the tag numbers; the run tier on the laser and the missile pod |
+| Halo 3's arms 0 to 5 differ from Halo 2's in detail (a spew trigger's minimum hold, the plasma pistol's drain ramp, the lock-on states) | each difference a multiplayer weapon meets is named in [weapons.md](weapons.md#what-halo-2s-update-does-not-do); the run tier on the laser, the plasma pistol and the missile pod |
 | Four grenade slots touch Halo 2's unit body bytes and the net events | the counts stay in the body for slots 0 and 1; the new slots live in the H3 store; event widening is its own slice |
 | The grenade select, decrement and release are untraced in the XEX | slice 6 builds them from the retail data (counts, `matg`) and Halo 2's walk, marks each rule D, names the live wiring as a gap, and tests a pickup, a throw and a run-out through the step ([the note](notes/2026-12-07-h3-weapons-slice-6.md)) |
 | `h3_triggers` and `h3_barrels` sidecars are indexed, not nested | a layout test asserts element counts equal the retail blocks' |
@@ -251,15 +234,15 @@ There is no Halo 3 oracle: the recompiler runs x86. The port is checked by formu
 
 | # | Choice | Decided |
 |---|---|---|
-| 1 | What gates Halo 3's behaviour | the weapon has it (the `·h3` marker with the extension) and the match enables it: a session setting like the bipeds' `movement` (the sandbox's weapons axis, a rules capability may override it before the first tick). Off, a `·h3` weapon runs Halo 2's trigger loop and the gap is named once per definition |
+| 1 | What gates Halo 3's behaviour | the weapon has it (the `·h3` marker with the extension) and the match enables it: a session setting like the bipeds' `movement` (the sandbox's weapons axis, a rules capability may override it before the first tick). Off, a `·h3` weapon takes Halo 2's rules and the gap is named once per definition |
 | 2 | Per-trigger and per-barrel extras | a sidecar block in the weapon's root extension, one element per trigger or barrel |
-| 3 | How much of the trigger loop | the new arms (6, 7), the charge ramp, lock-on and the heat latch; an arm among 0 to 5 that differs from Halo 2's is its own branch |
+| 3 | How much of the trigger loop | none: Halo 2's loop runs on the converted fields; spew-charge is Halo 2's charge with a `ChargeRule`, the heat latch a `HeatRule`, sword-charge's strike a named loss |
 | 4 | The four-slot grenade table | a `matg` extension block, so its tag references travel as dependencies |
 | 5 | Counts for slots 2 and 3 | the H3 store; slots 0 and 1 stay in the retail bytes |
 | 6 | Events 14 and 22 | `w0` widened to two bits for every match |
 | 7 | The laser beam | a projectile on the instantaneous path (`travels_instantaneously`), with Halo 3's response and `jpt!` fields; no ray system (slice 1, [the note](notes/2026-12-06-h3-weapons-research.md#the-spartan-lasers-beam-decides-choice-7)) |
 | 8 | Melee combo, lunge and clang | Halo 3's blows on Halo 2's melee path through `WeaponStep::melee`; the dash is `WeaponStep::lunge` ([Melee](#melee)) |
-| 9 | Lock-on times | ported |
+| 9 | Lock-on times | carried, not run: Halo 2's arm and tracking fire the weapons that set them |
 | 10 | Ammunition equipment, aging, `material_effects`, power-on effects | left out, each named |
 | 11 | Spike and firebomb on the HUD | input bytes `0x28` and `0x29` and gate bits 4 and 5 read from the H3 store, `nhdt·h3` only (22 and 24 are used by Halo 2; slice 1) |
 | 12 | Weapon type 7 | in the extension only |
@@ -274,13 +257,13 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test -p <cra
 | 1 | XEX map, part 2 | note only: the arm diff 0 to 5, the beam, the projectile blocks, the melee data and the HUD dispatch are read; the grenade select, decrement and release spawn, the spike's attach code and the melee hit selection are not located | - | done, with gaps ([the note](notes/2026-12-06-h3-weapons-research.md#slice-1-findings-second-pass-2026-12-06)) |
 | 2 | Layouts | `weap`, `proj`, `matg` extensions in `defs`, the `sim-tags` reader, `h3-map` `matg` grenade block; retail tags round trip | 0 | done: `defs` tests (extension per format, sidecar blocks), `sim-tags` `grenade` reader (the `weap` and `proj` readers are generated: run `cargo xtask tags-gen`), `h3-map` `weapon` readers and Guardian disc tests |
 | 3 | Converter | `arsenal.rs` writes the extension, the grenades and the marker; the losses it clears leave `sandbox-audit.md`; disc test on the laser, plasma pistol, missile pod | 0, 2 | done: `weapon_extension`, `trigger_extension`, `barrel_extension`, `projectile_extension` and `convert_grenades` in `arsenal.rs`, the `h3_grenades` table in `player_globals.rs` (`CONVERTER` 68); unit tests on invented data (`a_weapon_s_halo_3_fields_land_in_the_extension`, `a_projectile_s_grenade_blocks_land_in_the_extension`, `the_grenade_table_fills_the_retail_block_and_the_extension`); disc tests `disc_the_spartan_laser_carries_its_halo_3_kinds`, `disc_the_plasma_pistol_charges_in_halo_2_s_fields`, `disc_the_missile_pod_carries_its_lock_on_times`, `disc_the_grenade_table_converts_on_guardian_and_valhalla` (written, not run) |
-| 4 | Charge trigger and heat latch | `h3-sim` weapon shell, `H3` store, the Halo 3 trigger record (countdown `+4`, flags `+6`), arms 0 to 3, 5, 6 and 7 where they differ, the ramp, discharge, the type-7 latch; formula and branch tests | 1, 2 | done: `h3_sim::weapon` (`def`, `state`, `trigger`, `heat`), `H3Store` weapon states (store version 3), `sim_objects::weapon_steps`; tests in `weapon/tests.rs` of both crates; the live bridge wiring and the minimum-hold constant are open ([the note](notes/2026-12-06-h3-weapons-slice-4.md#left-unread-or-unported)) |
-| 5 | Lock-on | the trigger sidecar timers into states 5 and 6; formula tests | 4 | done: arm 5, the tracking latch, the `track` action and states 3, 5, 6, 7 in `weapon/trigger.rs`, the lock handle and marker in `WeaponState` (store version 4), `LockFacts`, `Cmd::TrackIndicator` and `Cmd::TargetWarn` in `weapon_steps`; tests `the_rocket_launcher_arm_*`, `acquiring_*`, `a_locked_latch_*`, `tracking_waits_*`, `the_track_action_*` (written, not run). The host fills `LockFacts` from Halo 2's lock-on (`lock_facts`, test `the_lock_facts_are_halo_2_s_*`; written, not run); the refresh and the aim are Halo 2's. Not ported: the indicator and the target warning (named gaps), the indicator's off switch ([the note](notes/2026-12-07-h3-weapons-slice-5.md#not-ported)) |
+| 4 | Charge trigger and heat latch | the type-7 latch and spew-charge on Halo 2's update; formula and branch tests | 1, 2 | done: `h3_sim::weapon` (`heat`, `charge`), `sim_objects::weapon_steps` (`HeatRule`, `ChargeRule`), asked in `weapon/state.rs` and `weapon/triggers.rs`; the converter writes spew-charge as charge (`trigger_behavior`); tests in `weapon/tests.rs` of `h3-sim`, `weapon/tests/registered.rs` of `sim-objects`, `arsenal_tests.rs` (written, not run) |
+| 5 | Lock-on | the trigger sidecar timers | 4 | not run: Halo 2's latch arm and tracking fire the missile pod ([Lock-on](#lock-on)); the XEX reading is in [the note](notes/2026-12-07-h3-weapons-slice-5.md) |
 | 6 | Grenade slots | four slots: cycle, counts (unit `+0x28a..+0x28f`), pickup and drop rules, throw by animation mode `0x22`, loadout; events widened (choice 6); formula and run tests | 1, 2, 3 | done in the rules and the seam, with gaps: `h3_sim::grenade` (`slots`, `state`, `Halo3Grenade`), `sim_objects::grenade_steps` and its one live branch (`unit_update/state.rs` `registered_pick`), events 14 and 22 widened to two bits in `sim-net`, `H3Store` grenade states (store version 4); tests in `grenade/tests.rs`, `grenade_steps.rs`, `unit_update/tests.rs` and `sim-net` `events.rs` (written, not run); the bridge answers the seam for the pick (`UnitCalls`); the throw's start, the pickup, the spawn loadout (`cce00`) and the death drop with `forget` (at `e6460`) run through the step (`sim-bridge` `sim_grenade`); the release stays the guest's and the drop and `forget` miss a unit deleted by `b8540` directly ([the note](notes/2026-12-07-h3-weapons-slice-6.md)) |
 | 7 | Grenade projectiles | spike attach and drag, firebomb children and `projection_offset`; `projectile_step` branches; formula tests | 1, 6 | done in the rules and the seam, with gaps: `sim_objects::projectile_steps` (the seam: `drag`, `stick`, `detonation`, `fuse`, `follow`, `settle`) called from `projectile_step/run.rs` through default `StepHost` methods, `h3_sim::projectile` (`Spike`, `Firebomb`, `Halo3Projectile`); the spike sticks by Halo 2's hold (flags bit 3) and follows the object it hit by position (`follow`: the hit object from the collision record, the offset kept in the object's frame; `protected` still false), the firebomb's children are Halo 2's detonation moved to the `projection_offset` point; tests in `projectile/tests.rs` and `projectile_steps.rs` (written, not run); the bridge's `StepHost` answers are open ([the note](notes/2026-12-07-h3-weapons-slice-7.md)) |
 | 8 | HUD | four grenade widgets and inputs, the laser heat; HUD bench states ([hud.md](hud.md) loses "not planned") | 3, 6 | done, smallest version, written and not run: the plan writes the spike and firebomb collections (`h3-convert` `hud.rs`: `HIGH_GRENADE_COUNT`, `HIGH_GRENADE_STATES`), `sim_objects::hud_aux` carries slots 2 and 3 out of the store, `native_hud::grenades` answers the counts and highlights through the walk's seam; the laser's heat is the ordinary heat input. Left: the laser's charge amount, the pickup flash, `hud.inputs.set` names for the two counts, a run on Guardian |
 | 9 | The beam and the pellet fan | the laser's instantaneous projectile (choice 7: response and `jpt!` fields, overpenetration), `conical_spread` for the shotgun and mauler; run test | 1, 4 | done, smallest version: the beam needs no engine code (the converter writes the `travels_instantaneously` bit, the nine response rows with `potential_response`, `potential_flags` and `chance`, and the `jpt!` spike fields in `h3_area_of_effect_spike_*`, which `h3_sim::damage` adds as the spike bump); the fan is `weapon_fire::fan` (`Fan`, `fan::of`, `turn_at`), called from `barrel::spawn`; tests in `fan.rs` (written, not run). Gaps: the response flags' bit 0 and 1 are read by Halo 2's potential-response code as it is, not checked against retail's meaning; the laser's charging `drdf` stays a named gap; the fan's grid (edge to edge, exponent as a power on the offset) is close enough, not the XEX's ray placement; the beam's and the fan's run on Guardian are not done |
-| 10 | Agent API `probe.weapon` | method, params, result, tests, [agent-api.md](../../extensions/agent/agent-api.md) | - | done: `probe.weapon` (the existing pad-script capture) gains per-tick trigger and barrel bytes, the holder's four grenade slots, `store` (the `h3_weapon` and `h3_grenade` reports in `h3_sim::report_weapon`, beside `report.rs`, registered in `seam.rs`), `commands` (`sim_objects::steps::trace`, recorded where the weapon update runs a registered step's commands and in `Halo3Grenade`'s answers), and `model` and `gaps` (weapon and grenade `Unported` answers join `steps::unported`, kinds `weapon` and `grenade`); tests in `report_weapon.rs`, `probe/weapon.rs` and `steps.rs` (written, not run). `register_report` keys by kind and name so one store has several readings. The grenade rows appear only once the host calls the grenade step (the bridge wiring, open) |
+| 10 | Agent API `probe.weapon` | method, params, result, tests, [agent-api.md](../../extensions/agent/agent-api.md) | - | done: `probe.weapon` (the existing pad-script capture) gains per-tick trigger and barrel bytes, the holder's four grenade slots, `store` (the `h3_grenade` report in `h3_sim::report_weapon`, beside `report.rs`, registered in `seam.rs`), `commands` (`sim_objects::steps::trace`, recorded in `Halo3Grenade`'s answers), and `model` and `gaps` (weapon and grenade `Unported` answers join `steps::unported`, kinds `weapon` and `grenade`); tests in `report_weapon.rs`, `probe/weapon.rs` and `steps.rs` (written, not run). `register_report` keys by kind and name so one store has several readings. The grenade rows appear only once the host calls the grenade step (the bridge wiring, open) |
 | 12 | Melee (choice 8) | blow choice and clang on Halo 2's melee path | 3, 4 | done in the rules and the seam, with gaps: `WeaponStep::melee`, `h3_sim::weapon::melee` (`MeleeDef`, `clangs`); tests in `weapon/melee_tests.rs` and `weapon_steps.rs` (written, not run); a before hook on the hit test (`sim_melee`, `melee_hook`) as caller, but no clang (the target is unknown before the hit test) and no combo (the hit refs are unnamed in `Weap`), both named ([the note](notes/2026-12-07-h3-weapons-melee.md)) |
 | 11 | Runs and docs | the run tier on Guardian; [weapons.md](weapons.md) and [sandbox-audit.md](sandbox-audit.md) lose the aliased kinds | 4 to 10 | ~200 |
 

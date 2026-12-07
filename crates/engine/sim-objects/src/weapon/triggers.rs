@@ -21,6 +21,15 @@
 //! Then the result is set when the state is not zero or an input is on.
 //! Barrel `n`'s state is body `+1a4 + n × 34`; marking it is `or byte [+4],
 //! 1`.
+//!
+//! Every weapon runs this loop, another game's converted ones too. The
+//! charge arm (3) and state 1 ask a registered step's [`ChargeRule`]
+//! ([`super::registered::charge`]; docs/games/h3/weapons.md, "What Halo 2's
+//! update does not do"): a fresh press per charge (bit 0, as the latch
+//! arm's) and the first barrel marked every held tick of the charge. With
+//! no step the rule is the default and the arm is Halo 2's.
+//!
+//! [`ChargeRule`]: crate::weapon_steps::ChargeRule
 
 use super::*;
 
@@ -79,11 +88,6 @@ pub(super) async fn run<H: WeaponHost>(
     def: &Definition,
 ) {
     if def.trigger_count <= 0 {
-        return;
-    }
-    // A registered step (docs/games/h3/weapon-sim.md) runs the loop for a
-    // weapon it claims; Halo 2's loop runs otherwise, and when it is unported.
-    if super::registered::triggers(host, body, frame, object, holder, def).await {
         return;
     }
     let mut i = 0u32;
@@ -353,25 +357,51 @@ impl<H: WeaponHost> Tr<'_, H> {
         }
     }
 
-    /// Idle arm 3 (`febcf`): fire while an input is on.
+    /// A registered step's rule for this trigger's charge.
+    fn charge_rule(&mut self) -> crate::weapon_steps::ChargeRule {
+        super::registered::charge(&mut *self.host, &*self.body, self.object, self.i)
+    }
+
+    /// Idle arm 3 (`febcf`): fire while an input is on. A step's
+    /// `fresh_press` holds the charge until the input is let go and
+    /// pressed again (bit 0, set while released).
     async fn idle_three(&mut self) {
         let t = *self.t;
-        if (self.down() || self.held()) && self.can_fire().await {
+        let pressed = self.down() || self.held();
+        let fresh_press = self.charge_rule().fresh_press;
+        if fresh_press {
+            if !pressed {
+                self.or_bits(1);
+                return self.stop(t.first).await;
+            }
+            if self.bits() & 1 == 0 {
+                return;
+            }
+        }
+        if pressed && self.can_fire().await {
             if self.held() {
                 self.or_bits(BITS_FIRE);
             }
             self.fire().await;
+            if fresh_press {
+                self.clear_bits(1);
+            }
             return;
         }
         self.stop(t.first).await;
     }
 
-    /// State 1 (`fec28`): the countdown ran out, or the trigger lets go.
+    /// State 1 (`fec28`): the countdown ran out, or the trigger lets go. A
+    /// step's `spew_while_charging` marks the first barrel on every held
+    /// tick; its `fresh_press` owes a fresh press on the release.
     async fn state_one(&mut self) {
         if self.countdown_zero() {
             return self.host.c102d60(self.body, self.object, self.i).await;
         }
         if self.down() || self.held() {
+            if self.t.first != 0xffff && self.charge_rule().spew_while_charging {
+                self.mark(self.t.first);
+            }
             return;
         }
         let bits = self.bits();
@@ -379,6 +409,9 @@ impl<H: WeaponHost> Tr<'_, H> {
             self.set_bits(bits & !BITS_FIRE);
         } else if self.t.first != 0xffff {
             self.mark(self.t.first);
+        }
+        if self.charge_rule().fresh_press {
+            self.or_bits(1);
         }
         self.reset();
         self.effect_clear().await;
