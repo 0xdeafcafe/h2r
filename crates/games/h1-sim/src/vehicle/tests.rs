@@ -1,0 +1,363 @@
+//! The vehicle step's head, ramps, turret and end on invented words.
+//! Bit-for-bit agreement with Halo 1 is the oracle's
+//! (`tests/h1_oracle_vehicle.rs`); these pin the shapes.
+
+use h1_contract::physics::phys::{MassPoint, Phys};
+use h1_contract::physics::vehicle::{Type, Vehicle};
+
+use super::ramp::{self, Words};
+use super::*;
+use crate::state::Body;
+use crate::world::Plane;
+
+fn words(kind: Type) -> Vehicle {
+    Vehicle {
+        flags: 0,
+        kind,
+        maximum_forward_speed: 1.0,
+        maximum_reverse_speed: 0.5,
+        speed_acceleration: 0.25,
+        speed_deceleration: 0.5,
+        maximum_left_turn: 30.0,
+        maximum_right_turn: -30.0,
+        wheel_circumference: 1.0,
+        turn_rate: 90.0,
+        blur_speed: 0.75,
+        function_inputs: [0; 4],
+        maximum_left_slide: 1.0,
+        maximum_right_slide: 1.0,
+        slide_acceleration: 0.25,
+        slide_deceleration: 0.5,
+        minimum_flipping_angular_velocity: 1.0,
+        maximum_flipping_angular_velocity: 2.0,
+        fixed_gun_yaw: 0.0,
+        fixed_gun_pitch: 0.0,
+    }
+}
+
+fn upright(z: f32) -> Pose {
+    Pose { position: [0.0, 0.0, z], velocity: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], angular: [0.0; 3] }
+}
+
+fn point(radius: f32) -> MassPoint {
+    MassPoint {
+        name: "p".into(),
+        powered: -1,
+        node: 0,
+        flags: 0,
+        relative_mass: 1.0,
+        mass: 10.0,
+        relative_density: 1.0,
+        density: 1.0,
+        position: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        friction_type: 0,
+        friction_parallel_scale: 1.0,
+        friction_perpendicular_scale: 1.0,
+        radius,
+    }
+}
+
+fn phys() -> Phys {
+    Phys {
+        radius: -1.0,
+        moment_scale: 1.0,
+        mass: 20.0,
+        center_of_mass: [0.0; 3],
+        density: 1.0,
+        gravity_scale: 1.0,
+        ground_friction: 0.2,
+        ground_depth: 0.02,
+        ground_damp_fraction: 0.05,
+        ground_normal_k1: 0.7,
+        ground_normal_k0: 0.5,
+        water_friction: 0.05,
+        water_depth: 0.25,
+        water_density: 1.0,
+        air_friction: 0.005,
+        moments: [1.0; 3],
+        inertial_matrices: vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; 2],
+        powered: Vec::new(),
+        points: vec![point(0.1)],
+    }
+}
+
+fn object(points: usize, z: f32) -> H1Object {
+    H1Object {
+        handle: 0x0001_0001,
+        entry: 0xe100_0007,
+        force: [0.0; 3],
+        torque: [0.0; 3],
+        flags: 0,
+        pose: Some(upright(z)),
+        body: Body::Vehicle(VehicleState::at_rest(points)),
+    }
+}
+
+fn state(o: &H1Object) -> &VehicleState {
+    let Body::Vehicle(v) = &o.body else { panic!("a vehicle") };
+    v
+}
+
+fn ran(o: Outcome) -> Tail {
+    match o {
+        Outcome::Ran(t) => t,
+        Outcome::Unported(why) => panic!("the step ran: {why}"),
+    }
+}
+
+const RATE: Words = Words { max: 1.0, min: 1.0, acceleration: 0.1, deceleration: 0.2 };
+
+#[test]
+fn accelerate_raises_by_the_acceleration_and_brakes_by_the_deceleration() {
+    let mut v = 0.0;
+    ramp::accelerate(&mut v, &RATE, 1.0);
+    assert_eq!(v, 0.1);
+    // Below minus the deceleration a raise is the deceleration.
+    let mut v = -0.5;
+    ramp::accelerate(&mut v, &RATE, 1.0);
+    assert_eq!(v, (f64::from(0.2f32) + -0.5) as f32);
+    // At most `|a| * max`.
+    let mut v = 0.95;
+    ramp::accelerate(&mut v, &RATE, 1.0);
+    assert_eq!(v, 1.0);
+    // Zero leaves it.
+    let mut v = 0.3;
+    ramp::accelerate(&mut v, &RATE, 0.0);
+    assert_eq!(v, 0.3);
+}
+
+#[test]
+fn toward_reaches_the_target_and_stops_on_it() {
+    let mut v = 0.0;
+    assert!(!ramp::toward(&mut v, &RATE, 0.25, 1.0));
+    assert!(!ramp::toward(&mut v, &RATE, 0.25, 1.0));
+    assert!(ramp::toward(&mut v, &RATE, 0.25, 1.0));
+    assert_eq!(v, 0.25);
+    // From above, by the deceleration.
+    let mut v = 0.5;
+    let mut ticks = 0;
+    while !ramp::toward(&mut v, &RATE, 0.0, 1.0) {
+        ticks += 1;
+    }
+    assert_eq!((v, ticks), (0.0, 2));
+    // Already there.
+    let mut v = 0.75;
+    assert!(ramp::toward(&mut v, &RATE, 0.75, 1.0));
+}
+
+#[test]
+fn step_toward_steps_clamps_and_wraps() {
+    let range = Words { max: 1.0, min: -1.0, acceleration: 0.0, deceleration: 0.0 };
+    let mut v = 0.0;
+    assert!(!ramp::step_toward(&mut v, &range, false, 0.5, 0.2));
+    assert!(!ramp::step_toward(&mut v, &range, false, 0.5, 0.2));
+    assert!(ramp::step_toward(&mut v, &range, false, 0.5, 0.2));
+    assert_eq!(v, 0.5);
+    // A target past the range: clamped, not there.
+    let mut v = 0.9;
+    assert!(!ramp::step_toward(&mut v, &range, false, 2.0, 0.2));
+    assert_eq!(v, 1.0);
+    // With wrap, the short way round.
+    let mut v = 0.9;
+    assert!(ramp::step_toward(&mut v, &range, true, -0.9, 0.2));
+    assert_eq!(v, -0.9);
+}
+
+#[test]
+fn the_facing_angle_is_about_up_toward_left() {
+    let pose = upright(0.0);
+    let a = facing_angle(&pose, [0.0, 1.0, 0.0]);
+    assert!((a - std::f32::consts::FRAC_PI_2).abs() < 1e-6, "{a}");
+    assert_eq!(facing_angle(&pose, [1.0, 0.0, 0.0]), 0.0);
+    assert!(facing_angle(&pose, [0.0, -1.0, 0.0]) < 0.0);
+}
+
+#[test]
+fn the_head_sets_crouch_and_brake_from_the_control() {
+    let w = words(Type::Turret);
+    let mut s = VehicleState::at_rest(0);
+    let (mut pose, mut flags) = (upright(0.0), 0);
+    let c = Control { crouch: true, jump: true, facing: [1.0, 0.0, 0.0], ..Control::default() };
+    head(&mut s, &w, &mut pose, &mut flags, &c);
+    assert_eq!(s.flags, vehicle_flag::CROUCH | vehicle_flag::BRAKE);
+    head(&mut s, &w, &mut pose, &mut flags, &Control { facing: [1.0, 0.0, 0.0], ..Control::default() });
+    assert_eq!(s.flags, 0);
+
+    // Throttle against the speed brakes with the definition's flag.
+    let mut w = words(Type::Turret);
+    w.flags = def_flag::OPPOSITE_BRAKES;
+    s.speed = 0.5;
+    let c = Control { throttle: [-1.0, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() };
+    head(&mut s, &w, &mut pose, &mut flags, &c);
+    assert_eq!(s.flags & vehicle_flag::BRAKE, vehicle_flag::BRAKE);
+    // The brake runs the speed toward 0 and leaves the slide.
+    assert_eq!(s.speed, 0.0);
+}
+
+#[test]
+fn the_head_turns_within_the_limits_at_the_turn_rate() {
+    let w = words(Type::Wheeled);
+    let mut s = VehicleState::at_rest(0);
+    let (mut pose, mut flags) = (upright(0.0), 0);
+    let c = Control { facing: [0.0, 1.0, 0.0], ..Control::default() };
+    let angle = head(&mut s, &w, &mut pose, &mut flags, &c);
+    assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    // 90 degrees a second: 3 degrees a tick.
+    assert!((s.turn - 3f32.to_radians()).abs() < 1e-6, "{}", s.turn);
+    for _ in 0..20 {
+        head(&mut s, &w, &mut pose, &mut flags, &c);
+    }
+    // Held at the 30 degree limit.
+    assert!((s.turn - 30f32.to_radians()).abs() < 1e-6, "{}", s.turn);
+}
+
+#[test]
+fn a_moving_input_wakes_the_physics_by_the_definitions_flags() {
+    let mut w = words(Type::Turret);
+    let mut s = VehicleState::at_rest(0);
+    let (mut pose, mut flags) = (upright(0.0), object_flag::REST);
+    let c = Control { throttle: [1.0, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() };
+    head(&mut s, &w, &mut pose, &mut flags, &c);
+    assert_eq!(flags, object_flag::REST, "no wake flag");
+    w.flags = def_flag::SPEED_WAKES;
+    head(&mut s, &w, &mut pose, &mut flags, &c);
+    assert_eq!(flags, 0);
+    // The driver's power wakes with its flag.
+    let mut s = VehicleState::at_rest(0);
+    w.flags = def_flag::DRIVER_POWER_WAKES;
+    flags = object_flag::REST;
+    head(&mut s, &w, &mut pose, &mut flags, &Control { power: [0.5, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() });
+    assert_eq!(flags, 0);
+}
+
+#[test]
+fn a_flipped_vehicle_is_righted_for_thirty_ticks_at_most() {
+    let w = words(Type::Wheeled);
+    let mut s = VehicleState::at_rest(0);
+    s.flags = vehicle_flag::FLIPPING;
+    s.flip_kind = 1;
+    // On its side: up along y.
+    let mut pose = Pose { up: [0.0, 1.0, 0.0], velocity: [0.5, 0.0, 0.0], ..upright(0.0) };
+    let mut flags = object_flag::REST;
+    head(&mut s, &w, &mut pose, &mut flags, &Control { facing: [1.0, 0.0, 0.0], ..Control::default() });
+    // About forward, at the least flipping speed (the up's z is 0), kind 1's sign.
+    assert_eq!(pose.angular, [-0.3, 0.0, 0.0]);
+    assert_eq!(pose.velocity, [0.5, 0.0, 0.0]);
+    assert_eq!((s.flip_ticks, flags), (1, 0));
+
+    s.flip_ticks = 30;
+    head(&mut s, &w, &mut pose, &mut flags, &Control { facing: [1.0, 0.0, 0.0], ..Control::default() });
+    assert_eq!((s.flags & vehicle_flag::FLIPPING, s.flip_kind, s.flip_ticks), (0, 0, 0));
+}
+
+#[test]
+fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
+    let w = words(Type::Tread);
+    let mut s = VehicleState::at_rest(0);
+    s.flags = vehicle_flag::FLIPPING;
+    s.flip_kind = 3;
+    let mut pose = Pose { up: [0.0, 1.0, 0.0], velocity: [0.5, 0.25, -0.125], ..upright(0.0) };
+    let mut flags = 0;
+    head(&mut s, &w, &mut pose, &mut flags, &Control { facing: [1.0, 0.0, 0.0], ..Control::default() });
+    assert_eq!(pose.velocity, [0.5, 0.0, 0.0]);
+    // Kind 3: about `forward x up` (z), the other sign.
+    assert_eq!(pose.angular, [0.0, 0.0, -0.3]);
+}
+
+#[test]
+fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
+    for (kind, gap) in [
+        (Type::Tread, TREAD),
+        (Type::Wheeled, WHEELED),
+        (Type::Boat, BOAT),
+        (Type::Plane, PLANE),
+        (Type::Hover, HOVER),
+        (Type::Flying, FLYING),
+    ] {
+        let mut o = object(0, 1.0);
+        let before = o.clone();
+        let input = Input { control: Control { jump: true, ..Control::default() }, attached: false };
+        assert_eq!(step(&mut o, &words(kind), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
+        assert_eq!(o, before);
+    }
+}
+
+#[test]
+fn an_attached_vehicle_stops_and_wakes() {
+    let mut o = object(0, 1.0);
+    o.flags = object_flag::REST;
+    o.pose.as_mut().unwrap().velocity = [1.0, 2.0, 3.0];
+    o.pose.as_mut().unwrap().angular = [0.5, 0.0, 0.0];
+    let input = Input { attached: true, ..Input::default() };
+    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
+    assert_eq!(tail, Tail { gaps: vec![gap::ANIMATION], physics: false });
+    let pose = o.pose.unwrap();
+    assert_eq!((pose.velocity, pose.angular, o.flags), ([0.0; 3], [0.0; 3], 0));
+}
+
+#[test]
+fn a_turret_in_the_air_falls_through_the_physics_entry() {
+    let mut o = object(1, 5.0);
+    o.force = [0.5, 0.0, 0.0];
+    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert!(tail.physics);
+    assert_eq!(tail.gaps, vec![gap::SUSPENSION, gap::FLIPPED, gap::FUNCTIONS, gap::ANIMATION]);
+    let pose = o.pose.unwrap();
+    assert!(pose.velocity[2] < 0.0 && pose.position[2] < 5.0, "it falls: {pose:?}");
+    // The entry took the queued force.
+    assert_eq!((o.force, o.torque), ([0.0; 3], [0.0; 3]));
+    assert_eq!(o.flags & object_flag::REST, 0);
+    assert!(!state(&o).points[0].grounded());
+}
+
+#[test]
+fn a_turret_at_rest_or_without_phys_skips_the_physics() {
+    let mut o = object(0, 1.0);
+    o.flags = object_flag::REST;
+    let before = o.pose;
+    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail, Tail { gaps: vec![gap::ANIMATION], physics: false });
+    assert_eq!(o.pose, before);
+
+    // The rest timer runs the flipped checks (`0x39b9c`).
+    if let Body::Vehicle(v) = &mut o.body {
+        v.rest_ticks = 3;
+    }
+    let tail = ran(step(&mut o, &words(Type::Turret), None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.gaps, vec![gap::FLIPPED, gap::ANIMATION]);
+}
+
+#[test]
+fn the_end_follows_the_blur_speed_and_names_the_rider_damage() {
+    let mut o = object(0, 1.0);
+    if let Body::Vehicle(v) = &mut o.body {
+        v.speed = 0.875;
+    }
+    // No acceleration: the speed holds.
+    let mut w = words(Type::Turret);
+    w.speed_acceleration = 0.0;
+    w.speed_deceleration = 0.0;
+    w.flags = def_flag::KILLS_RIDERS;
+    let tail = ran(step(&mut o, &w, None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.gaps, vec![gap::RIDERS, gap::ANIMATION, gap::BLUR]);
+    assert_eq!(state(&o).flags & vehicle_flag::BLUR, vehicle_flag::BLUR);
+    let tail = ran(step(&mut o, &w, None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.gaps, vec![gap::RIDERS, gap::ANIMATION], "no change, no call");
+}
+
+#[test]
+fn the_ceiling_springs_the_vertical_velocity_back() {
+    let mut pose = upright(12.0);
+    ceiling(&mut pose, 1.0, (0.0, 10.0));
+    // (2 * 1/64 + 0 * 1/16) down.
+    assert_eq!(pose.velocity[2], -0.03125);
+    let mut pose = upright(-1.0);
+    ceiling(&mut pose, 0.5, (1.0, 0.0));
+    assert_eq!(pose.velocity[2], 0.015625);
+    // No limits, no change.
+    let mut pose = upright(100.0);
+    ceiling(&mut pose, 1.0, (0.0, 0.0));
+    assert_eq!(pose.velocity[2], 0.0);
+}

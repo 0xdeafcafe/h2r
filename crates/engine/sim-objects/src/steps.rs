@@ -214,6 +214,59 @@ pub struct Contacts {
     pub points: Vec<Contact>,
 }
 
+/// A rigid object's pose and velocities as the host holds them, world
+/// axes: what a step that moves the whole body reads at the start of its
+/// tick and hands back as its target ([`StepHost::set_body`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Body {
+    /// The object's origin (its model's).
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// World units a second.
+    pub velocity: [f32; 3],
+    /// Radians a second about the vector's axis.
+    pub angular: [f32; 3],
+    /// The object rides a parent: its pose is the parent's to set.
+    pub attached: bool,
+}
+
+/// The control a unit's driver gives it, as the host reads it from the
+/// unit (game-neutral: a step maps it to its own control words).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Control {
+    /// Forward, left and up throttle.
+    pub throttle: [f32; 3],
+    /// The desired facing and aim, world axes.
+    pub facing: [f32; 3],
+    pub aim: [f32; 3],
+    /// The crouch and jump requests.
+    pub crouch: bool,
+    pub jump: bool,
+}
+
+/// The level's structure as a step may query it: the collision BSP the
+/// collision world decoded, the memory the structure's words are read
+/// from, and the tables a game's own queries need. The game builds its
+/// queries on it (`h1_sim::structure::Structure`).
+pub struct StructureView<'a> {
+    pub bsp: &'a sim_collision::Bsp,
+    pub memory: &'a dyn sim_collision::GuestRead,
+    /// The structure tag's address (its clusters and water rows).
+    pub structure: u32,
+    /// Each BSP leaf's cluster, `-1` none.
+    pub leaf_clusters: &'a [i16],
+    /// Each structure material index's global material name.
+    pub materials: &'a [&'a str],
+    /// The breakable mask (bit set: the surface stands), `None` for a
+    /// structure with no broken surfaces.
+    pub intact: Option<&'a [u32]>,
+    /// The world bounds, lower then upper corner.
+    pub world_bounds: ([f32; 3], [f32; 3]),
+    /// The structure's vehicle floor and ceiling, 0 for none.
+    pub vehicle_limits: (f32, f32),
+}
+
 /// What a step may reach beyond its object handle; the host owns all of
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.
@@ -233,6 +286,46 @@ pub trait StepHost {
     fn contacts(&mut self, object: u32) -> Option<Contacts> {
         let _ = object;
         None
+    }
+    /// The full datum of `object`'s definition tag.
+    fn definition(&mut self, object: u32) -> Option<u32> {
+        let _ = object;
+        None
+    }
+    /// Runs `f` over the loaded map's tags; `false` when the host has none
+    /// to give (`f` is not run).
+    fn with_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        let _ = f;
+        false
+    }
+    /// `object`'s pose and velocities.
+    fn body(&mut self, object: u32) -> Option<Body> {
+        let _ = object;
+        None
+    }
+    /// The body the step leaves `object` at: the host places the object
+    /// there and hands its physics body the velocities that carry it there
+    /// in the physics step (docs/games/h1/physics.md, "Havok interplay").
+    fn set_body(&mut self, object: u32, body: &Body) {
+        let _ = (object, body);
+    }
+    /// The control `object`'s driver gives it (a unit's own control
+    /// record).
+    fn control(&mut self, object: u32) -> Option<Control> {
+        let _ = object;
+        None
+    }
+    /// Runs `f` over the level's structure; `false` when the host has none
+    /// to give (`f` is not run).
+    fn with_structure(&mut self, f: &mut dyn FnMut(&StructureView<'_>)) -> bool {
+        let _ = f;
+        false
+    }
+    /// A part of the step that did not run although the step did: a named
+    /// gap the host logs once and lists with the step's own
+    /// ([`unported`]).
+    fn note_gap(&mut self, why: &'static str) {
+        let _ = why;
     }
 }
 

@@ -11,6 +11,7 @@
 //! | water depth | `0x58020` | `queries::liquid::depth` in the point's cluster |
 //! | location | `0x17a8b0` and the leaf's cluster | `Bsp::point_to_leaf`, then the leaf's cluster |
 //! | bounds | the scenario structure's bounds | given at construction |
+//! | vehicle floor and ceiling | `sbsp +0x10`, `+0x14` through `0x39be58` | given after construction ([`Structure::vehicle_limits`]) |
 //!
 //! Every query is of the structure alone; objects are Havok's. A query
 //! the collision data cannot answer records a named [`Error`] the caller
@@ -44,6 +45,8 @@ pub struct Structure<'a, G> {
     /// structure with no broken surfaces.
     pub intact: Option<&'a [u32]>,
     pub world_bounds: ([f32; 3], [f32; 3]),
+    /// The vehicle floor and ceiling, 0 for none ([`World::vehicle_limits`]).
+    pub vehicle_limits: (f32, f32),
     features: Features,
     error: Cell<Option<Error>>,
 }
@@ -65,6 +68,7 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             materials,
             intact: None,
             world_bounds,
+            vehicle_limits: (0.0, 0.0),
             features: Features::default(),
             error: Cell::new(None),
         }
@@ -230,5 +234,9 @@ impl<G: GuestRead> World for Structure<'_, G> {
 
     fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         self.world_bounds
+    }
+
+    fn vehicle_limits(&self) -> (f32, f32) {
+        self.vehicle_limits
     }
 }
