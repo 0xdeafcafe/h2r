@@ -315,6 +315,10 @@ impl ViewportView {
             app.pairing.environment.picked = sky.then(|| {
                 crate::app::sky_pick::open_sky_pick(pointer.ray.dir, crate::app::sky_pick::has_clouds(app))
             });
+            // A click on the clouds opens their editor too.
+            if app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Clouds) {
+                crate::app::clouds::open_editor(app);
+            }
         }
     }
 

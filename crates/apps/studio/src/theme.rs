@@ -1697,14 +1697,15 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
 
 fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f32; 4], [f32; 4]) {
     if document && selected {
-        (ACCENT, BG)
+        // A raised neutral tab and full ink; the accent is the rule under it.
+        (control_fill(true, hovered, held), TEXT)
     } else {
         let text = if selected || hovered || held { TEXT } else { DIM };
         (control_fill(selected, hovered, held), text)
     }
 }
 
-/// A selected document has blue paper and dark ink. Other tabs keep a neutral underline.
+/// A selected document is a raised neutral tab with an accent rule under it.
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
     tab_with_underline(ui, label, selected, document, glyph, DIM)
 }
@@ -1810,8 +1811,13 @@ pub(crate) fn document_tab_marked(
             .build();
         caption_text(ui, &dl, [left + 4.0, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
     }
+    if selected {
+        dl.add_rect([x + 2.0, y + control_h() - 2.0], [x + width - 2.0, y + control_h()], ink(ACCENT))
+            .filled(true)
+            .build();
+    }
     if selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(BG)).build();
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).build();
     } else {
         nav_ring(ui);
     }
@@ -3159,7 +3165,7 @@ mod tests {
         ] {
             assert_eq!(control_fill(false, hovered, held), normal);
             assert_eq!(button_ink(ButtonKind::Primary, hovered, held), TEXT);
-            assert_eq!(tab_colours(true, true, hovered, held), (ACCENT, BG));
+            assert_eq!(tab_colours(true, true, hovered, held), (selected, TEXT));
             assert_eq!(tab_colours(false, true, hovered, held), (selected, TEXT));
             assert_eq!(control_fill(true, hovered, held), selected);
         }

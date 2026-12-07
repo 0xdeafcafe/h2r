@@ -9,10 +9,11 @@
 //!   the sun lights' direction and colour, the fog and atmosphere colours),
 //!   drawn by the field panel (`fields::panel_only`), so an edit, its undo
 //!   and its scope are any tag field's.
-//! - **Clouds**: every cloud field, coverage first (`app::clouds::fields`),
-//!   each a slider that drags live through `app::clouds::set_field` (one
-//!   undo step a drag), with Undo and Save through the cloud store's seam
-//!   (`app::clouds::save`).
+//! - **Clouds**: the map's `clds` tag (`ui::light_sky`): where it lives,
+//!   Add clouds for a map with none, every field, coverage first, each a
+//!   slider that edits the tag live through `app::clouds::set_field` (one
+//!   undo step a drag), with Undo and Save into the tag's `content/sky`
+//!   source (`app::clouds::save`).
 //! - **Sun**: its yaw and pitch (`environment::set_sun`), strength, the hour
 //!   and Reset for a custom sun.
 use std::time::Instant;
@@ -22,10 +23,9 @@ use dear_imgui_rs::Ui;
 use super::super::controls;
 use super::super::props::{self, Label};
 use crate::app::clouds;
-use crate::app::environment::{self as env, CycleKind, SPEEDS, SkyPick};
+use crate::app::environment::{self as env, CycleKind, SkyPick};
 use crate::app::{Action, App, TagAction};
 use crate::fields;
-use crate::play::look::Control;
 use crate::theme;
 
 /// The sky tag's root fields the Sky panel shows, by definition name
@@ -49,8 +49,8 @@ pub const SKY_FIELDS: &[&str] = &[
 pub struct SkyUi {
     /// The sky tag's field panel.
     panel: fields::PanelState,
-    /// The cloud field being dragged: its first frame begins an undo step.
-    dragging: Option<String>,
+    /// The cloud rows (`ui::light_sky`).
+    clouds: super::super::light_sky::SkyTagsUi,
 }
 
 const PICKS: [SkyPick; 3] = [SkyPick::Sky, SkyPick::Clouds, SkyPick::Sun];
@@ -62,13 +62,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
     if let Some(i) = controls::segmented(ui, &labels, "sky-pick", now) {
         app.pairing.environment.picked = Some(PICKS[i]);
     }
-    let map = match env::ensure(app) {
-        Ok(m) => m,
-        Err(why) => {
-            controls::readout(ui, &why, None);
-            return;
-        }
-    };
+    if let Err(why) = env::ensure(app) {
+        controls::readout(ui, &why, None);
+        return;
+    }
     let mut said = None;
     match pick {
         SkyPick::Sky => {
@@ -76,7 +73,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
             said = time_of_day(ui, app).or(said);
             sky_tag(ui, app, st);
         }
-        SkyPick::Clouds => said = clouds_panel(ui, app, st, &map),
+        SkyPick::Clouds => said = clouds_panel(ui, app, st),
         SkyPick::Sun => {
             theme::section(ui, "Sun");
             said = sun_panel(ui, app);
@@ -103,6 +100,7 @@ fn slider(ui: &Ui, id: &str, value: f32, min: f32, max: f32) -> Option<f32> {
 /// bar's controls, through the same functions.
 fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
     let mut said = None;
+    let speeds = env::speeds(app);
     let state = &app.pairing.environment;
     let kind = state.draft.kind;
     let scripted = kind == CycleKind::Scripted;
@@ -128,12 +126,12 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
         ui.set_item_tooltip(if playing { "Pause the day here" } else { "Play the day from here" });
     }
     ui.same_line();
-    let speed = SPEEDS
+    let speed = speeds
         .iter()
         .find(|(_, m)| (m - period).abs() < 1e-3)
         .map_or_else(|| format!("{period:.0} min a day"), |(n, _)| (*n).to_owned());
     if let Some(_list) = controls::menu(ui, &speed, "sky-speed", "How long a day takes in game time") {
-        for (name, minutes) in SPEEDS {
+        for (name, minutes) in speeds {
             if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
                 said = env::set_speed(app, minutes).err().or(said);
             }
@@ -184,70 +182,39 @@ fn sky_tag(ui: &Ui, app: &mut App, st: &mut SkyUi) {
     }
 }
 
-/// Every cloud field, coverage first, each dragging live; Undo and Save.
-fn clouds_panel(ui: &Ui, app: &mut App, st: &mut SkyUi, map: &str) -> Option<String> {
+/// The map's `clds` tag: where it lives, every field, coverage first,
+/// each a live tag edit; Undo and Save.
+fn clouds_panel(ui: &Ui, app: &mut App, st: &mut SkyUi) -> Option<String> {
+    use super::super::light_sky;
     let mut said = None;
     theme::section(ui, "Clouds");
-    let paired = app.pairing.published.is_some();
-    let rows = clouds::fields(app);
-    let listed = crate::app::sky_pick::has_clouds(app);
-    let line = match (paired, listed) {
-        (true, true) => "Changes show in the game as you drag",
-        (true, false) => "This game lists no clouds values: changes are kept and saved for the map",
-        (false, _) => "No game paired: changes are kept and saved for the map; start one to see them",
-    };
-    controls::readout(ui, line, None);
-    for r in &rows {
-        let id = format!("sky-cloud-{}", r.field);
-        let hit = props::label(
-            ui,
-            &id,
-            &Label { text: &r.label, unit: "", help: &r.about, mixed: false, shipped: r.set.then_some("the layer's own") },
-        );
-        if hit.reset {
-            said = clouds::set_field(app, &r.field, None, true).err().or(said);
-        }
-        match (&r.control, r.value) {
-            (_, None) => ui.text_disabled("The game's own"),
-            (Control::Switch, Some(v)) => {
-                if controls::switch(ui, "", &id, v >= 0.5) {
-                    said = clouds::set_field(app, &r.field, Some(if v >= 0.5 { 0.0 } else { 1.0 }), true).err().or(said);
-                }
-            }
-            (Control::Slider { min, max }, Some(v)) => {
-                if let Some(x) = slider(ui, &id, v, *min as f32, *max as f32) {
-                    let begin = st.dragging.as_deref() != Some(r.field.as_str());
-                    st.dragging = Some(r.field.clone());
-                    said = clouds::set_field(app, &r.field, Some(x), begin).err().or(said);
-                }
-                if ui.is_item_deactivated() && st.dragging.as_deref() == Some(r.field.as_str()) {
-                    st.dragging = None;
-                }
-            }
-            (Control::Choice(_), Some(v)) => ui.text(format!("{v}")),
-        }
-        if !r.about.is_empty() {
-            ui.set_item_tooltip(&r.about);
-        }
+    if !light_sky::clouds_head(ui, app, &mut said) {
+        return said;
     }
+    light_sky::editor_button(ui, app);
+    let live = app.pairing.published.is_some() && clouds::find(app).is_ok_and(|t| t.doc.is_some());
+    controls::readout(
+        ui,
+        if live { "Changes are tag edits: the game shows them as you drag" } else { "Changes are kept for the map's source; Save writes them" },
+        None,
+    );
+    said = light_sky::cloud_rows(ui, app, &mut st.clouds).or(said);
     props::indent(ui);
-    let state = &app.pairing.environment;
-    let undo_off = state.cloud_undo.is_empty().then_some("Nothing to undo");
-    let saved = state.saved.as_ref().map(|s| &s.clouds);
-    let changed = saved.map_or(!state.draft.clouds.is_empty(), |s| *s != state.draft.clouds);
+    let undo_off = app.pairing.environment.cloud_undo.is_empty().then_some("Nothing to undo");
     if controls::action_off(ui, "Undo", "sky-clouds-undo", undo_off) {
         clouds::undo(app);
     }
     if undo_off.is_none() {
-        ui.set_item_tooltip("Take back the last cloud change (a whole drag), on the game too");
+        ui.set_item_tooltip("Take back the last cloud change (a whole drag), in the tag too");
     }
     ui.same_line();
-    let save_off = (!changed).then_some("Nothing changed since the last save");
-    if controls::action_off(ui, "Save clouds", "sky-clouds-save", save_off) {
-        said = Some(clouds::save(app).map_or_else(|why| why, |place| format!("Saved to {place}")));
+    let pending = clouds::pending(app);
+    let save_off = pending.as_ref().err().cloned();
+    if controls::action_off(ui, "Save clouds", "sky-clouds-save", save_off.as_deref()) {
+        said = Some(clouds::save(app).unwrap_or_else(|why| why));
     }
-    if save_off.is_none() {
-        ui.set_item_tooltip(format!("Keep the cloud fields for this map: {}", clouds::store(app).place(map)));
+    if let Ok((file, fields)) = &pending {
+        ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display()));
     }
     said
 }

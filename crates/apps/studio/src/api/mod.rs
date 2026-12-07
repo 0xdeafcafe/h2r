@@ -1476,6 +1476,7 @@ impl Api {
             "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             "card" => self.card(app, method, &p),
+            "clouds" if method == m::CLOUDS_RENDER => self.clouds_render(app, &p),
             "check" if method.starts_with("check.sweep") => sweep::call(self, app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
@@ -1516,6 +1517,19 @@ impl Api {
                 ))
             }
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+        }
+    }
+
+    /// `clouds.render` (api/world.rs): the Clouds editor's picture, on the
+    /// API's GPU.
+    fn clouds_render(&mut self, app: &mut App, p: &P) -> Reply {
+        let gpu = self.gpu.get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));
+        match gpu {
+            Ok(gpu) => world::clouds_render(gpu, app, p),
+            Err(e) => Err(err(
+                code::NO_GPU,
+                format!("no renderer here ({e}): the clouds are drawn on the GPU and nothing else stands in for them"),
+            )),
         }
     }
 
