@@ -772,11 +772,24 @@ pub fn object_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Res
 /// ([`devices`]): the retail device fields set and the extension filled.
 /// An error when `src` is not `group`'s kind.
 pub fn device_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId, src: &devices::Source) -> Result<Block> {
+    device_root_with(group, h, hlmt, mode, src, &[])
+}
+
+/// [`device_root`] with the device's converted sounds and effects
+/// ([`devices::apply_with`]).
+pub fn device_root_with(
+    group: &[u8; 4],
+    h: &Header,
+    hlmt: TagId,
+    mode: TagId,
+    src: &devices::Source,
+    slots: &[(devices::Reference, FourCC, TagId)],
+) -> Result<Block> {
     if src.group() != group {
         return Err(invalid(format!("a {} device cannot be written as {}", FourCC(*src.group()), FourCC(*group))));
     }
     let mut r = object_record(group, h, hlmt, mode)?;
-    devices::apply(&mut r, src)?;
+    devices::apply_with(&mut r, src, slots)?;
     built(def(group), &r)
 }
 
@@ -962,6 +975,18 @@ pub fn convert_object<R: Read + Seek>(
     prefix: &str,
     halo2: &[String],
 ) -> Result<Object> {
+    convert_object_with(set, id, prefix, halo2, None)
+}
+
+/// [`convert_object`], storing the sounds a device plays through `sounds`
+/// ([`crate::arsenal::Sounds`]); with none, each is a named loss.
+pub fn convert_object_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
     if halo2_group(&source.group.0, true).is_none() {
@@ -971,7 +996,7 @@ pub fn convert_object<R: Read + Seek>(
     if &source.group.0 == b"ctrl" {
         losses.push((
             source.clone(),
-            "placed as an inert machine: Halo 2's control placements (scenario +0xb8) have no checked layout, so the converted `ctrl` tag beside it is not placed yet (docs/engine/sim-objects/devices.md, slice 2)".into(),
+            "the inert machine stand-in written beside the `ctrl` is not placed: the scenario places the `ctrl` (docs/engine/sim-objects/devices.md, slice 5)".into(),
         ));
     }
     let bytes = set.main.read_tag(id)?;
@@ -988,6 +1013,24 @@ pub fn convert_object<R: Read + Seek>(
         }
         _ => None,
     };
+    // The device's sounds and effects, converted as an item's are; each
+    // slot's converted key, in the order of the references.
+    let mut device_tags = Vec::new();
+    let mut device_slots: Vec<(devices::Reference, FourCC, TagKey)> = Vec::new();
+    if let Some(d) = &device {
+        let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
+        if !refs.is_empty() {
+            let wanted: Vec<_> = refs.iter().map(|r| (r.group, r.id)).collect();
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted);
+            losses.extend(c.losses);
+            device_tags = c.tags;
+            for (r, k) in refs.iter().zip(c.keys) {
+                if let Some(k) = k {
+                    device_slots.push((*r, k.group, k));
+                }
+            }
+        }
+    }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
@@ -1063,17 +1106,25 @@ pub fn convert_object<R: Read + Seek>(
     let mode_ref = obj_refs.id(&mode_key);
     // A machine is written with its Halo 3 device data; a control is placed
     // as an inert machine and its own `ctrl` tag is written beside it.
+    let slots = |refs: &mut Refs| -> Vec<(devices::Reference, FourCC, TagId)> {
+        device_slots.iter().map(|(r, g, k)| (*r, *g, refs.id(k))).collect()
+    };
     let root = match &device {
-        Some(d @ devices::Source::Machine(_)) => device_root(group, &h, hlmt_ref, mode_ref, d)?,
+        Some(d @ devices::Source::Machine(_)) => {
+            let slots = slots(&mut obj_refs);
+            device_root_with(group, &h, hlmt_ref, mode_ref, d, &slots)?
+        }
         _ => object_root(group, &h, hlmt_ref, mode_ref)?,
     };
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
     if let Some(d @ devices::Source::Control(_)) = &device {
         let mut refs = Refs::new();
         let (hlmt_ref, mode_ref) = (refs.id(&hlmt_key), refs.id(&mode_key));
-        let root = device_root(b"ctrl", &h, hlmt_ref, mode_ref, d)?;
+        let slots = slots(&mut refs);
+        let root = device_root_with(b"ctrl", &h, hlmt_ref, mode_ref, d, &slots)?;
         tags.push(Out { key: TagKey::new(FourCC(*b"ctrl"), source.path.clone()), root, raw: Vec::new(), refs });
     }
+    tags.extend(device_tags);
     tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
     if let Some((coll_key, col, _)) = &coll {
         tags.push(Out { key: coll_key.clone(), root: coll_root(col, group == b"scen"), raw: Vec::new(), refs: Refs::new() });
