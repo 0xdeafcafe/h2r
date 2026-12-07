@@ -411,3 +411,80 @@ fn notify_answers_the_mark_for_a_lone_device_and_the_datum_for_a_lone_other() {
     assert_eq!(block_on(notify(&mut f, scenery)), scenery);
     assert_eq!(f.log.len(), 1);
 }
+
+#[test]
+fn the_prompt_is_the_definitions_action_string() {
+    let mut f = Fake::new();
+    let object = control(&mut f, 0);
+    f.set_u32(DEF + def::ACTION, 0x0500_1234);
+    assert_eq!(control_prompt(&f, object), 0x0500_1234);
+    assert!(f.log.is_empty(), "a read only");
+}
+
+/// A machine (type 7) with the position group `GROUP` and no children.
+fn machine(f: &mut Fake) -> u32 {
+    let object = f.object(3, 0x0102, 7, BODY);
+    f.set_u32(BODY + at::CHILD, NONE);
+    f.set_u32(BODY + at::POSITION_GROUP, GROUP);
+    f.set_u32(BODY + at::FLAGS, 0);
+    f.group(2, 0x44, 0, 0.25, 0.0);
+    f.mark_answer = 1;
+    object
+}
+
+fn net(immediate: bool, position: Option<f32>, target: Option<f32>) -> Network {
+    Network { immediate, position, target }
+}
+
+#[test]
+fn a_network_position_sets_the_body_and_the_group_value_and_notifies() {
+    let mut f = Fake::new();
+    let object = machine(&mut f);
+    f.set_f32(BODY + at::POSITION_NEXT, 9.0);
+    block_on(network_apply(&mut f, object, net(false, Some(0.75), None)));
+    assert_eq!(f.f32(BODY + at::POSITION), 0.75);
+    assert_eq!(f.f32(BODY + at::POSITION_NEXT), 0.0, "the word after is cleared");
+    assert_eq!(f.f32(GROUP_DATA + 2 * 12 + 4), 0.75, "the group's value");
+    assert_eq!(f.u32(BODY + at::FLAGS), 4, "notify flags a change");
+    assert_eq!(f.log, [format!("mark {object:#x}")]);
+}
+
+#[test]
+fn a_network_position_out_of_range_is_ignored_and_a_nan_passes() {
+    for bad in [-0.1f32, 1.5] {
+        let mut f = Fake::new();
+        let object = machine(&mut f);
+        block_on(network_apply(&mut f, object, net(false, Some(bad), Some(bad))));
+        assert!(f.log.is_empty(), "{bad}: {:?}", f.log);
+        assert_eq!(f.u32(BODY + at::FLAGS), 0);
+    }
+    let mut f = Fake::new();
+    let object = machine(&mut f);
+    block_on(network_apply(&mut f, object, net(false, Some(f32::NAN), None)));
+    assert!(f.f32(BODY + at::POSITION).is_nan(), "comiss against a NaN takes neither branch");
+}
+
+#[test]
+fn a_network_target_moves_the_group_or_sets_it_at_once() {
+    let mut f = Fake::new();
+    let object = machine(&mut f);
+    block_on(network_apply(&mut f, object, net(false, None, Some(1.0))));
+    assert_eq!(f.log, [format!("group_set {GROUP:#x} 1.0")]);
+    assert_eq!(f.u32(BODY + at::FLAGS), 0);
+
+    let mut f = Fake::new();
+    let object = machine(&mut f);
+    block_on(network_apply(&mut f, object, net(true, None, Some(0.0))));
+    assert_eq!(f.log, [format!("immediate {GROUP:#x} 0.0"), format!("mark {object:#x}")]);
+    assert_eq!(f.u32(BODY + at::FLAGS), 0x80, "bit 7, as 107370 sets");
+}
+
+#[test]
+fn a_network_target_for_a_device_without_a_group_does_nothing() {
+    let mut f = Fake::new();
+    let object = machine(&mut f);
+    f.set_u32(BODY + at::POSITION_GROUP, NONE);
+    block_on(network_apply(&mut f, object, net(true, Some(0.5), Some(0.5))));
+    assert_eq!(f.f32(BODY + at::POSITION), 0.5, "the body still takes the position");
+    assert_eq!(f.log, [format!("mark {object:#x}")], "notify's mark only");
+}

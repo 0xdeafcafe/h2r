@@ -61,6 +61,11 @@ pub struct RayHit {
     pub normal: [f32; 3],
 }
 
+/// The speed, in world units a second, a full stick walks a biped when the
+/// host reads no animation root motion. Close to a Halo 2 run; the animation's
+/// own speed replaces it when a host reads one.
+pub const WALK_SPEED: f32 = 3.0;
+
 /// Everything one tick of a step needs that is read asynchronously, read
 /// before the step runs.
 #[derive(Clone, Default)]
@@ -211,7 +216,15 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
         }
         None => None,
     };
-    let root_motion = host.step_root_motion(object).await;
+    // A host that reads no animation walks the biped at `WALK_SPEED` times
+    // the stick (the unit's throttle: forward, left).
+    let root_motion = match host.step_root_motion(object).await {
+        some @ Some(_) => some,
+        None => {
+            let t = unit(host, object, UnitPart::THROTTLE);
+            Some([t[0] * WALK_SPEED / 30.0, t[1] * WALK_SPEED / 30.0, 0.0])
+        }
+    };
     let gravity = host.step_gravity();
     Some(Prepared { bipd, pill, contacts, root_motion, gravity })
 }
@@ -469,6 +482,20 @@ mod tests {
         set_core(&mut f, o, tail::SPEED, 0.0);
         let m = motion(&f, o, &Prepared::default());
         assert_eq!((m.ground_normal, m.landing_speed, m.root_motion, m.world_gravity), (None, None, [0.0; 3], None));
+    }
+
+    #[test]
+    fn a_host_with_no_root_motion_walks_the_biped_by_the_stick() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        near(m.root_motion[0], WALK_SPEED / 30.0, 1e-6);
+        assert_eq!(m.root_motion[1], 0.0);
+        // No stick, no drive.
+        set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
     }
 
     #[test]
