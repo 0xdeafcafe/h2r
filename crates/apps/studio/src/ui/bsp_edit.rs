@@ -11,6 +11,9 @@ use geometry_edit::mesh_edit::{MeshOp, SelectMode};
 use geometry_edit::{CollisionState, SnipKind, Target, move_matrix};
 
 use crate::app::bsp_edit::{BspAction, BspStatus};
+use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape, WholeTools};
+use crate::app::mesh_tool::ToolKey;
+use geometry_edit::mesh_edit::Falloff;
 use crate::app::bsp_surgery::SurgeryAction;
 use crate::app::geometry_kind::{CollisionView, GeometryKind};
 use crate::app::level_tab::LevelTab;
@@ -71,6 +74,10 @@ pub fn closed(ui: &Ui, app: &App, t: Target, local: bool, actions: &mut Vec<Acti
     if controls::primary_action_off(ui, "Edit geometry", "bsp-edit-open", None) {
         actions.push(Action::Bsp(BspAction::Open(t)));
     }
+    if controls::primary_action_off(ui, "Edit whole BSP", "bsp-edit-whole", None) {
+        actions.push(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: Some(t.tag), instances: false })));
+    }
+    ui.set_item_tooltip("Every cluster as one mesh: select, reshape and retexture across them");
     ui.text_disabled("Or click the level in the World.");
     if !local {
         ui.text_disabled("In a shared cache: shown, not saved.");
@@ -324,5 +331,221 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         open_light_lens(&mut app);
         assert_eq!(app.level_tab(), Some(LevelTab::Environment));
+    }
+}
+
+/// The whole BSP's strip (docs/apps/studio/bsp-editing.md, "The whole
+/// BSP"): done; Undo, Redo, Save; Keep collision in step; the selection
+/// commands; the modeling ops; the shaping edits. Under it the tools'
+/// settings: the drag's selection tool, proportional editing with its
+/// radius and falloff, the material of the selected faces (a picker of
+/// the BSP's shaders) and the paint brush. Every control is a
+/// `WholeAction` the agent API (`bsp.whole.*`) also sends, or the tools'
+/// settings (`BspAction::WholeTools`).
+pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let Some(s) = app.whole_status() else {
+        return;
+    };
+    let (can_undo, can_redo) = app.doc_can(Doc::Map);
+    let refusal = app.bsp_save_refusal();
+    let keep = app.bsp.keep_collision;
+    let none = s.selected == 0;
+    let whole = |a: WholeAction| Action::Bsp(BspAction::Whole(a));
+    let pick = none.then_some("Select something first");
+    let leave = [ToolItem::new(Mark::Font(theme::icon::CHECK), "whole-leave", controls::tip_with_key("Done editing the whole BSP", Some("Tab")))];
+    let history = [
+        ToolItem::new(Mark::Font(theme::icon::UNDO), "whole-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
+        ToolItem::new(Mark::Font(theme::icon::REDO), "whole-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
+        ToolItem::new(Mark::Font(theme::icon::SAVE), "whole-save", save_tip(&app.write_target_name())).off(refusal.as_deref()),
+        ToolItem::new(Mark::Drawn(ToolGlyph::InStep), "whole-keep", "Keep collision in step: rebuild it with every edit").on(keep),
+    ];
+    let select = [
+        ToolItem::new(Mark::Drawn(ToolGlyph::SelectAll), "whole-all", controls::tip_with_key("Select all", Some("A"))),
+        ToolItem::new(Mark::Drawn(ToolGlyph::SelectNone), "whole-none", controls::tip_with_key("Select none", Some("Alt+A"))),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Grow), "whole-grow", controls::tip_with_key("Grow the selection one ring, over cluster seams", Some("Ctrl+="))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Shrink), "whole-shrink", controls::tip_with_key("Shrink the selection one ring", Some("Ctrl+-"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Linked), "whole-linked", controls::tip_with_key("Select linked: everything joined to it", Some("L"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Normals), "whole-facing", "Select the joined faces that face the way the selection does (within 30 degrees): the top of a hill from one face").off(pick),
+    ];
+    let model = [
+        ToolItem::new(Mark::Drawn(ToolGlyph::Extrude), "whole-extrude", controls::tip_with_key("Extrude, then move it", Some("E"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Inset), "whole-inset", controls::tip_with_key("Inset", Some("I"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Bevel), "whole-bevel", controls::tip_with_key("Bevel", Some("Ctrl+B"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::LoopCut), "whole-loopcut", controls::tip_with_key("Loop cut through the lowest selected edge (the key cuts through the edge under the pointer)", Some("Ctrl+R"))).off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Subdivide), "whole-subdivide", "Subdivide the selected edges").off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Merge), "whole-merge", controls::tip_with_key("Merge at the selection's centre", Some("M"))).off(pick),
+    ];
+    let tools = app.bsp.whole_tools.clone();
+    let soft = tools.drag_radius();
+    let shape = [
+        ToolItem::new(Mark::Font(theme::icon::MOUNTAIN), "whole-raise", "Raise the selection one unit, the ground round it following by the falloff (drag it with G for any height)").off(pick),
+        ToolItem::new(Mark::Font(theme::icon::SPARKLES), "whole-smooth", "Smooth the selection").off(pick),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Bevel), "whole-round", "Round off: the selection's edge bevelled into a dome").off(pick),
+    ];
+    let groups = [leave.as_slice(), history.as_slice(), select.as_slice(), model.as_slice(), shape.as_slice()];
+    let key = |key: ToolKey| whole(WholeAction::Key { key, ray: None });
+    match controls::icon_toolbar(ui, &groups) {
+        Some((0, _)) => actions.push(whole(WholeAction::Close)),
+        Some((1, 0)) => actions.push(Action::UndoDoc(Doc::Map)),
+        Some((1, 1)) => actions.push(Action::RedoDoc(Doc::Map)),
+        Some((1, 2)) => actions.push(Action::Bsp(BspAction::Save { package: None })),
+        Some((1, _)) => actions.push(Action::Bsp(BspAction::KeepCollision(!keep))),
+        Some((2, 0)) => actions.push(whole(WholeAction::Select(WholeSelect::All))),
+        Some((2, 1)) => actions.push(whole(WholeAction::Select(WholeSelect::None))),
+        Some((2, 2)) => actions.push(whole(WholeAction::Select(WholeSelect::Grow))),
+        Some((2, 3)) => actions.push(whole(WholeAction::Select(WholeSelect::Shrink))),
+        Some((2, 4)) => actions.push(whole(WholeAction::Select(WholeSelect::Linked))),
+        Some((2, _)) => actions.push(whole(WholeAction::Select(WholeSelect::Normal { dir: None, angle: 30.0, linked: true }))),
+        Some((3, 0)) => actions.push(key(ToolKey::Extrude)),
+        Some((3, 1)) => actions.push(key(ToolKey::Inset)),
+        Some((3, 2)) => actions.push(key(ToolKey::Bevel)),
+        Some((3, 3)) => actions.push(key(ToolKey::LoopCut)),
+        Some((3, 4)) => actions.push(key(ToolKey::Subdivide)),
+        Some((3, _)) => actions.push(key(ToolKey::Merge)),
+        Some((4, 0)) => actions.push(whole(WholeAction::Shape(WholeShape::Raise { distance: 1.0, axis: None, radius: soft, falloff: tools.falloff }))),
+        Some((4, 1)) => actions.push(whole(WholeAction::Shape(WholeShape::Smooth { iterations: 3, factor: 0.5, radius: 0.0, falloff: tools.falloff }))),
+        Some(_) => actions.push(whole(WholeAction::Shape(WholeShape::Smooth { iterations: 8, factor: 0.5, radius: tools.radius, falloff: tools.falloff }))),
+        None => {}
+    }
+    ui.text_disabled(format!(
+        "{} \u{b7} {} clusters \u{b7} {} faces \u{b7} {} selected",
+        s.label, s.clusters, s.faces, s.selected
+    ));
+    whole_tools(ui, &mut app.bsp.whole_tools.clone(), actions);
+    material_row(ui, app, actions);
+    paint_row(ui, app, actions);
+    if s.lightmap_stale > 0 {
+        controls::mark_badge(ui, Mark::Drawn(ToolGlyph::Sun), "Needs rebake", theme::WARN);
+        ui.set_item_tooltip(format!("{} faces lit by the old surface: bake them in the Environment tool", s.lightmap_stale));
+        ui.same_line();
+        if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::ZAP), "whole-open-bake", "Bake in Environment")) {
+            open_light_lens(app);
+        }
+    }
+    if s.collision == CollisionState::Stale {
+        controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Collision behind", theme::WARN);
+        ui.set_item_tooltip("The surface changed and the level collision did not follow it: turn Keep collision in step on");
+    }
+    if let Some(why) = refusal.filter(|_| s.edited > 0) {
+        ui.text_wrapped(format!("Save refused: {why}"));
+    }
+}
+
+/// The drag's selection tool, proportional editing and its falloff.
+/// A change is sent as `BspAction::WholeTools`.
+fn whole_tools(ui: &Ui, t: &mut WholeTools, actions: &mut Vec<Action>) {
+    let before = t.clone();
+    theme::section_gap(ui);
+    let names: Vec<&str> = SelectTool::ALL.iter().map(|x| x.name()).collect();
+    let mut at = SelectTool::ALL.iter().position(|x| *x == t.select).unwrap_or(0);
+    if !t.paint && theme::segmented(ui, "whole-select-tool", &names, &mut at) {
+        t.select = SelectTool::ALL[at];
+    }
+    ui.set_item_tooltip("What a left drag in the World selects with: a box (B), a lasso, or a paint circle (C). Shift adds, Ctrl takes away");
+    let width = ui.content_region_avail()[0].min(200.0);
+    if t.select == SelectTool::Paint && !t.paint {
+        let bar = theme::ValueBar { label: "Circle", lo: 0.1, hi: 20.0f32.max(t.select_radius), decimals: 1, unit: "wu" };
+        controls::value_bar(ui, "whole-select-radius", &mut t.select_radius, width, bar);
+    }
+    controls::toggle(ui, "Proportional editing", "whole-soft", &mut t.soft);
+    ui.set_item_tooltip("O: a drag (G, R, S, the gizmo) moves the ground round the selection too, less the further it is");
+    if t.soft {
+        let bar = theme::ValueBar { label: "Radius", lo: 0.05, hi: 50.0f32.max(t.radius), decimals: 2, unit: "wu" };
+        controls::value_bar(ui, "whole-radius", &mut t.radius, width, bar);
+        ui.set_item_tooltip("The wheel changes it while a drag runs; the circle round the selection shows it");
+        let tiles: Vec<controls::Thumb> = Falloff::ALL
+            .iter()
+            .map(|f| controls::Thumb::new(format!("whole-falloff-{}", f.name()), f.name().to_string(), format!("Falloff: {}", f.name())))
+            .collect();
+        let now = Falloff::ALL.iter().position(|f| *f == t.falloff);
+        let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
+            dl.add_rect(a, c, theme::INPUT).filled(true).build();
+            let points: Vec<[f32; 2]> = (0..=16)
+                .map(|k| {
+                    let x = k as f32 / 16.0;
+                    [a[0] + 4.0 + (c[0] - a[0] - 8.0) * x, c[1] - 4.0 - (c[1] - a[1] - 8.0) * super::modeling::falloff_curve(Falloff::ALL[i], x)]
+                })
+                .collect();
+            dl.add_polyline(points, theme::DIM).thickness(1.5).build();
+        });
+        if let Some(i) = picked {
+            t.falloff = Falloff::ALL[i];
+        }
+    }
+    controls::toggle(ui, "Paint the texture", "whole-paint", &mut t.paint);
+    ui.set_item_tooltip("P: a left drag paints the base map of the face under the pointer, with the Textures tool's brush");
+    if *t != before {
+        actions.push(Action::Bsp(BspAction::WholeTools(t.clone())));
+    }
+}
+
+/// The selected faces' material, a picker of the BSP's shaders with a
+/// search: picking one retextures the selection (one undo step).
+fn material_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let any = app.whole_status().is_some_and(|s| s.selected > 0);
+    let Some(w) = app.bsp.whole.as_ref() else {
+        return;
+    };
+    theme::section_gap(ui);
+    if w.materials.is_empty() {
+        controls::readout(ui, "Retexture: this BSP's material list does not read", None);
+        return;
+    }
+    let selected = app.whole_selected_material();
+    let short = |name: &str| name.rsplit('\\').next().unwrap_or(name).to_owned();
+    let preview = match (any, selected.and_then(|k| w.materials.get(usize::from(k)))) {
+        (false, _) => "Select faces to retexture".to_owned(),
+        (true, Some(m)) => short(&m.name),
+        (true, None) => "Mixed materials".to_owned(),
+    };
+    let faces = app.whole_material_faces();
+    let materials = w.materials.clone();
+    let mut search = app.bsp.whole_search.clone();
+    let mut picked = None;
+    if let Some(_c) = theme::combo(ui, "##whole-material", &preview, ui.content_region_avail()[0].min(240.0)) {
+        if theme::search(ui, "whole-material-search", "Search shaders", &mut search, 220.0) {
+            app.bsp.whole_search = search.clone();
+        }
+        let needle = search.to_lowercase();
+        for m in materials.iter().filter(|m| needle.is_empty() || m.name.to_lowercase().contains(&needle)) {
+            let label = format!("{}  ({} faces)##whole-mat-{}", short(&m.name), faces.get(&m.index).copied().unwrap_or(0), m.index);
+            if ui.selectable_config(&label).selected(selected == Some(m.index)).build() {
+                picked = Some(m.index);
+            }
+            if ui.is_item_hovered() {
+                ui.tooltip_text(&m.name);
+            }
+        }
+    }
+    ui.set_item_tooltip("The shader of the selected faces: pick one of the BSP's to retexture them");
+    if let Some(k) = picked.filter(|_| any) {
+        actions.push(Action::Bsp(BspAction::Whole(WholeAction::Op { ops: vec![MeshOp::SetMaterial { material: k }], merge: None })));
+    }
+}
+
+/// The paint brush while Paint the texture is on: the Textures tool's
+/// size, opacity and colour, and the bitmap painted last with Save into
+/// the edit target's package.
+fn paint_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    if !app.bsp.whole_tools.paint {
+        return;
+    }
+    let width = ui.content_region_avail()[0].min(200.0);
+    let bar = theme::ValueBar { label: "Size", lo: 1.0, hi: 256.0f32.max(app.textures.brush.size), decimals: 0, unit: "px" };
+    controls::value_bar(ui, "whole-paint-size", &mut app.textures.brush.size, width, bar);
+    let bar = theme::ValueBar { label: "Opacity", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+    controls::value_bar(ui, "whole-paint-opacity", &mut app.textures.brush.opacity, width, bar);
+    let mut c = app.textures.fg.map(|x| f32::from(x) / 255.0);
+    if ui.color_edit4("Colour##whole-paint", &mut c) {
+        app.textures.fg = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+    }
+    let last = app.bsp.whole.as_ref().and_then(|w| w.last_painted);
+    if let Some(tag) = last {
+        let name = app.tags.tag(tag).map_or_else(|| format!("{:08x}", tag.0), |t| t.name.clone());
+        ui.text_disabled(format!("Painting {}", name.rsplit('\\').next().unwrap_or(&name)));
+        ui.set_item_tooltip("Every face whose shader uses this bitmap shows the paint");
+        if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::SAVE), "whole-paint-save", "Save the painted texture into the edit target's package")) {
+            actions.push(Action::Bitmap(crate::app::textures::BitmapAction::SaveToPackage { tag, image: 0, package: None }));
+        }
     }
 }

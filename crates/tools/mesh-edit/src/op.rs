@@ -117,6 +117,11 @@ pub enum MeshOp {
         #[serde(default)]
         pivot: Option<[f32; 3]>,
     },
+    /// Verts set to absolute positions, by id. What a whole-BSP edit that
+    /// reads many meshes (soft falloff, smoothing, a brush) hands each
+    /// cluster; a vert already at its point is left alone, the rest are
+    /// marked moved (positions, smooth fans, lightmap) as a transform does.
+    MoveVerts { moves: Vec<(u32, [f32; 3])> },
     /// The selected faces as a region; the extruded faces then move by
     /// `offset`.
     ExtrudeFaces {
@@ -345,6 +350,7 @@ impl Mesh {
                 let xf = Affine { rows: *matrix }.about(centre);
                 self.move_verts(&verts, &xf);
             }
+            MeshOp::MoveVerts { moves } => self.set_vert_positions(moves)?,
             MeshOp::ExtrudeFaces { offset } => self.extrude_faces(*offset)?,
             MeshOp::ExtrudeEdges { offset } => self.extrude_edges(*offset)?,
             MeshOp::Duplicate { offset } => self.duplicate(*offset)?,

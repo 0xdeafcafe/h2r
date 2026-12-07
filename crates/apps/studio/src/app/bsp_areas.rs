@@ -244,6 +244,7 @@ impl App {
                     return;
                 };
                 if matches!(a, AreaAction::Edit(_)) {
+                    self.bsp.whole = None;
                     if !row.local {
                         self.error("This BSP area belongs to a shared cache and cannot be saved here");
                         return;

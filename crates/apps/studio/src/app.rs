@@ -54,6 +54,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
+pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;
 pub mod concepts;
@@ -2087,8 +2088,9 @@ impl App {
         if tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout_undo_redo(undo);
         }
-        // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
-        if tool == ToolKind::Scenario && self.modeling.session.active.is_some() {
+        // A target in edit mode, or the whole BSP open, takes the map's undo
+        // (docs/tools/mesh-edit/modeling.md, docs/apps/studio/bsp-editing.md).
+        if tool == ToolKind::Scenario && (self.modeling.session.active.is_some() || self.bsp.whole.is_some()) {
             return self.run_model(if undo {
                 modeling::ModelAction::Undo
             } else {

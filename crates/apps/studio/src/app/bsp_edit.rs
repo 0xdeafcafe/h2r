@@ -33,11 +33,17 @@ pub struct BspEdit {
     /// How close a face must be to the picked one's plane for Select
     /// coplanar.
     pub coplanar: Coplanar,
+    /// The whole BSP that is open, when one is (`app::bsp_whole`).
+    pub whole: Option<super::bsp_whole::WholeBsp>,
+    /// Its tools' settings: proportional editing, the selection tool, paint.
+    pub whole_tools: super::bsp_whole::WholeTools,
+    /// The material picker's search.
+    pub whole_search: String,
 }
 
 impl Default for BspEdit {
     fn default() -> Self {
-        BspEdit { keep_collision: true, coplanar: Coplanar::default() }
+        BspEdit { keep_collision: true, coplanar: Coplanar::default(), whole: None, whole_tools: Default::default(), whole_search: String::new() }
     }
 }
 
@@ -64,6 +70,11 @@ pub enum BspAction {
     /// Draw the level's collision over the render mesh, alone, or not at
     /// all (`App::set_collision_view`).
     CollisionView(super::geometry_kind::CollisionView),
+    /// A command on the whole BSP as one mesh (`app::bsp_whole`).
+    Whole(super::bsp_whole::WholeAction),
+    /// The whole BSP's tool settings (proportional editing, the
+    /// selection tool, paint), as they are to be.
+    WholeTools(super::bsp_whole::WholeTools),
     /// BSP surgery (`app::bsp_surgery`, docs/apps/studio/bsp-surgery.md).
     Surgery(super::bsp_surgery::SurgeryAction),
 }
@@ -124,13 +135,28 @@ pub fn mode_name(m: SelectMode) -> &'static str {
 impl App {
     pub(super) fn run_bsp(&mut self, a: BspAction) {
         let r = match a {
+            BspAction::Whole(a) => self.run_whole(a),
+            BspAction::WholeTools(t) => {
+                self.bsp.whole_tools = t;
+                Ok(())
+            }
+            // With the whole BSP open a click reaches every cluster.
+            BspAction::Pick { origin, dir, extend, mode } if self.bsp.whole.is_some() => {
+                self.run_whole(super::bsp_whole::WholeAction::Pick { origin, dir, extend, mode })
+            }
             BspAction::Pick { origin, dir, extend, mode } => self.bsp_pick(Ray { origin, dir }, extend, mode),
-            BspAction::Open(t) => self.bsp_open(t),
+            BspAction::Open(t) => {
+                self.bsp.whole = None;
+                self.bsp_open(t)
+            }
             BspAction::SelectCoplanar => self.bsp_select_coplanar(),
             BspAction::KeepCollision(on) => {
                 self.bsp.keep_collision = on;
                 if let Some(t) = self.modeling.session.active {
                     self.modeling.session.keep_collision(t.tag, on);
+                }
+                if let Some(w) = &self.bsp.whole {
+                    self.modeling.session.keep_collision(w.tag, on);
                 }
                 self.info(if on {
                     "level collision follows every edit of the structure"

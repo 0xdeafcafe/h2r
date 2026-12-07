@@ -52,6 +52,7 @@ mod mesh_tool_tests;
 mod model_edit_tests;
 mod areas_tests;
 mod bsp_mesh_tests;
+mod bsp_whole_tests;
 mod interact_tests;
 mod forge_tests;
 mod mods_tests;
@@ -342,6 +343,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The textured map with a level, its floor picked (moved, for undo
         // and save).
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
+        // The same map with its whole BSP open and every face selected.
+        n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
         m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);

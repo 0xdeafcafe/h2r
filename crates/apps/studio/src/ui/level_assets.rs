@@ -166,6 +166,12 @@ impl Studio {
         theme::fixed_pane(ui, "level-bsp-areas", [0.0, height.max(90.0)], || {
             super::areas::picker(ui, app, "level-dock", actions);
         });
+        // The whole BSP as one mesh: its own strip, no one area.
+        if app.bsp.whole.is_some() {
+            theme::group_header(ui, "Whole BSP");
+            super::bsp_edit::whole_rows(ui, app, actions);
+            return;
+        }
         if let Some(row) = area {
             theme::group_header(ui, &row.label);
             // Not in edit mode: the verb that opens it, in step as the tab

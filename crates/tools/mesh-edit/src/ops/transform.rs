@@ -109,6 +109,32 @@ impl Mesh {
         self.refresh_fans(&faces, Some((moved, xf)));
     }
 
+    /// Sets verts to absolute positions (`MeshOp::MoveVerts`). A dead id
+    /// is an error and changes nothing; a vert already there is skipped.
+    pub(crate) fn set_vert_positions(&mut self, moves: &[(u32, Vec3)]) -> Result<(), crate::error::MeshError> {
+        if moves.iter().any(|&(v, _)| !self.is_vert(VertId(v))) {
+            return Err(crate::error::MeshError::Dead);
+        }
+        let mut moved = BTreeSet::new();
+        for &(v, p) in moves {
+            let v = VertId(v);
+            if self.position(v) == p {
+                continue;
+            }
+            self.set_position(v, p);
+            for l in self.vert_loops(v) {
+                self.l_mut(l).attrs.dirty |= dirty::POSITION;
+            }
+            moved.insert(v);
+        }
+        let faces: BTreeSet<FaceId> = moved.iter().flat_map(|&v| self.vert_faces(v)).collect();
+        for &f in &faces {
+            self.f_mut(f).flags |= face_flags::LIGHTMAP_STALE;
+        }
+        self.refresh_fans(&faces, None);
+        Ok(())
+    }
+
     /// Recomputes the smooth fans that include a corner of `faces`. A fan
     /// is the corners of one vert whose normals are bit-equal. A fan all of
     /// whose faces moved rigidly with `rigid`'s map keeps its normal,

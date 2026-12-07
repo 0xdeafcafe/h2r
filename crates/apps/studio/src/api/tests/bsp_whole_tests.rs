@@ -1,0 +1,331 @@
+//! `bsp.whole.*` on the invented textured map with a level (one cluster,
+//! the 4 by 4 floor at z = 0 in two triangles): the whole BSP opens, a
+//! click and the selections by normal reach it, a soft raise moves the
+//! neighbours by the falloff curve, and the level collision is rebuilt in
+//! one step that one undo takes back. The seam-crossing maths on two
+//! clusters is `geometry_edit::whole`'s own tests; the one-undo-step
+//! rebuild across several clusters is `GeometrySession::apply_many`'s
+//! (docs/apps/studio/bsp-editing.md, "The whole BSP").
+
+use geometry_edit::collision_build::query;
+use geometry_edit::mesh_edit::Falloff;
+
+use super::*;
+use crate::app::bsp_edit::BspAction;
+
+/// The map with a level open.
+fn level(t: &Temp) -> (Api, App) {
+    let mut app = app(t);
+    let mut api = Api::new();
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    (api, app)
+}
+
+/// What the example of each `bsp.whole.*` method needs: the map open;
+/// for all but the open, the whole BSP open; for the edits, everything
+/// selected.
+pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    if name == m::BSP_WHOLE_OPEN {
+        return;
+    }
+    call(api, app, m::BSP_WHOLE_OPEN, json!({}));
+    if matches!(name, m::BSP_WHOLE_OP | m::BSP_WHOLE_SHAPE | m::BSP_WHOLE_DRAG | m::BSP_WHOLE_KEY) {
+        call(api, app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    }
+}
+
+fn floor() -> geometry_edit::Target {
+    geometry_edit::Target::new(geometry_edit::TargetKind::Cluster, fixture::id(4), 0)
+}
+
+fn z_of(app: &App, x: f32, y: f32) -> f32 {
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    let v = mesh.vert_ids().find(|&v| (mesh.position(v)[0] - x).abs() < 1e-4 && (mesh.position(v)[1] - y).abs() < 1e-4).unwrap();
+    mesh.position(v)[2]
+}
+
+#[test]
+fn the_whole_bsp_opens_as_every_cluster_and_closes() {
+    let t = Temp::new("bsp-whole-open");
+    let (mut api, mut app) = level(&t);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["open"], false);
+    let r = api.call(&mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    assert_eq!(code_of(r), code::REFUSED, "no whole BSP open yet");
+
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    assert_eq!((s["open"].clone(), s["clusters"].clone(), s["faces"].clone()), (json!(true), json!(1), json!(2)), "{s}");
+    assert_eq!(s["bsp"], "e1000004");
+    assert_eq!((s["selected"].clone(), s["keep_collision"].clone()), (json!(0), json!(true)));
+
+    let bad = api.call(&mut app, m::BSP_WHOLE_OPEN, json!({"bsp": "zz"}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_CLOSE, json!({}));
+    assert_eq!(s["open"], false);
+}
+
+#[test]
+fn a_click_and_the_top_by_normal_select_across_the_clusters() {
+    let t = Temp::new("bsp-whole-select");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_PICK, json!({"origin": [1, 1, 5], "dir": [0, 0, -1], "mode": "face"}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone(), s["selected_clusters"].clone()), (json!("face"), json!(1), json!(1)), "{s}");
+
+    // Everything linked to it that faces up within 10 degrees: both halves.
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"normal": {"angle": 10, "linked": true}}));
+    assert_eq!(s["selected"], 2);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"normal": {"dir": [1, 0, 0], "angle": 10}}));
+    assert_eq!(s["selected"], 0, "no face faces +x");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"sphere": {"centre": [1, 1, 0], "radius": 1.0}}));
+    assert_eq!(s["selected"], 1, "the triangle whose centre is near");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"grow": true}));
+    assert_eq!(s["selected"], 2, "one ring over the shared corners");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"shrink": true}));
+    assert_eq!(s["selected"], 2, "no unselected face is left to shrink from");
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"sphere": {"centre": [1, 1, 0], "radius": 1.0}}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"shrink": true}));
+    assert_eq!(s["selected"], 0, "a face that touches an unselected one is let go: {s}");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    assert_eq!(s["selected"], 2);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"none": true}));
+    assert_eq!(s["selected"], 0);
+    let none = api.call(&mut app, m::BSP_WHOLE_SELECT, json!({}));
+    assert_eq!(code_of(none), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_raise_moves_the_selection_and_the_neighbours_by_the_falloff_and_one_undo_takes_it_back() {
+    let t = Temp::new("bsp-whole-raise");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let r = api.call(&mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "raise", "distance": 1}));
+    assert_eq!(code_of(r), code::REFUSED, "nothing selected");
+
+    // The corner (0, 0) alone, raised 2 with a radius of 5: the corner at
+    // distance 4 follows by the smooth falloff, the one at 5.66 stays.
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"box": {"lo": [-0.1, -0.1, -1], "hi": [0.1, 0.1, 1], "mode": "vert"}}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "raise", "distance": 2, "axis": [0, 0, 1], "radius": 5, "falloff": "smooth"}));
+    assert_eq!(s["collision"]["state"], "in_step", "{s}");
+    assert_eq!((s["lightmap_stale"].clone(), s["needs_rebake"].clone()), (json!(2), json!(true)));
+    assert!((z_of(&app, 0.0, 0.0) - 2.0).abs() < 1e-4);
+    let want = 2.0 * Falloff::Smooth.weight(4.0 / 5.0);
+    assert!((z_of(&app, 4.0, 0.0) - want).abs() < 1e-4, "{} vs {want}", z_of(&app, 4.0, 0.0));
+    assert!((z_of(&app, 0.0, 4.0) - want).abs() < 1e-4);
+    assert_eq!(z_of(&app, 4.0, 4.0), 0.0, "past the radius");
+
+    // The rebuilt level has the raised corner.
+    let bsp = app.modeling.session.level_change(fixture::id(4)).expect("rebuilt").rebuilt.level.bsp.clone();
+    let raised = bsp.vertices.iter().any(|v| v.point.iter().zip([0.0, 0.0, 2.0]).all(|(a, b)| (a - b).abs() < 1e-4));
+    assert!(raised, "the collision has the corner at z 2");
+    assert!(query::locate(&bsp, [2.0, 2.0, 1.5]).is_some(), "the room's middle is still in a leaf");
+
+    let s = call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(s["target"], Value::Null, "bsp.mesh.state is for one area; the map's undo is shared");
+    assert_eq!(z_of(&app, 0.0, 0.0), 0.0);
+    assert!(app.modeling.session.level_change(fixture::id(4)).is_none());
+    let w = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!(w["collision"]["state"], "file");
+}
+
+#[test]
+fn smoothing_a_raised_corner_pulls_it_down_and_ops_fan_out_with_one_pivot() {
+    let t = Temp::new("bsp-whole-smooth");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"box": {"lo": [-0.1, -0.1, -1], "hi": [0.1, 0.1, 1], "mode": "vert"}}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "raise", "distance": 2, "radius": 0}));
+    assert_eq!(z_of(&app, 0.0, 0.0), 2.0);
+    assert_eq!(z_of(&app, 4.0, 0.0), 0.0, "a radius of 0 moves the selection alone");
+    // Pulled toward the walls' corners, the floor opens a gap under the
+    // portal: the level rebuild refuses it and the step is taken back.
+    let smooth = json!({"kind": "smooth", "iterations": 1, "factor": 1.0});
+    let r = api.call(&mut app, m::BSP_WHOLE_SHAPE, smooth.clone());
+    assert_eq!(code_of(r), code::REFUSED);
+    assert_eq!(z_of(&app, 0.0, 0.0), 2.0, "a refused step changes nothing");
+
+    // A structure whose level an edit rebuilt follows every later edit, so
+    // the raise is taken back; with the level collision kept as it is, the
+    // raise and the same smooth are render edits.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(z_of(&app, 0.0, 0.0), 0.0);
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "raise", "distance": 2, "radius": 0}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, smooth);
+    assert_eq!(s["selected"], 1);
+    // Smoothing moves the corner toward its neighbours' mean, across too.
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    let corner = mesh.vert_ids().map(|v| mesh.position(v)).fold([f32::MAX; 3], |a, p| if p[0] + p[1] < a[0] + a[1] { p } else { a });
+    assert!(corner[2] < 2.0, "pulled toward its neighbours: {corner:?}");
+
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let zs = |app: &App| {
+        let mesh = app.modeling.session.mesh(floor()).unwrap();
+        mesh.vert_ids().map(|v| mesh.position(v)[2]).collect::<Vec<_>>()
+    };
+    let before = zs(&app);
+    call(&mut api, &mut app, m::BSP_WHOLE_OP, json!({"op": "move", "translate": [0, 0, 1]}));
+    let after = zs(&app);
+    assert!(before.iter().zip(&after).all(|(a, b)| (b - a - 1.0).abs() < 1e-4), "{before:?} {after:?}");
+    let r = api.call(&mut app, m::BSP_WHOLE_OP, json!({"op": "spin"}));
+    assert_eq!(code_of(r), code::INVALID_PARAMS);
+    let bad = api.call(&mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "melt"}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_brush_dab_needs_no_selection() {
+    let t = Temp::new("bsp-whole-dab");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "dab", "brush": "raise", "centre": [0, 0, 0], "radius": 1, "strength": 0.5, "falloff": "linear"}));
+    assert!((z_of(&app, 0.0, 0.0) - 0.5).abs() < 1e-4);
+    assert_eq!(z_of(&app, 4.0, 4.0), 0.0);
+}
+
+#[test]
+fn a_live_drag_is_made_from_where_it_began_and_is_one_step() {
+    let t = Temp::new("bsp-whole-drag");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"box": {"lo": [-0.1, -0.1, -1], "hi": [0.1, 0.1, 1], "mode": "vert"}}));
+    // Three frames of one drag: each is the whole move since it began, so
+    // the corner ends 0.75 up, not 0.25 + 0.5 + 0.75, and its neighbour
+    // by the falloff of the last frame alone.
+    for dz in [0.25, 0.5, 0.75] {
+        let s = call(&mut api, &mut app, m::BSP_WHOLE_DRAG, json!({"kind": "soft", "translate": [0, 0, dz], "radius": 5, "falloff": "linear"}));
+        assert_eq!(s["collision"]["state"], "pending", "the rebuild waits for the end: {s}");
+    }
+    assert!((z_of(&app, 0.0, 0.0) - 0.75).abs() < 1e-4, "{}", z_of(&app, 0.0, 0.0));
+    let want = 0.75 * Falloff::Linear.weight(4.0 / 5.0);
+    assert!((z_of(&app, 4.0, 0.0) - want).abs() < 1e-4);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_DRAG_END, json!({}));
+    assert_eq!(s["collision"]["state"], "in_step", "{s}");
+    // One undo takes the whole drag back.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(z_of(&app, 0.0, 0.0), 0.0);
+
+    // A matrix drag, cancelled: nothing moved and nothing to redo.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({"redo": true}));
+    assert!((z_of(&app, 0.0, 0.0) - 0.75).abs() < 1e-4);
+    let up = json!([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 2]]);
+    call(&mut api, &mut app, m::BSP_WHOLE_DRAG, json!({"kind": "transform", "matrix": up, "radius": 0}));
+    assert!((z_of(&app, 0.0, 0.0) - 2.75).abs() < 1e-4);
+    call(&mut api, &mut app, m::BSP_WHOLE_DRAG_END, json!({"cancel": true}));
+    assert!((z_of(&app, 0.0, 0.0) - 0.75).abs() < 1e-4);
+    assert!(!app.modeling.session.can_redo(), "a cancelled drag leaves nothing to redo");
+    let bad = api.call(&mut app, m::BSP_WHOLE_DRAG, json!({"kind": "transform", "matrix": [1, 2]}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+#[test]
+fn the_keymap_runs_on_the_whole_selection() {
+    let t = Temp::new("bsp-whole-key");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_KEY, json!({"key": "face"}));
+    assert_eq!(s["mode"], "face");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_KEY, json!({"key": "all"}));
+    assert_eq!(s["selected"], 2);
+    // Inset the two triangles as one region: a ring of new faces round
+    // them, the floor still flat (so the level rebuild takes it).
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_KEY, json!({"key": "inset"}));
+    assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
+    assert_eq!(s["collision"]["state"], "in_step");
+    let g = api.call(&mut app, m::BSP_WHOLE_KEY, json!({"key": "grab"}));
+    assert_eq!(code_of(g), code::INVALID_PARAMS);
+    let half = api.call(&mut app, m::BSP_WHOLE_KEY, json!({"key": "loop_cut", "origin": [1, 1, 5]}));
+    assert_eq!(code_of(half), code::INVALID_PARAMS, "origin without dir");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_KEY, json!({"key": "deselect"}));
+    assert_eq!(s["selected"], 0);
+}
+
+#[test]
+fn a_box_on_the_picture_selects_what_the_camera_sees() {
+    let t = Temp::new("bsp-whole-screen");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let camera = {
+        let c = app.session.camera_mut();
+        c.target = [2.0, 2.0, 0.0];
+        c.distance = 12.0;
+        // Above the floor, looking down at it.
+        c.pitch = 1.2;
+        c.exact = None;
+        c.ortho = None;
+        *c
+    };
+    // The floor's corners as the camera draws them, and a box round them.
+    let corners: Vec<[f32; 2]> = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [4.0, 4.0, 0.0]]
+        .iter()
+        .map(|p| camera.project(*p, 1.0).expect("in view"))
+        .collect();
+    let lo = [corners.iter().map(|c| c[0]).fold(f32::MAX, f32::min) - 0.01, corners.iter().map(|c| c[1]).fold(f32::MAX, f32::min) - 0.01];
+    let hi = [corners.iter().map(|c| c[0]).fold(f32::MIN, f32::max) + 0.01, corners.iter().map(|c| c[1]).fold(f32::MIN, f32::max) + 0.01];
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"screen": {"shape": [lo, hi], "aspect": 1.0, "mode": "face", "facing": false}}));
+    assert_eq!(s["selected"], 2, "{s}");
+    // A lasso round one corner only: no face has every corner inside.
+    let c = corners[0];
+    let lasso = json!([[c[0] - 0.02, c[1] - 0.02], [c[0] + 0.02, c[1] - 0.02], [c[0], c[1] + 0.02]]);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"screen": {"shape": lasso, "aspect": 1.0, "mode": "vert", "facing": false}}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("vert"), json!(1)), "{s}");
+    let bad = api.call(&mut app, m::BSP_WHOLE_SELECT, json!({"screen": {"shape": [[0, 0]]}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+#[test]
+fn the_materials_list_the_shaders_and_retexture_by_name() {
+    let t = Temp::new("bsp-whole-materials");
+    let (mut api, mut app) = level(&t);
+    let r = api.call(&mut app, m::BSP_WHOLE_MATERIALS, json!({}));
+    assert_eq!(code_of(r), code::REFUSED, "no whole BSP open");
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let list = call(&mut api, &mut app, m::BSP_WHOLE_MATERIALS, json!({}));
+    let first = &list["materials"][0];
+    assert_eq!(first["name"], "levels\\test\\shaders\\floor", "{list}");
+    assert_eq!(first["base_name"], "levels\\test\\bitmaps\\floor");
+    assert_eq!(first["faces"], 2);
+    assert_eq!(list["selected"], Value::Null);
+
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_OP, json!({"op": "set_material", "shader": "levels\\test\\shaders\\floor"}));
+    assert_eq!(s["selected"], s["verts"], "every vertex stays selected: {s}");
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_MATERIALS, json!({}))["selected"], 0);
+    let r = api.call(&mut app, m::BSP_WHOLE_OP, json!({"op": "set_material", "shader": "levels\\test\\shaders\\lava"}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let r = api.call(&mut app, m::BSP_WHOLE_OP, json!({"op": "set_material", "material": 9}));
+    assert_eq!(code_of(r), code::REFUSED, "past the list");
+}
+
+#[test]
+fn paint_lands_on_the_base_map_under_the_ray_as_one_stroke() {
+    let t = Temp::new("bsp-whole-paint");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [1, 1, 5], "dir": [0, 0, -1], "size": 2, "color": [255, 0, 0], "opacity": 1, "hardness": 1}));
+    assert_eq!(r["stroke"], true, "{r}");
+    let painted = &r["painted"];
+    let tag = map::TagId(u32::from_str_radix(painted["bitmap"].as_str().unwrap(), 16).unwrap());
+    assert_eq!(painted["name"], "levels\\test\\bitmaps\\floor");
+    let uv = [painted["uv"][0].as_f64().unwrap() as f32, painted["uv"][1].as_f64().unwrap() as f32];
+    call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [1.2, 1, 5], "dir": [0, 0, -1]}));
+    let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"end": true}));
+    assert_eq!(r["stroke"], false);
+    let open = app.textures.open.get(&tag).expect("the base map is open");
+    let (w, h) = (open.images[0].width as f32, open.images[0].height as f32);
+    let at = [(uv[0].rem_euclid(1.0) * w) as u32, (uv[1].rem_euclid(1.0) * h) as u32];
+    let layer = open.bitmap.layer(bitmap_edit::LayerId::new(0, 0, 0)).unwrap();
+    let px = layer.canvas.pixel(at[0].min(w as u32 - 1), at[1].min(h as u32 - 1));
+    // The canvas holds the base map's colours as stored, so the brush's red
+    // lands close to, not exactly at, [255, 0, 0].
+    assert!(px[0] > 200 && px[1] < 60 && px[2] < 60, "red under the ray at {at:?}: {px:?}");
+    assert!(open.bitmap.can_undo(), "the stroke is one undo step of the bitmap");
+
+    // A ray that meets nothing paints nothing.
+    let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [50, 50, 5], "dir": [0, 0, -1]}));
+    assert_eq!(r["painted"], Value::Null);
+}

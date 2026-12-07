@@ -413,3 +413,67 @@ fn a_sculpt_stroke_on_a_cluster_whose_level_collision_cannot_be_read_is_refused(
     // An edit that is not a stroke still goes through.
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);
 }
+
+#[test]
+fn a_whole_structure_opens_with_no_active_cluster_and_closes_what_was_not_edited() {
+    let bytes = fixture::fixture_with_textured_bsp();
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let mut s = GeometrySession::new();
+    let rev = s.rev();
+    let opened = s.open_structure(&mut map, &mut Local(bytes.clone()), fixture::id(4), false).unwrap();
+    assert_eq!(opened, vec![cluster()]);
+    assert_eq!(s.active, None, "a whole BSP has no one active cluster");
+    assert!(s.rev() > rev, "the window redraws what opened");
+    assert_eq!(s.mesh(cluster()).unwrap().face_count(), 2);
+    // Only selected: closing the structure drops it.
+    s.apply_many(&[(cluster(), vec![MeshOp::SelectAll])], None).unwrap();
+    assert!(s.can_undo());
+    s.close_structure(fixture::id(4));
+    assert!(s.is_open(cluster()), "a selection step is an edit of the undo state: it stays");
+    s.undo();
+    s.close_structure(fixture::id(4));
+    assert!(!s.is_open(cluster()));
+}
+
+#[test]
+fn many_steps_are_all_or_nothing() {
+    let (_, mut s) = opened();
+    let other = Target::new(TargetKind::Cluster, fixture::id(4), 7);
+    let steps = [
+        (cluster(), vec![MeshOp::SelectAll, MeshOp::Transform { matrix: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]], pivot: None }]),
+        (other, vec![MeshOp::SelectAll]),
+    ];
+    assert!(matches!(s.apply_many(&steps, None), Err(Error::NotOpen(_))));
+    assert!(s.ops(cluster()).is_empty(), "the open cluster's step was not kept either");
+    assert!(!s.can_undo());
+    let rev = s.rev();
+    let done = s.apply_many(&steps[..1], None).unwrap();
+    assert_eq!(done.len(), 1);
+    assert!(s.rev() > rev);
+    assert!(s.mesh(cluster()).unwrap().vert_ids().all(|v| s.mesh(cluster()).unwrap().position(v)[2] == 1.0));
+}
+
+#[test]
+fn a_meshs_class_is_worked_out_once_and_again_after_an_edit() {
+    let (_, mut s) = opened();
+    let cached = |s: &GeometrySession| {
+        let c = s.classified.lock().unwrap();
+        assert!(c.len() <= 1, "one entry per target");
+        c.first().map(|e| e.2.clone())
+    };
+    assert_eq!(s.class(cluster()), Some(WriteClass::Unchanged));
+    let first = cached(&s).unwrap();
+    // A redraw and a check reuse it.
+    s.previews();
+    s.check(None);
+    assert!(Arc::ptr_eq(&first, &cached(&s).unwrap()));
+    // An edit makes a new mesh: its class is worked out again.
+    lift(&mut s, [4.0, 4.0, 0.0], 1.0);
+    assert_eq!(s.class(cluster()), Some(WriteClass::InPlace));
+    let second = cached(&s).unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
+    // Undo brings the first mesh back, which is worked out again (the
+    // cache holds the latest mesh of each target only).
+    s.undo();
+    assert_eq!(s.class(cluster()), Some(WriteClass::Unchanged));
+}

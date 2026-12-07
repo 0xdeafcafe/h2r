@@ -733,6 +733,21 @@ pub mod method {
     pub const BSP_MESH_TRANSFORM: &str = "bsp.mesh.transform";
     pub const BSP_MESH_SEALED: &str = "bsp.mesh.sealed";
 
+    // The whole BSP as one editable mesh (docs/apps/studio/bsp-editing.md,
+    // "The whole BSP"). Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
+    pub const BSP_WHOLE_OPEN: &str = "bsp.whole.open";
+    pub const BSP_WHOLE_CLOSE: &str = "bsp.whole.close";
+    pub const BSP_WHOLE_STATE: &str = "bsp.whole.state";
+    pub const BSP_WHOLE_PICK: &str = "bsp.whole.pick";
+    pub const BSP_WHOLE_SELECT: &str = "bsp.whole.select";
+    pub const BSP_WHOLE_OP: &str = "bsp.whole.op";
+    pub const BSP_WHOLE_SHAPE: &str = "bsp.whole.shape";
+    pub const BSP_WHOLE_DRAG: &str = "bsp.whole.drag";
+    pub const BSP_WHOLE_DRAG_END: &str = "bsp.whole.drag_end";
+    pub const BSP_WHOLE_KEY: &str = "bsp.whole.key";
+    pub const BSP_WHOLE_MATERIALS: &str = "bsp.whole.materials";
+    pub const BSP_WHOLE_PAINT: &str = "bsp.whole.paint";
+
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
     pub const BITMAP_READ: &str = "bitmap.read";
