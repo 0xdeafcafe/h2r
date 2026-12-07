@@ -86,6 +86,65 @@ fn block_clear_removes_every_element_in_one_step() {
     assert!(!app.is_dirty());
 }
 
+/// `tag.block.move` puts an element at another index in one undo step,
+/// and `tag.block.remove` takes a chunk (`indices`, or `from` to `to`) as
+/// one step too; an index past the count is refused.
+#[test]
+fn block_move_reorders_and_remove_takes_a_chunk() {
+    let t = Temp::new("form-move");
+    let (mut app, mut api, weap) = weapon(&t);
+    let moved = call(
+        &mut api,
+        &mut app,
+        m::TAG_BLOCK_MOVE,
+        json!({"tag": weap, "path": "parts", "from": 0, "to": 1}),
+    );
+    assert_eq!(moved, json!({"count": 2, "index": 1}));
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(9), json!(7)]);
+    app.dispatch(Action::Undo);
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9)]);
+    assert!(!app.is_dirty(), "one undo step");
+    for (from, to) in [(0, 0), (0, 2), (2, 0)] {
+        assert_eq!(
+            code_of(api.call(
+                &mut app,
+                m::TAG_BLOCK_MOVE,
+                json!({"tag": weap, "path": "parts", "from": from, "to": to}),
+            )),
+            code::REFUSED,
+            "{from} to {to}"
+        );
+    }
+
+    let gone = call(
+        &mut api,
+        &mut app,
+        m::TAG_BLOCK_REMOVE,
+        json!({"tag": weap, "path": "parts", "indices": [1, 0]}),
+    );
+    assert_eq!(gone, json!({"count": 0, "removed": 2}));
+    app.dispatch(Action::Undo);
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9)], "the chunk is one step");
+    assert!(!app.is_dirty());
+    assert_eq!(
+        code_of(api.call(
+            &mut app,
+            m::TAG_BLOCK_REMOVE,
+            json!({"tag": weap, "path": "parts", "indices": [0, 5]}),
+        )),
+        code::REFUSED
+    );
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9)], "all of the chunk, or none");
+    let one = call(
+        &mut api,
+        &mut app,
+        m::TAG_BLOCK_REMOVE,
+        json!({"tag": weap, "path": "parts", "from": 1, "to": 1}),
+    );
+    assert_eq!(one, json!({"count": 1, "removed": 1}));
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7)]);
+}
+
 /// `tag.reference` reads a reference row's buttons and presses Clear.
 #[test]
 fn reference_reads_the_row_and_clears_it() {
