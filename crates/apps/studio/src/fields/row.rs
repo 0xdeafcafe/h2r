@@ -528,6 +528,13 @@ pub fn switches_text(bits: &[String], v: u64, width: u32) -> String {
     out
 }
 
+/// The switches that are on, one word each (a named bit by its name, an
+/// unnamed one as `Bit 7`), lowest bit first: the chips a switches row
+/// shows.
+pub fn flag_chip_texts(bits: &[String], v: u64, width: u32) -> Vec<String> {
+    (0..width.min(64)).filter(|b| v >> b & 1 == 1).map(|b| bit_text(bits, b)).collect()
+}
+
 /// A tag kind in words: the group's `title=`, else its code.
 pub fn kind_words(doc: &TagDoc, group: map::FourCC) -> String {
     match doc.registry().group(group).and_then(|l| l.title.as_ref()) {

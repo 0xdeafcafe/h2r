@@ -239,8 +239,8 @@ menu, aligned with the rows' titles.
 
 ### Menu bars
 
-The menus of the global bar (Level, Workspace, Content, Game types,
-Engine, Writes to scratch, and the status pill) and of the World toolbar
+The menus of the global bar (Workspace, Content, Engine, the Package menu
+named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
 every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.

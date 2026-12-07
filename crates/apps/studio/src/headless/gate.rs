@@ -300,10 +300,10 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
                     let openers: Vec<_> = h.scene.items.iter()
-                        .filter(|item| item.label.ends_with("###chain-here-menu"))
+                        .filter(|item| item.label.ends_with("###bar-content"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##studio-bar"], "{at}: level menu location");
+                    assert_eq!(openers, ["##studio-bar"], "{at}: Content menu location");
                     check_level_tabs(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found

@@ -28,7 +28,8 @@ pub struct LoadError {
 }
 
 /// The cards' directory, read: every `<faction>/<id>.card.json`, in path
-/// order. `briefs/` holds frozen briefs, not cards, and is left out.
+/// order. `briefs/` holds frozen briefs and `encyclopedia/` the articles,
+/// not cards, and are left out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loaded {
     pub cards: Vec<LoadedCard>,
@@ -50,7 +51,7 @@ pub fn load(dir: &Path) -> std::io::Result<Loaded> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_dir())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n != "briefs"))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n != "briefs" && n != "encyclopedia"))
         .collect();
     folders.sort();
     for folder in folders {

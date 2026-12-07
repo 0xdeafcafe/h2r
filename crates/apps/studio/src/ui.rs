@@ -216,6 +216,7 @@ pub struct Studio {
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
+    article: reference::ArticleUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
@@ -410,6 +411,7 @@ impl Studio {
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
+            article: reference::ArticleUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
@@ -597,7 +599,7 @@ impl Studio {
                 self.want_panel = Some((name, tries - 1));
             }
         }
-        self.palette.draw(ui, app, api);
+        self.palette.draw(ui, app, api, gpu, &mut self.map_list);
         self.perf.draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.

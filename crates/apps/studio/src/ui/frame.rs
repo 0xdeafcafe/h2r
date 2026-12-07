@@ -129,6 +129,8 @@ struct Regions {
     main: Rect,
     drawer_row: Rect,
     drawer: Option<Rect>,
+    /// The drawer's top edge: dragged to resize it.
+    drawer_edge: Option<Rect>,
 }
 
 fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
@@ -140,11 +142,13 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let above = if app.frame.home { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
-            let (m, d) = above.split_y(above.size[1] * 0.64);
+            let h = drawer_height(app, above.size[1]);
+            let (m, d) = above.split_y(above.size[1] - h);
             (m, Some(d))
         }
         None => (above, None),
     };
+    let drawer_edge = drawer.map(|d| Rect::new(d.pos[0], d.pos[1] - PANE_GAP * 0.5 - DIVIDER_W * 0.5, d.size[0], DIVIDER_W));
     // On the Repository the tree is the first of three columns, a fixed
     // share; the divider's steps are for a level's World.
     let panels = app.frame.panels[panel_index(app)];
@@ -175,7 +179,19 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
             (Some(here), (!repository(app) && !folded).then_some(divider), Some(bench))
         }
     };
-    Regions { here, divider, bench, main, drawer_row, drawer }
+    Regions { here, divider, bench, main, drawer_row, drawer, drawer_edge }
+}
+
+/// The drawer's smallest height and the room it leaves above it.
+const DRAWER_MIN: f32 = 80.0;
+const DRAWER_ROOM: f32 = 160.0;
+
+/// The open drawer's height in a space `above` points tall: the height the
+/// user dragged it to, else 36 % of it, kept between [`DRAWER_MIN`] and
+/// what leaves [`DRAWER_ROOM`] above.
+fn drawer_height(app: &App, above: f32) -> f32 {
+    let max = (above - DRAWER_ROOM).max(DRAWER_MIN);
+    app.frame.widths.drawer.unwrap_or(above * 0.36).clamp(DRAWER_MIN, max).round()
 }
 
 pub(super) fn panel_index(app: &App) -> usize {
@@ -581,6 +597,9 @@ impl Studio {
         if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
             self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
+            if let (Some(edge), Some(drawer)) = (r.drawer_edge, r.drawer) {
+                self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
+            }
         }
     }
 
@@ -684,6 +703,42 @@ impl Studio {
                 let x = r.pos[0] + r.size[0] * 0.5;
                 ui.get_window_draw_list()
                     .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM)
+                    .thickness(2.0)
+                    .build();
+            }
+        });
+    }
+
+    /// The drawer's top edge: a drag sets its height to the pointer, a
+    /// double-click puts back the default share. `bottom` is the drawer's
+    /// lower edge.
+    fn drawer_edge(&mut self, ui: &Ui, app: &mut App, r: Rect, bottom: f32) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
+        let window = pinned(
+            ui.window("##drawer-edge"),
+            r,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        );
+        window.build(|| {
+            let _popups = theme::popup_padding(ui);
+            ui.invisible_button("##drawer-edge", r.size);
+            let hot = ui.is_item_hovered() || ui.is_item_active();
+            if hot {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
+            }
+            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                app.frame.widths.drawer = None;
+            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+                let y = ui.io().mouse_pos()[1];
+                app.frame.widths.drawer = Some((bottom - y).max(DRAWER_MIN));
+            }
+            ui.set_item_tooltip("Drag to resize the drawer · double-click for the default height");
+            if hot {
+                let y = r.pos[1] + r.size[1] * 0.5;
+                ui.get_window_draw_list()
+                    .add_line([r.pos[0], y], [r.pos[0] + r.size[0], y], theme::DIM)
                     .thickness(2.0)
                     .build();
             }
@@ -1165,7 +1220,7 @@ impl Studio {
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
@@ -1238,9 +1293,13 @@ impl Studio {
                 let window = pinned(ui.window("Card###bench-reference"), r, WindowFlags::empty());
                 window.build(|| self.reference.draw(ui, app, gpu, &self.fonts, rest));
             }
+            (Address::Other { kind, rest }, _) if kind == "article" => {
+                let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
+                window.build(|| self.article.draw(ui, app, &self.fonts, rest));
+            }
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
