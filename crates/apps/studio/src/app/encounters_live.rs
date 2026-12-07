@@ -70,15 +70,23 @@ impl Live {
         self.stop();
         let stop = Arc::new(AtomicBool::new(false));
         self.stop = stop.clone();
+        // A fresh snapshot: a thread still ending writes to its own.
+        self.shared = Arc::new(Mutex::new(Snapshot::default()));
         let shared = self.shared.clone();
-        *shared.lock().expect("live snapshot") = Snapshot::default();
         self.thread = Some(std::thread::spawn(move || run(endpoint, shared, stop)));
     }
 
-    /// Stop reading; the last read stays.
+    /// Stop reading; the last read stays, its error cleared.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.thread = None;
+        self.shared.lock().expect("live snapshot").error = None;
+    }
+
+    /// Whether the view has something to show: it is on, or it stopped
+    /// on an error.
+    pub fn is_shown(&self) -> bool {
+        self.is_on() || (self.thread.is_some() && self.shared.lock().expect("live snapshot").error.is_some())
     }
 
     pub fn snapshot(&self) -> Snapshot {

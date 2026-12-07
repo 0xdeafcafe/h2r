@@ -186,3 +186,23 @@ fn live_needs_a_paired_game() {
     let v = call(&mut api, &mut app, m::ENCOUNTERS_LIVE, json!({"on": false}));
     assert_eq!(v["on"], false);
 }
+
+#[test]
+fn an_orders_areas_are_added_and_removed_as_undo_steps() {
+    let t = Temp::new("encounters-order");
+    let (mut api, mut app) = open(&t, true);
+    let bad = |api: &mut Api, app: &mut App, p: Value| code_of(api.call(app, m::ENCOUNTERS_EDIT, p));
+    assert_eq!(bad(&mut api, &mut app, json!({"op": "order", "order": 0})), code::INVALID_PARAMS, "add or remove");
+    assert_eq!(bad(&mut api, &mut app, json!({"op": "order", "order": 0, "set": "third", "remove": 0})), code::INVALID_PARAMS);
+    assert_eq!(bad(&mut api, &mut app, json!({"op": "order", "order": 0, "add": {"zone": 0, "area": 0, "kind": 5}})), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "order", "order": 0, "remove": 0}));
+    assert_eq!(v["target"], json!({"kind": "order", "index": 0}));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    assert_eq!(v["orders"][0]["primary"], json!([]));
+    app.dispatch(Action::Undo);
+    app.session.set_allow_growth(true);
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "order", "order": 0, "set": "secondary", "add": {"zone": 0, "area": 0, "kind": 1}}));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    assert_eq!(v["orders"][0]["primary"], json!([{"kind": 2, "zone": 0, "area": 1}]), "the removal was undone");
+    assert_eq!(v["orders"][0]["secondary"], json!([{"kind": 1, "zone": 0, "area": 0}]));
+}

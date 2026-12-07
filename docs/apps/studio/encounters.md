@@ -50,7 +50,7 @@ Sapien offers for the same work, from c20, and what is still missing:
 | Check | The [checks](#checks)' findings, errors first; open when there is an error. A click selects and frames the element. **Bind all to pathfinding** shows when a finding is bindable |
 | Outliner | Groups (at their parents' depth) > squads > spawns; zones > areas > positions; orders. Each squad and spawn shows its character and weapon with their glyphs (a spawn's own, else its squad's). Search keeps the rows with every word. A click selects, a second opens or closes; a double-click frames |
 | Inspector | The selection's main fields up front, the rest under **More**. Palette fields are value menus with glyphs; an area field lists the zone's areas with their colours. An edited field of a squad, group, zone, area or order shows the accent square that puts the map's value back |
-| Commands | Squad: Add spawn, Remove (squads added in the session). Spawn: Snap to ground, Remove. Zone: Add area, Bind. Area: Add firing position, Fill (count, spacing, on: Auto, Sectors, Ground). Position: Snap to ground, Remove. Every kind but a group: Frame |
+| Commands | Squad: Add spawn, Remove (squads added in the session). Spawn: Snap to ground, Remove. Zone: Add area, Bind. Area: Add firing position, Fill (count, spacing, on: Auto, Sectors, Ground). Position: Snap to ground, Remove. Order: each primary and secondary area with its remove, and **Primary area…** and **Secondary area…** pick another from every zone's areas. Every kind but a group: Frame |
 
 ### In the viewport
 
@@ -135,7 +135,7 @@ error kept. Nothing is written to the game.
 |---|---|---|
 | `encounters.list` | `search?` | groups, squads with spawns, zones with areas and positions, orders, the character and weapon palettes, `selected`, `placing`, `unsaved`, `error?` |
 | `encounters.select` | `target` or null | the target and its fields (`name`, `label`, `value`, `folded`, `read_only`, `help`) |
-| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone or area), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`) | `target`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
+| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone or area), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`), `order` (`order`, `set?` primary or secondary, then `add` {`zone`, `area`, `kind?` 0 default, 1 search, 2 goal} or `remove`: an index) | `target`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
 | `encounters.check` | `severity?` (error, warning, info: that level and worse), `code?` | `findings` (`code`, `severity`, `target`, `message`, `at`, `bindable`), `counts`, `pathfinding` (`sectors`, `islands`) |
 | `encounters.live` | `on?` | `on`, `age_ms`, `at`, `globals`, `error`, `actors` (`datum`, `unit`, `squad`, `squad_name`, `team`, `behavior`, `combat_status`, `position`, `focus`, `focus_position`, `sector`), `squads` (`squad`, `name`, `alive`) |
 

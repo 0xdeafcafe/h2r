@@ -6,7 +6,7 @@
 //! More. Edits go out as `Action::Encounter`, the commands the viewport
 //! and `encounters.*` share.
 use dear_imgui_rs::{MouseButton, Ui};
-use scenario_edit::encounters::{self as enc, EncounterState, Field, Index, Target, Ty, Val, fields};
+use scenario_edit::encounters::{self as enc, AreaSet, EncounterState, Field, Index, Target, Ty, Val, fields};
 
 use super::controls;
 use super::props::{self, Axis, Choice, Label, Mark};
@@ -84,9 +84,10 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     } else {
         Vec::new()
     };
-    let live = app.encounters.live.is_on().then(|| app.encounters.live.snapshot());
+    let live = app.encounters.live.is_shown().then(|| app.encounters.live.snapshot());
     let paired = crate::app::encounters_live::paired_endpoint(app.pairing.published.as_ref()).is_ok();
-    if live.is_some() {
+    let app_live_on = app.encounters.live.is_on();
+    if app.encounters.live.is_on() {
         crate::perf::keep_drawing("live AI");
     }
     let Some(state) = app.session.encounters() else {
@@ -103,7 +104,7 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let tool = &mut app.encounters;
     toolbar(ui, tool, state, selected, actions);
     ui.same_line();
-    live_toggle(ui, live.is_some(), paired, actions);
+    live_toggle(ui, app_live_on, paired, actions);
     if state.is_empty() {
         states::empty(ui, "This level has no encounters. Add a squad, or a zone for it to fight in");
         return;
@@ -584,10 +585,32 @@ fn inspector(
             Some(format!("{} / {}", z.name(), z.area_name(usize::try_from(r.area).ok()?)?))
         };
         theme::section(ui, "Areas");
-        for (set, refs) in [("Primary", &e.orders[o].primary), ("Secondary", &e.orders[o].secondary)] {
-            for r in refs.iter() {
+        for (label, set) in [("Primary", AreaSet::Primary), ("Secondary", AreaSet::Secondary)] {
+            let refs = e.orders[o].set(set);
+            for (i, r) in refs.iter().enumerate() {
                 let kind = ["default", "search", "goal"].get(r.kind as usize).copied().unwrap_or("?");
-                ui.text(format!("{set}: {} ({kind})", area(r).unwrap_or_else(|| "none".into())));
+                if controls::ghost(ui, icon::TRASH, &format!("enc-order-remove-{label}-{i}")) {
+                    actions.push(Action::Encounter(Ea::RemoveOrderArea { order: o, set, index: i }));
+                }
+                ui.set_item_tooltip("Take this area off the order");
+                ui.same_line();
+                ui.text(format!("{label}: {} ({kind})", area(r).unwrap_or_else(|| "none".into())));
+            }
+            let popup = format!("enc-order-add-{label}");
+            if controls::action(ui, &format!("{} {label} area…", icon::PLUS), &format!("enc-order-add-btn-{label}")) {
+                ui.open_popup(&popup);
+            }
+            ui.set_item_tooltip("Send the order's squads to one more area");
+            if let Some(_open) = ui.begin_popup(&popup) {
+                for (z, zone) in e.zones.iter().enumerate() {
+                    for a in 0..zone.areas.len() {
+                        let named = refs.iter().any(|r| r.zone as i64 == z as i64 && r.area as i64 == a as i64);
+                        let text = format!("{} / {}##enc-order-pick-{z}-{a}", zone.name(), zone.area_name(a).unwrap_or_default());
+                        if ui.selectable_config(&text).disabled(named).build() {
+                            actions.push(Action::Encounter(Ea::AddOrderArea { order: o, set, zone: z, area: a, kind: 0 }));
+                        }
+                    }
+                }
             }
         }
     }

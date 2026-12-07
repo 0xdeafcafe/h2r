@@ -7,7 +7,7 @@
 //! [`scenario_edit::Session::edit_encounters`], so it is one step of the
 //! map's own undo, and a drag (the gizmo, a scrubbed number) is one step
 //! until [`EncounterAction::EndGesture`].
-use scenario_edit::encounters::{EncounterState, Target, Val};
+use scenario_edit::encounters::{AreaSet, EncounterState, Target, Val};
 use scenario_edit::geometry::Vec3;
 
 use super::App;
@@ -118,6 +118,11 @@ pub enum EncounterAction {
     AddPosition { zone: usize, area: usize, at: Vec3 },
     /// Firing positions over area `area`'s ground ([`Fill`]).
     Fill { zone: usize, area: usize },
+    /// Send an order's squads to one more area, in its primary or
+    /// secondary set.
+    AddOrderArea { order: usize, set: AreaSet, zone: usize, area: usize, kind: u16 },
+    /// Take entry `index` off an order's set.
+    RemoveOrderArea { order: usize, set: AreaSet, index: usize },
     /// Bind the firing positions of a zone (or every zone) to the
     /// pathfinding sectors they stand on.
     Bind { zone: Option<usize> },
@@ -285,6 +290,20 @@ impl App {
                     None => return Ok(None),
                 }
             }
+            EncounterAction::AddOrderArea { order, set, zone, area, kind } => {
+                self.encounter_end_gesture();
+                self.session.edit_encounters(&format!("send order to area ({})", set.name()), None, |e, _| {
+                    e.add_order_area(order, set, zone, area, kind)
+                })?;
+                Target::Order(order)
+            }
+            EncounterAction::RemoveOrderArea { order, set, index } => {
+                self.encounter_end_gesture();
+                self.session.edit_encounters(&format!("take area off order ({})", set.name()), None, |e, _| {
+                    e.remove_order_area(order, set, index)
+                })?;
+                Target::Order(order)
+            }
             EncounterAction::Bind { zone } => {
                 self.encounter_end_gesture();
                 let r = self.session.bind_firing_positions(zone, None)?;
@@ -437,7 +456,9 @@ impl App {
     pub fn encounter_findings(&mut self) -> &[scenario_edit::encounters::Finding] {
         let sectors = self.session.pathfinding().map_or(0, |n| n.sectors.len());
         let key = (self.session.world_rev(), self.session.placement_rev(), sectors);
-        if self.encounters.check.key != Some(key) {
+        // A drag changes the map every frame: check once it ends.
+        let dragging = self.encounters.gesture.is_some() && self.encounters.check.key.is_some();
+        if self.encounters.check.key != Some(key) && !dragging {
             self.encounters.check.findings = self.session.audit_encounters();
             self.encounters.check.key = Some(key);
         }

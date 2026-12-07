@@ -1,6 +1,6 @@
 # Campaign encounters in the scenario editor
 
-Status: Built. Orders, squad groups and AI triggers are read and their own fields set; adding or removing them is not offered.
+Status: Built. Orders, squad groups and AI triggers are read and their own fields set, and an order's area sets edited; adding or removing orders, groups and triggers is not offered.
 Code: `crates/tools/scenario-edit/src/encounters.rs` (`EncounterState`, `Encounters`), `encounters/fields.rs` (`fields`), `encounters/audit.rs` (`audit`), `Session::edit_encounters` (`session.rs`), `Session::bind_firing_positions` and `audit_encounters` (`session/nav.rs`). Tests: `crates/tools/scenario-edit/src/encounters/tests.rs`, `encounters/audit/tests.rs`, `nav_view/reach.rs`.
 Switch: none (growth follows Edit > Allow growing full blocks, [scenario-editor.md](scenario-editor.md) §6).
 
@@ -63,7 +63,7 @@ point stands on) and `islands` (sectors joined by links).
 | Change | Written as |
 |---|---|
 | Element bytes, any count no larger than the source's | patches of the changed runs, the nested pair's count patched |
-| A nested block longer than its source (a squad's spawns, a zone's positions or areas) | a `TagGrown` at the pair inside the element |
+| A nested block longer than its source (a squad's spawns, a zone's positions or areas, an order's primary or secondary areas) | a `TagGrown` at the pair inside the element |
 | More squads or zones than the source | one `TreeGrown` of the whole top block: the elements, then each one's nested blocks, the nested addresses rebased where the copy lands (`save.rs`) |
 
 ## Rules and limits
@@ -75,8 +75,11 @@ point stands on) and `islands` (sectors joined by links).
   (`KEEP_SCRIPTED_START`): a script may name a squad's spawns by their
   place.
 - Growth is refused with `GROWTH_REFUSAL` while the switch is off.
-- Orders' nested blocks (area sets, triggers, transitions) are read, not
-  written; an order's own fields are.
+- An order's area sets are written (`Encounters::add_order_area`,
+  `remove_order_area`; an area a set already names is refused). An area
+  entry's `+2` is written zero, as the Halo 1 converter writes it. The
+  order's other nested blocks (triggers, transitions) are read, not
+  written.
 - Halo 2 has no AI objectives block: orders are its squads' goals.
 
 ## Not verified

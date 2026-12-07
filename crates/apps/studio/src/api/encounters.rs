@@ -6,7 +6,7 @@
 //! generators' layer; these are the scenario's encounter blocks.
 
 use agent_proto::RpcError;
-use scenario_edit::encounters::{self as enc, EncounterState, Target, Ty, Val, fields};
+use scenario_edit::encounters::{self as enc, AreaSet, EncounterState, Target, Ty, Val, fields};
 use serde_json::{Map, Value, json};
 use studio_proto::{code, method as m};
 
@@ -35,8 +35,8 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::ENCOUNTERS_EDIT,
-    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
-    r#"{"op":"set|add|remove|fill|bind","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
+    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op order: an order's area sets (order, set? primary|secondary, then add {zone, area, kind? 0 default, 1 search, 2 goal} or remove: the entry's index); a set that outgrows the map's room grows as other blocks do. op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
+    r#"{"op":"set|add|remove|fill|bind|order","order?":"integer","set?":"primary|secondary","add?":"{zone,area,kind?}","remove?":"integer","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
     r#"{"target":"target|null","added?":"[target]","bound?":"integer","kept?":"integer","missed?":"[target]","unsaved":"boolean"}"#,
     r#"{"op":"set","target":{"kind":"squad","index":0},"fields":{"normal_count":3}}"#,
 );
@@ -387,6 +387,27 @@ fn edit(app: &mut App, p: &P) -> Reply {
             }
             EncounterAction::Fill { zone: p.usize("zone")?, area: p.usize("area")? }
         }
+        "order" => {
+            let order = p.usize("order")?;
+            let set = match p.opt_str("set")?.unwrap_or("primary") {
+                "primary" => AreaSet::Primary,
+                "secondary" => AreaSet::Secondary,
+                s => return Err(err(code::INVALID_PARAMS, format!("set: {s:?} is not primary or secondary"))),
+            };
+            match (p.get("add"), p.opt_usize("remove")?) {
+                (Some(a), None) => {
+                    let a = P(a);
+                    let kind = match a.opt_u64("kind")? {
+                        None => 0,
+                        Some(k) if k <= 2 => k as u16,
+                        Some(k) => return Err(err(code::INVALID_PARAMS, format!("add.kind: {k} is not 0 default, 1 search or 2 goal"))),
+                    };
+                    EncounterAction::AddOrderArea { order, set, zone: a.usize("zone")?, area: a.usize("area")?, kind }
+                }
+                (None, Some(index)) => EncounterAction::RemoveOrderArea { order, set, index },
+                _ => return Err(err(code::INVALID_PARAMS, "order: give add {zone, area, kind?} or remove (an index), one of them")),
+            }
+        }
         "bind" => {
             state(app)?;
             let zone = p.opt_usize("zone")?;
@@ -400,7 +421,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
                 "unsaved": state(app)?.is_modified(),
             }));
         }
-        op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill, bind)"))),
+        op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill, bind, order)"))),
     };
     let before = match &action {
         EncounterAction::Fill { zone, area } => state(app)?.now.zones.get(*zone).map(|z| z.area_positions(*area).len()),
