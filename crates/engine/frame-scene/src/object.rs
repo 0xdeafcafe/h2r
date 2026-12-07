@@ -43,6 +43,20 @@ pub struct FunctionValues {
     entries: [(u32, u32); FUNCTION_NAMES],
 }
 
+/// Halo 2's string IDs of the weapon functions a Halo 3 material's inputs
+/// name, the immediates the weapon import handler `ff5f0` compares the
+/// name with (`crates/engine/engine/src/sim_objects/functions/weapon.rs`):
+/// a digit of magazine 0's rounds times 0.1 (`0x000ffb4d`, `0x000ffbbd`).
+pub const PRIMARY_AMMUNITION_ONES: u32 = 0x1700_056b;
+/// See [`PRIMARY_AMMUNITION_ONES`].
+pub const PRIMARY_AMMUNITION_TENS: u32 = 0x1700_056c;
+/// The weapon's heat, body `+0x180` clamped (`0x000ff7d6`).
+pub const HEAT: u32 = 0x0400_0567;
+/// Magazine 0's rounds over its loaded maximum (`0x000ffab3`).
+pub const PRIMARY_AMMUNITION: u32 = 0x1200_056a;
+/// The weapon functions a Halo 3 material reads, evaluated for a weapon.
+pub const WEAPON_INPUTS: [u32; 4] = [PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS, HEAT, PRIMARY_AMMUNITION];
+
 impl FunctionValues {
     /// Adds `name`'s value; `false` when the table is full (the name is
     /// then not given). A name already held keeps its first value.

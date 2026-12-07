@@ -68,6 +68,16 @@ h2 studio check.run '{}'
 h2 studio sound.measure '{"tag":"<snd! tag>"}'
 ```
 
+To check many items at once, `check.sweep` runs a job and returns a picture
+or a named failure for each item, plus a contact sheet. `held-weapons` shows
+one biped holding every weapon
+([agent-api-sweep.md](../../../docs/apps/studio/agent-api/agent-api-sweep.md)):
+
+```sh
+h2 studio check.sweep '{"kind":"held-weapons","subject":"<bipd>","tier":"draft"}'
+h2 studio check.sweep.result '{"id":1,"wait_ms":600000}'
+```
+
 ## Preview it in the running game
 
 Pair Studio with the game first, then preview. Pending edits reach the

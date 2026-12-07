@@ -115,10 +115,10 @@ pub struct FirstPersonNative {
     pub rows: Vec<frame_scene::Row>,
     pub centre: [f32; 3],
     pub change_colours: [[f32; 3]; 4],
-    /// The record owner's weapon values when it is a weapon
-    /// ([`super::view::weapon_values`]): the assault rifle's counter
+    /// The record owner's weapon function values when it is a weapon
+    /// ([`super::functions::weapon`]): the assault rifle's counter
     /// digits and the Covenant gauges follow them.
-    pub weapon: Option<frame_scene::object_state::WeaponValues>,
+    pub functions: frame_scene::FunctionValues,
 }
 
 thread_local! {
@@ -398,8 +398,8 @@ fn extract(
             let lighting = <frame_scene::Lighting as LightingRead>::read(&mem, record_lighting);
             let defaults = <frame_scene::Defaults as DefaultsRead>::read(&mem)?;
             let change_colours = lit::change_colours(lighting.as_ref(), &defaults);
-            let weapon = super::view::weapon_values(m, handle);
-            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours, weapon }))
+            let functions = super::view::weapon_functions(m, handle);
+            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours, functions }))
         };
         match read() {
             Some(Some(n)) => natives.push(n),

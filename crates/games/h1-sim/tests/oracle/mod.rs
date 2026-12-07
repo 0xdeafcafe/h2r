@@ -110,6 +110,22 @@ pub const TAIL: [(u32, u32, u32); 8] = [
     (0x0009_5680, 0, 0x10),
 ];
 
+/// The effects the flying type controls call after their physics, which
+/// the port leaves as named gaps, answered as [`TAIL`]'s: the hover
+/// thrusters `0x36d20` (the hover and flying controls, `ret 4`) and the
+/// plane's thrusters `0x37080` (`ret 4`).
+pub const EFFECTS: [(u32, u32, u32); 2] = [(0x0003_6d20, 0, 4), (0x0003_7080, 0, 4)];
+
+/// Unit words the routines follow (**E**): the driver `+0x2d4` and the
+/// gunner `+0x2d8` (handles), and the actor `+0x1a4` (`0x3a580` asks
+/// whether the driver, else the vehicle, has one; the staged fighter
+/// `0x37c77` pitches a driver's facing that has none).
+pub const DRIVER: u32 = 0x2d4;
+pub const GUNNER: u32 = 0x2d8;
+pub const ACTOR: u32 = 0x1a4;
+/// The object's location (`+0x48`: the leaf, then the cluster `i16`).
+pub const LOCATION: u32 = 0x48;
+
 /// The object table slot the vehicle sits in.
 pub const SLOT: u32 = 1;
 /// Its handle: the slot's salt and index.
@@ -276,6 +292,15 @@ impl Scene {
         for off in (0xb4..=0xd0).step_by(4) {
             s.machine.mem.put_u32(OBJECT + off, u32::MAX);
         }
+        // No driver, no gunner and no actor: a zero handle would name the
+        // empty slot 0, whose object address is 0 (the staged fighter read
+        // `[0 + 0x1a4]` at `0x37c77`). The location is no leaf and no
+        // cluster, so the water depth `0x58020` answers no water, as the
+        // analytic world does.
+        for off in [DRIVER, GUNNER, ACTOR, LOCATION] {
+            s.machine.mem.put_u32(OBJECT + off, u32::MAX);
+        }
+        s.machine.mem.put(OBJECT + LOCATION + 4, &u16::MAX.to_le_bytes());
         s
     }
 

@@ -424,6 +424,9 @@ pub struct Bridge {
     pub engine: super::engine::Engine,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
+    /// The Light lens's A/B slots, set cache and light inspector
+    /// (`app::light_sets`, `app::light_inspect`).
+    pub light_tools: crate::app::light_sets::LightTools,
 }
 
 impl Default for Bridge {
@@ -473,6 +476,7 @@ impl Default for Bridge {
             stand: None,
             engine: Default::default(),
             inspect: Default::default(),
+            light_tools: Default::default(),
         }
     }
 }

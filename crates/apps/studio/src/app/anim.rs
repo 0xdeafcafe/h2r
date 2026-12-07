@@ -49,7 +49,7 @@ use tags::sound::ResourceReader;
 use super::App;
 
 mod document;
-mod face;
+pub(crate) mod face;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};

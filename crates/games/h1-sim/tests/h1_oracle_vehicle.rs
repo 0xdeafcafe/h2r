@@ -11,7 +11,7 @@
 //!
 //! | Case | Compares |
 //! |---|---|
-//! | turret, warthog | `h1_sim::vehicle::step` against the update: the pose (object `+0x0c..+0x48`), the flag bits `0x81b90` owns (`+0x04`) and the vehicle words `+0x424..+0x440`; the warthog through its wheeled control `0x391c0` (slice 9): at rest, full throttle, braking, turning both ways, righted |
+//! | turret, warthog | `h1_sim::vehicle::step` against the update: the pose (object `+0x0c..+0x48`), the flag bits `0x81b90` owns (`+0x04`) and the vehicle words `+0x424..+0x444`; the warthog through its wheeled control `0x391c0` (slice 9): at rest, full throttle, braking, turning both ways, righted |
 //! | warthog, scorpion | `h1_sim::vehicle::head` against the head of the update, the port re-seeded from the interpreter's object each tick: the speed, slide and turn, and the crouch and brake bits |
 
 // Each case binary uses part of the rig.
@@ -35,7 +35,7 @@ const FACING: u32 = 0x1d4;
 const THROTTLE: u32 = 0x228;
 const POWER: u32 = 0x2e8;
 const VEHICLE: u32 = 0x424;
-const VEHICLE_LEN: usize = 0x1c;
+const VEHICLE_LEN: usize = 0x20;
 
 fn port_pose(p: &Pose) -> physics::Pose {
     physics::Pose { position: p.position, velocity: p.velocity, forward: p.forward, up: p.up, angular: p.angular }
@@ -57,13 +57,13 @@ fn fail(tag: &str, tick: usize, what: &str, at: usize, a: u32, b: u32) -> ! {
     )
 }
 
-/// The vehicle words `+0x424..+0x440` as the port holds them.
+/// The vehicle words `+0x424..+0x444` as the port holds them.
 fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     let mut b = Vec::with_capacity(VEHICLE_LEN);
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
     b.extend([v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
-    for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1]] {
+    for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1], v.travel[2]] {
         b.extend(f.to_bits().to_le_bytes());
     }
     b
@@ -82,7 +82,7 @@ fn vehicle_from(b: &[u8], points: usize) -> VehicleState {
         speed: f(8),
         slide: f(12),
         turn: f(16),
-        travel: [f(20), f(24)],
+        travel: [f(20), f(24), f(28)],
         ..VehicleState::at_rest(points)
     }
 }
@@ -157,7 +157,7 @@ fn full(map: &str, tag: &str, start: Pose, seed: impl Fn(&mut VehicleState), tic
         assert_eq!(flags, object.flags & object_flag::MASK, "{tag}: tick {tick}: the object flags (+0x04)");
         let Body::Vehicle(v) = &object.body else { unreachable!() };
         let oracle_words = read_vehicle(&mut scene);
-        assert_eq!(oracle_words, vehicle_bytes(v), "{tag}: tick {tick}: the vehicle words +0x424..+0x440");
+        assert_eq!(oracle_words, vehicle_bytes(v), "{tag}: tick {tick}: the vehicle words +0x424..+0x444");
         rests += usize::from(flags & object_flag::REST != 0);
         if tick % 20 == 0 || tick + 1 == ticks {
             let p = object.pose.unwrap();
@@ -272,7 +272,7 @@ fn h1_oracle_vehicle_warthog_head() {
             75..=99 => ([-1.0, -0.25], 170.0, false),
             _ => ([-0.5, 0.0], -120.0, false),
         };
-        Control { throttle, facing: facing(degrees), jump, crouch: tick % 30 == 0, power: [0.0; 2] }
+        Control { throttle, facing: facing(degrees), jump, crouch: tick % 30 == 0, ..Control::default() }
     });
 }
 
