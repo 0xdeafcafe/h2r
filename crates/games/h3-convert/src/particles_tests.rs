@@ -48,6 +48,7 @@ fn flash() -> Emitter {
         size: [0.0625, 0.05],
         scale: [1.0, 1.0],
         alpha: 1.0,
+        ..Default::default()
     }
 }
 
@@ -90,4 +91,58 @@ fn a_sheet_shows_its_first_frame() {
     assert_eq!(first_frame(&sheet), Some([0.5, 1.0, 0.0, 1.0]));
     assert_eq!(first_frame(&[[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]]), None);
     assert_eq!(first_frame(&[]), None);
+}
+
+/// An emitter's cone is the spec's velocity cone in radians; no cone is
+/// none (not the old fixed 0.1).
+#[test]
+fn the_emission_cone_carries() {
+    let key = TagKey::new(FourCC(*b"prt3"), "p");
+    let mut e = flash();
+    e.cone = 45.0;
+    let s = spec(&e, &key, 0, 1.0, 0).unwrap();
+    assert!((s.effect.velocity_cone - 45.0f32.to_radians()).abs() < 1e-6);
+    e.cone = 0.0;
+    assert_eq!(spec(&e, &key, 0, 1.0, 0).unwrap().effect.velocity_cone, 0.0);
+}
+
+/// Physics ride on the spec; the caller names the `pmov` it wrote.
+#[test]
+fn physics_ride_on_the_spec() {
+    let key = TagKey::new(FourCC(*b"prt3"), "p");
+    let mut e = flash();
+    assert_eq!(spec(&e, &key, 0, 1.0, 0).unwrap().physics, None);
+    e.physics = Some([1.0, 2.0, 0.0]);
+    let s = spec(&e, &key, 0, 1.0, 0).unwrap();
+    assert_eq!(s.physics, Some([1.0, 2.0, 0.0]));
+    assert_eq!(s.movement, None);
+}
+
+/// The palette's tint is the colour of the gradient's far half at full
+/// strength; a black gradient has none; a tint keeps the emitter's alpha.
+#[test]
+fn a_gradient_tints_with_its_bright_end() {
+    // 4 by 1: black, dark red, then two orange texels (200, 100, 0).
+    let px = [0, 0, 0, 255, 50, 0, 0, 255, 200, 100, 0, 255, 200, 100, 0, 255];
+    let t = gradient_tint(4, 1, &px).unwrap();
+    assert!((t[0] - 1.0).abs() < 1e-6 && (t[1] - 0.5).abs() < 1e-6 && t[2] == 0.0, "{t:?}");
+    assert_eq!(gradient_tint(2, 1, &[0; 8]), None);
+    assert_eq!(gradient_tint(2, 2, &[0; 4]), None);
+    let key = TagKey::new(FourCC(*b"prt3"), "p");
+    let mut e = flash();
+    e.alpha = 0.5;
+    let s = spec(&e, &key, 0, 1.0, 0).unwrap().tinted(t);
+    assert!(s.effect.tint[0].iter().zip([0.5, 1.0, 0.5, 0.0]).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", s.effect.tint);
+}
+
+/// A movement tag is one kind 0 stage of three constants, named by its
+/// values.
+#[test]
+fn a_movement_tag_is_one_physics_stage() {
+    let (key, root) = movement_tag("halo3\\", [1.0, 2.0, -0.15]).unwrap();
+    assert_eq!(key.group, FourCC(*b"pmov"));
+    assert_eq!(key.path, "halo3\\particle_physics\\g100_d200_tn15");
+    let d = Defs::builtin().group(FourCC(*b"pmov")).unwrap();
+    let r = defs::from_built(d, &root).unwrap();
+    assert_eq!(r.at("movements[0].kind"), Some(&Val::Int(0)));
 }

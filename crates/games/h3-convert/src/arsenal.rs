@@ -717,8 +717,9 @@ struct Cx<'a, 's, R> {
     /// Halo 2's compiled particle stems, when the caller read a Halo 2 map:
     /// without them every effect's particle systems are left out, named.
     particles: Option<&'a [ParticleShader]>,
-    /// Each `prt3` tried: its blend code, or why it did not convert.
-    particle_keys: BTreeMap<TagKey, std::result::Result<u16, String>>,
+    /// Each `prt3` tried: its blend code and palette tint, or why it did
+    /// not convert.
+    particle_keys: BTreeMap<TagKey, std::result::Result<(u16, [f32; 3]), String>>,
     materials: BTreeSet<TagKey>,
     losses: Losses,
 }
@@ -784,31 +785,40 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     /// once, its first emitter read ([`particles::read_emitter`]).
     fn particle_system(&mut self, sys: &Struct, duration: f32) -> std::result::Result<particles::SystemSpec, String> {
         let r = sys.tag_ref("particle").filter(|r| !r.datum.is_none()).copied().ok_or("it names no prt3")?;
-        let (key, blend) = self.particle(r.datum)?;
+        let (key, blend, tint) = self.particle(r.datum)?;
         let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
         let location = sys.int("location_index").unwrap_or(0);
-        particles::spec(&particles::read_emitter(emitter), &key, blend, duration, location)
+        let read = particles::read_emitter(emitter);
+        let mut spec = particles::spec(&read, &key, blend, duration, location)?.tinted(tint);
+        if let Some(p) = read.physics {
+            let (mk, root) = particles::movement_tag(self.prefix, p)?;
+            self.push(Out { key: mk.clone(), root, raw: Vec::new(), refs: Refs::new() });
+            spec.movement = Some(mk);
+        }
+        Ok(spec)
     }
 
-    /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key and blend
-    /// code, or why it did not convert.
-    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16), String> {
+    /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key, blend
+    /// code and palette tint (white without a palette), or why it did not
+    /// convert.
+    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16, [f32; 3]), String> {
         let key = self.key(id).map_err(|e| e.to_string())?;
         if let Some(r) = self.particle_keys.get(&key) {
-            return r.clone().map(|b| (key, b));
+            return r.clone().map(|(b, t)| (key, b, t));
         }
         let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
         let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
         let r = made.map(|p| {
             let blend = p.blend;
+            let tint = p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]);
             self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
-            blend
+            (blend, tint)
         });
         if let Err(why) = &r {
             self.loss(&key, format!("its particle did not convert: {why}"));
         }
         self.particle_keys.insert(key.clone(), r.clone());
-        r.map(|b| (key, b))
+        r.map(|(b, t)| (key, b, t))
     }
 
     /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
