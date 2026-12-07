@@ -537,6 +537,95 @@ Code: `crates/engine/level-light/src/rebake_job.rs` (`Job`,
 `game_render::lightmap_state::tests`, `agent_proto::rebake::tests`,
 `light_bake::pace::tests`, the debug menu's `sources::game::tests`.
 
+## Rebuild at launch
+
+A game started with a `BakeEnv` (`h2 play`, `h2 run`, `h2 serve`) and the
+`lighting.background_rebuild` setting on (the Display page's Rebuild
+Lighting in the Background row, on by default;
+[switches.md](../../../runtime/switches.md#settings)) bakes, in the
+background, every disc map's BSPs that have no bundle of their state. A
+first launch has none; a new `BAKE_VERSION`
+(`crates/formats/level-packs/src/lightmap_recipe.rs`) changes every state
+hash, so every BSP is baked again. When every bundle is current nothing
+runs and nothing is drawn.
+
+```text
+ first frame, BakeEnv set, setting on        thread "rebuild" (game_render::auto_rebake)
+ ------------------------------------        -------------------------------------------
+ frame start: the game's phase  ----------> disc maps (level_boot::disc_levels), less
+                                              shared and single_player_shared, in order:
+                                              the loaded map, multiplayer, campaign
+                                            each map as the loader reads it (native_map::open):
+                                              each BSP with a lightmap, its state hash
+                                              (lightmap_state::expected_state), its bundle kept?
+                                            none missing -> current: done, nothing drawn
+                                            per BSP, the loaded map's first:
+                                              rebake_job::start_with: --gpu-share by phase,
+                                                --resume, --memory low, nice 10
+                                              menus, loading: full; a level: low
+                                              a full bake when a level starts: stopped,
+                                                queued first, started again at low
+                                              paused, setting off: stopped, queued first
+ views end: the card (main menu) or         all ended -> "Lighting updated" once
+   the corner line (a level)
+```
+
+| Part | How |
+|---|---|
+| What needs a bake | a BSP whose bundle at `path_for(<data>, map, bsp, state hash)` does not read, is of a lower tier than the recipe's bake keeps (Preview keeps the Standard that replaces it), or has no live bounce beside it of its own (`level_light::auto_rebake::keeps`, as `h2 lighting lightmaps --resume` keeps one). A BSP whose state hash can't be taken, or a map that does not open, is skipped with a log line |
+| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the levels list's order (`auto_rebake::MULTIPLAYER`, `CAMPAIGN`), a map neither lists after them by name (`auto_rebake::order`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
+| One BSP at a time | each BSP is one `rebake_job` bake ([Rebake from the game](#rebake-from-the-game)) of `--bsp N --memory low --resume` at nice 10: the BSP draws retail lightmaps until it is baked, and when it is the BSP on screen its world reloads with the new bundle; any other takes its bundle at its next load. A `lighting.rebake` or Dynamic's own bake goes first; the rebuild waits for it |
+| GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `full` on the main menu, in a lobby and while a level loads; `low` (paced, [Rebake from the game](#rebake-from-the-game)) while a level is played or in a cutscene. A `full` bake still running when a level starts is stopped and started again at `low` (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. A `low` bake carries on into the menus and the next BSP takes `full` |
+| Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`: campaign or multiplayer is a level), and in a level the cinematic globals' `+5` |
+| Resume | a quit or a crash part way leaves no bundle for the BSP baking (bundles are written beside and renamed) or a progressive bake's Preview, which `keeps` does not take: the next launch's scan plans it again with the rest |
+| Pause | `lighting.rebuild {pause: true}` or the setting turned off stop the bake under way (it is queued first again); `{pause: false}` or the setting on carry on. A `lighting.rebake.cancel` of the rebuild's bake pauses it. The setting off at launch plans nothing; turned on later, the rebuild starts then |
+| Failure | a BSP whose bake fails is counted as ended, listed in `failed`, and tried again at the next launch |
+
+**The card.** On the main menu (and in a lobby), while BSPs are left, a
+panel in the menus' colours (the `ui_kit` panel fill, the theater bar's
+track and fill, the body font) in the title-safe bottom right:
+
+```text
++----------------------------------------------+
+| Updating lighting                            |
+| This version of the game bakes new lighting  |
+| for every map. It runs in the background;    |
+| you can play now, and maps show their        |
+| original lighting until theirs is ready.     |
+| [##############............................] |
+| Map 3 of 40: Zanzibar                        |
+| About 25 minutes left                        |
+| Pause in Settings > Video                    |
++----------------------------------------------+
+```
+
+The bar is the BSPs ended and the one baking's part
+(`Run::fraction`); the time left is the baking BSP's own estimate and each
+BSP after it at the mean time the baked ones took (`Run::seconds_left`).
+Paused, the time line reads Paused and the prompt Resume.
+
+**In a level.** Bare text in the bottom right, "Updating lighting 34%",
+shown for 4 s (fading over the last second) when a level starts and again
+when a map finishes; never in a cutscene (a map finished during one shows
+when it ends). When every BSP has ended, "Lighting updated" shows once,
+in a level or on a plate on the main menu, then nothing
+(`auto_rebake::Corner`).
+
+**`lighting.state`'s `rebuild`.** `state`: `no_env`, `off`, `idle`,
+`scanning` (`maps_read`, `maps_total`), `current`, `running`, `paused`,
+`done` or `failed` (`error`); while it runs `bsps_done`, `bsps_total`,
+`maps_done`, `maps_total`, the BSP baking (`map`, `map_name`, `bsp`,
+`share`, `bsp_percent`), `percent`, `seconds_left`, `queued` and
+`failed`; and `enabled`, `phase` and `why` (the card's reason).
+
+Code: `crates/engine/level-light/src/auto_rebake.rs` (`order`, `plan`,
+`keeps`, `share_for`, `Run`, `card`, `Corner`),
+`crates/extensions/game-render/src/auto_rebake.rs` (the scan, the thread,
+the draw, `LightingRebuild`), `crates/extensions/game-render/src/rebake_job.rs`
+(`start_with`, `Opts`), `crates/extensions/game-core/src/setting_defs.rs`
+(`BACKGROUND_REBUILD`). Tests: `level_light::auto_rebake::tests`,
+`game_render::rebake_job::tests`, `agent_proto::rebake::tests`.
+
 ## Where the sun is
 
 | Datum | Where |
@@ -667,6 +756,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 | `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, `bake_command` for a BSP that is not `bundle`, and `installed` and `refused` (whether the world bound the bundle); `drawn`, the last walk's world draws of lightmapped parts by source; `rebake`, whether `lighting.rebake` can bake beside this game (`ok`, `why`, `restart`) and its bake's `state`, `bsp`, `phase`, `percent`, `bsp_seconds_left`, `log_tail` and `error`. The game has no `lighting.bake`: its process never bakes |
 | `lighting.rebake` | act | `{all?, bsp?, difficulty?, restart?}` | bakes beside the running game and swaps the bundle in ([Rebake from the game](#rebake-from-the-game)); answers `{closing: false, started: true, map, bsps, commands}`. Refused `BUSY` while a bake runs, with the commands when the game was not started by `h2`, and when no BSP needs a bake (`all: true` bakes current ones too). `restart: true`: hands the bake to `h2 play` and closes the window |
 | `lighting.rebake.cancel` | act | none | stops the running bake; its BSPs go back to what they drew |
+| `lighting.rebuild` | act | `{pause?}` | pauses (`true`) or resumes (`false`) the rebuild at launch; answers `lighting.state`'s `rebuild` ([Rebuild at launch](#rebuild-at-launch)); refused `UNAVAILABLE` when no rebuild runs |
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
 - **The row.** No row of its own: the Lighting row picks the set

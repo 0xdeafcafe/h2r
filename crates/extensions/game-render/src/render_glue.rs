@@ -308,6 +308,7 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
     };
     crate::graphics_options::install(store);
     install_vr_world_scale(store);
+    crate::auto_rebake::install_setting(store);
     install_vr_resolution(store);
     let rows = graphics_rows(store);
     Box::new(move || rows(launch).with_forced_knobs())
