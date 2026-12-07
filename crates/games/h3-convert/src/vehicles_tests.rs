@@ -615,7 +615,7 @@ fn synthetic(key: &TagKey) -> std::result::Result<LooseTag, String> {
 /// mongoose, ghost, banshee, scorpion, wraith and machine-gun turret
 /// convert: each `vehi` and chain lays out for the store, the warthog's
 /// variants attach its turrets, the physics model is one body of Halo 3's
-/// mass, and every seat keeps its Halo 3 label.
+/// mass, and every seat has a label, a marker the model has (or none) and a flag word Halo 2 reads.
 ///
 /// ```sh
 /// H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3_convert --disc
