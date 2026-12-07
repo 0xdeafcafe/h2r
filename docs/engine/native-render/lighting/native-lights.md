@@ -185,6 +185,36 @@ frame cannot take panics by name:
 A shader gel's steps have no scene producer in the one frame yet. A
 light's layers 10, 11 and 14 are in "Dynamic shadows from a light".
 
+### Counters
+
+The light pass counts each step in the frame record (`timeline::native::Stage::Lights`):
+
+| Column | Counted by | Holds |
+|---|---|---|
+| `native_lights_walk_examined` | `native_lights::draw_view` | the lights the view's flood gathered |
+| `native_lights_walk_suppressed` | `native_lights::draw_view` | gathered lights the ranking left out: not a candidate, ranked or faded out |
+| `native_lights_examined` | `Glue::frame_light_items` | lights handed to the host: ranked, host and Vibey's own |
+| `native_lights_scene_stages` | `native_lights_glue::push_at` | light stages pushed into the frame |
+| `native_lights_scene_dropped` | `native_lights_glue/host.rs`, `unlit` | ranked or host lights that drew nothing this frame |
+
+A dropped light is named once by the gap `one_frame: light <handle> <why>`:
+`constants or animated gel` (no constants, a shader gel, or no sphere),
+`host constants`, or `meets no lit part in the view` (no structure part in
+its sphere has a lit material pass, and no object part meets it). A light
+still loading (its world, a material variant, the model parts) is neither
+drawn nor dropped.
+
+A light's colour is the record's two colours (`+0xd4`, `+0xe0`), which the
+sim's record update `c0c80` writes from the `ligh` colours, the colour
+function and the owner's damage (`sim_objects::lights::record`). The
+light's globals weight them (`engine::light_constants::light_globals`,
+frame `+0x50` and `+0x5c`), the constants carry them (`colour_a`,
+`colour_b`), and the pass puts them in the registers the material's own
+layer-12 and layer-13 passes read (`light_look::colour_uniforms`). The
+passes are the material's retail passes translated
+(`program::translate_pass`), so a bumped material lights its bump map per
+pixel through engine texture 1, the vector normalisation cube, as retail does.
+
 ### Entry state
 
 The geometry draw's prologue `0x0004d640` sets three things beyond an

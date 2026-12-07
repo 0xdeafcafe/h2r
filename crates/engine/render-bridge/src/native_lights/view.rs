@@ -30,6 +30,9 @@ pub(crate) fn draw_view(
     fpu: Fpu,
 ) {
     let handles = visible_handles(mem, start, clusters, clip);
+    // The lights the flood gathered for the view, before the ranking
+    // (`native_lights_walk_examined`).
+    timeline::native::Stage::Lights.count(timeline::native::Metric::WalkExamined, handles.len() as u64);
     let list = match visible::from_handles(mem, &handles, fpu) {
         Ok(list) => list,
         Err(why) => {
@@ -50,6 +53,12 @@ pub(crate) fn draw_view(
         .filter(|r| f32::from_bits(r.weight) > threshold)
         .collect();
     let selected: Vec<_> = rows.iter().map(|r| r.light).collect();
+    // Gathered but not drawn: not a candidate, or ranked or faded out
+    // (`native_lights_walk_suppressed`).
+    timeline::native::Stage::Lights.count(
+        timeline::native::Metric::WalkSuppressed,
+        handles.len().saturating_sub(selected.len()) as u64,
+    );
     let weight = |handle| {
         rows.iter()
             .find(|r| r.light == handle)
