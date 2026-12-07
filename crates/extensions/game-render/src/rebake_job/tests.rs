@@ -25,4 +25,9 @@ fn the_bake_runs_niced_with_this_starts_paths() {
     assert!(args.windows(2).any(|w| w == ["--gpu-share", "full"]));
     assert!(args.iter().any(|a| a == "--resume"));
     assert!(args.windows(2).any(|w| w == ["--memory", "low"]));
+    // Behind a menu: pieces of a few ms on the balanced profile.
+    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "menu", resume: true });
+    let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(args.windows(2).any(|w| w == ["--gpu-share", "menu"]));
+    assert!(args.windows(2).any(|w| w == ["--memory", "balanced"]));
 }

@@ -347,6 +347,8 @@ impl Phase {
 pub enum Share {
     Full,
     Low,
+    /// Most of the GPU in pieces of a few ms: a menu stays smooth.
+    Menu,
 }
 
 impl Share {
@@ -354,14 +356,20 @@ impl Share {
         match self {
             Share::Full => "full",
             Share::Low => "low",
+            Share::Menu => "menu",
         }
     }
 }
 
-/// The share a bake started in `phase` takes: all of the GPU in the menus
-/// and while a level loads, the paced low share while a level is up.
+/// The share a bake started in `phase` takes: most of the GPU in small
+/// pieces in the menus, all of it while a level loads, the paced low share
+/// while a level is up.
 pub fn share_for(phase: Phase) -> Share {
-    if phase.in_level() { Share::Low } else { Share::Full }
+    match phase {
+        Phase::Menu => Share::Menu,
+        Phase::Loading => Share::Full,
+        Phase::Playing | Phase::Cinematic => Share::Low,
+    }
 }
 
 /// How one BSP's bake ended.
@@ -482,7 +490,7 @@ impl Run {
     /// Whether the current bake must stop to start again at the low
     /// share: it takes all of the GPU and a level is up.
     pub fn restart_due(&self, phase: Phase) -> bool {
-        phase.in_level() && self.current.as_ref().is_some_and(|c| c.share == Share::Full && !c.item.is_import())
+        phase.in_level() && self.current.as_ref().is_some_and(|c| c.share != Share::Low && !c.item.is_import())
     }
 
     /// The current BSP ended as `outcome`. A stopped one is queued first

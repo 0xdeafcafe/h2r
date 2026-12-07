@@ -169,17 +169,17 @@ fn a_bundle_a_stopped_bake_left_is_baked_again() {
     assert!(!keeps(Some("import"), true, Tier::Draft), "another game's import is not our bake");
 }
 
-/// Menus and loads take all of the GPU; a level, played or in a cutscene,
-/// the low share. A full bake running when a level starts is due to
-/// restart at low; a low one is not.
+/// Menus take most of the GPU in small pieces and loads all of it; a
+/// level, played or in a cutscene, the low share. A menu or full bake
+/// running when a level starts is due to restart at low; a low one is not.
 #[test]
 fn the_share_follows_the_game_phase() {
-    assert_eq!(share_for(Phase::Menu), Share::Full);
+    assert_eq!(share_for(Phase::Menu), Share::Menu);
     assert_eq!(share_for(Phase::Loading), Share::Full);
     assert_eq!(share_for(Phase::Playing), Share::Low);
     assert_eq!(share_for(Phase::Cinematic), Share::Low);
     let mut run = Run::new(vec![item("ascension", 0), item("ascension", 1)]);
-    assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Full)));
+    assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Menu)));
     assert!(!run.restart_due(Phase::Menu) && !run.restart_due(Phase::Loading));
     assert!(run.restart_due(Phase::Playing));
     assert!(!run.ended(Outcome::Stopped, 5.0), "stopped: no map finished");
@@ -188,7 +188,7 @@ fn the_share_follows_the_game_phase() {
     assert!(!run.restart_due(Phase::Playing));
     assert_eq!(run.next(Phase::Playing, 5.0), None, "one at a time");
     run.ended(Outcome::Baked, 50.0);
-    assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Full)), "the next BSP takes the menu's share");
+    assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Menu)), "the next BSP takes the menu's share");
 }
 
 /// Progress across the BSPs: the ended ones and the current one's part;

@@ -31,6 +31,8 @@
 //! it off the game's GPU (`light_bake::pace`): small pieces, a 12% duty
 //! cycle, and a hold while the game's frame interval is over its interval
 //! before the bake.
+//! The launch rebuild's `menu` share is for menus: pieces of about 4 ms at
+//! an 80% duty, held only past 50 ms frames, on `--memory balanced`.
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};

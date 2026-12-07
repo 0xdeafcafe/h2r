@@ -37,7 +37,7 @@ static HELP: Help = Help {
         ("--all", "bake every BSP of each map; with no MAP, every map on the disc"),
         ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
         ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
-        ("--gpu-share <full|low>", "how much of the GPU the bake takes (default full)"),
+        ("--gpu-share <full|low|menu>", "how much of the GPU the bake takes (default full)"),
         ("--pages <N,N,...>", "with --bsp, not preview: bake only these pages; the rest carry from the newest bundle of another state when it matches, else the whole BSP bakes"),
         ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
         ("--summary <FILE>", "write a TSV row per BSP: map, bsp, tier, seconds, bytes, status"),
@@ -55,6 +55,7 @@ static HELP: Help = Help {
             ("low", "one 384 MiB page group at a time"),
             ("balanced, high", "larger groups, shading beside the next group's paths"),
             ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU"),
+            ("--gpu-share menu", "pieces of about 4 ms, holds about 80% of the GPU, waits only while the game's frames pass 50 ms"),
         ]),
         ("STATUS", &[
             ("baked", "a bundle was written"),
@@ -65,7 +66,7 @@ static HELP: Help = Help {
         ("ENVIRONMENT", &[
             ("H2_DISC", "the disc to read (default: disc/)"),
             ("H2_IMAGE", "the game image directory when --out is not given"),
-            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low waits while it is over budget"),
+            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low and menu wait while it is over budget"),
         ]),
     ],
     examples: &[
@@ -151,8 +152,8 @@ impl LightmapArgs {
                     );
                 }
                 "--gpu-share" if o.gpu_share.is_none() => {
-                    let g = value("full or low")?;
-                    o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full or low"))?);
+                    let g = value("full, low or menu")?;
+                    o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full, low or menu"))?);
                 }
                 "--pages" if o.pages.is_none() => {
                     let list = value("N,N,...")?;
@@ -1253,6 +1254,7 @@ mod tests {
         assert_eq!(a.memory, None);
         assert_eq!(a.gpu_share, None, "a standalone bake takes the whole GPU");
         assert_eq!(parse("a --gpu-share low").unwrap().unwrap().gpu_share, Some(GpuShare::Low));
+        assert_eq!(parse("a --gpu-share menu").unwrap().unwrap().gpu_share, Some(GpuShare::Menu));
         assert!(parse("a --gpu-share half").is_err());
         assert!(parse("a --gpu-share low --gpu-share full").is_err());
         assert_eq!(a.summary.as_deref(), Some(Path::new("s.tsv")));
