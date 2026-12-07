@@ -161,7 +161,7 @@ fn a_host_with_no_record_is_a_named_gap() {
     let flight = Flight { handle: 1, velocity: [1.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], time: DT, ticks: 0 };
     let mut host = sim_objects::projectile_steps::NoHost;
     assert_eq!(Halo3Projectile.drag(1, &flight, &mut host), Err(NO_DEFINITION));
-    let contact = Contact { handle: 1, velocity: [1.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], normal: [0.0; 3], surface_attaches: true, protected: false };
+    let contact = Contact { handle: 1, velocity: [1.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], position: [0.0; 3], object: None, normal: [0.0; 3], surface_attaches: true, protected: false };
     assert_eq!(Halo3Projectile.stick(1, &contact, &mut host), Err(NO_DEFINITION));
     assert_eq!(Halo3Projectile.detonation(1, [0.0; 3], [0.0; 3], None, &mut host), Err(NO_DEFINITION));
 }
@@ -227,6 +227,8 @@ fn the_projectile_state_round_trips_and_rolls_deterministically() {
     st.attached = true;
     st.target = [0.0, 0.0, -1.0];
     st.omega = 2.5;
+    st.object = 0xe001_0003;
+    st.local = [1.0, -2.0, 0.5];
     let mut w = sim_world::Writer::new();
     st.write(&mut w);
     let bytes = w.finish();
@@ -260,4 +262,43 @@ fn a_stuck_spikes_nose_settles_toward_the_surface() {
     }
     assert!(err.abs() < 1e-3, "{err}");
     assert_eq!(angle_between([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), std::f32::consts::FRAC_PI_2);
+}
+
+fn frame(position: Vec3, forward: Vec3, up: Vec3) -> Frame {
+    Frame { position, forward, up }
+}
+
+#[test]
+fn a_point_keeps_its_offset_in_the_objects_frame() {
+    // Facing +y, up +z: left is up crossed with forward, which is -x.
+    let f = frame([10.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let local = local_in(&f, [9.0, 2.0, 0.5]);
+    assert_eq!(local, [2.0, 1.0, 0.5]);
+    assert_eq!(world_of(&f, local), [9.0, 2.0, 0.5]);
+}
+
+#[test]
+fn the_offset_follows_the_object_as_it_moves_and_turns() {
+    let before = frame([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let local = local_in(&before, [1.0, 0.5, 0.25]);
+    // Moved by (5, 5, 0) and turned a quarter turn to face +y.
+    let after = frame([5.0, 5.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let world = world_of(&after, local);
+    let want = [4.5, 6.0, 0.25];
+    for i in 0..3 {
+        assert!((world[i] - want[i]).abs() < 1e-6, "{world:?}");
+    }
+}
+
+#[test]
+fn a_new_projectile_is_stuck_to_no_object() {
+    let st = flying();
+    assert_eq!(st.object, state::NO_OBJECT);
+    assert_eq!(st.local, [0.0; 3]);
+}
+
+#[test]
+fn a_host_with_no_record_cannot_follow() {
+    let mut host = sim_objects::projectile_steps::NoHost;
+    assert_eq!(Halo3Projectile.follow(1, 1, &mut host), Err(NO_DEFINITION));
 }

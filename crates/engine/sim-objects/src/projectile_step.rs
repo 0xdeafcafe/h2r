@@ -147,6 +147,16 @@ impl Collision {
     pub fn normal(&self) -> Vec3 {
         [0x28, 0x2c, 0x30].map(|o| f32::decode(&self.0[o..o + 4]))
     }
+    /// The record's hit type (`+0`): 4 for an object's collision model.
+    pub fn kind(&self) -> u32 {
+        u32::decode(&self.0[0..4])
+    }
+    /// The hit object's handle (`+0x40`), when the hit is on an object
+    /// (type 4); a level hit writes all ones there.
+    pub fn hit_object(&self) -> Option<u32> {
+        let object = u32::decode(&self.0[0x40..0x44]);
+        (self.kind() == 4 && object != NONE).then_some(object)
+    }
     fn reset_marker(&mut self) {
         self.0[0x24..0x26].copy_from_slice(&[0xff, 0xff]);
     }
@@ -288,6 +298,11 @@ pub trait StepHost {
     }
     /// Where the end-state detonation plays.
     fn detonation(&mut self, _body: &ObjectRecord, _record: &Collision) -> Option<Detonation> {
+        None
+    }
+    /// Where a held projectile that follows an object is carried this tick
+    /// (world position); `None` holds it where it is.
+    fn follow(&mut self, _body: &ObjectRecord) -> Option<Vec3> {
         None
     }
     /// The age timer's fuse this tick.

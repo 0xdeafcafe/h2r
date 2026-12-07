@@ -39,6 +39,11 @@ pub async fn step<H: StepHost>(host: &mut H, object: u32, velocity_argument: u32
     }
     // A game's settling of a held projectile (the projectile seam).
     if b.projectile_field(P::FLAGS) & flags::ARMING_ON != 0 {
+        // Carried with the object it stuck to, before it settles.
+        if let Some(position) = run.host.follow(&b) {
+            let (f, u) = (b.field(ObjectCore::FORWARD), b.field(ObjectCore::UP));
+            run.host.set_transform(&mut b, Some(position), f, u, None).await;
+        }
         if let Some(s) = run.host.settle(&b, tl) {
             let (f, u) = settled(b.field(ObjectCore::FORWARD), b.field(ObjectCore::UP), &s);
             run.host.set_transform(&mut b, None, f, u, None).await;

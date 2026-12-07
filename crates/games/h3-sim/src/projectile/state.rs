@@ -25,7 +25,14 @@ pub struct ProjectileState {
     pub target: Vec3,
     /// The settling's angular speed, rad/s.
     pub omega: f32,
+    /// The object the spike stuck to, all ones for the level.
+    pub object: u32,
+    /// Where it stuck, in that object's frame (forward, left, up).
+    pub local: Vec3,
 }
+
+/// No object: the spike stuck to the level, or has not stuck.
+pub const NO_OBJECT: u32 = u32::MAX;
 
 impl ProjectileState {
     /// A projectile on its first step, flying with `spin`.
@@ -39,6 +46,8 @@ impl ProjectileState {
             rest_ticks: 0,
             target: [0.0; 3],
             omega: 0.0,
+            object: NO_OBJECT,
+            local: [0.0; 3],
         }
     }
 
@@ -60,6 +69,10 @@ impl ProjectileState {
             w.u32(c.to_bits());
         }
         w.u32(self.omega.to_bits());
+        w.u32(self.object);
+        for c in self.local {
+            w.u32(c.to_bits());
+        }
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -74,7 +87,12 @@ impl ProjectileState {
             *c = f32::from_bits(r.u32()?);
         }
         let omega = f32::from_bits(r.u32()?);
-        Ok(ProjectileState { handle, spin, bounced, attached, attached_ticks, rest_ticks, target, omega })
+        let object = r.u32()?;
+        let mut local = [0.0f32; 3];
+        for c in &mut local {
+            *c = f32::from_bits(r.u32()?);
+        }
+        Ok(ProjectileState { handle, spin, bounced, attached, attached_ticks, rest_ticks, target, omega, object, local })
     }
 }
 

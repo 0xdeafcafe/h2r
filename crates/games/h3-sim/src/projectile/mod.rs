@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use sim_objects::movement::MovementModel;
 use sim_objects::projectile_steps::{
-    Contact, Detonation, Drag, Flight, Fuse, ProjectileStep, ProjectileStepHost, Settle, Stick, Tick, Unported, Vec3,
+    Contact, Detonation, Drag, Flight, Frame, Fuse, ProjectileStep, ProjectileStepHost, Settle, Stick, Tick, Unported, Vec3,
 };
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Proj;
@@ -260,6 +260,28 @@ fn proj(definition: u32, host: &mut dyn ProjectileStepHost) -> Result<Arc<Proj>,
     host.projectile(definition).ok_or(NO_DEFINITION)
 }
 
+/// `point` in `frame`'s axes (forward, left, up; left is up crossed with
+/// forward), the offset a stuck spike keeps from the object it hit.
+pub fn local_in(frame: &Frame, point: Vec3) -> Vec3 {
+    let left = cross(frame.up, frame.forward);
+    let d = [point[0] - frame.position[0], point[1] - frame.position[1], point[2] - frame.position[2]];
+    [dot(d, frame.forward), dot(d, left), dot(d, frame.up)]
+}
+
+/// The world point of `local` in `frame`: the inverse of [`local_in`].
+pub fn world_of(frame: &Frame, local: Vec3) -> Vec3 {
+    let left = cross(frame.up, frame.forward);
+    [0, 1, 2].map(|i| frame.position[i] + frame.forward[i] * local[0] + left[i] * local[1] + frame.up[i] * local[2])
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /// `f` over the projectile's state, started with `spin` on its first step.
 fn with_state<R>(
     host: &mut dyn ProjectileStepHost,
@@ -305,6 +327,9 @@ impl ProjectileStep for Halo3Projectile {
         } else {
             contact.forward
         };
+        // The hit object's frame, read before the state is borrowed: a spike
+        // that sticks to an object keeps its offset in that object's frame.
+        let anchor = contact.object.and_then(|o| host.object_frame(o).map(|f| (o, local_in(&f, contact.position))));
         with_state(host, contact.handle, 0.0, |st| {
             st.bounced = true;
             if sticks && !st.attached {
@@ -312,6 +337,9 @@ impl ProjectileStep for Halo3Projectile {
                 st.attached_ticks = 0;
                 st.target = target;
                 st.omega = 0.0;
+                let (object, local) = anchor.unwrap_or((state::NO_OBJECT, [0.0; 3]));
+                st.object = object;
+                st.local = local;
             }
         })?;
         Ok(spike.filter(|_| sticks).map(|s| Stick { spin: s.settled_spin(0.0) }))
@@ -336,6 +364,17 @@ impl ProjectileStep for Halo3Projectile {
             return Ok(Fuse::Run);
         }
         with_state(host, handle, 0.0, |st| timers.fuse(st, tick.speed, tick.time))
+    }
+
+    fn follow(&self, handle: u32, definition: u32, host: &mut dyn ProjectileStepHost) -> Result<Option<Vec3>, Unported> {
+        let p = proj(definition, host)?;
+        if Spike::of(&p).is_none() {
+            return Ok(None);
+        }
+        let held = with_state(host, handle, 0.0, |st| (st.attached && st.object != state::NO_OBJECT).then_some((st.object, st.local)))?;
+        let Some((object, local)) = held else { return Ok(None) };
+        // An object that is gone leaves the spike where it last was.
+        Ok(host.object_frame(object).map(|f| world_of(&f, local)))
     }
 
     fn settle(
