@@ -172,6 +172,10 @@ fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Acc
     if let Some(map) = app.browsing().map(str::to_owned) {
         ui.align_text_to_frame_padding();
         ui.text_disabled(format!("Viewing in {map}"));
+        // The reason a browsed tag is read only is this text's tooltip, not a pill of its own.
+        if let Access::Read(why) | Access::None(why) = access {
+            ui.set_item_tooltip(*why);
+        }
         edit_elsewhere(ui, app, st, key, true, actions);
         return true;
     }
@@ -1022,60 +1026,41 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The filter row sits above the rows: Search fields, Changed only and
-    // Show unnamed fields together.
+    // The filter row sits above the rows: Search fields, then one Filter
+    // menu (Changed only, Show unnamed fields, and the lists' open and fold).
     let mut settings = st.panel.settings.clone();
-    // The search takes the row; the two filters follow it on the same row
-    // when they fit, else on the next. The expand and collapse buttons
-    // end the search row.
-    const TOGGLE_GAP: f32 = 16.0;
-    let spacing = ui.clone_style().item_spacing()[0];
-    let box_width = |label: &str| ui.calc_text_size(label)[0] + 24.0;
-    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * TOGGLE_GAP;
-    let avail = ui.content_region_avail()[0];
     let lists = st.panel.expandable(id);
-    let buttons = if lists { 2.0 * crate::theme::control_h() + spacing } else { 0.0 };
-    // The filters share the search's row only when the search keeps 320
-    // points; else they take a row of their own under it.
-    let beside = avail - filters - buttons >= 320.0;
-    // The buttons first, at the right end of the row; the search then
-    // starts the row where it began.
-    let start = ui.cursor_screen_pos();
-    let mut expand = None;
-    if lists {
-        ui.set_cursor_screen_pos([start[0] + avail - buttons + spacing, start[1]]);
-        if crate::theme::chevrons_button(ui, "form-expand", "Open every list of this element", true) {
-            expand = Some(fields::form::Expand::All);
-        }
-        ui.same_line();
-        if crate::theme::chevrons_button(ui, "form-collapse", "Fold every list of this element, and the lists inside them", false) {
-            expand = Some(fields::form::Expand::None);
-        }
-        ui.set_cursor_screen_pos(start);
-    }
+    let active = usize::from(settings.changed) + usize::from(settings.unnamed);
+    let label = if active > 0 { format!("Filter \u{b7} {active}") } else { "Filter".to_owned() };
+    let avail = ui.content_region_avail()[0];
+    let menu_w = super::controls::menu_width(ui, &label);
     super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(
+    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (avail - menu_w).max(120.0));
+    ui.same_line();
+    let mut expand = None;
+    if let Some(_menu) = super::controls::menu(
         ui,
-        "##field-search",
-        "Search fields",
-        &mut settings.search,
-        if beside { avail - filters - buttons } else { avail - buttons },
-    );
-    if beside {
-        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
-    }
-    crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
-    }
-    if ui.item_rect_max()[0] + TOGGLE_GAP + box_width("Show unnamed fields")
-        <= ui.cursor_screen_pos()[0] + ui.content_region_avail()[0]
-    {
-        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
-    }
-    crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip("Open every element's Unnamed fields group");
+        &label,
+        "field-filter",
+        "Changed only, unnamed fields, and open or fold every list",
+    ) {
+        crate::theme::checkbox(ui, "Changed only##filter-changed", &mut settings.changed);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
+        }
+        crate::theme::checkbox(ui, "Show unnamed fields##filter-unnamed", &mut settings.unnamed);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("Open every element's Unnamed fields group");
+        }
+        if lists {
+            ui.separator();
+            if ui.selectable_config("Open every list").build() {
+                expand = Some(fields::form::Expand::All);
+            }
+            if ui.selectable_config("Fold every list").build() {
+                expand = Some(fields::form::Expand::None);
+            }
+        }
     }
     if let Some(what) = expand {
         st.panel.apply_expand(id, &mut settings, what);
@@ -1235,6 +1220,9 @@ impl<'a> TagHeader<'a> {
     fn draw_status(&self, ui: &Ui, inline: bool) -> bool {
         let mut drawn = inline;
         match self.access {
+            // A browsed map's tags are read only by being browsed: the edit
+            // line already says so.
+            Access::Read(_) if self.browsed.is_some() => {}
             Access::Read(why) => status_chip(ui, &mut drawn, "Read only", why),
             Access::None(why) => {
                 if drawn {
