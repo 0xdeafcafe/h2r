@@ -93,6 +93,9 @@ impl InstanceLimits {
 /// The game mode byte (`[[0x4e6948] + 0xc]`) in which the report's
 /// bit 0 is cleared and nothing is deleted.
 pub const MODE_SILENT: u8 = 4;
+/// The shield stun that never counts down (`0x7fff`): what a permanent
+/// depletion leaves in the shield's stun timer.
+pub const SHIELD_LOCK: u16 = 0x7fff;
 /// The frame's size.
 pub const FRAME_BYTES: usize = 0x34;
 
@@ -273,6 +276,13 @@ pub trait InstanceHost {
         let _ = tag;
         0
     }
+    /// The traits and difficulty scales of the victim whose body is at
+    /// `body_at` ([`Strike::scales`]): its player's traits, the match's
+    /// difficulty. Neutral unless the host sets them.
+    fn strike_scales(&mut self, body_at: u32) -> damage_steps::Scales {
+        let _ = body_at;
+        damage_steps::Scales::default()
+    }
     /// What the hit leaves behind once the registered step has taken it: the
     /// host builds the [`damage_steps::Aftermath`] from the object, the
     /// record and the game's options and calls the step's `aftermath` with
@@ -332,6 +342,7 @@ fn strike_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<Dama
 async fn strike<H: InstanceHost>(
     host: &mut H,
     route: &(Arc<DamageSteps>, MovementModel, u32),
+    record: u32,
     fr: u32,
     body_at: u32,
     link_info: u32,
@@ -363,14 +374,19 @@ async fn strike<H: InstanceHost>(
         pass_through: false,
         shield_locked: false,
         invulnerable: false,
-        shield_down: false,
+        // Halo 2's depletion marks the body with the shield-effect flag
+        // until the recharge clears it: the same "already handled" state as
+        // Halo 3's object flag bit 3.
+        shield_down: bflags & body_flag::SHIELD_EFFECT != 0,
         no_kill: false,
-        material: -1,
+        // The record's word `+7c`, which the chain loop set from the
+        // marker's or the section's material word: -1 (`0xffff`) for none.
+        material: host.read_u16(record + rec::W7C) as i16,
         no_table: false,
         alt_table: false,
         section,
         ticks: 30.0,
-        scales: Default::default(),
+        scales: host.strike_scales(body_at),
     };
     let step = steps.for_model(*model)?;
     let answer = match host.strike_tags() {
@@ -391,6 +407,11 @@ async fn strike<H: InstanceHost>(
     }
     if applied.shield_depleted {
         host.shield_depleted(current).await;
+    }
+    if applied.shield_lock {
+        // Halo 3's permanent depletion: the shield's stun timer held at its
+        // cap, which neither the countdown nor a new stun touches.
+        host.write_u16(body_at.wrapping_add(body::SHIELD_STUN), SHIELD_LOCK);
     }
     Some(())
 }
@@ -686,7 +707,7 @@ pub async fn instance<H: InstanceHost>(
             }
             if let Some(route) = &route {
                 if hits.0 || hits.1 {
-                    if strike(host, route, fr, body_at, link_info, damage, current, hits).await.is_some() {
+                    if strike(host, route, record, fr, body_at, link_info, damage, current, hits).await.is_some() {
                         if let Some(step) = route.0.for_model(route.1) {
                             host.strike_aftermath(current, record, damage.wrapping_sub(def::DAMAGE), step);
                         }

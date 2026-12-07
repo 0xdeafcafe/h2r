@@ -75,7 +75,7 @@ from a move and maps `Contact::height` from the contact point's z.
 | Item | Answer |
 |---|---|
 | The steep case (the solve's branch at `in +0x98 <= 0.001`, which reads `in +0x128..+0x130` and `climb_inflection_angle` through `0x8209b278`, `0x82081428`, `0x82081358`) | `ground::STEEP`, an `Unported` by name; with the normal a contact the rule picks (within 30° of the reference) it is out of reach, only a kept normal reaches it |
-| Moving ground (`0x8225a478`, `0x820e83c0`) | `ground::MOVING_GROUND` |
+| Moving ground (`0x8225a478`, `0x820e83c0`) | `ground::carry_cap`, fed by `Motion::ground_carry` (the host fills it not yet) |
 | The landing speed of an airborne biped (the object's `+0x538`, from the move's landing report `0x8210b210`) | the host's `Motion::landing_speed`, as slice 7 |
 | The airborne facing, the about-to-land ray (`0x8209d600`) | not ported (slice 7); the ray is a `sim_collision::hulls::segment` when it is |
 | The dead mode's velocity | `biped::DEAD_VELOCITY` |
