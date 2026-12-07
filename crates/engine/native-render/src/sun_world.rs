@@ -445,8 +445,9 @@ impl SunShared {
 static CASCADES_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Records whether the last Dynamic world stage drew the sun's cascades:
-/// false for a level with no sun of ours (no bundle: Dynamic's row draws
-/// the live sky term alone, `native_world_glue`), and on a map retire.
+/// false for a level with no sun at all (no bundle and none in its sky:
+/// Dynamic's row draws the live sky term alone, `native_world_glue`), and
+/// on a map retire.
 pub fn set_cascades_live(on: bool) {
     CASCADES_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
 }

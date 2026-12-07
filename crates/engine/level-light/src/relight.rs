@@ -297,17 +297,34 @@ impl ObjectLight {
 }
 
 /// The object lighting query's light on a BSP with no bundle of ours
-/// under Lighting Dynamic (dynamic-live-gi.md, "Before the bounce
-/// exists"): the live sky term at the object's centre, as the world's arm
-/// draws it there (`ProgramSet::install_sky`), and no sun (the level names
-/// none until its bake does). Silent under every other Lighting value, so
-/// Retail's and Evolved's samples read the page.
-pub struct SkyLight;
+/// under Lighting Dynamic (dynamic-live-gi.md, "No bake"): the live sky
+/// term at the object's centre at the no-bake gain, as the world's arm
+/// draws it there (`ProgramSet::install_sky`), plus, where the level's sky
+/// names a sun (`sun`), that sun's `k` the world's arm drew the last frame
+/// with (`native_render::nobake::k_now`) on the flat normal towards the
+/// live light, unshadowed: the record's direct share takes the cascades'
+/// shadow on the GPU (`sun_world::direct_share`), as with a bundle.
+/// Silent under every other Lighting value, so Retail's and Evolved's
+/// samples read the page.
+pub struct SkyLight {
+    /// The level's sky names a sun the no-bake path lights with.
+    pub sun: bool,
+}
 
 impl SkyLight {
     pub fn light(&self, _page: i32, _u: f32, _v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        native_render::live_bounce::dynamic()
-            .then(|| point.and_then(native_render::sky_visibility::ambient_at).unwrap_or([0.0; 3]))
+        native_render::live_bounce::dynamic().then(|| {
+            let sky = point.and_then(native_render::sky_visibility::ambient_at).unwrap_or([0.0; 3]);
+            let k = if self.sun { native_render::nobake::k_now() } else { [0.0; 3] };
+            Self::at(sky, native_render::nobake::sky_gain(), k, native_render::glamour::sun())
+        })
+    }
+
+    /// The light from the sky term `sky` at `gain` and the sun's `k` on the
+    /// flat normal (straight up) towards `to_sun` (none: no sun).
+    fn at(sky: [f32; 3], gain: f32, k: [f32; 3], to_sun: Option<[f32; 3]>) -> [f32; 3] {
+        let facing = to_sun.map_or(0.0, |s| s[2].max(0.0));
+        std::array::from_fn(|c| sky[c] * gain + k[c] * facing)
     }
 
     pub fn answers(&self) -> bool {
@@ -528,6 +545,25 @@ mod tests {
     /// is the texel's ambient plus the first sun's facing under its `V`,
     /// on the flat normal; the coordinates wrap; a page the bundle lacks
     /// is retail's.
+    /// With no bundle the object's light is the sky term at the no-bake
+    /// gain and, where the sky names a sun, its `k` on the flat normal
+    /// towards the live light: none from below the horizon, none with no
+    /// sun (dynamic-live-gi.md, "No bake").
+    #[test]
+    fn the_object_query_with_no_bundle_takes_the_sky_term_and_the_live_sun() {
+        let sky = [0.2, 0.25, 0.3];
+        let k = [0.9, 0.8, 0.7];
+        let noon = SkyLight::at(sky, 1.5, k, Some([0.0, 0.0, 1.0]));
+        let low = SkyLight::at(sky, 1.5, k, Some([0.866_025_4, 0.0, 0.5]));
+        let night = SkyLight::at(sky, 1.5, k, Some([0.0, 0.6, -0.8]));
+        for c in 0..3 {
+            assert!((noon[c] - (1.5 * sky[c] + k[c])).abs() < 1e-6);
+            assert!((low[c] - (1.5 * sky[c] + 0.5 * k[c])).abs() < 1e-5, "the live sun's direction moves it");
+            assert!((night[c] - 1.5 * sky[c]).abs() < 1e-6);
+        }
+        assert_eq!(SkyLight::at(sky, 1.0, k, None), sky, "no light noted: the sky term alone");
+    }
+
     #[test]
     fn the_object_query_samples_the_bundles_ambient_and_sun() {
         use lightmap_bundle::{Level, Manifest, Page, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_unpack};

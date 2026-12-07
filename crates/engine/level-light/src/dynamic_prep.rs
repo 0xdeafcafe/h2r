@@ -98,6 +98,34 @@ pub fn decide(f: &Facts) -> (&'static str, Option<String>) {
     ("waiting", Some("the bake starts on the next frame".into()))
 }
 
+/// Which light Dynamic draws (`lighting.state`'s `dynamic.path`,
+/// dynamic-live-gi.md, "No bake"), from [`decide`]'s state and the fade's
+/// share while one runs: `nobake` (the sky's sun and the sky term while
+/// the bake is waited on), `blending` (the bounce fading in over it),
+/// `ready` (the full bounce), `failed` (no bounce is coming: the bake
+/// failed, was refused or wrote none, and the no-bake path stays), and
+/// `off` when Lighting is not Dynamic. Never a state that waits for ever.
+pub fn path(state: &str, fading: Option<f32>) -> &'static str {
+    match state {
+        "off" => "off",
+        "live" if fading.is_some_and(|s| s > 0.0) => "blending",
+        "live" => "ready",
+        "unavailable" => "failed",
+        _ => "nobake",
+    }
+}
+
+/// The fade's share of the no-bake look while one runs (the renderer's).
+#[cfg(feature = "gpu")]
+fn fading() -> Option<f32> {
+    native_render::nobake::fading()
+}
+
+#[cfg(not(feature = "gpu"))]
+fn fading() -> Option<f32> {
+    None
+}
+
 /// The active BSP and whether its bundle has a live bounce file beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Active {
@@ -134,9 +162,12 @@ pub fn status(job: &Value, active: Option<&Active>) -> Value {
         failed: (job["state"] == json!("failed")).then(|| job["error"].as_str().unwrap_or("the bake failed").to_owned()),
     };
     let (state, why) = decide(&facts);
+    let fade = fading();
     json!({
         "state": state,
         "why": why,
+        "path": path(state, fade),
+        "nobake_share": fade,
         "map": active.map(|a| a.map.clone()).or_else(|| job["map"].as_str().map(str::to_owned)),
         "bsp": active.map(|a| a.bsp),
         "percent": facts.running.then(|| job["percent"].clone()),
@@ -165,6 +196,25 @@ mod tests {
         assert!(none.1.unwrap().contains("no sun"));
         let refused = decide(&Facts { tried: true, refused: Some("not started by h2".into()), ..facts() });
         assert_eq!(refused.1.as_deref(), Some("not started by h2"));
+    }
+
+    /// `path` says which light draws: the no-bake path while the bake is
+    /// waited on, the blend while the bounce fades in, the bounce once it
+    /// has, and `failed` (still the no-bake path) when no bounce is coming.
+    #[test]
+    fn the_path_reports_nobake_blending_ready_and_failed() {
+        let state = |f: &Facts| decide(f).0;
+        assert_eq!(path(state(&facts()), None), "nobake", "waiting for the bake");
+        assert_eq!(path(state(&Facts { running: true, ..facts() }), None), "nobake", "the bake runs");
+        assert_eq!(path(state(&Facts { file: true, ..facts() }), None), "nobake", "the world is taking the file");
+        let live = state(&Facts { file: true, solver: true, ..facts() });
+        assert_eq!(path(live, Some(0.4)), "blending");
+        assert_eq!(path(live, Some(0.0)), "ready");
+        assert_eq!(path(live, None), "ready");
+        let failed = Facts { tried: true, failed: Some("the bake failed".into()), ..facts() };
+        assert_eq!(path(state(&failed), None), "failed", "a failed bake is said, never loading for ever");
+        assert_eq!(path(state(&Facts { tried: true, ..facts() }), None), "failed");
+        assert_eq!(path(state(&Facts { chosen: false, ..facts() }), None), "off");
     }
 
     /// A live bounce file the world will not take is not "loading" for

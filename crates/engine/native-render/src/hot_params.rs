@@ -165,6 +165,20 @@ pub fn declare_lightmap_params(hub: &Hub) {
     for (name, default, about, set) in dials {
         hub.declare_param_with(name, default, about, set);
     }
+    // Dynamic with no bake (dynamic-live-gi.md, "No bake"): the live sun
+    // and the sky term where the BSP has no bundle of ours yet.
+    hub.declare_param_with(
+        "nobake.sun",
+        crate::nobake::SUN_STRENGTH,
+        "Dynamic with no bake: the live sun's strength (page units) before the bundle arrives",
+        crate::nobake::set_sun,
+    );
+    hub.declare_param_with(
+        "nobake.sky",
+        crate::nobake::SKY_GAIN,
+        "Dynamic with no bake: the sky term's gain before the bundle arrives",
+        crate::nobake::set_sky,
+    );
     // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
     // and shafts"): the Studio Environment tool's Volumetrics group.
     let volumes: [(&str, f32, &str, fn(f32)); 10] = [
