@@ -1803,6 +1803,7 @@ fn load_ready(
         // The live sun's bounce beside it (docs/engine/native-render/lighting/live-bounce.md,
         // "The live sun's bounce"): Dynamic moves the sun's bounce with the
         // live sun where it is there, and keeps it baked where it is not.
+        let mut live_why = None;
         let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
             let at = level_packs::live_bounce::LiveBounce::path_beside(path);
             if !at.is_file() {
@@ -1813,10 +1814,25 @@ fn load_ready(
                 Ok(lb) => Some(Arc::new(lb)),
                 Err(e) => {
                     logging::warn!(target: "native_world", "{} BSP {}: the live bounce is refused ({e}); the sun's bounce stays baked", key.map, key.index);
+                    live_why = Some(format!("the live bounce file does not read ({e})"));
                     None
                 }
             }
         });
+        // A file the bundle will not take (`ProgramSet::install_bundle`): it
+        // is another bundle's, or the bundle names no sun to move.
+        if let (Some(lb), Some(b)) = (&live, &chosen.bundle) {
+            if lb.state_hash != b.manifest.state_hash {
+                live_why = Some(format!("the live bounce file is another bundle's ({})", lb.state_hash));
+            } else if b.manifest.suns.is_empty() {
+                live_why = Some("the bundle names no sun for the live bounce to move".to_owned());
+            }
+        }
+        // Dynamic bakes a BSP whose file the world will not take again
+        // rather than wait on it (`dynamic_prep`).
+        if key.current() {
+            crate::lightmap_state::live_refused(&name, key.index, live_why);
+        }
         (chosen.bundle.map(Arc::new), live, h3)
     };
     let (bundle, live_bounce, h3_bundles) = bundle;

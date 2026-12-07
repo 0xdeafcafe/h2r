@@ -50,6 +50,13 @@ active BSP has none (`game_render::dynamic_prep`, the rebake's child
 process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
 not live, why).
 
+A file the world will not take counts as none: one that does not read in
+this version, another bundle's, or one beside a bundle with no sun
+(`lightmap_state::live_refused`, the BSP's `live_bounce_refused` in
+`lighting.state`). The game bakes that BSP again once, and the bake keeps
+a bundle only when its file reads and is its own; Dynamic then says
+`unavailable` with the reason, never `loading` for ever.
+
 Until the file loads, a page's ambient under Dynamic is
 the live sky term: the open sky's light times the static world's sky
 visibility at the fragment (`shaders::psh::SKY_VISIBILITY_WGSL`, the

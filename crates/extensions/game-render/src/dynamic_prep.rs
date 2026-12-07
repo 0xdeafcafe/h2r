@@ -33,6 +33,8 @@ pub(crate) struct Facts {
     pub running: bool,
     pub loaded: bool,
     pub file: bool,
+    /// Why the file there was not taken: it is baked again.
+    pub file_refused: Option<String>,
     pub solver: bool,
     pub tried: bool,
     pub refused: Option<String>,
@@ -51,7 +53,7 @@ pub(crate) fn decide(f: &Facts) -> (&'static str, Option<String>) {
     if !f.loaded {
         return ("waiting", Some("no BSP is loaded".into()));
     }
-    if f.file {
+    if f.file && f.file_refused.is_none() {
         return if f.solver {
             ("live", None)
         } else {
@@ -62,7 +64,14 @@ pub(crate) fn decide(f: &Facts) -> (&'static str, Option<String>) {
         return ("unavailable", Some(why));
     }
     if f.tried {
-        return ("unavailable", Some("the bake wrote no live bounce for this BSP (its bundle has no sun)".into()));
+        let why = match &f.file_refused {
+            Some(r) => format!("{r}, and baking the BSP again did not mend it"),
+            None => "the bake wrote no live bounce for this BSP (its bundle has no sun)".into(),
+        };
+        return ("unavailable", Some(why));
+    }
+    if let Some(r) = &f.file_refused {
+        return ("waiting", Some(format!("{r}: the BSP is baked again on the next frame")));
     }
     ("waiting", Some("the bake starts on the next frame".into()))
 }
@@ -81,7 +90,9 @@ pub(crate) fn frame(dynamic: bool) {
         return;
     }
     TRIED.lock().unwrap_or_else(|e| e.into_inner()).insert(key);
-    if a.file {
+    // A file the world took is the bounce; one it refused (an older
+    // version, another bundle's, a bundle with no sun) is baked again once.
+    if a.file && a.refused.is_none() {
         return;
     }
     match crate::lightmap_state::rebake(json!({"bsp": a.bsp})) {
@@ -106,6 +117,7 @@ pub(crate) fn status() -> Value {
         running: job["running"] == json!(true),
         loaded: active.is_some(),
         file: active.as_ref().is_some_and(|a| a.file),
+        file_refused: active.as_ref().and_then(|a| a.refused.clone()),
         solver: native_render::live_bounce::status().is_some(),
         tried: active
             .as_ref()
@@ -129,7 +141,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { chosen: true, running: false, loaded: true, file: false, solver: false, tried: false, refused: None, failed: None }
+        Facts { chosen: true, running: false, loaded: true, file: false, file_refused: None, solver: false, tried: false, refused: None, failed: None }
     }
 
     #[test]
@@ -145,5 +157,20 @@ mod tests {
         assert!(none.1.unwrap().contains("no sun"));
         let refused = decide(&Facts { tried: true, refused: Some("not started by h2".into()), ..facts() });
         assert_eq!(refused.1.as_deref(), Some("not started by h2"));
+    }
+
+    /// A live bounce file the world will not take is not "loading" for
+    /// ever: it is baked again, and only after that try is Dynamic
+    /// unavailable, saying why.
+    #[test]
+    fn a_refused_file_is_baked_again_not_waited_on() {
+        let refused = Some("the live bounce file does not read (version 3)".to_owned());
+        let before = decide(&Facts { file: true, file_refused: refused.clone(), ..facts() });
+        assert_eq!(before.0, "waiting");
+        assert!(before.1.unwrap().contains("baked again"));
+        let after = decide(&Facts { file: true, file_refused: refused, tried: true, ..facts() });
+        assert_eq!(after.0, "unavailable");
+        assert!(after.1.unwrap().contains("version 3"));
+        assert_eq!(decide(&Facts { file: true, file_refused: None, ..facts() }).0, "loading", "a file taken loads");
     }
 }

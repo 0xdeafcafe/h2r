@@ -515,12 +515,17 @@ fn bake_one(
     // is read or baked.
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
-        .map(|m| m.tier)
-        .filter(|t| keeps(t, tier.into(), b.resume))
-        // A kept bundle with no live bounce file beside it is baked again:
-        // the file comes from this bake (`write_live_bounce`), and Dynamic
-        // needs it (dynamic-live-gi.md, "Made on its own").
-        .filter(|_| level_packs::live_bounce::LiveBounce::path_beside(&path).is_file());
+        .filter(|m| keeps(&m.tier, tier.into(), b.resume))
+        // A kept bundle with no live bounce file beside it, or one the game
+        // would not take (it does not read in this version, or it is
+        // another bundle's), is baked again: the file comes from this bake
+        // (`write_live_bounce`), and Dynamic needs it (dynamic-live-gi.md,
+        // "Made on its own").
+        .filter(|m| {
+            let beside = level_packs::live_bounce::LiveBounce::path_beside(&path);
+            beside.is_file() && level_packs::live_bounce::LiveBounce::read(&beside).is_ok_and(|lb| lb.state_hash == m.state_hash)
+        })
+        .map(|m| m.tier);
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         return Ok(Done {

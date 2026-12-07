@@ -790,7 +790,7 @@ place when it ends); there is no step to run.
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final"},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
-           "installed": true, "refused": null}],
+           "installed": true, "refused": null, "live_bounce_refused": null}],
  "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
             "state": "running", "running": true, "map": "ascension", "bsps": [0], "bsp": 0,
             "phase": "transport traced; baking the pages", "percent": 50, "bsp_seconds_left": 610,
@@ -813,6 +813,7 @@ place when it ends); there is no step to run.
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP; null under `bundle` |
 | `baking` | true while a rebake holds the BSP on retail lightmaps; `why` is then `baking: retail lightmaps until done` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
+| `live_bounce_refused` | why the live bounce file beside the bundle was not taken (it does not read, it is another bundle's, the bundle names no sun); null when taken or none is there. Dynamic bakes such a BSP again ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Before the bounce exists") |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the live sky term), `relight` |
 | `live_bounce` | the live solve of the drawn BSP under Lighting Evolved and Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md), [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun and dials), `mode` (`live` under Dynamic, `alone` for the bounce view; under Evolved `drawn`, `alone` or `off` from `gi.bounce` and `gi.bounce.view`), `phase` (`reference`, `burst`, `trickle` or `settled`: wait for `settled` before a Dynamic capture), `passes` (full bounce passes since the install), the file's `lamps`, `lamp_taps` and `clusters`, and `sun_maps` drawn since the install, `attached` (the flashlights lit into the solve, at most 4); null when no BSP holds one or before its first Evolved or Dynamic frame |
 | `volumes` | Dynamic's froxel grid in the last frame walk ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#haze-and-shafts)): `grid` (columns, rows, slices), `grids` built, `lights` in the last grid, `history` (last frame's grid blended in), `sun` (the cascades bound), `far_map` (the live solve's whole-level sun map bound), `aerial` and `cloud_shadow` (the atmosphere's aerial-perspective volume and cloud shadow map bound, else neutral), `vr` (the last grid was a two-eye draw's); null before the BSP's first grid (Dynamic with `vol.on` 1 draws one) |
