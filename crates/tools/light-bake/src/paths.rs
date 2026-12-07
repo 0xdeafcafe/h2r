@@ -233,7 +233,7 @@ pub fn sample(
     let dir = cosine(u, v);
     let from = receivers::footprint_at(mesh, page, x, y, k);
     let flat = plane_normal(texel);
-    let o = add(from, scale(flat, LIFT));
+    let o = crate::offset(from, flat, LIFT);
     let mut buried = false;
     let radiance = path(scene, o, above(to_world(f, dir), flat), &mut s, &mut buried);
     Some(Sample {

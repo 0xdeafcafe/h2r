@@ -139,6 +139,9 @@ pub struct Footprints {
     /// Per texel, row-major, its row of `points`, or [`NONE`].
     index: Vec<u32>,
     points: Vec<[V3; FOOTPRINT]>,
+    /// Per row, bit `k` set where point `k` sits on the smooth surface
+    /// above its triangle ([`smooth_point`]).
+    lifted: Vec<u16>,
 }
 
 impl Footprints {
@@ -148,10 +151,19 @@ impl Footprints {
         (r != NONE).then(|| &self.points[r as usize])
     }
 
+    /// Whether texel `i`'s point `k` sits on the smooth surface above its
+    /// triangle rather than on the triangle.
+    pub fn lifted(&self, i: usize, k: usize) -> bool {
+        match self.index.get(i) {
+            Some(&r) if r != NONE => self.lifted.get(r as usize).is_some_and(|m| m & (1 << k) != 0),
+            _ => false,
+        }
+    }
+
     /// The bytes they hold for a page of `texels` texels, `covered` of
     /// them covered.
     pub fn bytes(texels: usize, covered: usize) -> usize {
-        texels * 4 + covered * std::mem::size_of::<[V3; FOOTPRINT]>()
+        texels * 4 + covered * (std::mem::size_of::<[V3; FOOTPRINT]>() + 2)
     }
 }
 
@@ -203,6 +215,27 @@ fn settle_normal(n: V3, flat: V3) -> V3 {
         Some(n) if dot(n, flat) > SMOOTH_FLOOR => n,
         _ => flat,
     }
+}
+
+/// The point at barycentrics `w` of `t` on its Phong-tessellated surface
+/// (Boubekeur and Alexa 2008, the shape its vertex normals describe),
+/// where that surface lies above the triangle; `None` where it lies on or
+/// below it (a concave corner) or the triangle has no normal. The
+/// terminator fix of Hanika, "Hacking the shadow terminator" (Ray Tracing
+/// Gems II, ch. 4): a ray from a facet of a smooth convex surface leaves
+/// from the surface the shading shows, so a facet does not shade its
+/// neighbour. Two triangles that share an edge's vertex normals give the
+/// same point along it.
+pub fn smooth_point(t: &MeshTri, w: [f32; 3]) -> Option<V3> {
+    let flat = t.flat_normal()?;
+    let p = blend(w, t.v[0].position, t.v[1].position, t.v[2].position);
+    let mut q = [0.0f32; 3];
+    for (i, v) in t.v.iter().enumerate() {
+        let n = vertex_normal(v, flat);
+        let along = dot(sub(p, v.position), n);
+        q = add(q, scale(sub(p, scale(n, along)), w[i]));
+    }
+    (dot(sub(q, p), flat) > 0.0).then_some(q)
 }
 
 /// The smooth normal at barycentrics `w` of `t`, whose flat normal is
@@ -573,8 +606,15 @@ fn edge_receivers_in(mesh: &Mesh, page: &mut Page, index: &UvIndex) -> usize {
 /// Footprint point `k` of covered texel `(x, y)` before its segment is
 /// traced: the cell centre on the texel's triangle, on the triangle of the
 /// same chart that covers its UV, or at the nearest point of the texel's
-/// own triangle.
-fn footprint_point(mesh: &Mesh, page: &Page, index: &UvIndex, x: u32, y: u32, k: usize) -> V3 {
+/// own triangle; with the triangle and barycentrics it is at.
+fn footprint_point(
+    mesh: &Mesh,
+    page: &Page,
+    index: &UvIndex,
+    x: u32,
+    y: u32,
+    k: usize,
+) -> (V3, Option<(usize, [f32; 3])>) {
     let texel = page.at(x, y);
     let own = texel.tri as usize;
     let t = &mesh.tris[own];
@@ -582,9 +622,12 @@ fn footprint_point(mesh: &Mesh, page: &Page, index: &UvIndex, x: u32, y: u32, k:
         (x as f32 + ((k % 4) as f32 + 0.5) / 4.0) / page.size[0] as f32,
         (y as f32 + ((k / 4) as f32 + 0.5) / 4.0) / page.size[1] as f32,
     ];
-    let on = |t: &MeshTri, w: [f32; 3]| blend(w, t.v[0].position, t.v[1].position, t.v[2].position);
+    let on = |j: usize, w: [f32; 3]| {
+        let t = &mesh.tris[j];
+        (blend(w, t.v[0].position, t.v[1].position, t.v[2].position), Some((j, w)))
+    };
     if let Some(w) = bary(t, q).filter(|w| w.iter().all(|&v| v >= 0.0)) {
-        return on(t, w);
+        return on(own, w);
     }
     for &j in index.near(q) {
         let o = &mesh.tris[j as usize];
@@ -592,31 +635,103 @@ fn footprint_point(mesh: &Mesh, page: &Page, index: &UvIndex, x: u32, y: u32, k:
             continue;
         }
         if let Some(w) = bary(o, q).filter(|w| w.iter().all(|&v| v >= 0.0)) {
-            return on(o, w);
+            return on(j as usize, w);
         }
     }
     match nearest(t, q, page.size) {
-        Some((w, _)) => on(t, w),
-        None => texel.position,
+        Some((w, _)) => on(own, w),
+        None => (texel.position, None),
     }
 }
 
+/// Tangential rays a texel's centre casts to find a solid it sits in
+/// ([`push_out`]).
+pub const PUSH_RAYS: usize = 8;
+/// The longest a push ray runs, in world units, whatever a texel's size:
+/// a triangle with almost no UV area has texels metres across.
+pub const PUSH_REACH: f32 = 0.5;
+/// How far past the back face it met a pushed centre lands.
+pub const PUSH_BIAS: f32 = 2.0 * SEGMENT_LIFT;
+
+/// Moves each covered texel whose centre sits inside a solid out of it
+/// (Bakery's sample push, "Baking artifact-free lightmaps",
+/// ndotl.wordpress.com, 2018): [`PUSH_RAYS`] rays from the centre, lifted
+/// by [`SEGMENT_LIFT`], along the triangle's plane, each half the texel's
+/// world diagonal long (at most [`PUSH_REACH`]). Where one meets a back
+/// face, the centre was inside whatever that face bounds: it moves along
+/// the nearest such ray to [`PUSH_BIAS`] past the face, staying in its
+/// plane. A front face first is a wall the texel stands beside, and
+/// leaves it. Returns how many texels moved.
+fn push_out(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>) -> usize {
+    let covered: Vec<usize> = (0..page.texels.len()).filter(|&i| page.texels[i].covered()).collect();
+    let mut moved = 0;
+    for block in covered.chunks((SEGMENT_BLOCK / PUSH_RAYS).max(1)) {
+        let mut rays = Vec::with_capacity(block.len() * PUSH_RAYS);
+        let mut whom = Vec::with_capacity(block.len() * PUSH_RAYS);
+        for &i in block {
+            let t = &page.texels[i];
+            let Some(size) = texel_world_size(&mesh.tris[t.tri as usize], page.size) else {
+                continue;
+            };
+            let reach = (size * std::f32::consts::FRAC_1_SQRT_2).min(PUSH_REACH);
+            if !(reach > SEGMENT_LIFT) {
+                continue;
+            }
+            let (e1, e2) = crate::sun::frame(t.flat);
+            let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
+            for r in 0..PUSH_RAYS {
+                let a = std::f32::consts::TAU * r as f32 / PUSH_RAYS as f32;
+                let d = add(scale(e1, a.cos()), scale(e2, a.sin()));
+                rays.push(Ray::new(from, d, reach));
+                whom.push((i, d));
+            }
+        }
+        let mut nearest_back: std::collections::HashMap<usize, (f32, V3)> = std::collections::HashMap::new();
+        for (rec, &(i, d)) in trace(&rays).iter().zip(&whom) {
+            if let Some(hit) = rec.hit().filter(|h| !h.front) {
+                let e = nearest_back.entry(i).or_insert((hit.t, d));
+                if hit.t < e.0 {
+                    *e = (hit.t, d);
+                }
+            }
+        }
+        for (i, (t, d)) in nearest_back {
+            let texel = &mut page.texels[i];
+            texel.position = add(texel.position, scale(d, t + PUSH_BIAS));
+            moved += 1;
+        }
+    }
+    moved
+}
+
 /// Makes `page`'s receivers leak-free (lighting-tiers.md, "No leaks, no
-/// seams"): [`edge_receivers`], then every covered texel's 16 footprint
-/// positions stored ([`footprint_point`]), each pulled back to where the
-/// segment from the texel's centre to it, lifted by [`SEGMENT_LIFT`],
-/// first meets geometry. `trace` traces rays as [`crate::gpu::Tracer::trace`]
-/// does. Returns how many edge texels it gave a receiver.
+/// seams"), in order:
+///
+/// 1. [`edge_receivers`];
+/// 2. [`push_out`]: a centre inside a solid moves out of it;
+/// 3. every covered texel's 16 footprint positions ([`footprint_point`]),
+///    each pulled back to where the segment from the texel's centre to it,
+///    lifted by [`SEGMENT_LIFT`], first meets geometry;
+/// 4. each point the segment left where it was, on a triangle whose smooth
+///    surface lies above it by over [`SEGMENT_LIFT`], moves up to that
+///    surface ([`smooth_point`]) when nothing lies between the two.
+///
+/// `trace` traces rays as [`crate::gpu::Tracer::trace`] does. Returns how
+/// many edge texels it gave a receiver.
 pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>) -> usize {
     let index = UvIndex::new(mesh, page.index, page.size);
     let edges = edge_receivers_in(mesh, page, &index);
+    push_out(mesh, page, trace);
     let w = page.size[0] as usize;
     let covered: Vec<usize> = (0..page.texels.len()).filter(|&i| page.texels[i].covered()).collect();
-    let mut points: Vec<[V3; FOOTPRINT]> = crate::transport::par_map(covered.len(), |c| {
+    let found: Vec<[(V3, Option<(usize, [f32; 3])>); FOOTPRINT]> = crate::transport::par_map(covered.len(), |c| {
         let i = covered[c];
         let (x, y) = ((i % w) as u32, (i / w) as u32);
         std::array::from_fn(|k| footprint_point(mesh, page, &index, x, y, k))
     });
+    let mut points: Vec<[V3; FOOTPRINT]> = found.iter().map(|f| f.map(|(p, _)| p)).collect();
+    // Points whose segment met nothing: they lie on their triangle.
+    let mut whole: Vec<u16> = vec![0; covered.len()];
     for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
         let mut rays = Vec::new();
         let mut whom = Vec::new();
@@ -627,6 +742,7 @@ pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Recor
                 let d = sub(add(*p, scale(t.flat, SEGMENT_LIFT)), from);
                 let len = length(d);
                 if !(len > SEGMENT_LIFT) {
+                    whole[c] |= 1 << k;
                     continue;
                 }
                 rays.push(Ray::new(from, scale(d, 1.0 / len), len));
@@ -634,10 +750,49 @@ pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Recor
             }
         }
         for (rec, &(c, k, len)) in trace(&rays).iter().zip(&whom) {
-            if let Some(hit) = rec.hit() {
-                let centre = page.texels[covered[c]].position;
-                let s = ((hit.t - SEGMENT_LIFT).max(0.0) / len).min(1.0);
-                points[c][k] = add(centre, scale(sub(points[c][k], centre), s));
+            match rec.hit() {
+                Some(hit) => {
+                    let centre = page.texels[covered[c]].position;
+                    let s = ((hit.t - SEGMENT_LIFT).max(0.0) / len).min(1.0);
+                    points[c][k] = add(centre, scale(sub(points[c][k], centre), s));
+                }
+                None => whole[c] |= 1 << k,
+            }
+        }
+    }
+    let mut lifted: Vec<u16> = vec![0; covered.len()];
+    for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
+        let mut rays = Vec::new();
+        let mut whom = Vec::new();
+        for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
+            for k in 0..FOOTPRINT {
+                let (p, Some((j, b))) = found[c][k] else {
+                    continue;
+                };
+                if whole[c] & (1 << k) == 0 {
+                    continue;
+                }
+                let t = &mesh.tris[j];
+                let (Some(q), Some(flat)) = (smooth_point(t, b), t.flat_normal()) else {
+                    continue;
+                };
+                if !(dot(sub(q, p), flat) > SEGMENT_LIFT) {
+                    continue;
+                }
+                let from = add(p, scale(flat, SEGMENT_LIFT));
+                let d = sub(q, from);
+                let len = length(d);
+                if !(len > 0.0) {
+                    continue;
+                }
+                rays.push(Ray::new(from, scale(d, 1.0 / len), len));
+                whom.push((c, k, q));
+            }
+        }
+        for (rec, &(c, k, q)) in trace(&rays).iter().zip(&whom) {
+            if rec.hit().is_none() {
+                points[c][k] = q;
+                lifted[c] |= 1 << k;
             }
         }
     }
@@ -645,8 +800,94 @@ pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Recor
     for (c, &i) in covered.iter().enumerate() {
         at[i] = c as u32;
     }
-    page.footprints = Some(Footprints { index: at, points });
+    page.footprints = Some(Footprints {
+        index: at,
+        points,
+        lifted,
+    });
     edges
+}
+
+/// One stitch point of a seam: a point of a world edge that two triangles
+/// of a page draw at different UVs, at each side's UV in texels of the
+/// page (`x` right, `y` down, a texel's centre at `+0.5`), where a
+/// bilinear read takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stitch {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+}
+
+/// World positions closer than this are one vertex to [`seams`].
+pub const SEAM_WELD: f32 = 1e-4;
+/// Vertex normals whose cosine is under this make an edge a hard crease,
+/// which [`seams`] leaves unstitched.
+pub const SEAM_NORMAL: f32 = 0.95;
+
+/// The stitch points of every seam on page `page` of `size` (Iwanicki,
+/// "Lighting technology of The Last of Us", SIGGRAPH 2013): edges of two
+/// triangles with the same end points and, at each end, the same vertex
+/// normal ([`SEAM_NORMAL`]), whose UVs differ. Each takes points at two
+/// a texel along its longer side in UV, between its ends (a corner is
+/// left to the edges' points either side of it).
+pub fn seams(mesh: &Mesh, page: u32, size: [u32; 2]) -> Vec<Stitch> {
+    use std::collections::HashMap;
+    let weld = |p: V3| p.map(|c| (c / SEAM_WELD).round() as i64);
+    let texels = |uv: [f32; 2]| [uv[0] * size[0] as f32, uv[1] * size[1] as f32];
+    let mut edges: HashMap<([i64; 3], [i64; 3]), Vec<(usize, usize)>> = HashMap::new();
+    for (i, t) in mesh.tris.iter().enumerate() {
+        if t.page != page || t.flat_normal().is_none() || bary(t, [0.0; 2]).is_none() {
+            continue;
+        }
+        for e in 0..3 {
+            let (a, b) = (weld(t.v[e].position), weld(t.v[(e + 1) % 3].position));
+            if a == b {
+                continue;
+            }
+            edges.entry(if a < b { (a, b) } else { (b, a) }).or_default().push((i, e));
+        }
+    }
+    let mut keys: Vec<_> = edges.keys().copied().collect();
+    keys.sort_unstable();
+    let mut out = Vec::new();
+    for key in keys {
+        let sides = &edges[&key];
+        for (n, &(i, e)) in sides.iter().enumerate() {
+            for &(j, f) in &sides[n + 1..] {
+                if i == j {
+                    continue;
+                }
+                let (ta, tb) = (&mesh.tris[i], &mesh.tris[j]);
+                let (fa, fb) = (ta.flat_normal().unwrap_or_default(), tb.flat_normal().unwrap_or_default());
+                let a = [ta.v[e], ta.v[(e + 1) % 3]];
+                let mut b = [tb.v[f], tb.v[(f + 1) % 3]];
+                if weld(b[0].position) != weld(a[0].position) {
+                    b.swap(0, 1);
+                }
+                let same_normal =
+                    (0..2).all(|k| dot(vertex_normal(&a[k], fa), vertex_normal(&b[k], fb)) >= SEAM_NORMAL);
+                if !same_normal {
+                    continue;
+                }
+                let (a0, a1, b0, b1) = (texels(a[0].uv), texels(a[1].uv), texels(b[0].uv), texels(b[1].uv));
+                let gap = |p: [f32; 2], q: [f32; 2]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+                if gap(a0, b0) < 0.01 && gap(a1, b1) < 0.01 {
+                    continue;
+                }
+                let long = gap(a0, a1).max(gap(b0, b1));
+                let count = ((2.0 * long).ceil() as usize).clamp(1, 1 << 14);
+                let lerp = |p: [f32; 2], q: [f32; 2], s: f32| [p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])];
+                for k in 0..count {
+                    let s = (k as f32 + 0.5) / count as f32;
+                    out.push(Stitch {
+                        a: lerp(a0, a1, s),
+                        b: lerp(b0, b1, s),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The vertex the shader reads: 64 bytes.
@@ -929,8 +1170,79 @@ impl Rasteriser {
     }
 }
 
+/// Invented meshes the receivers' tests and the bake's share.
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use super::{Mesh, MeshTri, Vertex};
+    use crate::V3;
+
+    /// A rock's facets: a ridge along y whose vertex normals turn from
+    /// each face's own at the foot to straight up at the top, one chart.
+    pub fn ridge() -> Mesh {
+        let (s, c) = (30f32.to_radians().sin(), 30f32.to_radians().cos());
+        let (left_n, right_n, up) = ([-s, 0.0, c], [s, 0.0, c], [0.0, 0.0, 1.0]);
+        let h = 4.0 * s / c;
+        let v = |position: V3, normal: V3, uv: [f32; 2]| Vertex {
+            position,
+            normal,
+            tangent: [0.0, 1.0, 0.0, 1.0],
+            uv,
+        };
+        let (r0, r1) = ([0.0, 0.0, h], [0.0, 8.0, h]);
+        let (l0, l1) = ([-4.0, 0.0, 0.0], [-4.0, 8.0, 0.0]);
+        let (q0, q1) = ([4.0, 0.0, 0.0], [4.0, 8.0, 0.0]);
+        let uv = |p: V3| [(p[0] + 4.0) / 8.0 * 0.98 + 0.0101, p[1] / 8.0 * 0.98 + 0.0101];
+        let tri = |a: (V3, V3), b: (V3, V3), c: (V3, V3)| MeshTri {
+            v: [v(a.0, a.1, uv(a.0)), v(b.0, b.1, uv(b.0)), v(c.0, c.1, uv(c.0))],
+            page: 0,
+            chart: 0,
+        };
+        Mesh {
+            tris: vec![
+                tri((l0, left_n), (r0, up), (r1, up)),
+                tri((l0, left_n), (r1, up), (l1, left_n)),
+                tri((r0, up), (q0, right_n), (q1, right_n)),
+                tri((r0, up), (q1, right_n), (r1, up)),
+            ],
+        }
+    }
+
+    /// A floor 0..8 by 0..4 at `z = 0` cut at `x = 4` into two charts:
+    /// the left half (chart 0) drawn at u 0.1..0.4, the right (chart 1)
+    /// at u 0.6..0.9, both at v 0.1..0.9. The cut is a seam.
+    pub fn two_charts() -> Mesh {
+        let v = |x: f32, y: f32, uv: [f32; 2]| Vertex {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv,
+        };
+        let half = |x0: f32, u0: f32, chart: u32| {
+            let uv = |x: f32, y: f32| [u0 + (x - x0) / 4.0 * 0.3, 0.1 + y / 4.0 * 0.8];
+            let (a, b) = (v(x0, 0.0, uv(x0, 0.0)), v(x0 + 4.0, 0.0, uv(x0 + 4.0, 0.0)));
+            let (c, d) = (v(x0 + 4.0, 4.0, uv(x0 + 4.0, 4.0)), v(x0, 4.0, uv(x0, 4.0)));
+            [
+                MeshTri {
+                    v: [a, b, c],
+                    page: 0,
+                    chart,
+                },
+                MeshTri {
+                    v: [a, c, d],
+                    page: 0,
+                    chart,
+                },
+            ]
+        };
+        let mut tris = half(0.0, 0.1, 0).to_vec();
+        tris.extend(half(4.0, 0.6, 1));
+        Mesh { tris }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::fixtures::{ridge, two_charts};
     use super::*;
     use crate::length;
 
@@ -1243,6 +1555,118 @@ mod tests {
         let bare = reference(&mesh, 0, [16, 16]);
         for (a, b) in f.iter().zip(footprint(&mesh, &bare, 7, 7)) {
             assert!(length(sub(*a, b)) < 1e-4);
+        }
+    }
+
+    /// Texel validity, Bakery's push: a floor texel whose centre is
+    /// inside a wall, an eighth of a unit from its face, moves out past
+    /// the face, and its footprint stays on the open side; a texel deep
+    /// in the wall (its faces over half a texel diagonal away) stays where
+    /// it is, buried, for the finish to fill; a texel beside the wall is
+    /// not moved by the wall's front face.
+    #[test]
+    fn a_centre_inside_a_wall_is_pushed_out_of_it() {
+        use crate::rooms::walls;
+        let (mut tris, mesh) = walls::floor();
+        // Texel 19's centre (x = 4.875) is inside, 0.125 from the face.
+        let (back, front) = (3.9, 5.0);
+        tris.extend(walls::open_box([back, -10.0, 0.0], [front, 10.0, 4.0]));
+        let scene = walls::scene(&tris);
+        let bare = reference(&mesh, 0, walls::SIZE);
+        let mut page = bare.clone();
+        resolve(&mesh, &mut page, &|r: &[Ray]| walls::cpu_trace(&scene, r));
+        for y in 0..walls::SIZE[1] {
+            let moved = page.at(19, y).position;
+            assert!(moved[0] > front && moved[0] < front + 0.01, "({y}): {moved:?}");
+            assert!(moved[2].abs() < 1e-6 && (moved[1] - bare.at(19, y).position[1]).abs() < 1e-5);
+            for p in footprint(&mesh, &page, 19, y) {
+                assert!(p[0] >= front, "({y}): a point inside the wall {p:?}");
+            }
+            // Deep inside, and beside: where they were.
+            assert_eq!(page.at(16, y).position, bare.at(16, y).position);
+            assert_eq!(page.at(20, y).position, bare.at(20, y).position);
+            assert_eq!(page.at(15, y).position, bare.at(15, y).position);
+        }
+    }
+
+    /// Conservative raster: a sliver chart 0.3 texels wide in UV that no
+    /// texel centre falls in still gets the texels it crosses, each a
+    /// receiver on the sliver.
+    #[test]
+    fn a_sliver_a_third_of_a_texel_wide_gets_texels() {
+        let v = |position: V3, uv: [f32; 2]| Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv,
+        };
+        // Row 8's centres are at v = 8.5 / 16; the sliver spans 8.1 to
+        // 8.4 texels.
+        let (v0, v1) = (8.1 / 16.0, 8.4 / 16.0);
+        let tri = |a, b, c| MeshTri {
+            v: [a, b, c],
+            page: 0,
+            chart: 7,
+        };
+        let (a, b) = (v([0.0, 0.0, 0.0], [0.125, v0]), v([10.0, 0.0, 0.0], [0.75, v0]));
+        let (c, d) = (v([10.0, 0.3, 0.0], [0.75, v1]), v([0.0, 0.3, 0.0], [0.125, v1]));
+        let mesh = Mesh {
+            tris: vec![tri(a, b, c), tri(a, c, d)],
+        };
+        let mut page = reference(&mesh, 0, [16, 16]);
+        assert_eq!(page.covered(), 0, "no centre is inside the sliver");
+        let given = edge_receivers(&mesh, &mut page);
+        assert!(given >= 10, "{given} texels");
+        for x in 2..12 {
+            let t = page.at(x, 8);
+            assert!(t.covered() && t.chart == 7, "texel ({x}, 8)");
+            let p = t.position;
+            assert!(p[1] >= -1e-4 && p[1] <= 0.3 + 1e-4 && p[2].abs() < 1e-6, "{p:?}");
+        }
+    }
+
+    /// The terminator fix: on a convex ridge the smooth surface lies
+    /// above each facet inside it, and two triangles that share an edge's
+    /// vertex normals give the same point along it, so the surface has no
+    /// step; on a flat quad it is the triangle itself.
+    #[test]
+    fn the_smooth_surface_rises_off_a_convex_facet_without_a_step() {
+        let mesh = ridge();
+        let t = &mesh.tris[0];
+        let flat_n = t.flat_normal().unwrap();
+        let mid = [1.0 / 3.0; 3];
+        let q = smooth_point(t, mid).expect("a convex facet");
+        let p = blend(mid, t.v[0].position, t.v[1].position, t.v[2].position);
+        let up = dot(sub(q, p), flat_n);
+        assert!(up > 0.1 && up < 1.0, "{up}");
+        // Triangles 0 and 1 share the edge from l0 (their vertex 0) to r1
+        // (1's vertex 1, 0's vertex 2).
+        let (a, b) = (&mesh.tris[0], &mesh.tris[1]);
+        for k in 1..10 {
+            let f = k as f32 / 10.0;
+            let pa = smooth_point(a, [1.0 - f, 0.0, f]).unwrap();
+            let pb = smooth_point(b, [1.0 - f, f, 0.0]).unwrap();
+            assert!(length(sub(pa, pb)) < 1e-5, "at {f}: {pa:?} against {pb:?}");
+        }
+        let flat = Mesh {
+            tris: quad_pair(0, 0, 1.0),
+        };
+        assert_eq!(smooth_point(&flat.tris[0], mid), None);
+    }
+
+    /// Seams: two charts that meet on one world edge give stitch points
+    /// along it, each pair one world point at its two UVs; a chart's
+    /// inner diagonal, the same UVs on both sides, gives none.
+    #[test]
+    fn a_seam_between_two_charts_has_stitch_points_along_it() {
+        let size = [32, 16];
+        let st = seams(&two_charts(), 0, size);
+        // The edge is 12.8 texels long: two points a texel.
+        assert_eq!(st.len(), 26);
+        for s in &st {
+            let left = (s.a[0] - 0.4 * 32.0).abs() < 1e-3 && (s.b[0] - 0.6 * 32.0).abs() < 1e-3;
+            let right = (s.a[0] - 0.6 * 32.0).abs() < 1e-3 && (s.b[0] - 0.4 * 32.0).abs() < 1e-3;
+            assert!((left || right) && (s.a[1] - s.b[1]).abs() < 1e-3, "{s:?}");
         }
     }
 

@@ -458,7 +458,8 @@ impl Finishing<'_, '_, '_> {
                     )
                 })
                 .collect();
-            let mut page = finish::finish(&w.page, &baked, &layers, Options::default());
+            let stitches = crate::receivers::seams(self.mesh, w.page.index, w.page.size);
+            let mut page = finish::finish_stitched(&w.page, &baked, &layers, Options::default(), &stitches);
             out.finish += started.elapsed();
             let want = shaded.as_ref().map(|s| shade::Want {
                 crop: s.shade.crop,
