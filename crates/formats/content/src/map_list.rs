@@ -406,6 +406,14 @@ pub fn preview_from_rgba(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A PNG or JPEG covered to 220x207 and cropped to its centre, RGBA, no
+/// frame or cut: the picture a level's bitmap tag keeps
+/// (`h1_store::picture`).
+pub fn picture_rgba(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let (w, h, rgba) = decode_image(bytes)?;
+    Ok(cover_rgba(w, h, &rgba, PREVIEW_W, PREVIEW_H))
+}
+
 /// The scale of the native menu overlay's substitute over the preview.
 pub const LARGE: usize = 4;
 /// The substitute's size, 880x828.

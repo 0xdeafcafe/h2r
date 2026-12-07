@@ -3,6 +3,7 @@
 //!
 //! - [`bridge`]: a converted block tree as a stored tag.
 //! - [`key`]: the `halo1\` path scheme.
+//! - [`picture`]: a level's picture as a bitmap tag.
 //! - [`sources`]: which maps are imported, and in what order.
 //! - [`inputs`]: the inputs hash of a converted key.
 //! - [`memo`]: the conversion memo, by source fingerprint.
@@ -23,6 +24,7 @@ pub mod inputs;
 pub mod key;
 mod level;
 pub mod memo;
+pub mod picture;
 pub mod sources;
 mod store;
 

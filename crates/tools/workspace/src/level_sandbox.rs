@@ -71,7 +71,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 7;
+pub const SANDBOX_BUILD_VERSION: u32 = 8;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -528,7 +528,15 @@ pub fn build_file(
         low_detail: level.low_detail.clone(),
         index_word_14: level.index_word_14,
     };
-    let roots = [level.globals.clone(), level.scenario.clone()];
+    let mut roots = vec![level.globals.clone(), level.scenario.clone()];
+    // The level's own picture (`h1_store::picture`): no tag names it, so it
+    // is a root, and the map carries it.
+    if let Some(game) = level.game {
+        let picture = h1_store::picture::key(game, &level.name);
+        if repo.file(&picture).ok().flatten().is_some() {
+            roots.push(picture);
+        }
+    }
     let variants = level.variants.clone();
     let mut view;
     let inner: &mut dyn TagSource = if level.halo1.is_some() {
