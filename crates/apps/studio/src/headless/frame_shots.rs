@@ -216,6 +216,7 @@ fn the_frame_screens_render_with_one_shape() {
         assert!(h.scene.find("Follow player").is_ok());
         assert!(h.scene.find("Frame selection (F)").is_ok());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert!(h.scene.find("Frame selection (F)").is_err(), "Escape closes Camera");
         h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
         assert!(app.layers.blockout_edges);
         for enabled in [false, true] {
@@ -578,10 +579,10 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     );
     app.start_index();
     app.wait_index();
-    // The level is closed: the Repository, with the source still open.
+    // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
-    app.frame.chain.restore(None);
     h.frames(&mut app, 4).unwrap();
+    h.step(&mut app, &Step::Click("Tag Repository###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
