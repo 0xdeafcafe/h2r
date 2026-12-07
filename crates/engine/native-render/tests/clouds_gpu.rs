@@ -7,7 +7,7 @@
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
 use sky_clouds::SkyClouds;
-use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun, WEATHER_SIZE, light, noise};
+use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, PAINT_PASSES, PAINT_SIZE, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun, WEATHER_SIZE, light, noise};
 use native_render::frame_graph::targets::{COLOUR_FORMAT, Target};
 use native_render::glamour::{Glamour, Look};
 
@@ -193,6 +193,11 @@ fn look() -> SkyClouds {
 /// The scene's colour after one cloud frame over a sky-blue scene whose
 /// depth is `stored` everywhere, drawn by `clouds` for `camera`.
 fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32) -> Vec<u8> {
+    draw_look(ctx, clouds, camera, stored, &look())
+}
+
+/// [`draw`] of the layer `look`.
+fn draw_look(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32, look: &SkyClouds) -> Vec<u8> {
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -233,7 +238,7 @@ fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, store
     }
     let clock = Clock { seconds: 4.0, frame: 9 };
     let rect = [0.0, 0.0, W as f32, H as f32];
-    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, &look(), Sun::Fallback(look().fallback_sun()), clock);
+    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, look, Sun::Fallback(look.fallback_sun()), clock);
     assert!(passes >= 3);
     ctx.queue.submit([enc.finish()]);
     read(ctx, &colour)
@@ -478,6 +483,78 @@ fn the_sky_cubes_numbers_are_the_cpus() {
     let mut black = Clouds::new(&ctx.device);
     fill_sky_cube(&ctx, &mut black, |_| [0.0; 3]);
     assert_eq!(read_stats(&ctx, &mut black)[7], 0.0, "a black cube holds no sky");
+}
+
+/// Fills `clouds`'s paint cube from `paint` (the painted layers' light
+/// over black per world direction) as the frame graph's paint draw would,
+/// then its levels and numbers.
+fn fill_paint_cube(ctx: &gfx::GfxContext, clouds: &mut Clouds, paint: impl Fn([f32; 3]) -> [f32; 3]) {
+    let cube = clouds.paint_cube(&ctx.device);
+    for face in 0..6 {
+        let mut texels = Vec::with_capacity((PAINT_SIZE * PAINT_SIZE * 4) as usize);
+        for y in 0..PAINT_SIZE {
+            for x in 0..PAINT_SIZE {
+                let c = paint(cube_texel_dir(face, x, y, PAINT_SIZE));
+                texels.extend(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+                texels.push(255);
+            }
+        }
+        cube.write_face(&ctx.queue, face, &texels);
+    }
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    assert_eq!(cube.finish(&ctx.device, &mut enc), PAINT_PASSES);
+    ctx.queue.submit([enc.finish()]);
+}
+
+/// The paint cube's numbers the GPU made (`PaintStats`'s four floats).
+fn read_paint_stats(ctx: &gfx::GfxContext, clouds: &mut Clouds) -> [f32; 4] {
+    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(clouds.paint_cube(&ctx.device).stats(), 0, &buffer, 0, 16u64);
+    ctx.queue.submit([enc.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()))
+}
+
+/// The painted shape (clouds.md, "The painted shape"): a painting over the
+/// +x half of the sky gives the GPU's numbers the CPU's twin's (a typical
+/// cloud at its value over half the sky); the clouds stand where the
+/// painting has its cloud (looking up along +x) and nowhere else (along
+/// -x), and a black paint cube leaves the procedural weather.
+#[test]
+fn the_painted_shape_stands_where_the_painting_has_cloud() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let painting = |d: [f32; 3]| if d[0] > 0.0 { [0.3; 3] } else { [0.0; 3] };
+    let painted = SkyClouds { paint_shape: 1.0, paint_mean: 0.5, ..look() };
+    let mut clouds = Clouds::new(&ctx.device);
+    fill_paint_cube(&ctx, &mut clouds, painting);
+    let gpu = read_paint_stats(&ctx, &mut clouds);
+    let cpu = light::paint_stats(painting);
+    assert_eq!(gpu[3], 1.0, "painted cloud is held: {gpu:?}");
+    assert!((gpu[0] - cpu[0]).abs() < 0.03, "the typical cloud: GPU {gpu:?}, CPU {cpu:?}");
+    assert!((gpu[1] - cpu[1]).abs() < 0.05, "the cloudy share: GPU {gpu:?}, CPU {cpu:?}");
+    let up = |x: f32| RenderCamera { forward: [x, 0.0, 0.84], ..camera(0.0) };
+    let cloud = draw_look(&ctx, &mut clouds, &up(1.0), 1.0, &painted);
+    assert!(from_sky(&cloud) > 0.03, "cloud where the painting has it: {}", from_sky(&cloud));
+    let mut clouds = Clouds::new(&ctx.device);
+    fill_paint_cube(&ctx, &mut clouds, painting);
+    let clear = draw_look(&ctx, &mut clouds, &up(-1.0), 1.0, &painted);
+    assert!(from_sky(&clear) < 1.0 / 255.0, "clear where it has none: {}", from_sky(&clear));
+    let mut black = Clouds::new(&ctx.device);
+    fill_paint_cube(&ctx, &mut black, |_| [0.0; 3]);
+    assert_eq!(read_paint_stats(&ctx, &mut black)[3], 0.0, "a black cube holds no painting");
+    let procedural = draw_look(&ctx, &mut black, &up(-1.0), 1.0, &painted);
+    assert!(from_sky(&procedural) > 0.05, "no painting: the procedural weather: {}", from_sky(&procedural));
 }
 
 /// `render.clouds`'s numbers: once the cube is drawn, a few polls map its

@@ -1754,6 +1754,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
                     self.walk.sky_cube(ops, game_view, &camera, self.lake_clear, self.cut, view);
+                    // Its painted cloud layers alone, which the painted
+                    // shape takes the clouds' shape from.
+                    if look.paint_shape > 0.0 {
+                        self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
+                    }
                     self.walk.clouds(game_view, &camera, look);
                 }
             }
