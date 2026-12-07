@@ -518,6 +518,11 @@ struct PageTimes {
     finish: finish::Times,
 }
 
+/// Pages the shade layers of a group work at once, each on this share of
+/// `shade::WORK_BYTES` (so the shade step still holds `WORK_BYTES` in all,
+/// as [`group_bytes`] counts it).
+const SHADE_PAGES: usize = 2;
+
 /// Threads the pages' denoise, placed lights and finish run on
 /// ([`Finishing::run`]): one beside the next group's steps (the bake's
 /// own thread rasterises, resolves receivers and submits the paths, and
@@ -562,17 +567,26 @@ impl Finishing<'_, '_, '_> {
         let trace = |rays: &[flat::Ray]| self.tracer.trace_two_sided_or_walk(rays, self.walk);
         let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
         let (shades, made) = std::thread::scope(|s| {
+            // Pages shade side by side, each on its share of the work
+            // bytes: while one page waits for the device's hits the other
+            // makes its rays (the tracer takes one batch at a time), so
+            // the device idles less. The layers are the same whatever the
+            // count; the pages come back in order.
             let shading = s.spawn(|| {
-                group
-                    .iter()
-                    .enumerate()
-                    .map(|(k, w)| {
-                        let started = Instant::now();
-                        let shaded =
-                            shade::bake_page(&trace, self.mesh, &w.page, &views(k), self.sun_params, self.shade_cap);
-                        (shaded, started.elapsed())
-                    })
-                    .collect::<Vec<_>>()
+                crate::transport::par_each_on(group.len(), SHADE_PAGES, |k| {
+                    let w = &group[k];
+                    let started = Instant::now();
+                    let shaded = shade::bake_page_within(
+                        &trace,
+                        self.mesh,
+                        &w.page,
+                        &views(k),
+                        self.sun_params,
+                        self.shade_cap,
+                        shade::WORK_BYTES / SHADE_PAGES,
+                    );
+                    (shaded, started.elapsed())
+                })
             });
             let made: Vec<Made> = crate::transport::par_each_on(group.len(), workers, |k| {
                 let w = &group[k];
