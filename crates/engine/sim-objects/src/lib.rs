@@ -27,6 +27,7 @@ pub mod damage;
 pub mod damage_steps;
 pub mod damage_update;
 pub mod defs;
+pub mod detach_rules;
 pub mod device;
 pub mod device_slots;
 pub mod device_use;

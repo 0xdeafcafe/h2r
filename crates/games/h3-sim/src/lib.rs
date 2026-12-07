@@ -13,6 +13,7 @@
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`damage`] | the shield and body maths: the hit and the recharge, and the damage step registered |
+//! | [`detach`] | tearing a placed turret off its mount: which turrets, the weapon each becomes, the hold, and the detach rule registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
 //! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun, its countdown, and the aftermath that applies it |
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
@@ -34,6 +35,7 @@ pub mod dash;
 pub mod ground;
 pub mod impulse;
 pub mod damage;
+pub mod detach;
 pub mod grenade;
 pub mod lookup;
 pub mod machine;

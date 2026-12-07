@@ -20,14 +20,15 @@ Every weapon below converts with Halo 3's tuning, model, projectiles, damage, ef
 
 | Item | Halo 3 tag | Row | Lost beyond the common |
 |---|---|---|---|
-| Assault rifle, SMG | `assault_rifle`, `smg` | `weapon.rifle.automatic` (the SMG is its `also`: a placed SMG is the assault rifle) | the SMG as its own weapon |
+| Assault rifle | `assault_rifle` | `weapon.rifle.automatic` | |
+| SMG | `smg` | `weapon.smg` (its own weapon, dual-wieldable: Halo 3's dual wield flags are kept; Halo 2 and Halo 1 alias it to their automatic rifle) | |
 | Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
 | Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | |
 | Energy sword | `energy_blade` | `weapon.energy.sword` | |
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
 | Missile pod | `missile_pod` | `weapon.missile.pod` | |
-| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | no | tearing a turret off: Halo 2 has no detach |
+| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the game-layer glue that triggers it is not written |
 | Flag, ball, bomb | `flag`, `ball`, `assault_bomb` | no | Halo 2's game engine places its own objective items |
 
 Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.md)).

@@ -131,6 +131,13 @@ hover points.
 | `vehicle.turret.defender` | Snowbound's Covenant defender | alias: Shade | alias: Shade |
 | `vehicle.chopper` | Chopper | alias: Ghost | alias: Ghost |
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
+| `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
+
+### Detaching a turret
+
+Halo 3's machine-gun turret and plasma cannon are tags in two groups at one path: the `vehi` a map places (`vehicle.turret.*`) and the `weap` a player carries after tearing it off its mount (`weapon.turret.*`, rows of their own). The `weap` converts as any weapon does ([weapons.md](weapons.md)), with Halo 3's tuning and its `support_weapon` flag in the engine extension's whole flag word; its movement penalty fields are Halo 2's own and slow the carrier. No map places the weapon, so a row converts it only for the detach.
+
+The rule is `h3_sim::detach`, given to the engine through the `DetachRule` seam (`sim_objects::detach_rules`, registered by `h3_sim::register`; the engine names no game). A held action on a placed turret vehicle whose definition is under `halo3\` and in `detach::TURRETS` detaches it after `HOLD_TICKS` (30): the turret vehicle is deleted and the player is given the `weap` of the same path, holding the turret's rounds (`Detach::ammo`). A Halo 2 or Halo 1 turret (what the other sandboxes alias the vehicle to) does not detach: Halo 2 has no detach, and their rows for the weapon are `none`.
 
 ## Interfaces
 
@@ -161,6 +168,7 @@ hover points.
 
 - Every test of this page: `cargo xtask test -p h3-convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3-convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`, `disc_elephant_prowler_and_plasma_cannon_convert`, `disc_riverworld_hornet_and_chopper_convert_with_the_extension`), `cargo xtask test -p h3-map --disc`, `cargo xtask test -p cmd-h1`.
 - That Halo 2 drives a converted vehicle as Halo 3 does: a game run under the `halo3` sandbox. The Prowler on the Ghost's drive and the Elephant on the Scorpion's are the nearest kinds, not checked against Halo 3's handling. Nor are the Hornet on type 3 (a player-flown type 3 is new: retail's are AI-flown) and the Chopper on the jeep.
+- The detach in a running game: the rule and its seam are tested, but no game-layer glue polls a player's held action on a turret (the interaction record's kind and target, `HOLD_TICKS` held) and submits the delete and give (the agent API's `Call::ObjectDelete` and `Call::Give` are the calls to submit, the turret's rounds read from its gun's magazine). Until it does, a placed turret is only the seat prompt. Whether the converted `weap` has a model to carry, and Halo 3's real hold time, are unchecked.
 - That Halo 3's seat animations play through Halo 2's unit code under the template's seat flags.
 
 ## Related
