@@ -46,7 +46,7 @@ pub struct Projected {
     pub clusters: Vec<Cluster>,
     /// Visible logical annotations, before clustering, in near/middle/far order.
     pub counts: [usize; 3],
-    near: BTreeMap<Target, f32>,
+    glyphs: BTreeMap<Target, f32>,
     dots: Vec<Dot>,
     hovered: Vec<Target>,
     clustered: BTreeSet<Target>,
@@ -55,7 +55,13 @@ pub struct Projected {
 impl Projected {
     /// Near-only captions and details fade out between 18 and 24 units.
     pub fn near_alpha(&self, target: Target) -> f32 {
-        self.near.get(&target).copied().unwrap_or(0.0)
+        self.glyphs.get(&target).copied().unwrap_or(0.0)
+    }
+
+    /// Whether this row (including any corner of a grouped hill) has a
+    /// projected world-space glyph for ray picking.
+    pub fn glyph_visible(&self, target: Target) -> bool {
+        self.glyphs.contains_key(&target)
     }
 
     pub fn hovered(&self, target: Target) -> bool {
@@ -308,8 +314,8 @@ pub fn pack_projected(
         } else {
             ((NEAR - distance) / (NEAR * 0.25)).clamp(0.0, 1.0)
         };
-        if near > 0.0 {
-            frame.near.extend(a.targets().map(|t| (t, near)));
+        if tier < 2 {
+            frame.glyphs.extend(a.targets().map(|t| (t, near)));
             if hover.is_some_and(|h| a.covers(h)) {
                 frame.hovered.extend(a.targets());
             }

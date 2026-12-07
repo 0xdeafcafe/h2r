@@ -342,3 +342,215 @@ fn a_modelled_pad_and_its_box_share_one_placement() {
     let no_bounds = index(pads, &[(m, local)], &layers);
     assert_eq!(pack_in(&no_bounds, State::Hover), pack_in(&pad, State::Hover));
 }
+
+mod density {
+    use super::*;
+    use crate::geometry::{Camera, Ortho};
+
+    const SIZE: [u32; 2] = [100, 100];
+
+    fn camera(distance: f32) -> Camera {
+        Camera {
+            yaw: 0.0,
+            pitch: 0.0,
+            distance,
+            ..Camera::default()
+        }
+    }
+
+    fn rest(annotations: &[Annotation], cam: &Camera) -> Projected {
+        pack_projected(annotations, &Palette::default(), cam, SIZE, &[], None, None)
+    }
+
+    fn flag(index: usize, y: f32, team: u8) -> Annotation {
+        Annotation::fallback(
+            marker(BlockKind::NetgameFlags, index, [0.0, y, 0.0]),
+            Some(team),
+        )
+    }
+
+    #[test]
+    fn boundaries_crossfade_and_keep_a_three_pixel_dot() {
+        let a = [flag(0, 0.0, 1)];
+        for (d, tier, near, glyph, dot) in [
+            (18.0, 0, 1.0, 1.0, 0.0),
+            (21.0, 0, 0.5, 1.0, 0.0),
+            (24.0, 1, 0.0, 1.0, 0.0),
+            (42.0, 1, 0.0, 1.0, 0.0),
+            (45.0, 1, 0.0, 0.5, 0.5),
+            (48.0, 2, 0.0, 0.0, 1.0),
+            (120.0, 2, 0.0, 0.0, 1.0),
+        ] {
+            let cam = camera(d);
+            let f = rest(&a, &cam);
+            assert_eq!(f.counts, std::array::from_fn(|i| usize::from(i == tier)));
+            assert_eq!(f.near_alpha(a[0].target), near);
+            assert_eq!(f.glyph_visible(a[0].target), tier != 2);
+            // The compact flag is one triangle, the dot two.
+            let glyphs = &f.batches.glyphs;
+            let n = if glyph > 0.0 { 3 } else { 0 };
+            assert!(glyphs[..n].iter().all(|v| v.alpha == glyph));
+            assert_eq!(glyphs.len() - n, if dot > 0.0 { 6 } else { 0 });
+            if dot > 0.0 {
+                let mut min = f32::INFINITY;
+                let mut max = f32::NEG_INFINITY;
+                for v in &glyphs[n..] {
+                    assert_eq!(v.alpha, dot);
+                    let x = cam.project(v.position, 1.0).unwrap()[0] * SIZE[0] as f32;
+                    min = min.min(x);
+                    max = max.max(x);
+                }
+                assert!((max - min - 3.0).abs() < 0.001);
+                assert_eq!(f.dot_at([50.0; 2]), Some(a[0].target));
+            }
+        }
+    }
+
+    #[test]
+    fn clusters_split_at_forty_pixels_by_kind_and_team() {
+        let mut cam = camera(100.0);
+        cam.ortho = Some(Ortho {
+            span: 100.0,
+            near: 0.01,
+            far: 200.0,
+        });
+        // x=39 and x=40 straddle the cell edge. Reverse the row order within
+        // the first bin. A different team and a machine occupy its same cell.
+        let a = [
+            flag(8, -11.0, 1),
+            flag(5, -12.0, 1),
+            flag(2, -10.0, 1),
+            flag(3, -11.0, 0),
+            Annotation::fallback(marker(BlockKind::Machines, 1, [0.0, -11.0, 0.0]), Some(1)),
+            flag(6, -40.0, 0),
+            flag(0, -41.0, 0),
+        ];
+        let f = rest(&a, &cam);
+        assert_eq!(f.counts, [0, 0, 7]);
+        assert_eq!(f.clusters.len(), 2);
+        assert!(
+            f.clusters[0].center[0] < f.clusters[1].center[0],
+            "row 0's bin first"
+        );
+        let c = &f.clusters[1];
+        assert_eq!(c.count, 2);
+        assert!((c.center[0] - 39.0).abs() < 0.01, "nearest representative");
+        assert!(c.bounds.min[1] <= -12.0 && c.bounds.max[1] >= -11.0);
+        assert!(c.hit(c.center));
+        assert!(
+            c.hit([c.center[0] + 7.0, c.center[1]]),
+            "count also frames members"
+        );
+        assert!(!c.hit([c.center[0] + 20.0, c.center[1]]));
+        assert!(f.contains_cluster_member(a[0].target) && f.contains_cluster_member(a[1].target));
+        assert!(!f.contains_cluster_member(a[2].target));
+        assert_eq!(
+            f.batches.glyphs.len(),
+            5 * 6,
+            "two counted dots and three singletons"
+        );
+        assert!(
+            !f.batches.wires.is_empty(),
+            "the count is in the snapshot geometry"
+        );
+
+        cam.pitch = 1.57;
+        cam.ortho.as_mut().unwrap().span = 59.9;
+        let coincident = [flag(0, 0.0, 1), flag(1, 0.0, 1)];
+        let top = rest(&coincident, &cam);
+        assert!(top.clusters.is_empty());
+        assert_eq!(top.batches.glyphs.len(), 12);
+        assert_eq!(top.dot_at([50.0; 2]), Some(coincident[0].target));
+        cam.ortho.as_mut().unwrap().span = 60.0;
+        assert_eq!(rest(&coincident, &cam).clusters.len(), 1);
+    }
+
+    #[test]
+    fn focused_rows_keep_near_detail_and_selection_draws_last() {
+        let cam = camera(80.0);
+        let a = [flag(2, 0.0, 1), flag(1, 0.5, 1), flag(0, 0.0, 1)];
+        let f = pack_projected(
+            &a,
+            &Palette::default(),
+            &cam,
+            SIZE,
+            &a[0].members,
+            None,
+            Some(a[1].target),
+        );
+        assert_eq!(f.counts, [2, 0, 1]);
+        assert!(f.clusters.is_empty());
+        assert_eq!(f.near_alpha(a[0].target), 1.0);
+        assert_eq!(f.near_alpha(a[1].target), 1.0);
+        assert!(f.hovered(a[1].target) && f.glyph_visible(a[1].target));
+        assert_eq!(f.near_alpha(a[2].target), 0.0);
+        assert!(f.batches.glyphs.len() > 18, "two expanded flags and a dot");
+        assert_eq!(
+            f.batches.glyphs.last().unwrap().color,
+            marker_view::SELECTED
+        );
+        assert_eq!(
+            f.dot_at([50.0; 2]),
+            Some(a[2].target),
+            "equal hits resolve by row"
+        );
+        let hovered = pack_projected(
+            &a[..1],
+            &Palette::default(),
+            &cam,
+            SIZE,
+            &[],
+            None,
+            Some(a[0].target),
+        );
+        assert_eq!(
+            hovered.dot_at([50.0; 2]),
+            Some(a[0].target),
+            "stable hit after expanding"
+        );
+    }
+
+    #[test]
+    fn culling_preserves_the_floor_of_an_enclosing_volume() {
+        let volumes = Volumes {
+            triggers: vec![TriggerVolume {
+                parent: None,
+                name: None,
+                name_id: 0,
+                frame: Frame {
+                    origin: [-2.0, -100.0, -1.0],
+                    forward: [1.0, 0.0, 0.0],
+                    up: [0.0, 0.0, 1.0],
+                    size: [10.0, 400.0, 4.0],
+                },
+            }],
+            kills: Vec::new(),
+            switches: Vec::new(),
+            error: None,
+        };
+        let mut layers = Layers::default();
+        layers.set(LayerId::Volume(VolumeKind::Trigger), true);
+        let mut a = index(
+            placed(
+                &[],
+                |_| Gameplay::default(),
+                |_| Item::Weapon,
+                |_| false,
+                Some(&volumes),
+            ),
+            &[],
+            &layers,
+        );
+        // Eye at x=5 inside the trigger, looking along -x. Its centre sits
+        // outside the picture. Two glyphs, one behind and one offscreen.
+        a.push(Annotation::fallback(
+            marker(BlockKind::Machines, 0, [10.0, 0.0, 0.0]),
+            None,
+        ));
+        a.push(flag(0, -300.0, 1));
+        let f = rest(&a, &camera(5.0));
+        assert_eq!(f.counts, [1, 0, 0]);
+        assert_eq!(f.batches.wires.len(), 4);
+        assert_eq!(f.near_alpha(Target::Volume(0)), 1.0);
+    }
+}
