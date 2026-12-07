@@ -227,7 +227,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     if let Some(outcome) = &tool.game {
         match outcome {
             Ok(line) => ui.text_colored(theme::OK, line),
-            Err(line) => ui.text_colored(theme::ERROR, line),
+            Err(line) => crate::ui::message::line(ui, "cinematics-1", &line, theme::ERROR),
         }
     }
     if let Some(r) = row {

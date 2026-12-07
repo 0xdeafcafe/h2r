@@ -6,8 +6,9 @@
 pub(crate) mod chat;
 mod completion;
 mod form;
+mod jobs;
 mod log;
-pub(super) use log::{app_row, copy_text, short_paths};
+pub(super) use log::{app_row, copy_text, picked_text, short_paths, Pick};
 mod terminal;
 
 use std::sync::LazyLock;
@@ -133,28 +134,18 @@ impl ConsoleUi {
         if !rows.is_empty() {
             let width = (ui.content_region_avail()[0] * 0.27).clamp(1.0, 265.0);
             theme::panel_pane(ui, "##console-jobs", width, WindowFlags::empty(), || {
-                if ui.button("Run job...") {
+                if super::controls::action(ui, "Run job...", "console-run-job") {
                     self.form.open();
                 }
-                ui.separator();
-                if ui
-                    .selectable_config("Shell")
-                    .selected(self.selected.is_none())
-                    .build()
-                {
+                ui.spacing();
+                if jobs::shell_row(ui, self.selected.is_none()) {
                     self.selected = None;
                     self.reveal = None;
                 }
                 for job in rows.iter().rev() {
                     let id = job["id"].as_u64().expect("job id");
                     let state = job["state"].as_str().unwrap_or_default();
-                    let label = job["label"].as_str().unwrap_or_default();
-                    let text = format!("#{id}  {label}  ({state})##console-job-{id}");
-                    if ui
-                        .selectable_config(text)
-                        .selected(self.selected == Some(id))
-                        .build()
-                    {
+                    if jobs::job_row(ui, job, self.selected == Some(id)) {
                         self.selected = Some(id);
                         self.reveal = None;
                     }
@@ -168,18 +159,10 @@ impl ConsoleUi {
                             }
                         }
                     }
-                    let reason = job["reason"].as_str().filter(|_| state == "failed");
-                    if ui.is_item_hovered() {
-                        match reason {
-                            Some(why) => ui.tooltip_text(format!("#{id} {label}: failed: {why} (click to open its log)")),
-                            None => ui.tooltip_text(format!("#{id} {label}: {state}")),
-                        }
-                    }
-                    if let Some(why) = reason {
-                        // The failure under its row, as far as the pane is
-                        // wide; the log it came from is the click.
-                        let room = ui.content_region_avail()[0];
-                        ui.text_disabled(fit_width(ui, why, room));
+                    // The failure under its row; the whole of it is the tooltip,
+                    // and a click copies it.
+                    if let Some(why) = job["reason"].as_str().filter(|_| state == "failed") {
+                        super::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
                     }
                 }
             });
@@ -239,19 +222,4 @@ impl ConsoleUi {
             ui.tooltip_text("Close the chat view; the Rush session keeps running");
         }
     }
-}
-
-/// `text` cut with an ellipsis to fit `room` points.
-fn fit_width(ui: &Ui, text: &str, room: f32) -> String {
-    if ui.calc_text_size(text)[0] <= room {
-        return text.to_owned();
-    }
-    let mut cut: String = text.to_owned();
-    while cut.pop().is_some() {
-        let probe = format!("{}\u{2026}", cut.trim_end());
-        if ui.calc_text_size(&probe)[0] <= room {
-            return probe;
-        }
-    }
-    "\u{2026}".to_owned()
 }

@@ -55,12 +55,12 @@ impl DraftAi {
                 }
             }
             if let Some(Err(error)) = &self.status {
-                ui.text_colored(theme::ERROR, error);
+                crate::ui::message::line(ui, "script_ai-1", &error, theme::ERROR);
             }
         }
         match &self.status {
             Some(Ok(text)) => ui.text_wrapped(text),
-            Some(Err(text)) if !ui.is_popup_open(ASK) => ui.text_colored(theme::ERROR, text),
+            Some(Err(text)) if !ui.is_popup_open(ASK) => crate::ui::message::line(ui, "script_ai-2", &text, theme::ERROR),
             _ => {}
         }
     }

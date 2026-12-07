@@ -81,7 +81,7 @@ pub(crate) fn tag_search_game_of(path: &str) -> &'static str {
 }
 mod import;
 mod slot_art;
-mod markers;
+pub(crate) mod markers;
 mod tool_options;
 mod markers_check;
 pub(crate) mod bench;
