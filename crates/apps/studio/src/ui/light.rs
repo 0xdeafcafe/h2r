@@ -1,15 +1,19 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, Fog, Bounce, Bake, More). Every value is set
-//! by dragging something that looks like it (docs/apps/studio/design-standards.md,
-//! "Visual tools"): a bar's fill, a dial, the ball, a swatch, a tile.
+//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Every value
+//! is set by dragging something that looks like it
+//! (docs/apps/studio/design-standards.md, "Visual tools"): a bar's fill, a
+//! dial, the ball, a swatch, a tile. Clouds and World edit the map's
+//! `clds` and `wrld` tags, each field a tag edit (`ui::light_sky`,
+//! docs/apps/studio/light-lens.md, "Clouds and the world as tags").
 //!
 //! Each dial is a control of its kind (`play::look::Control`), with
 //! Reset once set. A dial moved is one `render.param` a frame
 //! (`Engine::set_param`, `Play::engine_pump`); the game draws it at its
-//! next frame. **Save to map…** shows the files the tuned clouds would
-//! change and writes them on **Write**.
+//! next frame. Each save (the clouds' and the world's into their tag
+//! sources, the sky light's into its item) shows the files it would change
+//! and writes them on **Write**.
 //!
 //! With no game paired the map's own settings (time, clouds, bake) still
 //! show, and a section of live dials offers the scenario's run action.
@@ -17,12 +21,24 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls::{self, Mark, Thumb, ToolItem};
 use crate::app::App;
+use crate::app::{clouds, sky_tags, world_tag};
 use crate::play::engine::Lighting;
 use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 
-const SAVE_TITLE: &str = "Save clouds to map###light-save-review";
+const SAVE_TITLE: &str = "Save to map###light-save-review";
+
+/// Which save the review shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Saving {
+    /// The map's `clds` tag's source.
+    Clouds,
+    /// The map's `wrld` tag's source.
+    World,
+    /// The sky light's `content/sky` item.
+    SkyLight,
+}
 
 /// The widest a dial's bar grows.
 const BAR_MAX: f32 = 220.0;
@@ -34,6 +50,7 @@ pub enum Tab {
     Sun,
     Sky,
     Clouds,
+    World,
     Fog,
     Bounce,
     Bake,
@@ -41,13 +58,14 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::Fog, Tab::Bounce, Tab::Bake, Tab::More];
+    pub const ALL: [Tab; 8] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::World, Tab::Fog, Tab::Bounce, Tab::Bake, Tab::More];
 
     pub const fn label(self) -> &'static str {
         match self {
             Tab::Sun => "Sun",
             Tab::Sky => "Sky",
             Tab::Clouds => "Clouds",
+            Tab::World => "World",
             Tab::Fog => "Fog",
             Tab::Bounce => "Bounce",
             Tab::Bake => "Bake",
@@ -60,6 +78,7 @@ impl Tab {
             Tab::Sun => Mark::Drawn(ToolGlyph::Sun),
             Tab::Sky => Mark::Drawn(ToolGlyph::Sky),
             Tab::Clouds => Mark::Drawn(ToolGlyph::Cloud),
+            Tab::World => Mark::Font(theme::icon::DISC),
             Tab::Fog => Mark::Drawn(ToolGlyph::Fog),
             Tab::Bounce => Mark::Drawn(ToolGlyph::Bounce),
             Tab::Bake => Mark::Font(theme::icon::ZAP),
@@ -71,11 +90,10 @@ impl Tab {
     pub const fn groups(self) -> &'static [Group] {
         match self {
             Tab::Sky => &[Group::Atmosphere],
-            Tab::Clouds => &[Group::Clouds],
             Tab::Fog => &[Group::Volumes],
             Tab::Bounce => &[Group::Lightmaps, Group::Bounce],
             Tab::More => &[Group::Other],
-            Tab::Sun | Tab::Bake => &[],
+            Tab::Sun | Tab::Clouds | Tab::World | Tab::Bake => &[],
         }
     }
 }
@@ -85,13 +103,15 @@ impl Tab {
 pub struct LightUi {
     /// The section shown.
     tab: Tab,
-    /// The save shown for review: its plan, or why there is none.
-    plan: Option<Result<SavePlan, String>>,
+    /// The save shown for review: which, and its plan or why there is none.
+    plan: Option<(Saving, Result<SavePlan, String>)>,
     opening: bool,
     /// The last save's outcome, under the button.
     said: Option<String>,
     /// The Quick row, A/B and term views (`ui::light_ab`).
     ab: super::light_ab::AbUi,
+    /// The clouds' and the world's rows (`ui::light_sky`).
+    sky: super::light_sky::SkyTagsUi,
 }
 
 /// What the tool asks of the window: start a game for the level.
@@ -107,7 +127,7 @@ pub(super) fn valued(d: &Dial) -> bool {
 
 /// Draws the tool: the lighting choice with Save and Revert beside it,
 /// the day's sky and its presets, the section tabs and the section
-/// shown. `run` is the scenario's run action's name (`Start round`,
+/// shown (Clouds and World are the map's `clds` and `wrld` tags). `run` is the scenario's run action's name (`Start round`,
 /// `Run mission`) for the no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
@@ -133,17 +153,26 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     match st.tab {
         Tab::Sun => super::light_env::sun(ui, app),
         Tab::Clouds => {
+            // The covers and the door to the 3D editor, then the tag.
             super::light_env::cloud_presets(ui, app);
             clouds_editor(ui, app);
-            super::light_env::cover(ui, app);
-            if live {
-                // Only what reads at a glance: the layer's colours.
-                for d in of(Group::Clouds) {
-                    if triple(d, &dials).is_some() {
-                        dial_or_colour(ui, app, d, &dials, false);
-                    }
-                }
-                save_row(ui, app, st);
+            let mut said = None;
+            if super::light_sky::clouds_head(ui, app, &mut said) {
+                said = super::light_sky::cloud_rows(ui, app, &mut st.sky).or(said);
+                tag_save_row(ui, app, st, Saving::Clouds);
+            }
+            if said.is_some() {
+                st.said = said;
+            }
+        }
+        Tab::World => {
+            let mut said = None;
+            if super::light_sky::world_head(ui, app, &mut said) {
+                said = super::light_sky::world_rows(ui, app, &mut st.sky).or(said);
+                tag_save_row(ui, app, st, Saving::World);
+            }
+            if said.is_some() {
+                st.said = said;
             }
         }
         Tab::Sky | Tab::Fog | Tab::Bounce => {
@@ -166,6 +195,9 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
                 }
                 if !any {
                     nothing_listed(ui, dials.iter().any(|d| groups.contains(&d.group)));
+                }
+                if st.tab == Tab::Sky {
+                    save_row(ui, app, st);
                 }
             } else {
                 asked = needs_game(ui, run, paired, offered);
@@ -194,7 +226,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     if let Some(note) = &app.pairing.engine.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
-    save_dialog(ui, st);
+    save_dialog(ui, app, st);
+    if let Some(said) = &st.said {
+        controls::readout(ui, said, None);
+    }
     asked
 }
 
@@ -210,7 +245,9 @@ fn head(ui: &Ui, app: &mut App) {
     {
         app.pairing.engine.choose_lighting(*l);
     }
-    ui.set_item_tooltip("What kind of lighting the game draws with");
+    // Each lighting in a line; Dynamic's says what it turns on.
+    let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
+    ui.set_item_tooltip(about.join("\n"));
     super::light_env::save_tools(ui, app);
     if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
         controls::readout(ui, &line, warn.then_some(theme::WARN));
@@ -254,19 +291,22 @@ fn needs_game(ui: &Ui, run: &str, paired: bool, offered: bool) -> Option<Request
 }
 
 /// The cloud layer as one picture of the sky now under its cover: the
-/// door to the Clouds editor, where every cloud field is edited. A click
-/// picks the map's clouds (`SkyPick::Clouds`), which opens their editor:
-/// the 3D Clouds editor takes this pick over when it lands.
+/// door to the Clouds editor (`ui::clouds_editor`, the layer in 3D with
+/// its styles and handles), as `light_sky::editor_button` opens it. Drawn
+/// only for a map with a cloud layer.
 fn clouds_editor(ui: &Ui, app: &mut App) {
+    let Some((cover, _)) = clouds::cover(app) else {
+        return;
+    };
     let hour = app.pairing.environment.hour_now(std::time::Instant::now());
-    let cover = app.pairing.environment.draft.cloud_cover().unwrap_or(0.3);
     let width = ui.content_region_avail()[0].clamp(120.0, 320.0);
-    let tile = [Thumb::new("light-clouds-editor", "Clouds editor", "Open the Clouds editor on this map's clouds")];
+    let tip = "Open the Clouds editor: the clouds drawn in 3D; pick a style, drag the layer and its handles";
+    let tile = [Thumb::new("light-clouds-editor", "Clouds editor", tip)];
     let picked = controls::thumbnail_grid(ui, &tile, None, [width, 120.0], |dl, _, a, b| {
         controls::sky_thumb(dl, a, b, hour / 24.0, cover);
     });
     if picked.is_some() {
-        app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Clouds);
+        clouds::open_editor(app);
     }
 }
 
@@ -422,7 +462,7 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
     }
     if reset && d.set {
         ui.same_line();
-        let back = if matches!(d.group, Group::Clouds | Group::Atmosphere) {
+        let back = if d.group == Group::Atmosphere {
             "Back to the map's item's value"
         } else {
             "Back to the game's default"
@@ -436,15 +476,38 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
     }
 }
 
-/// **Save to map…** as an icon, off with its reason, beside the cloud
-/// layer's map and the item it came from; then the last save's outcome.
+/// **Save clouds** or **Save world**: the review of the save into the
+/// tag's source, off with its reason (nothing changed, no item).
+fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
+    let (label, id, pending) = match which {
+        Saving::Clouds => ("Save clouds", "light-save-clouds", clouds::pending(app)),
+        _ => ("Save world", "light-save-world", world_tag::pending(app)),
+    };
+    let off = pending.as_ref().err().cloned();
+    let clicked = controls::action_off(ui, label, id, off.as_deref());
+    if let Ok((file, fields)) = &pending {
+        ui.set_item_tooltip(format!("Write {} into {}; shows the change first", fields.join(", "), file.display()));
+    }
+    if clicked && off.is_none() {
+        let plan = match which {
+            Saving::Clouds => clouds::plan_save(app),
+            _ => world_tag::plan_save(app),
+        };
+        st.plan = Some((which, plan));
+        st.opening = true;
+        st.said = None;
+    }
+}
+
+/// **Save to map…** for the sky light as an icon, off with its reason,
+/// beside the item it writes.
 fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
-    let tip = "Save to map\u{2026} Writes the clouds and sky to content/sky; shows the change first";
+    let tip = "Save to map\u{2026} Writes the sky and atmosphere fields to this map's content/sky item; shows the change first";
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
     if controls::icon_tool(ui, &save) {
         let e = &app.pairing.engine;
-        st.plan = e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()));
+        st.plan = e.cloud_layer.as_ref().map(|layer| (Saving::SkyLight, look::plan_save_all(layer, e.sky_dir().as_deref())));
         st.opening = true;
         st.said = None;
     }
@@ -453,19 +516,16 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
         let from = match (layer["source"].as_str(), layer["path"].as_str()) {
             (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
             (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-            _ => "no item: this map draws no clouds".to_owned(),
+            _ => "no item yet: the save adds one".to_owned(),
         };
         ui.same_line();
         controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
-    }
-    if let Some(said) = &st.said {
-        controls::readout(ui, said, None);
     }
 }
 
 /// The save's review: each file and the fields it changes, Write and
 /// Cancel.
-fn save_dialog(ui: &Ui, st: &mut LightUi) {
+fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
     if std::mem::take(&mut st.opening) {
         ui.open_popup(SAVE_TITLE);
     }
@@ -479,11 +539,11 @@ fn save_dialog(ui: &Ui, st: &mut LightUi) {
     let mut close = false;
     match &st.plan {
         None => close = true,
-        Some(Err(why)) => {
+        Some((_, Err(why))) => {
             ui.text_wrapped(why);
             close = controls::action(ui, "Close", "light-save-close");
         }
-        Some(Ok(plan)) => {
+        Some((which, Ok(plan))) => {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
@@ -504,7 +564,12 @@ fn save_dialog(ui: &Ui, st: &mut LightUi) {
             }
             ui.separator();
             if controls::action(ui, "Write", "light-save-write") {
-                st.said = Some(match look::write(plan) {
+                let written = match which {
+                    Saving::SkyLight => look::write(plan),
+                    Saving::Clouds => sky_tags::write(plan).map(|()| clouds::wrote(app)),
+                    Saving::World => sky_tags::write(plan).map(|()| world_tag::wrote(app)),
+                };
+                st.said = Some(match written {
                     Ok(()) => format!(
                         "Saved to {}. The next load of {} reads it.",
                         file_name(&plan.file.to_string_lossy()),
@@ -564,7 +629,8 @@ mod tests {
                 assert_ne!(a.mark(), b.mark());
             }
         }
-        for group in Group::ALL.into_iter().filter(|g| *g != Group::Sun) {
+        // The clouds are the clds tag's rows, not dials of a group.
+        for group in Group::ALL.into_iter().filter(|g| !matches!(g, Group::Sun | Group::Clouds)) {
             let n = Tab::ALL.iter().filter(|t| t.groups().contains(&group)).count();
             assert_eq!(n, 1, "{group:?}");
         }

@@ -173,7 +173,7 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
 
 /// The level's cloud layer as the store keeps it beside the entry
 /// (`h1_store::CLOUDS_FILE`, docs/engine/native-render/post/clouds.md,
-/// "The content item"): `clouds` with its fallback sun (`sun_azimuth_deg`,
+/// "The cloud tag"): `clouds` with its fallback sun (`sun_azimuth_deg`,
 /// `sun_elevation_deg`) set to `sky_sun`, the sun the level's sky names
 /// (docs/games/h3/dynamic-lighting.md, "The sun"). The renderer lights the
 /// clouds by that sun itself whenever the level's bundle names it; the

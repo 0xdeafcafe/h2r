@@ -124,15 +124,15 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
     let shape_at = |p: [f32; 3]| nearest(&shape, SHAPE_SIZE, &p);
     let detail_at = |p: [f32; 3]| nearest(&detail, DETAIL_SIZE, &p);
     let items = [
-        ("delta", include_str!("../../../../content/sky/delta.clouds.yaml")),
-        ("multiplayer", include_str!("../../../../content/sky/multiplayer.clouds.yaml")),
-        ("zanzibar", include_str!("../../../../content/sky/zanzibar.clouds.yaml")),
-        ("headlong", include_str!("../../../../content/sky/headlong.clouds.yaml")),
-        ("burial_mounds", include_str!("../../../../content/sky/burial_mounds.clouds.yaml")),
-        ("containment", include_str!("../../../../content/sky/containment.clouds.yaml")),
+        ("delta", include_str!("../../../../content/sky/tags/delta.clds.yaml")),
+        ("multiplayer", include_str!("../../../../content/sky/tags/multiplayer.clds.yaml")),
+        ("zanzibar", include_str!("../../../../content/sky/tags/zanzibar.clds.yaml")),
+        ("headlong", include_str!("../../../../content/sky/tags/headlong.clds.yaml")),
+        ("burial_mounds", include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml")),
+        ("containment", include_str!("../../../../content/sky/tags/containment.clds.yaml")),
     ];
     for (name, text) in items {
-        let look = SkyClouds::parse(text).unwrap();
+        let look = sky_clouds::tag::read_source(text).unwrap().0;
         let n = 48;
         let (mut clear, mut cloud, mut depth) = (0, 0, 0.0f32);
         for j in 0..n {
@@ -649,8 +649,8 @@ struct Shot {
     seconds: f32,
 }
 
-/// Frames of a cloud item for review, not a check:
-/// `CLOUDS_PREVIEW_OUT=dir CLOUDS_PREVIEW_ITEM=content/sky/delta.clouds.yaml
+/// Frames of a cloud tag source for review, not a check:
+/// `CLOUDS_PREVIEW_OUT=dir CLOUDS_PREVIEW_ITEM=content/sky/tags/delta.clds.yaml
 /// cargo xtask test -p native-render -E 'test(preview_frames)' --run-ignored only`
 /// writes, at 2560x1662 (`CLOUDS_PREVIEW_SIZE=WxH` to change it), RGBA8
 /// rows top-down, for five views from 20 units above the ground at a 70
@@ -676,7 +676,7 @@ fn preview_frames() {
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let text = std::fs::read_to_string(root.join(&item)).expect("the item");
-    let look = SkyClouds::parse(&text).expect("the item parses");
+    let look = sky_clouds::tag::read_source(&text).expect("the item reads").0;
     let (w, h) = std::env::var("CLOUDS_PREVIEW_SIZE")
         .ok()
         .and_then(|s| {

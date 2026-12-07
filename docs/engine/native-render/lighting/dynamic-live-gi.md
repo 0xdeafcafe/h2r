@@ -1,7 +1,7 @@
 # Dynamic, fully live: sky light, bounces, haze and shafts
 
 Status: Slices 1-3 built, untested. Slice 1, Bright Dynamic ("Slice 1: Bright Dynamic"); slice 2, Atmosphere ("Slice 2: Atmosphere"); slice 3, Volumetrics ("Haze and shafts": the froxel grid, sun shafts, lamp volumes, attached lights in the solve, the VR grid, the aerial haze and cloud shadows from slice 2). Tests are written but not yet run, nothing is seen on screen and no cost is measured.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 5, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slice 2: `native-render/src/atmosphere.rs` and `atmosphere.wgsl` (the model on the CPU, the sky SH and `k'`, the four LUTs, the aerial seam and `offer_to_volumes`, the `sky.*`, `atmo.*` and `fog.aerial` dials), `cloud_shadow.rs` (the map, its schedule, its seam, `uv_rows` and `offer_to_volumes`), `clouds.wgsl`'s `fs_cloud_shadow`, `shaders::psh` `CLOUD_SHADOW_WGSL` and `xps_lm_sun_tint`, `live_bounce.wgsl`'s `sky_scale`, `SunBlock::tinted`, `live_bounce::{request_converged, live_ambient_at, set_lamps_live}`, `game-render/src/render_agent.rs` (`gi: "converged"`) and `relight.rs` (`at_live`). The `sky-light` content item beside `sky-clouds` (`crates/platform/sky-light`, `crates/extensions/game-render/src/sky_light_package.rs`, `crates/tools/workspace/src/sky_light.rs`; Studio's Save in `play/look.rs`; tests `sky_light::tests`, `sky_light_package::tests`, `play::look::tests`, `api::tests::world_tests`). Slice 3: `crates/engine/native-render/src/volumes.rs` (the grid, blocks, dials, seams, status), `volumes.wgsl` (inject, integrate, apply), `volumes_gpu.rs` (textures, pipelines, encode), `frame_graph/volumes.rs` (the stage), `live_bounce/attached.rs` (attached lights' slots and cubes), `local_shadows.rs` (`cube_face_at`), `clouds.rs` and `clouds.wgsl` (`fs_composite` keeps its shafts to the sky), `game-render/src/lightmap_state.rs` (`lighting.state`'s `volumes`), `studio/src/ui/light.rs` (the Volumetrics group); tests in `volumes.rs`, `live_bounce/attached.rs`, `frame_graph/volumes.rs`, `live_bounce.rs`, `cloud_shadow.rs` (`uv_rows`), `level-packs/src/live_bounce/tests.rs` (`Schedule::stir`), `hot_glue/tests.rs` and `look.rs`.
+Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 5, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slice 2: `native-render/src/atmosphere.rs` and `atmosphere.wgsl` (the model on the CPU, the sky SH and `k'`, the four LUTs, the aerial seam and `offer_to_volumes`, the `sky.*`, `atmo.*` and `fog.aerial` dials), `cloud_shadow.rs` (the map, its schedule, its seam, `uv_rows` and `offer_to_volumes`), `clouds.wgsl`'s `fs_cloud_shadow`, `shaders::psh` `CLOUD_SHADOW_WGSL` and `xps_lm_sun_tint`, `live_bounce.wgsl`'s `sky_scale`, `SunBlock::tinted`, `live_bounce::{request_converged, live_ambient_at, set_lamps_live}`, `game-render/src/render_agent.rs` (`gi: "converged"`) and `relight.rs` (`at_live`). The `sky-light` content item beside `sky-clouds` (`crates/platform/sky-light`, `crates/extensions/game-render/src/sky_light_package.rs`, `crates/tools/workspace/src/sky_light.rs`; Studio's Save in `play/look.rs`; tests `sky_light::tests`, `sky_light_package::tests`, `play::look::tests`, `api::tests::world_tests`). Slice 3: `crates/engine/native-render/src/volumes.rs` (the grid, blocks, dials, seams, status), `volumes.wgsl` (inject, integrate, apply), `volumes_gpu.rs` (textures, pipelines, encode), `frame_graph/volumes.rs` (the stage), `live_bounce/attached.rs` (attached lights' slots and cubes), `local_shadows.rs` (`cube_face_at`), `clouds.rs` and `clouds.wgsl` (`fs_composite` keeps its shafts to the sky), `game-render/src/lightmap_state.rs` (`lighting.state`'s `volumes`), `studio/src/ui/light.rs` (the Volumetrics group); tests in `volumes.rs`, `live_bounce/attached.rs`, `frame_graph/volumes.rs`, `live_bounce.rs`, `cloud_shadow.rs` (`uv_rows`), `level-packs/src/live_bounce/tests.rs` (`Schedule::stir`), `hot_glue/tests.rs` and `look.rs`. No baked page under Dynamic: `crates/engine/native-render/src/sky_visibility.rs` (`RoofField`, `SkyMap`, `ambient_at`), `shaders::psh::SKY_VISIBILITY_WGSL` and `LightmapArmBlock::with_sky_ambient`, `program.rs` (`layer_sources`, `install_sky`, `lit_batch_pick`), `live_bounce::mode_of`, `game-render/src/relight.rs` (`ObjectLight::at_dynamic`, `SkyLight`), `engine::sim_lightmap::bundle` (the sample's point); tests in `sky_visibility.rs`, `program.rs` (`dynamics_arm_binds_no_baked_layer_with_or_without_the_bounce`, `dynamic_with_no_bundle_draws_the_sky_term_not_the_page`), `live_bounce.rs` (`dynamic_never_picks_a_baked_ambient`), `shaders/tests/lightmap_arm.rs` (`dynamic_takes_the_sky_term_in_the_ambients_place`), `relight.rs` (`the_object_query_samples_the_bundles_ambient_and_sun`) and `rebake_job/tests.rs` (`dynamic_holds_no_bsp_on_retail_pages`).
 Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials".
 
 Lighting Dynamic with no baked ambient: every texel's light is solved
@@ -22,11 +22,23 @@ The three Lighting values draw a level's ambient three ways:
 
 ## What Dynamic draws
 
-Dynamic draws the live bounce, the atmosphere and the sky ambient, and
-nothing from a baked lightmap page. `live_bounce::mode()` is `Live` under
-Dynamic whatever the params (there is no `gi.live`; `gi.bounce` and
-`gi.bounce.view` do not bring a baked ambient back), and `rebake_job` holds
-no BSP on retail pages while Dynamic is drawn.
+Dynamic draws the live sun (the cascades, soft), the atmosphere, the local
+lights, the sky's light and the live bounce, and nothing from a baked
+lightmap page: no layer of a bundle page, no retail page, no sun split.
+
+| Path | Under Dynamic | Code |
+|---|---|---|
+| A world batch with a bundle | the arm's Dynamic group, whatever the Lightmaps row or `lightmap.source` say | `ProgramSet::lit_batch_pick` |
+| Its layers | the page's live `ambient` (or the live sky term, below), zero vectors, zero baked sun, and the live normals (or zero) in the `shade` binding: never a baked layer | `program::layer_sources`, `BundleBatches::layers` |
+| A world batch with no bundle | the sky group: the arm with the live sky term and no sun | `ProgramSet::install_sky` |
+| The live bounce's mode | `Live` (`Alone` for the bounce view); `gi.bounce` 0 brings no baked ambient back, there is no `gi.live` | `live_bounce::mode_of` |
+| An object's lighting sample | the live ambient at the texel, else the live sky term at the object's centre, plus the bundle's sun on the flat normal towards the live sun, unshadowed (the record's direct share takes the cascades' shadow on the GPU); with no bundle, the sky term alone | `relight::ObjectLight::at_dynamic`, `relight::SkyLight` |
+| A rebake | holds no BSP on retail pages | `rebake_job::Job::holds_in` |
+
+The arm's Dynamic sun has no baked tangent frame (the sun layer is zero),
+so a bump map's sun is turned along the tangent's x: a flat normal's
+facing is exact, a bumped texel's azimuth is not (`xps_lm_live_sun`'s
+"no azimuth to carry" case, [live-sun-facing.md](live-sun-facing.md)).
 
 ### Before the bounce exists
 
@@ -36,15 +48,40 @@ the state already on disc but with no `.h2lb` is baked again, not kept).
 The game starts that bake itself, once a BSP, when Dynamic is drawn and the
 active BSP has none (`game_render::dynamic_prep`, the rebake's child
 process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
-not live, why). Until the file loads, Dynamic's arm of a bundle page
-(`program::BundleBatches::layers`, arm 1) binds a flat sky ambient
-(`bundle_world::FLAT_SKY_AMBIENT`) and zero vector and sun layers in place
-of the baked ones: the live sun from the cascades plus the sky ambient, no
-bounce. The world reloads in place when the bake ends and the bounce comes
-in. A BSP with no bundle of ours at all (retail pages, a converted Halo 3
-level: its bake, `level_bake`, writes no `.h2lb`) still draws retail's
-pages under Dynamic: the flat arm is the bundle's. Unverified on screen;
-the flat colour is a stand-in.
+not live, why).
+
+Until the file loads, a page's ambient under Dynamic is
+the live sky term: the open sky's light times the static world's sky
+visibility at the fragment (`shaders::psh::SKY_VISIBILITY_WGSL`, the
+block's `a.x`, `native_render::sky_visibility`). With a bundle the sun is
+the cascades'; with none (retail pages, or a BSP whose bake has not run)
+the level names no sun of ours yet, and Dynamic draws the sky term and the
+local lights alone. The world reloads when the bake ends and the bounce
+comes in. The Halo 3 level bake writes the `.h2lb` through the same
+`write_live_bounce` ([lighting.md](../../../games/h3/lighting.md), "Our
+bake"), so Dynamic's automatic rebake gives a converted level its bounce.
+
+```text
+field     the static world from straight above, at the BSP's load (RoofField::of_world):
+          1024 x 1024 cells over the world's bounds, each the highest surface's z
+          (every draw's triangles: the cell centres a footprint holds, and the cells an edge crosses)
+open(p)   five taps: p lifted along its normal by the bias (1.5 cells), and four on a cross 0.5 units out;
+          a tap is open where nothing stands more than the bias over it
+sky(p)    OPEN_SKY * gi.sky / 1.5 * (0.5 + 0.5 n.z) * open(p)     a floor all of it, a wall half, a ceiling none
+```
+
+| Part | Built |
+|---|---|
+| Why a height field | it is the one sky visibility there is with no bake: the cascades see along the sun alone, Contact (`contact_ao`) only around objects, and the volumes' roof map is the live solve's. It answers the owner's rule: an interior under a roof takes no sky through its walls or roof |
+| Its limits | it sees only straight up: an overhang, a bridge or a canopy roofs the ground under it whole; a cave mouth or a window lets no sky in sideways; a wall's own cell is roofed, a dark band about a cell wide at its foot; a ceiling of sky-portal geometry would roof the whole level. No light bounces: an interior is the local lights and the sun through its openings until the bounce comes |
+| Memory | 4 MB on the GPU (`R32Uint`, one a device, rewritten for each BSP) and 4 MB on the CPU for the objects |
+| Cost | five `textureLoad`s a lit pixel on pages with no live ambient (**Estimate**, unmeasured); building the field is CPU work at the BSP's load |
+| The sky's light | `sky_visibility::OPEN_SKY`, a **Guess** to set on the lab against the live bounce's sky term; it follows `gi.sky` (written each Dynamic frame) but not the day's turn |
+| No field | a world with no extent publishes none: the sky is shut (black, never glowing) |
+
+What to capture: an interior (03a's corridor) and an open view (05a's
+field), Dynamic with no `.h2lb` and with it, at the authored sun.
+Unverified on screen.
 
 Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 ("Evidence labels"). Every cost is an **Estimate** until the lab sheet
@@ -159,7 +196,7 @@ the map gives the colour.
 
 A map with no sky light (22 of 91 skies, **V**, live-gi.md) and a sealed
 cluster take no sky term. A map's `sky-light` item (in `content/sky`,
-beside its `sky-clouds` item) can set the atmosphere's Rayleigh and Mie
+beside its `clds` and `wrld` tags) can set the atmosphere's Rayleigh and Mie
 scale, ground albedo and `a`; with no item the defaults are Earth's from
 the paper, tinted as above.
 
@@ -511,7 +548,14 @@ of version 2's `.h2lb` and pages:
 | Radiance readback | 0.6 MB |
 
 - A BSP with no `.h2lb` version 5 (none, or an older one, refused) draws
-  the bake's ambient under Dynamic too, named once in the log.
+  the live sky term under Dynamic ("Before the bounce exists"), named once
+  in the log.
+- Mirrors and the live environment probe draw the world under Retail's
+  light while Dynamic is drawn: the sun's block holds the view's rows, not
+  the reflection's (`native_world_glue`'s mirror stage).
+- A converted Halo 3 level keeps its own (or our baked) SH bundle under
+  Dynamic: its world is the Halo 3 family's (`h3_render::bundles`), which
+  has no sky term yet.
 - Moving geometry neither blocks nor reflects the bounce, as in live-gi.md.
 - Under Retail nothing here runs. Under Evolved the solve runs in the
   `Drawn` mode, sun only ([live-bounce.md](live-bounce.md)); the sky,

@@ -59,5 +59,27 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
+    ],
+)
+
+workspace_test(
+    name = "converted",
+    crate = "converted",
+    crate_root = "crates/platform/sky-light/tests/converted.rs",
+    description = "A map's atmosphere and sky-light dials as data a content package's sky-light item sets (docs/engine/native-render/lighting/dynamic-live-gi.md)",
+    features = [],
+    manifest = "crates/platform/sky-light",
+    package = "sky-light",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
+        ":sky-light",
     ],
 )

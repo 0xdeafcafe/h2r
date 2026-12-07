@@ -3716,6 +3716,7 @@ dependencies = [
  "sim-sound",
  "sim-world",
  "sky-clouds",
+ "sky-light",
  "snapshot",
  "sound-clips",
  "superbounce",
@@ -3833,6 +3834,7 @@ dependencies = [
  "scene-extract",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "settings",
  "shaders",
  "sim-bridge",
@@ -9807,6 +9809,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_yaml_ng",
+ "tag-defs-data",
+ "tags",
 ]
 
 [[package]]
@@ -9816,6 +9820,8 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
+ "tags",
 ]
 
 [[package]]
@@ -10386,6 +10392,7 @@ dependencies = [
  "forge",
  "forge-doc",
  "forge-shapes",
+ "frame-types",
  "game-core",
  "geometry-edit",
  "gfx",
@@ -12947,7 +12954,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sky-clouds",
  "sky-light",
  "sound-edit",
  "tag-defs-data",

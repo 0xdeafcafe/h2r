@@ -86,7 +86,6 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 
 # The `vr-tuning` builder's document (`vr_tuning`).
 vr-tuning = { path = "../../platform/vr-tuning" }
-sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
 material-look = { path = "../../platform/material-look" }
 

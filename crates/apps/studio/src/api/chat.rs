@@ -210,7 +210,7 @@ vehicle, scenery pick the game and the group; each hit's `palette` says whether 
 places it), tag.read (one tag's fields).
 - Place: place.scatter (many at once, one undo step), scenario.list, scenario.get and \
 scenario.select (what is placed), doc.undo.
-- Time of day and sky: env.get, env.set (time), clouds.params, clouds.set.
+- Time of day and sky: env.get, env.set (time, cloud_cover, world).
 - Check and review: check.run, playtest.static (spawns, reach, sight lines, game type \
 readiness), view.snapshot (a picture of the level from a camera, shown to the owner inline).
 
@@ -231,9 +231,11 @@ place; place nothing else unasked.
 sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, \
 midnight 0; or hours, or 18:30). With no game paired env.set is refused unless save: true, \
 which keeps it for the map and asks the owner first. Say the new time as a clock.
-- Clouds (\"more cloudy\", \"clear skies\"): env.set's cloud parameter when env.get lists one; \
-else clouds.params, then clouds.set {name: coverage, value} up or down by about 0.2 (0 clear, \
-1 overcast). Say the new cover.";
+- Clouds (\"more cloudy\", \"clear skies\"): the cloud layer is the map's clds tag. env.get's \
+cloud_cover is its cover now; env.set {cloud_cover} up or down by about 0.2 (0 clear, 1 overcast) \
+edits the tag (live on a paired game); save: true also writes it to the map's source and asks \
+the owner first. With cloud_cover null in env.get the map has no clds tag: say so and that \
+the Environment tool's Add clouds makes one. Say the new cover.";
 
 /// `view.aim`'s answer as context lines: the map, the camera, the aim
 /// point and the selected placements.

@@ -19,8 +19,9 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// placed light definition's scale is one strength in its `ligh` tag's
 /// colour and a glow's one strength on its emission, so 13's fit runs again
 /// on its transport; version 15 the smooth-surface trace ([`TRACE_SINCE`]);
-/// version 16 the trace from the facets again ([`TRACE_SINCE`]).
-pub const VERSION: u32 = 16;
+/// version 16 the trace from the facets again ([`TRACE_SINCE`]); version
+/// 17 the links past the cut folded by direction ([`TRACE_SINCE`]).
+pub const VERSION: u32 = 17;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -46,7 +47,12 @@ pub const VERSION: u32 = 16;
 /// facets, not the smooth surface (which rose off large terrain triangles
 /// and saw over what shades them), and a surfel's position is on its
 /// facet. 15's traces are refused.
-pub const TRACE_SINCE: u32 = 16;
+/// Version 17 changed the links: a sender dropped past
+/// `transport::MAX_LINKS` gives its rays to the kept sender of its kind
+/// nearest it in direction, not to all the kept in proportion, which gave
+/// the far walls' light and the bounce's share to the near walls and the
+/// sky. 16's traces are refused.
+pub const TRACE_SINCE: u32 = 17;
 
 pub const FILE: &str = "transport.h2gi";
 

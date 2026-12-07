@@ -215,8 +215,12 @@ pub mod method {
     // `render.param` parameters, read and set live.
     pub const CLOUDS_PARAMS: &str = "clouds.params";
     pub const CLOUDS_SET: &str = "clouds.set";
-    // The tuned cloud layer written into the map's `content/sky` item.
+    // The cloud layer's save into the map's `clds` tag source.
     pub const CLOUDS_SAVE: &str = "clouds.save";
+    // The Clouds editor (docs/apps/studio/clouds-editor.md): a style put
+    // on the map's `clds` tag, and its 3D picture written as a PNG.
+    pub const CLOUDS_STYLE: &str = "clouds.style";
+    pub const CLOUDS_RENDER: &str = "clouds.render";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
     // The Environment tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every

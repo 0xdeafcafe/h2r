@@ -735,7 +735,8 @@ pub mod tests_stub {
     pub fn clouds() -> Value {
         json!({
             "map": "05a_deltaapproach",
-            "source": "package",
+            "source": "tag",
+            "tag": "0xe1a00012",
             "in_force": {"coverage": 0.8, "wind": [4.0, -2.0], "sun_tint": [0.85, 0.75, 0.9], "full_res": false},
             "overrides": {"coverage": 0.8},
             "yaml": "coverage: 0.8\n",

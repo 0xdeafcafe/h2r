@@ -640,6 +640,13 @@ pub(super) fn stage_update(cfg: &HostConfig) -> Result<()> {
             }
             None => writeln!(log, "lab host update: no rustc wrapper")?,
         }
+        // The update builds like a job does, so it frees disk the same way.
+        super::build_cache::ensure_free(
+            cfg,
+            None,
+            &mut || super::build_cache::disk(&cfg.root).map(|d| d.free_bytes),
+            &mut log,
+        )?;
         let cargo = super::build_cache::cargo_command(cfg, &src, &[]);
         run_update_step(cfg, cargo, &mut log, "cargo build")?;
         let lab = super::build_cache::lab_cargo_command(cfg, &src);

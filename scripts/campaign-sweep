@@ -55,6 +55,7 @@ export H2_AGENT=${TMPDIR:-/tmp}/campaign-agent.sock
 cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
 target/play/h2 build $iso --tier $H2_TIER --out $image 2>&1 | tail -1
 h2=target/play/h2
+data=(); [ -n "${H2_DATA:-}" ] && data=(--data $H2_DATA)
 num() { print -r -- $1 | grep -o "\"$2\": *[0-9]*" | head -1 | grep -o '[0-9]*$' }
 # Fields of an `h2 agent` reply (JSON on stdin), tab-separated: each
 # argument is a dotted path into the result; a missing one prints `-`.
@@ -100,7 +101,7 @@ for level in $levels; do
   prog=$out/$level.progress.tsv
   print -r -- $'secs\tmap_ticks\ton\tindex\treached\ttotal\tskipped\treplans\tdeaths\tstuck_ticks\ttarget\tdistance' > $prog
   rm -f $H2_AGENT
-  $h2 play $iso --tier $H2_TIER --out $image --level $level ${H2_DATA:+--data $H2_DATA} --unpaced >$log 2>&1 &
+  $h2 play $iso --tier $H2_TIER --out $image --level $level $data --unpaced >$log 2>&1 &
   pid=$!
   state=no-player
   for _ in $(seq 1 120); do

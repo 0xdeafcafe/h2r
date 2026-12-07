@@ -1,0 +1,85 @@
+# Headlong (docs/engine/native-render/post/clouds.md, "Levels") uses New
+# Mombasa's sky. Its dome picture (`nm_sky_dome_color`, 1024 by 256) is a
+# dusk panorama with amber cloud banks painted into it; that stays. Two
+# painted layers lie over it, both the grey `nm_clouds` tile under a warm
+# mask (`sky_two_alpha_clouds`): `nm_clouds_low`, a broad soft patch over
+# the upper sky (mean alpha 0.25, 38% of its texels over a quarter, amber
+# 0.49, 0.37, 0.29), and `ec_misty`, a low band of mist along the horizon
+# (mean alpha 0.18). This layer is the patch made volumetric
+# (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md,
+# "Smog and dusk stratus"): a flat, smoggy stratus deck drawn out along
+# the wind, no towers, graded to the mask's amber. `painted_clouds` keeps
+# both painted layers below the blend band (the mist band sits under it)
+# and the volume above it.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+block:
+  - {path: painted_clouds, op: add}
+  - {path: painted_clouds, op: add}
+fields:
+  coverage: 0.38
+  deck: 1.0
+  altitude: 1600.0
+  thickness: 2184.0
+  opacity: 0.425
+  wind: [3.0, 1.0]
+  detail: 0.65
+  cloud_type: 0.0
+  style: 1.0
+  stretch: 4.0
+  curl: 0.5
+  shape_size: 8000.0
+  detail_size: 800.0
+  weather_size: 24000.0
+  sun_tint: [1.0, 0.8, 0.6]
+  sun_strength: 0.4
+  ambient: [0.36, 0.31, 0.28]
+  ambient_bottom: 0.65
+  sun_azimuth_deg: 40.0
+  sun_elevation_deg: 15.0
+  max_distance: 24000.0
+  horizon_fade_deg: 8.0
+  sky_depth: 0.999
+  shafts: 0.3
+  softness: 1.0
+  edge: 0.3
+  edge_size: 0.35
+  streak: 8.4
+  thin: 0.6
+  powder: 0.0
+  multi: 0.9
+  bounce: 0.4
+  silver: 0.2
+  sky_strength: 4.0
+  # The mask's darkest, middle and brightest thirds: brown to amber.
+  contrast: 0.4
+  paint: 0.8
+  side: 0.5
+  shadow_tone: [0.39, 0.30, 0.25]
+  mid_tone: [0.49, 0.37, 0.29]
+  lit_tone: [0.63, 0.43, 0.27]
+  blend_low_deg: 15.0
+  blend_high_deg: 30.0
+  cirrus: 0.0
+
+  # The shape from the painted layer (clouds.md, "The painted shape"): the
+  # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
+  # resolution with their scrolling tile, stood up as columns through the
+  # slab: most of the cloud about 65% see-through (`paint_mean` 0.35), the
+  # brightest twentieth of the painted cloud opaque and the faintest tenth
+  # clear whatever the painting's own histogram (`paint_spread`; the shares
+  # `paint_opaque_share` and `paint_clear_share` by default), carved by the
+  # painting's own fine texture (`paint_detail`), a dense bank rising the
+  # whole slab and a thin one lower by the blurred painting (`paint_height`),
+  # its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
+  # whose painted layers draw nothing (the crossfade off).
+  paint_shape: 1.0
+  paint_mean: 0.35
+  paint_spread: 1.0
+  paint_gain: 1.0
+  paint_detail: 0.75
+  paint_height: 0.3
+  # The sky model's painted cloud layers this layer crossfades with.
+  "painted_clouds[0].shader": 'shad:scenarios\skies\solo\earthcity\shaders\nm_clouds_low'
+  "painted_clouds[1].shader": 'shad:scenarios\skies\solo\earthcity\shaders\ec_misty'

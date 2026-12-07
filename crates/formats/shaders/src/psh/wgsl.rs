@@ -460,6 +460,79 @@ fn xps_cloud_lit(p: vec3f) -> f32 {
 }
 "#;
 
+/// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds
+/// after [`CLOUD_SHADOW_BINDINGS`]: the static world's sky visibility
+/// field (`R32Uint`, each cell the highest static surface's world z as
+/// `f32` bits, read with `textureLoad`) and its block
+/// ([`SKY_VISIBILITY_WGSL`]'s `XpsSky`, `native_render::sky_visibility`).
+/// Under Dynamic, where the arm's block says so (`a.x`), the arm's ambient
+/// is the open sky's light times the share of the field's taps that see
+/// the sky.
+pub const SKY_VISIBILITY_BINDINGS: [u32; 2] = [25, 26];
+
+/// The live sky term
+/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before the
+/// bounce exists"), at [`SKY_VISIBILITY_BINDINGS`]. The field is the static
+/// world seen from straight above: a point is open to the sky where no
+/// static surface stands over it. Five taps (the point lifted off its
+/// surface by the bias, and four on a cross `info.z` units out) give a
+/// soft edge at an eave, a doorway or a wall's foot; under a roof every tap
+/// is shut, so an interior takes no sky light through its walls or roof.
+/// With no field bound (`info.y` 0) the sky is shut. The CPU twin is
+/// `native_render::sky_visibility::RoofField::open`.
+pub const SKY_VISIBILITY_WGSL: &str = r#"
+struct XpsSky {
+    // xy: world x, y to the field's cell coordinates, the scale; zw: the
+    // offset.
+    map: vec4f,
+    // x: the field's edge in cells; y: 1 when a field is bound; z: the
+    // taps' distance, world units; w: the bias, world units.
+    info: vec4f,
+    // rgb: the open sky's light in page units.
+    sky: vec4f,
+}
+@group(1) @binding(25) var xps_sky_tops: texture_2d<u32>;
+@group(1) @binding(26) var<uniform> xps_sky: XpsSky;
+
+// 1 where no static surface stands over p (higher than p by more than the
+// bias), else 0. Open outside the field.
+fn xps_sky_roof(p: vec3f) -> f32 {
+    let c = p.xy * xps_sky.map.xy + xps_sky.map.zw;
+    if any(c < vec2f(0.0)) || any(c >= vec2f(xps_sky.info.x)) {
+        return 1.0;
+    }
+    let top = bitcast<f32>(textureLoad(xps_sky_tops, vec2i(c), 0).r);
+    return select(0.0, 1.0, p.z >= top - xps_sky.info.w);
+}
+
+// The share of the sky p sees, on unit normal n.
+fn xps_sky_open(p: vec3f, n: vec3f) -> f32 {
+    if xps_sky.info.y < 0.5 {
+        return 0.0;
+    }
+    let q = p + n * xps_sky.info.w;
+    let r = xps_sky.info.z;
+    let x = vec3f(r, 0.0, 0.0);
+    let y = vec3f(0.0, r, 0.0);
+    return 0.2 * (xps_sky_roof(q) + xps_sky_roof(q + x) + xps_sky_roof(q - x) + xps_sky_roof(q + y) + xps_sky_roof(q - y));
+}
+
+// The sky's light at p on the geometric normal `geo` (any length; zero
+// for none: straight up), taken on the side `to_eye` sees: the open sky
+// times its visibility, a floor all of it, a wall half, a ceiling none.
+fn xps_sky_ambient(p: vec3f, geo: vec3f, to_eye: vec3f) -> vec3f {
+    var n = vec3f(0.0, 0.0, 1.0);
+    let l = length(geo);
+    if l > 1e-12 {
+        n = geo / l;
+        if dot(n, to_eye) < 0.0 {
+            n = -n;
+        }
+    }
+    return xps_sky.sky.rgb * (0.5 + 0.5 * n.z) * xps_sky_open(p, n);
+}
+"#;
+
 /// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
 /// layer's distance spans (`level_packs::lightmap_bundle::SHADE_SPREAD`).
 pub const SHADE_SPREAD: f32 = 4.0;
@@ -496,11 +569,17 @@ pub struct LightmapArmBlock {
     /// tier's penumbra multiplier (1 at Retail); `w`: 1 where the page has
     /// a `shade` layer, 0 where the arm draws `sun.w` as the shade.
     pub h: [f32; 4],
+    /// `x`: 1 where, under Dynamic (`p.y` 1), the ambient is the live sky
+    /// term in place of the `ambient` layer: the open sky's light times
+    /// the static world's sky visibility at the fragment
+    /// ([`SKY_VISIBILITY_WGSL`]'s `xps_sky_ambient`), for a page with no
+    /// live bounce yet or a BSP with no bundle; `yzw` unused.
+    pub a: [f32; 4],
 }
 
 impl LightmapArmBlock {
     /// The block's size in bytes.
-    pub const SIZE: usize = 80;
+    pub const SIZE: usize = 96;
 
     /// The block of a bundle whose sun is `k` (colour times power) and
     /// whose vectors are stored over `s`, shaded by the cascades when
@@ -512,6 +591,7 @@ impl LightmapArmBlock {
             d: [0.0; 4],
             c: [1.0, 1.0, 0.0, 0.0],
             h: [1.0, 1.0, 1.0, 0.0],
+            a: [0.0; 4],
         }
     }
 
@@ -558,6 +638,13 @@ impl LightmapArmBlock {
         self
     }
 
+    /// This block with the live sky term as the ambient when `sky`
+    /// (Dynamic's arm on a page that has no live ambient).
+    pub fn with_sky_ambient(mut self, sky: bool) -> Self {
+        self.a[0] = if sky { 1.0 } else { 0.0 };
+        self
+    }
+
     /// The block under which the arm draws the stage's own page.
     pub fn retail() -> Self {
         Self::default()
@@ -565,7 +652,7 @@ impl LightmapArmBlock {
 
     /// The uniform buffer bytes in WGSL member order.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.k.iter().chain(&self.p).chain(&self.d).chain(&self.c).chain(&self.h).flat_map(|f| f.to_le_bytes()).collect()
+        self.k.iter().chain(&self.p).chain(&self.d).chain(&self.c).chain(&self.h).chain(&self.a).flat_map(|f| f.to_le_bytes()).collect()
     }
 }
 
@@ -586,6 +673,9 @@ struct XpsLmArm {
     // xy: the shade layer's size; z: edge (1 at Retail); w: 1 where the
     // page has a shade layer.
     h: vec4f,
+    // x: 1 where Dynamic's ambient is the live sky term (xps_sky_ambient),
+    // not the ambient layer.
+    a: vec4f,
 }
 const XPS_LM_SPREAD: f32 = 4.0;
 @group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
@@ -1716,6 +1806,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
             s.push_str(CLOUD_SHADOW_WGSL);
+            s.push_str(SKY_VISIBILITY_WGSL);
         }
     } else if options.sun_receive {
         s.push_str(&sun_receive_wgsl());
@@ -2079,7 +2170,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_a.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(select(e, xps_lm_expose(e), live)), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_am = select(lm_a, vec4f(xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(select(e, xps_lm_expose(e), live)), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

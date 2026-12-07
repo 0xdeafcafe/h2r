@@ -2,7 +2,11 @@
 //! the Environment tool's time of day as socket calls, the same functions
 //! its rows call (`app::environment`). A change goes on the paired game at
 //! the next frame (the Sun strip's `render.sun`, the `sun.time` and `sun.time.speed` params)
-//! and `save` keeps it for the map through the section's one store.
+//! and `save` keeps it for the map through the section's one store. The
+//! cloud cover and the world are the map's `clds` and `wrld` tags
+//! (`app::clouds`, `app::world_tag`): a change is a tag edit, `save`
+//! writes their sources too (docs/apps/studio/light-lens.md, "Clouds and
+//! the world as tags").
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -11,20 +15,21 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::environment::{self as env, CycleKind};
+use crate::app::{clouds, world_tag};
 
 const GET: MethodDef = def(
     m::ENV_GET,
-    "The Environment tool's time of day (docs/apps/studio/light-lens.md, \"Time of day\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the map's `world` (planet|ring|fixed) and `day_sun` (where the sun stands on it: `yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun` (a sun dragged off the day's path), `playing`, `cloud_cover` (0 to 1, null: the map's layer), the `presets` and cycle `speeds`, `cycle_declared` (the game lists `sun.time.speed`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
+    "The Environment tool's time of day (docs/apps/studio/light-lens.md, \"Time of day\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the map's `world` (planet|ring|fixed) and `day_sun` (where the sun stands on it: `yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun` (a sun dragged off the day's path), `playing`, `cloud_cover` (0 to 1 in the map's `clds` tag now; null: the map has no cloud layer), `clouds` (the cloud tag: `map`, `tag` in the open map, `source`, `shared_with`, the `layer` now, the fields `changed` since the source, `problem`, `can_add`), `world_tag` (the same for the `wrld` tag, its `world`), the `presets` and cycle `speeds` (Real time is the map's world's day), `cycle_declared` (the game lists `sun.time.speed`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
     "{}",
-    r#"{"map":"string|null","place":"string|null","paired":"boolean","cycle_declared":"boolean","world":"string","day_sun":"{yaw,pitch,on_path,moon,light,ambient}|null","custom_sun":"{yaw,pitch}|null","playing":"boolean","cloud_cover":"number|null","speeds":"[{name,period_minutes}]","lighting":"string|null","saved":"object|null","draft":"{cycle,hour,period_minutes,start_hour,strength}","dirty":"boolean","hour":"number","clock":"string","sun":"{yaw,pitch,light}","presets":"[{name,hour}]","panels":"[{panel,params}]","lights":"integer|null","said":"string|null"}"#,
+    r#"{"map":"string|null","place":"string|null","paired":"boolean","cycle_declared":"boolean","world":"string","day_sun":"{yaw,pitch,on_path,moon,light,ambient}|null","custom_sun":"{yaw,pitch}|null","playing":"boolean","cloud_cover":"number|null","clouds":"{map,tag,source,shared_with,layer,changed,problem,can_add}|null","world_tag":"{map,tag,source,shared_with,world,changed,problem,can_add}|null","speeds":"[{name,period_minutes}]","lighting":"string|null","saved":"object|null","draft":"{cycle,hour,period_minutes,start_hour,strength}","dirty":"boolean","hour":"number","clock":"string","sun":"{yaw,pitch,light}","presets":"[{name,hour}]","panels":"[{panel,params}]","lights":"integer|null","said":"string|null"}"#,
     "{}",
 );
 
 const SET: MethodDef = def(
     m::ENV_SET,
-    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Time of day\"): `time` (hours 0 to 24, a clock such as \"18:30\" or \"6pm\", or a word: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0; a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `cloud_cover` (0 clear to 1 overcast; null: the map's layer), `own_sun` (true: a static map draws the sky's own sun; drops a custom sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). Studio's viewport previews the change at once; on a paired game it goes out at the next frame and `sent` says what: the `sun.time`, `sun.time.speed` and `clouds.coverage` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen (null with no game). REFUSED with no level open and no game paired, for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
-    r#"{"time?":"hours (0 to 24), a clock (18:30, 6pm) or a word (dawn, noon, evening, night)","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","cloud_cover?":"number|null","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
-    r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","saved_to":"string|null"}"#,
+    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Time of day\"): `time` (hours 0 to 24, a clock such as \"18:30\" or \"6pm\", or a word: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0; a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `cloud_cover` (0 clear to 1 overcast, written into the map's `clds` tag; null: back to its source's), `world` (the map's `wrld` tag: `kind` planet|ring|fixed, then `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` in degrees, days and hours, each null to clear its `own_` bit, and `ring_shadow`), `own_sun` (true: a static map draws the sky's own sun; drops a custom sun), `revert` (the time of day back to what is saved, first) and `save` (last: the time of day through the store, and the `clds` and `wrld` tags' changes into their `content/sky` sources). Studio's viewport previews the change at once; on a paired game the time goes out at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen (null with no game); a tag change is a tag edit, in the open map's tag (live on the game at its next frame) or, while the open map holds none, kept over the source (`tags`: `clouds` and `world`, each `tag` or `draft`). REFUSED with no level open and no game paired, for `time` on a scripted map, for `cycle: cycle` when the game lists no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag (`clouds.save {add}` and the Environment tool's Add world make one); INVALID_PARAMS for a value out of range",
+    r#"{"time?":"hours (0 to 24), a clock (18:30, 6pm) or a word (dawn, noon, evening, night)","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","cloud_cover?":"number|null","world?":"{kind?,latitude?,tilt?,day?,day_length_hours?,axis?,ring_width?,ring_shadow?}","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
+    r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","tags":"{clouds:tag|draft|null,world:tag|draft|null}","saved_to":"string|null","tags_saved":"[string]"}"#,
     r#"{"time":17.5,"cycle":"static"}"#,
 );
 
@@ -80,7 +85,11 @@ fn set(app: &mut App, p: &P) -> Reply {
 
     // The new draft, checked whole before anything changes.
     let state = &app.pairing.environment;
-    let mut doc = if p.bool("revert")? { state.saved.clone().unwrap_or_default() } else { state.draft.clone() };
+    let mut doc = if p.bool("revert")? {
+        env::EnvDoc { clouds: state.draft.clouds.clone(), ..state.saved.clone().unwrap_or_default() }
+    } else {
+        state.draft.clone()
+    };
     if let Some(text) = p.opt_str("cycle")? {
         doc.kind = CycleKind::parse(text)
             .ok_or_else(|| err(code::INVALID_PARAMS, format!("cycle is static, cycle or scripted, not {text:?}")))?;
@@ -98,13 +107,29 @@ fn set(app: &mut App, p: &P) -> Reply {
         doc.hour = None;
         doc.sun = None;
     }
-    // `cloud_cover: null` gives the map's layer back.
-    if p.0.get("cloud_cover").is_some() {
-        match p.opt_f32("cloud_cover")? {
-            None => doc.clouds.remove(crate::app::clouds::COVERAGE),
-            Some(c) => doc.clouds.insert(crate::app::clouds::COVERAGE.to_owned(), c),
-        };
-    }
+    // `cloud_cover: null` gives the source's back.
+    let cover = match p.0.get("cloud_cover") {
+        None => None,
+        Some(_) => {
+            let c = p.opt_f32("cloud_cover")?;
+            if c.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
+                return Err(err(code::INVALID_PARAMS, "cloud_cover is 0 (clear) to 1 (overcast)"));
+            }
+            if !clouds::has_layer(app) {
+                return Err(refused(clouds::find(app).map_or_else(|w| w, |t| format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map))));
+            }
+            Some(c)
+        }
+    };
+    let world = match p.get("world") {
+        None => None,
+        Some(w) => {
+            let base = world_tag::world_now(app).ok_or_else(|| {
+                refused(world_tag::find(app).map_or_else(|w| w, |t| format!("{} has no wrld tag: the Environment tool's Add world makes one", t.map)))
+            })?;
+            Some(world_tag::apply_json(&base, w).map_err(|why| err(code::INVALID_PARAMS, why))?)
+        }
+    };
     let time = time_of(p)?;
     if let Some(t) = time {
         match doc.kind {
@@ -124,16 +149,39 @@ fn set(app: &mut App, p: &P) -> Reply {
         CycleKind::Cycle => doc.start_hour,
         _ => doc.hour.unwrap_or(state.hour),
     };
-    if state.draft.clouds != doc.clouds {
-        state.cloud_undo.push(state.draft.clouds.clone());
-    }
     state.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), state.hour));
     state.draft = doc;
     let sent = if paired { Some(env::apply(app).map_err(refused)?) } else { None };
-    let saved_to = if save { Some(env::save(app).map_err(refused)?) } else { None };
+    let wrote = |w: clouds::Wrote| if w == clouds::Wrote::Tag { "tag" } else { "draft" };
+    let cloud_wrote = match cover {
+        Some(c) => Some(wrote(clouds::set_cover(app, c, true).map_err(refused)?)),
+        None => None,
+    };
+    let world_wrote = match world {
+        Some(w) => {
+            world_tag::set(app, w, true).map_err(refused)?;
+            Some(if world_tag::find(app).is_ok_and(|t| t.doc.is_some()) { "tag" } else { "draft" })
+        }
+        None => None,
+    };
+    let mut tags_saved = Vec::new();
+    let saved_to = if save {
+        let to = env::save(app).map_err(refused)?;
+        if clouds::pending(app).is_ok() {
+            tags_saved.push(clouds::save(app).map_err(refused)?);
+        }
+        if world_tag::pending(app).is_ok() {
+            tags_saved.push(world_tag::save(app).map_err(refused)?);
+        }
+        Some(to)
+    } else {
+        None
+    };
     let mut v = env::json(app, Instant::now());
     v["sent"] = sent.map_or(Value::Null, |s| s.json());
+    v["tags"] = json!({"clouds": cloud_wrote, "world": world_wrote});
     v["saved_to"] = json!(saved_to);
+    v["tags_saved"] = json!(tags_saved);
     Ok(v)
 }
 

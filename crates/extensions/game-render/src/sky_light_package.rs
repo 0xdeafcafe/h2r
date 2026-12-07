@@ -1,21 +1,21 @@
 //! The `content/sky` package's `sky-light` items as the sky light and
-//! atmosphere of a map load, and its `sky-world` items as the map's world
-//! the day cycle moves the sun by (docs/engine/native-render/lighting/dynamic-live-gi.md,
-//! "Sky light", "Dials" and "Day and night").
+//! atmosphere of a map load (docs/engine/native-render/lighting/dynamic-live-gi.md,
+//! "Sky light" and "Dials"). The map's cloud layer and world are its
+//! `clds` and `wrld` tags, not package items (`crate::sky_tags`).
 //!
-//! The map loader reads the package ([`DIR`](crate::sky_clouds_package::DIR))
-//! beside its `sky-clouds` items and hands the renderer the last `sky-light`
-//! item whose `maps` take the map loaded (`native_render::atmosphere::set_look`);
-//! a map no item takes has the renderer's defaults (`set_look(None)`). A
-//! package that does not read leaves the map on the defaults and the load logs
-//! why once. Nothing in it is read by the simulation, so the item has client
-//! scope and peers need not agree.
+//! The map loader reads the package ([`DIR`]) and hands the renderer the
+//! last `sky-light` item whose `maps` take the map loaded
+//! (`native_render::atmosphere::set_look`); a map no item takes has the
+//! renderer's defaults (`set_look(None)`). A package that does not read
+//! leaves the map on the defaults and the load logs why once. Nothing in
+//! it is read by the simulation, so the item has client scope and peers
+//! need not agree.
 //!
 //! [`ensure`] installs the item once per map load, from the same call as the
-//! clouds' (`native_world_glue`'s `load_bsp`). `render.clouds` on the agent
-//! carries [`state`] as its `sky_light` key: the item in force with the
-//! session's dial overrides, its file and what did not read, which Studio's
-//! Save to map reads.
+//! sky tags' (`native_world_glue`'s `load_bsp`). `render.clouds` on the
+//! agent carries [`state`] as its `sky_light` key: the item in force with
+//! the session's dial overrides, its file and what did not read, which
+//! Studio's Save to map reads.
 //!
 //! The same load puts the map's saved time of day and cloud cover in force
 //! ([`start_environment`], `<data root>/environment/<map>.json`,
@@ -26,13 +26,40 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use content::package::{Kind, MANIFEST_FILE, Manifest};
+use content::package::{Kind, MANIFEST_FILE, Manifest, MapScope, Maps};
 use serde_json::{Value, json};
 use sky_light::SkyLight;
 use sky_light::environment::{EnvDoc, Start};
-use sky_light::world::SkyWorld;
 
-use crate::sky_clouds_package::{DIR, bare, takes};
+/// The package's folder, under the working directory (the checkout's top).
+pub const DIR: &str = "content/sky";
+
+/// The map's bare name: `ascension` for `maps/Ascension.map`, or for
+/// `maps\ascension` (the cache header's name is already bare).
+pub(crate) fn bare(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
+    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
+}
+
+/// The scope word a map name falls under: campaign levels start with their
+/// number (`03a_oldmombasa`).
+fn scope_of(map: &str) -> MapScope {
+    match map {
+        "mainmenu" => MapScope::Mainmenu,
+        "shared" | "single_player_shared" => MapScope::Shared,
+        m if m.starts_with(|c: char| c.is_ascii_digit()) => MapScope::Campaign,
+        _ => MapScope::Multiplayer,
+    }
+}
+
+/// Whether an item's `maps` take `map` (a bare name).
+pub fn takes(maps: &Maps, map: &str) -> bool {
+    match maps {
+        Maps::Scope(MapScope::All) => true,
+        Maps::Scope(s) => *s == scope_of(map),
+        Maps::Names(names) => names.iter().any(|n| bare(n) == map),
+    }
+}
 
 /// What one read of the package gave for one map.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,9 +68,6 @@ pub struct Loaded {
     pub item: Option<SkyLight>,
     /// The file [`Self::item`] was read from.
     pub source: Option<PathBuf>,
-    /// The map's world, when a `sky-world` item takes the map and reads
-    /// (none: a planet whose noon sun is the tag's).
-    pub world: Option<SkyWorld>,
     /// Why the package or an item did not read.
     pub problems: Vec<String>,
 }
@@ -78,41 +102,7 @@ pub fn load_dir(dir: &Path, map: &str) -> Loaded {
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
         }
     }
-    for item in manifest.items.iter().filter(|i| i.kind == Kind::SkyWorld && takes(&i.maps, &map)) {
-        let Some(source) = item.source.as_deref() else {
-            out.problems.push("a sky-world item has no source".into());
-            continue;
-        };
-        let path = dir.join(source);
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| SkyWorld::parse(&text)) {
-            Ok(world) => out.world = Some(world),
-            Err(e) => out.problems.push(format!("{}: {e}", path.display())),
-        }
-    }
     out
-}
-
-/// The renderer's world for an item (`native_render::day_cycle::World`):
-/// a field left out is the kind's default or the tag's sun's.
-#[cfg(feature = "gpu")]
-pub fn world_of(s: &SkyWorld) -> native_render::day_cycle::World {
-    use native_render::day_cycle::{Kind as K, World};
-    let kind = match s.kind {
-        sky_light::world::WorldKind::Planet => K::Planet,
-        sky_light::world::WorldKind::Ring => K::Ring,
-        sky_light::world::WorldKind::Fixed => K::Fixed,
-    };
-    let d = World::of_kind(kind);
-    World {
-        kind,
-        latitude: s.latitude,
-        tilt: s.tilt.or(d.tilt),
-        day: s.day.unwrap_or(d.day),
-        day_length_hours: s.day_length_hours.unwrap_or(d.day_length_hours),
-        axis: s.axis,
-        ring_shadow: s.ring_shadow,
-        ring_width: s.ring_width.unwrap_or(d.ring_width),
-    }
 }
 
 /// The renderer's look for an item (`native_render::atmosphere::Look`).
@@ -155,8 +145,6 @@ pub fn install(dir: &Path, map: &str) -> Loaded {
     }
     #[cfg(feature = "gpu")]
     native_render::atmosphere::set_look(loaded.item.as_ref().map(look_of));
-    #[cfg(feature = "gpu")]
-    native_render::day_cycle::set_world(loaded.world.as_ref().map(world_of));
     loaded
 }
 
@@ -295,7 +283,6 @@ pub fn report(installed: Option<&Installed>, in_force: SkyLight, overrides: &[(&
         "yaml": yaml,
         "overrides": overrides,
         "source": if i.loaded.source.is_some() { "package" } else { "none" },
-        "world": i.loaded.world.map(|w| serde_json::to_value(w).unwrap_or(Value::Null)),
         "path": i.loaded.source,
         "problems": i.loaded.problems,
         "package": i.package,
@@ -351,6 +338,15 @@ mod tests {
     }
 
     #[test]
+    fn scope_words_take_their_maps() {
+        assert!(takes(&Maps::Scope(MapScope::Campaign), "03a_oldmombasa"));
+        assert!(!takes(&Maps::Scope(MapScope::Campaign), "zanzibar"));
+        assert!(takes(&Maps::Scope(MapScope::Multiplayer), "zanzibar"));
+        assert!(takes(&Maps::Names(vec!["Ascension".into()]), "ascension"));
+        assert!(takes(&Maps::Scope(MapScope::All), "anything"));
+    }
+
+    #[test]
     fn a_map_load_reads_its_saved_environment() {
         let d = temp("environment");
         assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(None), "nothing saved: the map's own sky");
@@ -366,34 +362,6 @@ mod tests {
         assert!(start_environment(&d, "zanzibar").is_err(), "a bad file is named and changes nothing");
         let _ = sky_clouds::set_override("coverage", None);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_map_takes_its_world_and_a_bad_one_is_named() {
-        let d = temp("world");
-        let manifest = format!(
-            "{MANIFEST}\n[[item]]\nkind = \"sky-world\"\nsource = \"delta.world.yaml\"\nmaps = [\"coagulation\"]\n\n\
-             [[item]]\nkind = \"sky-world\"\nsource = \"bad.world.yaml\"\nmaps = [\"lockout\"]\n"
-        );
-        std::fs::write(d.join(MANIFEST_FILE), manifest).unwrap();
-        std::fs::write(d.join("all.light.yaml"), "format: 1\n").unwrap();
-        std::fs::write(d.join("delta.world.yaml"), "kind: ring\nring_shadow: true\n").unwrap();
-        std::fs::write(d.join("bad.world.yaml"), "kind: planet\nlatitude: 120\n").unwrap();
-        let c = load_dir(&d, "coagulation");
-        assert_eq!(c.world.map(|w| (w.kind, w.ring_shadow)), Some((sky_light::world::WorldKind::Ring, true)));
-        let l = load_dir(&d, "lockout");
-        assert_eq!((l.world, l.problems.len()), (None, 1));
-        assert_eq!(load_dir(&d, "zanzibar").world, None);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[cfg(feature = "gpu")]
-    #[test]
-    fn a_world_item_left_bare_is_its_kinds_defaults() {
-        use native_render::day_cycle::{Kind as K, World};
-        for (kind, k) in [(sky_light::world::WorldKind::Planet, K::Planet), (sky_light::world::WorldKind::Ring, K::Ring), (sky_light::world::WorldKind::Fixed, K::Fixed)] {
-            assert_eq!(world_of(&SkyWorld::of(kind)), World::of_kind(k));
-        }
     }
 
     #[test]
@@ -415,7 +383,6 @@ mod tests {
             loaded: Loaded {
                 item: Some(SkyLight { mie: 0.5, ..SkyLight::default() }),
                 source: Some("content/sky/ascension.light.yaml".into()),
-                world: None,
                 problems: Vec::new(),
             },
             environment: Ok(None),

@@ -21,10 +21,10 @@
 //! | Each received page's words into its live `ambient` | a buffer-to-texture copy |
 //!
 //! [`mode`] picks what the pages hold from the Lighting value the walk
-//! draws ([`note_lighting`]) and the `gi.*` params: `gi.bounce` 0 puts the
-//! bundle's `ambient` back, `gi.bounce.view` 1 draws the sun's bounce
-//! alone. Dynamic is always [`Mode::Live`]: no param draws a baked ambient
-//! under it.
+//! draws ([`note_lighting`]) and the `gi.*` params: outside Dynamic,
+//! `gi.bounce` 0 puts the bundle's `ambient` back; `gi.bounce.view` 1
+//! draws the sun's bounce alone. Under Dynamic it is [`Mode::Live`] (or the
+//! bounce alone, for the view): no param draws a baked ambient under it.
 //!
 //! Under Dynamic the relight also takes the frame's attached lights
 //! ([`attached`]: four, each through its own depth cube), and each plan
@@ -159,6 +159,12 @@ pub fn set_sky(v: f32) {
     SKY.set(v, 0.0, 8.0);
 }
 
+/// `gi.sky` now: the live sky term without a bounce takes it too
+/// ([`crate::sky_visibility::sky_light`]).
+pub fn sky_strength() -> f32 {
+    SKY.get()
+}
+
 /// `gi.lamps`: the placed lights' strength, 0 to 8.
 pub fn set_lamps(v: f32) {
     LAMPS.set(v, 0.0, 8.0);
@@ -240,18 +246,27 @@ pub fn note_lighting(dynamic: bool) {
     DYNAMIC.store(dynamic, Ordering::Relaxed);
 }
 
+/// Whether the walk draws Lighting Dynamic ([`note_lighting`]).
+pub fn dynamic() -> bool {
+    DYNAMIC.load(Ordering::Relaxed)
+}
+
 /// What the passes write, from the Lighting value and the params.
 pub fn mode() -> Mode {
-    if !enabled() {
-        Mode::Off
-    } else if VIEW.load(Ordering::Relaxed) == 1 {
-        Mode::Alone
-    } else if DYNAMIC.load(Ordering::Relaxed) {
-        // Dynamic never draws a baked ambient page: no param puts one back
-        // (dynamic-live-gi.md, "What Dynamic draws").
-        Mode::Live
-    } else {
-        Mode::Drawn
+    mode_of(DYNAMIC.load(Ordering::Relaxed), enabled(), VIEW.load(Ordering::Relaxed) == 1)
+}
+
+/// [`mode`] under Lighting Dynamic or not, `gi.bounce` on or off and the
+/// bounce view or not. Dynamic never draws a baked ambient page: neither
+/// `gi.bounce` 0 nor any other param puts [`Mode::Off`] or
+/// [`Mode::Drawn`] (the bundle's `ambient`) back under it
+/// (dynamic-live-gi.md, "What Dynamic draws").
+pub fn mode_of(dynamic: bool, enabled: bool, alone: bool) -> Mode {
+    match (dynamic, enabled, alone) {
+        (_, _, true) if dynamic || enabled => Mode::Alone,
+        (true, _, _) => Mode::Live,
+        (false, false, _) => Mode::Off,
+        (false, true, _) => Mode::Drawn,
     }
 }
 
@@ -1591,10 +1606,31 @@ mod tests {
         set_view(1.0);
         assert_eq!(mode(), Mode::Alone);
         set_enabled(0.0);
-        assert_eq!(mode(), Mode::Off, "off wins over the view");
+        assert_eq!(mode(), Mode::Alone, "gi.bounce 0 under Dynamic: still no baked ambient");
+        set_view(0.0);
+        assert_eq!(mode(), Mode::Live, "gi.bounce 0 under Dynamic draws the live light");
+        note_lighting(false);
+        assert_eq!(mode(), Mode::Off, "Evolved with gi.bounce 0: the bundle's ambient");
         set_enabled(1.0);
         set_view(0.0);
-        note_lighting(false);
+    }
+
+    /// Lighting Dynamic, with the live bounce file (the passes run) or
+    /// without (the pages' ambient is the sky term, `sky_visibility`),
+    /// never picks a mode whose pages hold the bundle's baked `ambient`,
+    /// whatever `gi.bounce` and the bounce view say; Evolved still does.
+    #[test]
+    fn dynamic_never_picks_a_baked_ambient() {
+        for enabled in [false, true] {
+            for alone in [false, true] {
+                let m = mode_of(true, enabled, alone);
+                assert!(matches!(m, Mode::Live | Mode::Alone), "Dynamic, gi.bounce {enabled}, view {alone}: {m:?}");
+            }
+        }
+        assert_eq!(mode_of(false, false, false), Mode::Off);
+        assert_eq!(mode_of(false, false, true), Mode::Off, "off wins over the view outside Dynamic");
+        assert_eq!(mode_of(false, true, false), Mode::Drawn);
+        assert_eq!(mode_of(false, true, true), Mode::Alone);
     }
 
     #[test]

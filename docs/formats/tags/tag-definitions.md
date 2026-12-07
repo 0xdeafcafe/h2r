@@ -214,6 +214,23 @@ has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
 `h1-objects` for the dialogue, [source-formats.md](source-formats.md)).
 Halo 2's `stun` and `maximum_stun` (`+0x34`, `+0x38`) hold only stun.
 
+### Groups of our own
+
+A group no retail tag has carries data the engine adds whole, where no
+retail field could hold it. Its definition is a file like any other, and
+its root is ours from the first byte, so it has no `retail=` and no
+signature.
+
+| Group | Holds | Definition | Spec |
+|---|---|---|---|
+| `clds` | a map's volumetric cloud layer: every `sky_clouds::SkyClouds` field and the painted layers it crossfades with | `defs/clds.txt`, `sky_clouds::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag" |
+| `wrld` | a map's world for the day cycle: its kind, its `own_` flags and values | `defs/wrld.txt`, `sky_light::world::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag"; [day-night.md](../../engine/native-render/lighting/day-night.md) |
+
+The schema has them as hand-written entries ([tag-schema.md](tag-schema.md),
+"The schema"), and each crate's `the_definition_is_the_layout` test holds
+the definition to the code's byte layout. A content package adds one as a
+`tag` item; the game finds it by group, not by path.
+
 ### Display groups
 
 `beside=<field>` lists a field right after another field of the same

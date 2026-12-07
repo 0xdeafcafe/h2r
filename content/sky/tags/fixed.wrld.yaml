@@ -1,0 +1,8 @@
+# No day here (docs/engine/native-render/lighting/dynamic-live-gi.md,
+# "Day and night"): stations, ships, the gas mine and High Charity keep
+# the tag's sun at every hour; a time of day is ignored, said once in the
+# log.
+# The `wrld` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): a value counts only with its `own_` bit in flags.
+fields:
+  kind: fixed

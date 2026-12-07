@@ -27,35 +27,6 @@ pub(crate) fn load(
         .map_err(|e| format!("{}: {e:#}", dir.display()))
 }
 
-/// What a sky light's split gives the live sun
-/// (docs/engine/native-render/lighting/dynamic-lighting.md): the indirect and direct pages for
-/// every lightmap page of the BSP, and the light's direction.
-pub(crate) struct SunBake {
-    /// The pages `I` and `D`, in that order.
-    pub pages: [Pages; 2],
-    /// Unit vector towards the sun.
-    pub direction: [f32; 3],
-}
-
-/// The sun bake installed for `map`'s BSP `index`: `Ok(None)` when none is
-/// installed, an error naming why an installed one is refused.
-pub(crate) fn load_sun(
-    map: &str,
-    index: u16,
-    checksum: u32,
-    map_checksum: u32,
-    retail: &Pages,
-) -> Result<Option<SunBake>, String> {
-    let dir = crate::native_map::data_root()
-        .ok_or("no runtime data directory")?
-        .join(relight::SUN_DIRECTORY)
-        .join(relight::sun_directory(map, index));
-    if !dir.join(relight::MANIFEST).is_file() {
-        return Ok(None);
-    }
-    read_sun(&dir, map, index, checksum, map_checksum, retail).map_err(|e| format!("{}: {e:#}", dir.display()))
-}
-
 /// Where a BSP's lightmaps come from at its load
 /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,12 +196,11 @@ fn read_bundle(
 /// lighting"): where the frame's sample under an object reads a retail
 /// lightmap page, the bundle's texel at the same page and coordinates, on
 /// the flat normal: `ambient` plus the first sun's facing under its baked
-/// `V`, the inputs the layer-3 arm lights with. Under Lighting Dynamic's
-/// live mode the texel's `ambient` is the live ambient the world draws at
-/// that texel (`native_render::live_bounce::live_ambient_at`), the sun term
-/// unchanged. One sample under the object, as retail's; installed for the BSP while its bundle draws
-/// (`engine::sim_lightmap::bundle`), read only under the Lightmaps row's
-/// Rebaked.
+/// `V`, the inputs the layer-3 arm lights with ([`Self::at`]). Under
+/// Lighting Dynamic no baked texel is read ([`Self::at_dynamic`]). One
+/// sample under the object, as retail's; installed for the BSP while its
+/// bundle draws (`engine::sim_lightmap::bundle`), read under the Lightmaps
+/// row's Rebaked and under Dynamic.
 pub(crate) struct ObjectLight {
     bundle: std::sync::Arc<Bundle>,
     /// The first sun's `k`, as the arm's block carries it.
@@ -269,8 +239,44 @@ impl ObjectLight {
     }
 }
 
+impl ObjectLight {
+    /// The light under Lighting Dynamic (dynamic-live-gi.md, "What Dynamic
+    /// draws"), from no baked texel: the ambient is the live ambient the
+    /// world draws at the page's texel (`live`: bundle page, x, y at mip
+    /// 0), else the live sky term at the object's centre `point` (`sky`,
+    /// `native_render::sky_visibility::ambient_at`), else none; the sun is
+    /// the bundle's first sun's colour on the flat normal towards the live
+    /// light `to_sun`, unshadowed, since the record's direct share takes
+    /// the cascades' shadow on the GPU (`sun_world::direct_share`). The
+    /// transfer encodes the sum, as for the bundle's.
+    fn at_dynamic(
+        &self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>,
+        live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>, sky: impl Fn([f32; 3]) -> Option<[f32; 3]>, to_sun: Option<[f32; 3]>,
+    ) -> [f32; 3] {
+        let texel = |t: f32, n: u32| -> Option<u32> {
+            let x = (t * n as f32).floor();
+            x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
+        };
+        let at = u32::try_from(page).ok().and_then(|page| {
+            let p = self.bundle.pages.iter().find(|p| p.index == page)?;
+            Some((page, texel(u, p.width)?, texel(v, p.height)?))
+        });
+        let ambient = at.and_then(|(p, x, y)| live(p, x, y)).or_else(|| point.and_then(&sky)).unwrap_or([0.0; 3]);
+        let k = self.suns.first().copied().unwrap_or([0.0; 3]);
+        let facing = to_sun.map_or(0.0, |s| s[2].max(0.0));
+        let light: [f32; 3] = std::array::from_fn(|c| ambient[c] + k[c] * facing);
+        self.bundle.manifest.transfer.map_or(light, |t| t.encode(light))
+    }
+}
+
 impl engine::sim_lightmap::bundle::PageLight for ObjectLight {
-    fn light(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+    fn light(&self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
+        if native_render::live_bounce::dynamic() {
+            return Some(self.at_dynamic(
+                page, u, v, point,
+                native_render::live_bounce::live_ambient_at, native_render::sky_visibility::ambient_at, native_render::glamour::sun(),
+            ));
+        }
         if !native_render::options::lightmaps_rebaked() {
             return None;
         }
@@ -278,38 +284,31 @@ impl engine::sim_lightmap::bundle::PageLight for ObjectLight {
     }
 
     fn answers(&self) -> bool {
-        native_render::options::lightmaps_rebaked()
+        native_render::options::lightmaps_rebaked() || native_render::live_bounce::dynamic()
+    }
+
+    fn variant(&self) -> u8 {
+        u8::from(native_render::live_bounce::dynamic())
     }
 }
 
-fn read_sun(
-    dir: &Path,
-    map: &str,
-    index: u16,
-    checksum: u32,
-    map_checksum: u32,
-    retail: &Pages,
-) -> Result<Option<SunBake>> {
-    let Some((manifest, pages)) = read_arms(
-        dir,
-        map,
-        index,
-        checksum,
-        map_checksum,
-        retail,
-        [INDIRECT, DIRECT],
-        Some(|_, direct| direct.chunks_exact(4).any(|p| p[..3] != [0, 0, 0])),
-    )?
-    else {
-        return Ok(None);
-    };
-    let sun = manifest.sun.context("the manifest names no sun")?;
-    let length = sun.direction.iter().map(|v| v * v).sum::<f32>().sqrt();
-    ensure!(
-        length.is_finite() && (length - 1.0).abs() < 1e-3,
-        "the sun's direction is not a unit vector"
-    );
-    Ok(Some(SunBake { pages, direction: sun.direction }))
+/// The object lighting query's light on a BSP with no bundle of ours
+/// under Lighting Dynamic (dynamic-live-gi.md, "Before the bounce
+/// exists"): the live sky term at the object's centre, as the world's arm
+/// draws it there (`ProgramSet::install_sky`), and no sun (the level names
+/// none until its bake does). Silent under every other Lighting value, so
+/// Retail's and Evolved's samples read the page.
+pub(crate) struct SkyLight;
+
+impl engine::sim_lightmap::bundle::PageLight for SkyLight {
+    fn light(&self, _page: i32, _u: f32, _v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
+        native_render::live_bounce::dynamic()
+            .then(|| point.and_then(native_render::sky_visibility::ambient_at).unwrap_or([0.0; 3]))
+    }
+
+    fn answers(&self) -> bool {
+        native_render::live_bounce::dynamic()
+    }
 }
 
 fn read(
@@ -334,9 +333,6 @@ struct Arm {
 
 const ON: Arm = Arm { name: "on", digest: |l| Some(l.on) };
 const OFF: Arm = Arm { name: "off", digest: |l| Some(l.off) };
-/// A sun split's indirect page: the lamp-off arm of the same files.
-const INDIRECT: Arm = OFF;
-const DIRECT: Arm = Arm { name: "direct", digest: |l| l.direct };
 
 /// Whether a base page's two arms make the bundle matter, by their pixels.
 type Changed = fn(&[u8], &[u8]) -> bool;
@@ -579,6 +575,22 @@ mod tests {
         assert!(close(lit, std::array::from_fn(|c| (0.5 + sun_term[c]).powf(1.0 / 2.2))), "{lit:?}");
         assert!(close(light.at_live(4, 0.75, 0.5, live).unwrap(), want(1)), "texel 1: no live answer");
         assert_eq!(light.at(4, f32::NAN, 0.5), None);
+
+        // Under Dynamic no baked texel: the live ambient where the world
+        // draws one, else the live sky term at the object's centre, plus
+        // the first sun on the flat normal towards the live sun, unshadowed
+        // (the GPU shadows the record's direct share). Texel 1's baked
+        // ambient and occluded V are never read.
+        let sky = |p: [f32; 3]| (p[2] > 0.0).then_some([0.1, 0.2, 0.3]);
+        let up_sun = Some([0.0, 0.6, 0.8]);
+        let dynamic = light.at_dynamic(4, 0.25, 0.5, Some([0.0, 0.0, 1.0]), live, sky, up_sun);
+        assert!(close(dynamic, std::array::from_fn(|c| 0.5 + k[c] * 0.8)), "the live ambient: {dynamic:?}");
+        let dynamic = light.at_dynamic(4, 0.75, 0.5, Some([0.0, 0.0, 1.0]), live, sky, up_sun);
+        assert!(close(dynamic, std::array::from_fn(|c| [0.1, 0.2, 0.3][c] + k[c] * 0.8)), "the sky term: {dynamic:?}");
+        let dynamic = light.at_dynamic(4, 0.75, 0.5, Some([0.0, 0.0, -1.0]), live, sky, None);
+        assert_eq!(dynamic, [0.0; 3], "under a roof with no sun: dark, not the baked ambient");
+        let dynamic = light.at_dynamic(3, 0.25, 0.5, Some([0.0, 0.0, 1.0]), live, sky, None);
+        assert!(close(dynamic, [0.1, 0.2, 0.3]), "a page the bundle lacks: the sky term, not retail's page");
     }
 
     #[test]
@@ -766,64 +778,16 @@ mod tests {
         assert!(bake.open().is_err());
     }
 
-    impl Bake {
-        fn open_sun(&mut self) -> Result<Option<SunBake>> {
-            self.manifest.sun = Some(relight::Sun { direction: [0.0, 0.6, 0.8] });
-            let path = self.dir.0.join(relight::MANIFEST);
-            std::fs::write(path, serde_json::to_vec(&self.manifest)?)?;
-            read_sun(&self.dir.0, "invented", 1, 89, 71, &self.retail)
-        }
-    }
-
+    /// A sky light's split (the sun's indirect and direct pages, which
+    /// Lighting Dynamic no longer draws) is not read as a lamp's.
     #[test]
-    fn a_sun_bake_gives_the_indirect_and_direct_pages_and_the_direction() {
+    fn a_sun_split_is_not_read_as_a_lamps() {
         let mut bake = Bake::new();
-        let sun = bake.open_sun().unwrap().unwrap();
-        assert_eq!(sun.direction, [0.0, 0.6, 0.8]);
-        for (&key, retail) in &bake.retail {
-            let (indirect, direct) = (&sun.pages[0][&key], &sun.pages[1][&key]);
-            assert_eq!(indirect.rgba[0], 19, "the indirect page is the lamp-off arm of the files");
-            assert_eq!(direct.rgba[0], 61);
-            assert_eq!(direct.mips[0], [61, 0, 0, retail.rgba[3]]);
-            assert_eq!(direct.rgba[3], retail.rgba[3], "alpha is the retail page's");
-        }
-    }
-
-    #[test]
-    fn a_sun_bake_and_a_lamp_bake_are_not_mistaken_for_each_other() {
-        let mut bake = Bake::new();
-        // A lamp's manifest read as a sun's.
-        bake.open().unwrap();
-        let wrong = read_sun(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).err().expect("refused");
-        assert!(format!("{wrong:#}").contains("lamp's split"), "{wrong:#}");
-        // A sun's manifest read as a lamp's.
-        bake.open_sun().unwrap();
-        let wrong = read(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).unwrap_err();
-        assert!(format!("{wrong:#}").contains("sky light's split"), "{wrong:#}");
-    }
-
-    #[test]
-    fn a_sun_bake_refuses_a_missing_digest_a_black_direct_page_and_a_bad_direction() {
-        let mut bake = Bake::new();
-        bake.manifest.levels[0].direct = None;
-        assert!(format!("{:#}", bake.open_sun().err().expect("refused")).contains("no direct digest"));
-        bake.manifest.levels[0].direct = Some(Sha256::of(&[61, 0, 0, 255].repeat(2)));
-        assert!(bake.open_sun().unwrap().is_some());
-        // Every direct page black: a split with no sun.
-        for level in &mut bake.manifest.levels {
-            let (stem, alpha) = (relight::page_stem(level.page, level.palette, level.mip), if level.palette == 2 { 255 } else { 37 });
-            let suffix = if alpha == 255 { "" } else { "-rgba" };
-            let black = [0, 0, 0, alpha].repeat(level.width as usize);
-            assets::png::write_rgba(File::create(bake.dir.0.join(format!("{stem}-direct{suffix}.png"))).unwrap(), level.width, 1, &black).unwrap();
-            level.direct = Some(Sha256::of(&black));
-        }
-        assert!(format!("{:#}", bake.open_sun().err().expect("refused")).contains("direct page is black"));
-        // A direction that is not a unit vector.
-        bake.manifest.sun = Some(relight::Sun { direction: [0.0, 0.0, 2.0] });
+        bake.manifest.sun = Some(relight::Sun { direction: [0.0, 0.6, 0.8] });
         let path = bake.dir.0.join(relight::MANIFEST);
         std::fs::write(path, serde_json::to_vec(&bake.manifest).unwrap()).unwrap();
-        // (The pages are black too, which is reported first.)
-        assert!(read_sun(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).is_err());
+        let wrong = read(&bake.dir.0, "invented", 1, 89, 71, &bake.retail).unwrap_err();
+        assert!(format!("{wrong:#}").contains("sky light's split"), "{wrong:#}");
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! A map's world, as data a content package's `sky-world` item sets per map
-//! (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and
-//! night"): what the map stands on, so how its sun moves through a day.
+//! A map's world, as the map's `wrld` tag holds it
+//! (docs/engine/native-render/lighting/day-night.md, "How it works";
+//! the tag: docs/engine/native-render/post/clouds.md, "The cloud tag"):
+//! what the map stands on, so how its sun moves through a day.
 //!
 //! | Kind | The sun's path | Fields read |
 //! |---|---|---|
@@ -8,15 +9,17 @@
 //! | `ring` | a Halo installation's spin: a circle about the spin axis, the star `tilt` off the spin plane | `tilt`, `day_length_hours`, `axis` (the spin axis's yaw), `ring_shadow`, `ring_width` |
 //! | `fixed` | none: a station, a ship, an interior keeps the tag's sun | none |
 //!
-//! An angle left out comes from the tag's sun, so the tag's sun stands at
-//! noon. The loader (`game_render::sky_light_package`) hands the map's
-//! item to the renderer (`native_render::day_cycle::set_world`); a map no
-//! item takes is a planet whose noon sun is the tag's. It moves into the
-//! planned `atmosphere` tag later.
+//! An angle left out comes from the sky tag's sun, so that sun stands at
+//! noon. The loader (`game_core::sky_tag_store`) hands the map's `wrld` tag to
+//! the renderer (`native_render::day_cycle::set_world`) at the map's load
+//! and whenever a live edit writes it; a map with no `wrld` tag is a
+//! planet whose noon sun is the sky tag's. [`tag`] is the group's layout.
 
 use serde::{Deserialize, Serialize};
 
-/// The first and only `sky-world` format.
+pub mod tag;
+
+/// The first and only format of the YAML form.
 pub const FORMAT: u32 = 1;
 
 /// What a map stands on.
@@ -76,7 +79,7 @@ impl SkyWorld {
         Self { format: FORMAT, kind, latitude: None, tilt: None, day: None, day_length_hours: None, axis: None, ring_shadow: false, ring_width: None }
     }
 
-    /// Reads one `sky-world` item's text and checks it.
+    /// Reads the world as YAML and checks it.
     pub fn parse(text: &str) -> Result<Self, String> {
         let s: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
         s.check()?;
@@ -127,7 +130,7 @@ impl SkyWorld {
         }
     }
 
-    /// The document as an item's YAML.
+    /// The world as YAML.
     pub fn to_yaml(&self) -> String {
         serde_yaml_ng::to_string(self).unwrap_or_default()
     }

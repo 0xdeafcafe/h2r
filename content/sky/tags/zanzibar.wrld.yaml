@@ -1,0 +1,8 @@
+# Zanzibar, on Earth's east African coast, about 6 degrees south
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night").
+# The `wrld` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): a value counts only with its `own_` bit in flags.
+fields:
+  kind: planet
+  flags: [own_latitude]
+  latitude: -6.2

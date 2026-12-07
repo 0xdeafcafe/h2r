@@ -57,10 +57,10 @@ pub(super) fn day(ui: &Ui, app: &mut App) {
     let kind = app.pairing.environment.draft.kind;
     let scripted = kind == CycleKind::Scripted;
     let hour = app.pairing.environment.hour_now(Instant::now());
+    let cover = clouds::cover(app).map_or(0.3, |(c, _)| c);
     let draft = &app.pairing.environment.draft;
     let own = kind == CycleKind::Static && draft.hour.is_none() && draft.sun.is_none();
     let custom = draft.sun.is_some();
-    let cover = draft.cloud_cover().unwrap_or(0.3);
     let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
 
     let mut said = None;
@@ -127,7 +127,7 @@ pub(super) fn cloud_presets(ui: &Ui, app: &mut App) {
         return;
     }
     let hour = app.pairing.environment.hour_now(Instant::now());
-    let cover = app.pairing.environment.draft.cloud_cover();
+    let cover = clouds::cover(app).map(|(c, _)| c);
     let tiles: Vec<Thumb> = COVERS
         .iter()
         .map(|(name, c)| {
@@ -240,24 +240,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
     say(app, said);
 }
 
-/// The cloud cover as a bar, clear to overcast, live while it drags (a
-/// drag is one undo step).
-pub(super) fn cover(ui: &Ui, app: &mut App) {
-    if env::ensure(app).is_err() {
-        return;
-    }
-    let mut v = app.pairing.environment.draft.cloud_cover().unwrap_or(0.0);
-    let width = ui.content_region_avail()[0].clamp(120.0, 320.0);
-    let bar = ValueBar { label: "Cover", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-    let changed = controls::value_bar(ui, "env-cover", &mut v, width, bar);
-    let begin = ui.is_item_activated();
-    ui.set_item_tooltip("How much of the sky is cloud, clear to overcast");
-    if changed {
-        let said = clouds::set_cover(app, Some(v), begin).err();
-        say(app, said);
-    }
-}
-
 /// Save environment and Revert as icons, on the line of what was drawn
 /// last: greyed with the reason while nothing has changed.
 pub(super) fn save_tools(ui: &Ui, app: &mut App) {
@@ -268,7 +250,7 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     let off = (!dirty).then_some("Nothing changed since the last save");
     let mut said = None;
     controls::strip_rule(ui);
-    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time, sun and clouds for this map");
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this map");
     if controls::icon_tool(ui, &save.off(off)) {
         said = Some(match env::save(app) {
             Ok(place) => format!("Saved to {place}"),

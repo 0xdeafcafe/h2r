@@ -1,0 +1,69 @@
+# clds: a map's volumetric cloud layer. Our own group (no retail tag has it):
+# every field of `sky_clouds::SkyClouds`, by the same name, in its order
+# (crates/platform/sky-clouds/src/tag.rs `LAYOUT`, checked by
+# `the_definition_is_the_layout`). Ranges are `SkyClouds::check`'s; the spec
+# is docs/engine/native-render/post/clouds.md, "The cloud tag". Lengths are
+# world units, angles degrees as stored (not radians).
+# applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tag_store).
+group clds 0x124 align 4 title="Clouds" applies=frame
+  0x0 f32 coverage default=0.35 unit=fraction doc="The share of the sky that is cloud, 0 (clear) to 1 (overcast)." -- D
+  0x4 f32 altitude default=600 unit=world_units doc="The layer's base, world z." -- D
+  0x8 f32 thickness default=450 unit=world_units doc="The layer's depth above its base, above 0." -- D
+  0xc f32 density default=0.1 doc="Extinction per world unit inside a full cloud, above 0." -- D
+  0x10 f32[2] wind default=2,0.6 axes=x|y unit=world_units_per_second doc="The wind's drift across the weather map." -- D
+  0x18 f32 detail default=0.5 unit=fraction doc="How much the detail noise erodes the edges, 0 to 1." -- D
+  0x1c f32 cloud_type default=0.6 unit=fraction doc="0 stratus, 0.5 cumulus, 1 cumulonimbus." -- D
+  0x20 f32 style default=0 unit=fraction doc="0 cumulus billows to 1 wisps, or a blend." -- D
+  0x24 f32 deck default=0 unit=fraction doc="0 towers to 1 decks (wide sheets with gaps)." -- D
+  0x28 f32 stretch default=1 doc="How many times longer along the wind than across, 1 to 16." -- D
+  0x2c f32 curl default=0 doc="How far the detail and the shape curl, 0 to 2." -- D
+  0x30 flags32 flags bits=full_res doc="full_res: march every pixel, not one in four (about four times the cost)." -- D
+  0x34 f32 shape_size default=700 unit=world_units doc="World units a tile of the shape noise, above 0." -- D
+  0x38 f32 detail_size default=70 unit=world_units doc="World units a tile of the detail noise, above 0." -- D
+  0x3c f32 weather_size default=12000 unit=world_units doc="World units a tile of the weather map, above 0." -- D
+  0x40 f32[3] sun_tint default=1,0.96,0.9 view=hdr_rgb doc="The sun's tint on the clouds, linear, 0 or more." -- D linear colour, not clamped
+  0x4c f32 sun_strength default=1 doc="The sun's strength on the clouds, 0 or more." -- D
+  0x50 f32[3] ambient default=0.5,0.56,0.66 view=hdr_rgb doc="The sky's light on the clouds where no sky cube is drawn, linear." -- D linear colour, not clamped
+  0x5c f32 ambient_bottom label="Ambient at the base" default=0.4 unit=fraction doc="The share of the sky's light at a cloud's base, 0 to 1." -- D
+  0x60 f32 sun_azimuth_deg label="Sun azimuth" default=45 doc="The fallback sun's azimuth, degrees from +x towards +y." -- D degrees as stored
+  0x64 f32 sun_elevation_deg label="Sun elevation" default=40 doc="The fallback sun's elevation, degrees, -90 to 90." -- D degrees as stored
+  0x68 f32 max_distance label="Reach" default=8000 unit=world_units doc="How far the march reaches, above 0." -- D
+  0x6c f32 horizon_fade_deg label="Horizon fade" default=5 doc="The elevation below which the layer fades into the sky, degrees, 0 to 90." -- D degrees as stored
+  0x70 f32 sky_depth default=0.999 doc="The stored depth that counts as sky, above 0 to 1." -- D
+  0x74 f32 shafts default=1 doc="The sun's shafts through the gaps, 0 to 4." -- D
+  0x78 f32 edge default=0.5 unit=fraction doc="The edge erosion fraying thin rims and bases, 0 to 1." -- D
+  0x7c f32 edge_size default=0.35 doc="The edge noise's tile over the detail's, 0.05 to 4." -- D
+  0x80 f32 streak default=1 doc="The detail drawn out along the wind, 1 to 16." -- D
+  0x84 f32 thin default=0.5 unit=fraction doc="How see-through thin cloud is, 0 to 1." -- D
+  0x88 f32 powder default=0.3 unit=fraction doc="The powder's darkening of the cracks, 0 to 1." -- D
+  0x8c f32 multi default=0.7 doc="Each multiple-scattering octave over the last, 0 to 0.95." -- D
+  0x90 f32 bounce default=0.35 doc="The bounce at the layer's base over the horizon's light, 0 to 2." -- D
+  0x94 f32 silver default=0.5 unit=fraction doc="The forward lobe's weight, 0 to 1." -- D
+  0x98 f32 sky_strength default=3 doc="The sky cube's light on the clouds, times, 0 to 8." -- D
+  0x9c f32 cirrus default=0 unit=fraction doc="The cirrus's share of the sky, 0 to 1." -- D
+  0xa0 f32 cirrus_altitude default=4000 unit=world_units doc="The cirrus's world z." -- D
+  0xa4 f32 cirrus_size default=12000 unit=world_units doc="World units a tile of the cirrus's streaks, above 0." -- D
+  0xa8 f32 cirrus_stretch default=6 doc="The cirrus drawn out along the wind, 1 to 16." -- D
+  0xac f32 softness default=0.3 doc="The edge's soft shell, 0.1 crisp to 1 a veil." -- D
+  0xb0 f32 contrast default=1 unit=fraction doc="The light's luma pulled towards the mid tone's, 0 to 1 (1: none)." -- D
+  0xb4 f32 opacity default=0 doc="A full column's opacity, 0 to 0.95 (0: density rules)." -- D
+  0xb8 f32 paint default=0 unit=fraction doc="The light blended to the painted tones, 0 to 1." -- D
+  0xbc f32 side default=0 unit=fraction doc="The sky's warm sun side and cool far side on the tones, 0 to 1." -- D
+  0xc0 f32[3] shadow_tone default=0.6,0.62,0.66 view=rgb doc="The painted shadow tone, a display colour, 0 to 1." -- D display colour in 0..1
+  0xcc f32[3] mid_tone default=0.76,0.78,0.8 view=rgb doc="The painted middle tone, a display colour, 0 to 1." -- D display colour in 0..1
+  0xd8 f32[3] lit_tone default=0.88,0.9,0.91 view=rgb doc="The painted lit tone, a display colour, 0 to 1." -- D display colour in 0..1
+  0xe4 f32 blend_low_deg label="Painted only below" default=15 doc="The painted layer alone below this elevation, degrees, 0 to 90, below blend_high_deg." -- D degrees as stored
+  0xe8 f32 blend_high_deg label="Volume only above" default=30 doc="The volumetric layer alone above this elevation, degrees, 0 to 90." -- D degrees as stored
+  0xec f32 paint_shape default=0 unit=fraction doc="The shape from the painted cloud layers (1) or the procedural weather (0)." -- D
+  0xf0 f32 paint_mean default=0.35 doc="A typical painted cloud's opacity, 0.02 to 0.95." -- D
+  0xf4 f32 paint_spread default=1 unit=fraction doc="The opacity's spread from the mean, 0 to 1." -- D
+  0xf8 f32 paint_gain default=1 doc="The painted value's gain before the opacity, 0.1 to 4." -- D
+  0xfc f32 paint_detail default=0.5 doc="The painting's fine texture carving the cloud, 0 to 2." -- D
+  0x100 f32 paint_height default=0.6 unit=fraction doc="How much a painted column's top follows its opacity, 0 to 1." -- D
+  0x104 f32 paint_slant default=1 unit=fraction doc="How much the painted density follows the elevation's sine, 0 to 1." -- D
+  0x108 f32 paint_clear_share default=0.1 doc="The faintest share of the painted cloud that is clear, 0 to 0.3." -- D
+  0x10c f32 paint_opaque_share default=0.05 doc="The brightest share of the painted cloud that is opaque, 0 to 0.3." -- D
+  0x110 f32 paint_grain default=0 doc="The painting's full-resolution grain at the composite, 0 (off) to 2." -- D
+  0x114 block painted_clouds 0x8 align 4 title=shader doc="The sky model's painted cloud layers the volumetric layer crossfades with." -- D matched to the sky model's parts by datum (sky_clouds::lists_painted)
+    0x0 tagref shader groups=shad doc="A painted cloud layer's shader." -- D
+  0x11c f32[2] offset default=0,0 axes=x|y unit=world_units doc="Where the weather stands at time 0: the layer slid across the ground; the wind's drift adds to it." -- D

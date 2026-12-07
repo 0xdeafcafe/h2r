@@ -51,6 +51,7 @@ workspace_library(
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-store:h1-store",
         "//crates/games/h3-map:h3-map",
+        "//crates/games/h3-render:h3-render",
         "//crates/games/h3-tags:h3-tags",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/light-bake:light-bake",
