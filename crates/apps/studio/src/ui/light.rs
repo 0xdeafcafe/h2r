@@ -51,7 +51,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     let live = paired && offered && app.pairing.engine.params.is_some();
     let dials = if live { look::dials(&app.pairing.engine) } else { Vec::new() };
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
-    let of = |group: Group| -> Vec<&Dial> { dials.iter().filter(|d| d.group == group).collect() };
+    let of = |group: Group| dials.iter().filter(|d| d.group == group).collect::<Vec<&Dial>>();
 
     theme::section(ui, "Time and weather");
     super::light_env::time(ui, app);

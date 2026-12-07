@@ -138,10 +138,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             if ui.is_item_clicked_with_button(MouseButton::Middle) {
                 actions.push(Action::CloseDoc(Doc::Map));
             }
-            if let Some(_popup) = ui.begin_popup_context_item() {
-                if ui.menu_item("Close document") {
-                    actions.push(Action::CloseDoc(Doc::Map));
-                }
+            if let Some(_popup) = ui.begin_popup_context_item()
+                && ui.menu_item("Close document")
+            {
+                actions.push(Action::CloseDoc(Doc::Map));
             }
             ui.same_line();
             // The Map tab is drawn: the rest of the strip leaves it out.

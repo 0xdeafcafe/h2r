@@ -85,7 +85,7 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     if let Some(line) = rebake_line(&s) {
         ui.text_wrapped(&line);
-        if controls::action(ui, "Bake in Light", "bsp-open-bake") {
+        if controls::action(ui, "Bake in Environment", "bsp-open-bake") {
             open_light_lens(app);
         }
     }
