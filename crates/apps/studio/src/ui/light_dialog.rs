@@ -81,7 +81,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     ui.spacing();
     controls::toggle(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
     ui.set_item_tooltip(
-        "On: a BSP with a bundle of this tier or a higher one is kept. Off: BSPs of this tier bake again; a higher tier is still kept",
+        "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
     ui.text_disabled("Memory");
     if let Some(i) = controls::segmented(ui, &MEMORY_LABELS, "lq-memory", d.memory) {

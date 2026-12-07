@@ -46,7 +46,7 @@ const METHODS: &[MethodDef] = &[
         m::LIGHTING_BAKE,
         "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found",
         r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","memory?":"low|balanced|high","skip_up_to_date?":"boolean"}"#,
-        r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string"} | with maps: {"queued":"integer","maps":"[string]","bsp":"integer|null","all":"boolean","tier":"string","queue":"lighting.bake.queue"}"#,
+        r#"{"id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
         r#"{"bsp":0,"tier":"standard"}"#,
     ),
     def(
@@ -67,7 +67,7 @@ const METHODS: &[MethodDef] = &[
         m::LIGHTING_BAKE_CANCEL,
         "Stop a running bake's process (job.stop); its state reads `stopped`. A BSP whose bundle was written stays written. `id` defaults to the last bake; with no `id` while a lighting.bake queue runs, it stops the queue: the running map's job and the maps waiting are dropped (`{queue: cancelled, dropped}`)",
         r#"{"id?":"integer"}"#,
-        r#"{"id":"integer","state":"string"} | for a queue {"queue":"cancelled","dropped":"integer","state":"string"}"#,
+        r#"{"id?":"integer (one job)","queue?":"cancelled (a queue)","dropped?":"integer (a queue)","state":"string"}"#,
         r#"{"id":1}"#,
     ),
     def(
