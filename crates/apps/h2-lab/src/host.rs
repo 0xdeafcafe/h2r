@@ -2702,7 +2702,7 @@ fn ensure_image(
     build_cache::ensure_dir(&build_cache::obj_cache_dir(cfg))?;
     build_cache::ensure_free(
         cfg,
-        &dir,
+        Some(&dir),
         &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
         &mut w,
     )?;

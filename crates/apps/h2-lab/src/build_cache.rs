@@ -526,7 +526,8 @@ pub(super) enum Goal {
     Until(u64),
     /// Everything the floor's order prunes, to its end: runs past the
     /// newest [`RUNS_KEPT`], all variants but the one used last, the
-    /// object cache down to half its budget, the Cargo target.
+    /// object cache down to half its budget, the Cargo target, kache's
+    /// local store.
     Default,
     /// Finished runs past the newest [`RUNS_KEPT`] only (a job is active).
     Runs,
@@ -543,7 +544,8 @@ pub(super) struct Freed {
     pub object_cache: u64,
     pub cargo_target: u64,
     pub checkout: u64,
-    /// kache's local compile store (`kache clean --cache`), under [`Goal::All`].
+    /// kache's local compile store (`kache clean --cache`), the last step
+    /// of every goal but [`Goal::Runs`].
     pub compile_cache: u64,
 }
 
@@ -627,7 +629,7 @@ fn finished_runs(cfg: &HostConfig) -> Vec<(SystemTime, PathBuf)> {
 
 /// Frees disk in the order that costs least: old job runs, the least
 /// recently used variant work directories (never `keep`), the object cache
-/// down to half its budget, then the Cargo target. `free` reports the
+/// down to half its budget, the Cargo target, then kache's local store. `free` reports the
 /// volume's free bytes; with [`Goal::Until`] the reclaim stops once it is
 /// enough. The caller holds the activity lock, so nothing here is in use
 /// except `keep` and runs that are not final.
@@ -698,6 +700,13 @@ pub(super) fn reclaim(
         freed.cargo_target += bytes;
     }
 
+    // kache's store grows with every commit built and nothing trims it, so
+    // it goes whenever the steps above were not enough.
+    if goal_met(goal, free) {
+        return Ok(freed);
+    }
+    freed.compile_cache += clear_compile_cache(free, log)?;
+
     if goal == Goal::All {
         let checkout = cfg.dir("src").join("current");
         if fs::symlink_metadata(&checkout).is_ok_and(|m| m.is_dir()) {
@@ -708,18 +717,18 @@ pub(super) fn reclaim(
             let _ = transfer::git(&cfg.repo).args(["worktree", "prune"]).status();
             freed.checkout += bytes;
         }
-        freed.compile_cache += clear_compile_cache(free, log)?;
         largest_caches(log)?;
     }
     Ok(freed)
 }
 
 /// Before a build: when free space is under the floor, prune until it is
-/// above, else fail. `keep` is the variant being built. `free` is the
-/// volume's free bytes. A floor of zero turns the check off.
+/// above, else fail. `keep` is the variant being built (none for the
+/// host's own update). `free` is the volume's free bytes. A floor of zero
+/// turns the check off.
 pub(super) fn ensure_free(
     cfg: &HostConfig,
-    keep: &Path,
+    keep: Option<&Path>,
     free: &mut impl FnMut() -> Option<u64>,
     log: &mut impl Write,
 ) -> Result<()> {
@@ -737,10 +746,11 @@ pub(super) fn ensure_free(
         gib(start),
         gib(floor)
     )?;
-    let freed = reclaim(cfg, Goal::Until(floor), Some(keep), free, log)?;
+    let freed = reclaim(cfg, Goal::Until(floor), keep, free, log)?;
     let after = free().unwrap_or(u64::MAX);
     writeln!(log, "lab: pruning freed {} bytes, {} GiB free", freed.total(), gib(after))?;
     if after < floor {
+        largest_caches(log)?;
         let reason = floor_message(after, floor);
         writeln!(log, "{reason}")?;
         bail!("{reason}");
@@ -1070,7 +1080,7 @@ mod tests {
     fn under_the_floor_a_build_prunes_in_order_and_then_fails_with_the_reason() {
         let (root, cfg, keep) = full_lab("floor-order");
         let mut log = Vec::new();
-        let err = ensure_free(&cfg, &keep, &mut || Some(3 * GIB + GIB / 2), &mut log).unwrap_err();
+        let err = ensure_free(&cfg, Some(&keep), &mut || Some(3 * GIB + GIB / 2), &mut log).unwrap_err();
         let reason = "disk below the floor: 3.5 GiB free, floor 20 GiB";
         assert_eq!(format!("{err:#}"), reason);
         let log = String::from_utf8(log).unwrap();
@@ -1100,20 +1110,20 @@ mod tests {
         // Free space is enough once only the variant in use is left.
         let mut free = || Some(if count(&variants) == 1 { 25 * GIB } else { GIB });
         let mut log = Vec::new();
-        ensure_free(&cfg, &keep, &mut free, &mut log).unwrap();
+        ensure_free(&cfg, Some(&keep), &mut free, &mut log).unwrap();
         assert_eq!(count(&variants), 1);
         assert!(!cfg.dir("runs").join("0034").exists());
         assert_eq!(count(&obj_cache_dir(&cfg)), 1);
         assert_eq!(count(&target_dir(&cfg)), 1);
         // Plenty of space: nothing is touched.
         let (root2, cfg2, keep2) = full_lab("floor-ok");
-        ensure_free(&cfg2, &keep2, &mut || Some(21 * GIB), &mut Vec::new()).unwrap();
+        ensure_free(&cfg2, Some(&keep2), &mut || Some(21 * GIB), &mut Vec::new()).unwrap();
         assert_eq!(count(&cfg2.dir("runs")), 36);
         assert_eq!(count(&cfg2.dir("variants")), 3);
         // A floor of zero is off, however little is free.
         let mut off = cfg2.clone();
         off.disk_floor = 0;
-        ensure_free(&off, &keep2, &mut || Some(0), &mut Vec::new()).unwrap();
+        ensure_free(&off, Some(&keep2), &mut || Some(0), &mut Vec::new()).unwrap();
         assert_eq!(count(&cfg2.dir("runs")), 36);
         let _ = fs::remove_dir_all(root.parent().unwrap());
         let _ = fs::remove_dir_all(root2.parent().unwrap());
