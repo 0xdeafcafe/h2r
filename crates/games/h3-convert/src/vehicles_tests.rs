@@ -847,6 +847,8 @@ fn vehicle_hlmt_carries_its_own_damage() {
     };
     let info = DamageInformation {
         flags: 0,
+        indirect_material: 0,
+        shield_material: 0,
         maximum_vitality: 350.0,
         minimum_stun_damage: 0.0,
         stun_time: 0.0,
@@ -864,7 +866,7 @@ fn vehicle_hlmt_carries_its_own_damage() {
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::default_record(d);
     let names = vec!["tire_lf".to_owned(), "hull".to_owned()];
-    crate::characters::damage_information(&mut r, &info, &names).unwrap();
+    crate::characters::damage_information(&mut r, &info, &names, &Default::default()).unwrap();
     let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("damage block") };
     assert!(matches!(b[0].at("maximum_vitality"), Some(Val::Float(v)) if *v == 350.0));
     let Some(Val::Block(s)) = b[0].at("damage_sections") else { panic!("sections") };
@@ -1206,4 +1208,40 @@ fn the_prowler_drives_at_its_halo_3_speeds_not_the_ghost_s() {
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert_eq!(float(&r, "maximum_forward_speed"), 5.0);
     assert_eq!(float(&r, "maximum_left_slide"), 2.5);
+}
+
+/// The Elephant's tank block as the Sandtrap disc holds it (`behemoth`):
+/// both forward differentials 0.4, accelerating at 2.5 and decelerating
+/// at 3.0. They land in Halo 2's slide fields, which its tank steering
+/// reads, so the Elephant no longer turns by the Scorpion's.
+#[test]
+fn the_elephant_steers_by_its_halo_3_differentials() {
+    let tank = DRIVE_FIELDS.iter().find(|(b, _)| *b == "human_tank_type").unwrap().1;
+    let mut src = source();
+    src.type_block = "human_tank_type".into();
+    src.vehicle_type = 0;
+    src.drive = fields(tank, &[
+        ("engine_moment", num(1.0)),
+        ("engine_maximum_angular_velocity", num(1.0)),
+        ("wheel_circumference", num(1.0)),
+        ("maximum_left_differential", num(0.4)),
+        ("maximum_right_differential", num(0.4)),
+        ("differential_acceleration", num(2.5)),
+        ("differential_deceleration", num(3.0)),
+    ]);
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    // Halo 2's Scorpion, the tank template the Elephant is written over.
+    let scorpion = {
+        let d = vehi_def();
+        let mut r = defs::default_record(d);
+        r.set("vehicle_type", Val::Enum(0)).unwrap();
+        defs::encode(d, k(b"vehi", "objects\\vehicles\\scorpion\\scorpion"), &r, Region::Metadata).unwrap()
+    };
+    let (tag, _) = vehicle_tag(&scorpion, &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert!((float(&r, "maximum_left_slide") - 0.4).abs() < 1e-6, "{}", float(&r, "maximum_left_slide"));
+    assert!((float(&r, "maximum_right_slide") - 0.4).abs() < 1e-6);
+    assert!((float(&r, "slide_acceleration") - 2.5).abs() < 1e-6);
+    assert!((float(&r, "slide_deceleration") - 3.0).abs() < 1e-6);
 }

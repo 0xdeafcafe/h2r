@@ -9,12 +9,18 @@
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
-//! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights; when it sets `hud`, the HUD every HUD interface (`unit +0x1a0`) names |
+//! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
-//! | a mix's weapon (`weap`) whose `weapons` sandbox is not its `hud` sandbox | its HUD reference (`+0x2b0`) the `hud` sandbox's weapon of the same role's ([`crate::sandbox::Sandbox::weapon_huds`]) |
+//! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
+//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
+//!
+//! With the target's damage table sheet (`damage`), the globals' damage
+//! table (`matg +0xd0`) takes the sheet's groups and armour modifiers
+//! ([`sheets::merge_damage_table`]; docs/games/h3/bipeds.md, "Shields and
+//! damage").
 //!
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
 //! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
@@ -45,9 +51,13 @@ use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
+use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_globals::{self as sheets, Copied};
+
+/// A player unit's HUD interfaces (`bipd`, `unit +0x1a0`).
+const UNIT_HUDS: &str = "unit.hud_interfaces";
 
 /// A scenario's placeable object kinds: the object type's index
 /// (`tags::object::OBJECT_TYPES`), the placement block and its palette.
@@ -91,15 +101,19 @@ pub struct Applied {
     /// Global materials appended to the globals: Halo 3's, ported (the
     /// target's `materials`) or as their Halo 2 aliases.
     pub materials: usize,
+    /// Damage groups the target's damage table sheet (`damage`) gave the
+    /// globals' damage table.
+    pub damage_groups: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
-    /// Weapons given the HUD of the `hud` sandbox's weapon of their role
-    /// ([`crate::sandbox::Sandbox::weapon_huds`]).
-    pub weapon_huds: usize,
+    /// The ladder's fills written into a tag ([`crate::facets`]): object,
+    /// facet, rung and donor. A fill whose donor's value the object already
+    /// has is not listed.
+    pub fills: Vec<Step>,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
@@ -126,9 +140,8 @@ pub struct SandboxSource<S> {
     /// Model reached through the multiplayer Elite biped and its sandbox maxima.
     elite_model: Option<(TagKey, Vitality)>,
     elite_camera: Option<(TagKey, CameraHeights)>,
-    /// The multiplayer Elite biped and the unit HUD its HUD interfaces
-    /// name (`player.elite.hud`).
-    elite_hud: Option<(TagKey, TagKey)>,
+    /// The role ladder's steps for the target ([`crate::facets::resolve`]).
+    steps: Vec<Step>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -169,10 +182,46 @@ impl<S: TagSource> SandboxSource<S> {
             player_huds: None,
             elite_model: None,
             elite_camera: None,
-            elite_hud: None,
+            steps: Vec::new(),
         };
         source.resolve_elite()?;
+        source.resolve_facets()?;
         Ok(source)
+    }
+
+    /// The role ladder for the target: a gap fails the build, naming the
+    /// object, the facet and the axis. The Elite is a subject in a
+    /// multiplayer build only, where it is placed.
+    fn resolve_facets(&mut self) -> Result<()> {
+        let target = self.resolved.get(&self.target).expect("checked in new").clone();
+        let multiplayer = target.player_elite.is_some() && self.scenario_type()? == Some(1);
+        self.steps = facets::resolve(&self.resolved, &target, multiplayer)
+            .map_err(|g| invalid(format!("sandbox {}: {g}", self.target)))?;
+        Ok(())
+    }
+
+    /// The role ladder's steps for the target, every subject's.
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    /// Writes each fill of `tag`'s object, by its facet's writer.
+    fn fill(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let fills: Vec<Step> =
+            self.steps.iter().filter(|s| s.object == tag.key && s.rung.fills()).cloned().collect();
+        for step in fills {
+            let Some(donor) = step.donor.clone() else { continue };
+            let (out, changed) = match step.facet.as_str() {
+                "unit.hud" => self.unit_hud(tag, &donor)?,
+                "weapon.hud" => self.weapon_hud(tag, &donor)?,
+                other => return Err(self.fail(&step.object, format!("facet {other}: the build has no writer for it"))),
+            };
+            tag = out;
+            if changed {
+                self.applied.fills.push(step);
+            }
+        }
+        Ok(tag)
     }
 
     /// What the swaps did so far (the tags read).
@@ -225,7 +274,7 @@ impl<S: TagSource> SandboxSource<S> {
         else {
             return Ok(());
         };
-        if elite.camera.is_none() && elite.vitality.is_none() && elite.hud.is_none() {
+        if elite.camera.is_none() && elite.vitality.is_none() {
             return Ok(());
         }
         match self.scenario_type()? {
@@ -235,7 +284,6 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let unit = elite.unit;
         self.elite_camera = elite.camera.map(|c| (unit.clone(), c));
-        self.elite_hud = elite.hud.map(|h| (unit.clone(), h));
         let Some(vitality) = elite.vitality else { return Ok(()) };
         let model = match self.inner.read(&unit)? {
             Some(LooseTag {
@@ -255,16 +303,11 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(())
     }
 
-    /// The multiplayer Elite biped: its camera heights (`player.elite.camera`)
-    /// and the unit HUD each of its HUD interfaces names
-    /// (`player.elite.hud`). Halo 1's Elite is Halo 2's `elite_mp`, whose
-    /// own HUD is Halo 2's Arbiter HUD: the Halo 1 sandbox names the
-    /// cyborg's converted Halo 1 unit HUD here, so both species draw it
-    /// (docs/games/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
+    /// The multiplayer Elite biped: its camera heights (`player.elite.camera`).
+    /// Its HUD is the role ladder's (`unit.hud`, [`Self::fill`]).
     fn elite_biped(&self, mut tag: LooseTag) -> Result<LooseTag> {
         let key = tag.key.clone();
         let camera = self.elite_camera.as_ref().filter(|(k, _)| *k == key).map(|(_, c)| *c);
-        let hud = self.elite_hud.as_ref().filter(|(k, _)| *k == key).map(|(_, h)| h.clone());
         let Body::Tree(tree) = &mut tag.body else {
             return Err(self.fail(&key, "player.elite: expected a biped tree"));
         };
@@ -272,18 +315,6 @@ impl<S: TagSource> SandboxSource<S> {
             .ok_or_else(|| self.fail(&key, "player.elite: invalid biped root"))?;
         if let Some(camera) = camera {
             camera.write(&mut root.bytes).map_err(|e| self.fail(&key, e))?;
-        }
-        if let Some(hud) = hud {
-            let interfaces = sheets::child(tree, 0, UNIT_HUD_INTERFACES)
-                .filter(|&n| tree.nodes[n].count > 0)
-                .ok_or_else(|| self.fail(&key, "player.elite.hud: the biped names no HUD interface"))?;
-            let node = &mut tree.nodes[interfaces];
-            if node.size as usize != HUD_INTERFACE_LEN || node.bytes.len() != node.count as usize * HUD_INTERFACE_LEN {
-                return Err(self.fail(&key, "player.elite.hud: invalid HUD interfaces block"));
-            }
-            for i in 0..node.count as usize {
-                sheets::set_ref(node, i * HUD_INTERFACE_LEN, Some(&hud));
-            }
         }
         Ok(tag)
     }
@@ -907,6 +938,26 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
+    /// The globals: the target's damage table sheet's groups merged into
+    /// the globals' damage table ([`sheets::merge_damage_table`]), so Halo
+    /// 2's own damage reads the game's armour modifiers.
+    fn damage_table(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let Some(key) = self.resolved.get(&self.target).and_then(|s| s.damage.clone()) else {
+            return Ok(tag);
+        };
+        let Some(sheet) = self.sheet(&key)? else {
+            return Ok(tag);
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::merge_damage_table(tree, &sheet) {
+            Ok(n) => self.applied.damage_groups += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
+    }
+
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(k) = self.globals_of().announcer else {
@@ -957,24 +1008,17 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// The HUDs (`nhdt`) the target's player units (multiplayer, campaign and
-    /// the Elite) name in their HUD interfaces, or the Elite's
-    /// `player.elite.hud`. A unit the store lacks names none.
+    /// the Elite) name in their HUD interfaces, as the build gives them (a
+    /// filled `unit.hud` is the donor's). A unit the store lacks names none.
     fn player_huds(&mut self) -> Result<&HashSet<TagKey>> {
         if self.player_huds.is_none() {
             let target = self.resolved.get(&self.target).expect("checked in new").clone();
-            // An Elite that names its HUD (`player.elite.hud`) draws that
-            // one, not its unit's own.
-            let (elite_unit, elite_hud) = match target.player_elite {
-                Some(e) => match e.hud {
-                    Some(h) => (None, Some(h)),
-                    None => (Some(e.unit), None),
-                },
-                None => (None, None),
-            };
-            let units = [Some(target.player_multiplayer), Some(target.player_campaign), elite_unit];
-            let mut huds: HashSet<TagKey> = elite_hud.into_iter().collect();
+            let units = [Some(target.player_multiplayer), Some(target.player_campaign), target.player_elite.map(|e| e.unit)];
+            let mut huds: HashSet<TagKey> = HashSet::new();
             for unit in units.into_iter().flatten() {
-                let Some(tag) = self.inner.read(&unit)? else { continue };
+                // The unit as the build gives it: its HUD may be a donor's
+                // ([`Self::fill`]).
+                let Some(tag) = TagSource::read(self, &unit)? else { continue };
                 let rec = self.rec_of(&tag)?;
                 if let Some(Val::Block(interfaces)) = rec.at("unit.hud_interfaces") {
                     for i in interfaces {
@@ -1017,17 +1061,31 @@ impl<S: TagSource> SandboxSource<S> {
         self.tag_of(&key, &tag, &rec)
     }
 
-    /// The `hud` sandbox's weapon whose HUD the weapon `key` takes, in a
-    /// mix ([`crate::sandbox::Sandbox::weapon_huds`]).
-    fn weapon_hud_of(&self, key: &TagKey) -> Option<TagKey> {
-        self.resolved.get(&self.target)?.weapon_huds.get(key).cloned()
+    /// `unit.hud`'s writer: the HUD interfaces of `from`, the donor, in
+    /// place of the unit's own, so the HUD Halo 2's code draws for the unit
+    /// (its shield meter among the pieces) is the `hud` axis's. Everything
+    /// else of the unit stays. Whether it changed the tag.
+    fn unit_hud(&mut self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
+        let key = tag.key.clone();
+        let Some(source) = self.inner.read(from)? else {
+            return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
+        };
+        let theirs = self.rec_of(&source)?;
+        let Some(interfaces) = theirs.at(UNIT_HUDS).cloned() else {
+            return Err(self.fail(&key, format!("{from} has no {UNIT_HUDS}")));
+        };
+        let mut rec = self.rec_of(&tag)?;
+        if rec.at(UNIT_HUDS) == Some(&interfaces) {
+            return Ok((tag, false));
+        }
+        rec.set(UNIT_HUDS, interfaces).map_err(|e| self.fail(&key, format!("{UNIT_HUDS}: {e}")))?;
+        Ok((self.tag_of(&key, &tag, &rec)?, true))
     }
 
-    /// A weapon of a mix's `weapons` sandbox: the HUD reference
-    /// (`weap +0x2b0`) of `from`, the `hud` sandbox's weapon of its role. A
-    /// `from` with none leaves the weapon with none: the HUD style has no
-    /// panel for the role.
-    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey) -> Result<LooseTag> {
+    /// `weapon.hud`'s writer: the HUD reference (`weap +0x2b0`) of `from`,
+    /// the donor. A `from` with none leaves the weapon with none: the HUD
+    /// style has no panel for the role. Whether it changed the tag.
+    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
@@ -1047,11 +1105,10 @@ impl<S: TagSource> SandboxSource<S> {
             return Err(self.fail(&key, "the weapon's root is too short for its HUD reference"));
         };
         if sheets::ref_at(root, WEAPON_HUD) == hud {
-            return Ok(tag);
+            return Ok((tag, false));
         }
         sheets::set_ref(root, WEAPON_HUD, hud.as_ref());
-        self.applied.weapon_huds += 1;
-        Ok(tag)
+        Ok((tag, true))
     }
 
     /// The HUD globals the level's globals name (interface `+0x110`,
@@ -1072,12 +1129,6 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(found)
     }
 }
-
-/// `unit +0x1a0`: the HUD interfaces, an 8-byte `nhdt` reference each
-/// (`tag-defs-data/defs/unit.txt`; the HUD reads the datum every frame,
-/// `game_core::hud_swap::UNIT_HUD_INTERFACES`).
-const UNIT_HUD_INTERFACES: u32 = 0x1a0;
-const HUD_INTERFACE_LEN: usize = 8;
 
 /// `matg +0x110`: the interface block; its element's HUD globals reference
 /// at `+0x30` (V: `ui\hud\default` on `shared.map`).
@@ -1188,11 +1239,11 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;
-            self.materials(tag)?
-        } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key)
-            || self.elite_hud.as_ref().is_some_and(|(k, _)| k == key)
-        {
-            self.elite_biped(tag)?
+            let tag = self.materials(tag)?;
+            self.damage_table(tag)?
+        } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
+            let tag = self.elite_biped(tag)?;
+            self.fill(tag)?
         } else if let Some((_, vitality)) = self.elite_model.as_ref().filter(|(k, _)| k == key) {
             self.apply_vitality(tag, *vitality)?
         } else if key.group == FourCC(*b"mulg") {
@@ -1203,10 +1254,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
-        } else if key.group == FourCC(*b"weap")
-            && let Some(from) = self.weapon_hud_of(key)
-        {
-            self.weapon_hud(tag, &from)?
+        } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
+            self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else {

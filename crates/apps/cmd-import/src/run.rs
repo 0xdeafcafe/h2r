@@ -1,6 +1,6 @@
-//! The `h2 ark` command: its flags, the plain-text list, the non-interactive
-//! installs and the choice between them and the full-screen picker
-//! (docs/apps/cli/ark.md, "Command").
+//! Plain `h2 import`: its flags, the plain-text list, the non-interactive
+//! import of everything stale and the choice between them and the
+//! full-screen picker (docs/apps/cli/import.md, "Picker").
 
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -44,45 +44,27 @@ pub trait Installer {
     ) -> Result<Vec<String>, String>;
 }
 
-/// What the words after `ark` mean.
+/// What the words after `import` mean.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Args {
     pub disc: Option<PathBuf>,
     /// Install everything new, no screen.
     pub yes: bool,
-    /// Install only these, no screen.
-    pub only: Option<Vec<Kind>>,
     /// Print the scan, no screen.
     pub list: bool,
     pub help: bool,
 }
 
-pub const USAGE: &str = "usage: h2 ark [--disc DIR] [--list] [--yes] [--only halo1,halo3]
+pub const USAGE: &str = "usage: h2 import [--disc DIR] [--list] [--yes]
 
-Installs what the disc folder holds (default: the folder of H2_DISC, else disc/).
-With a terminal: a full-screen picker (up/down move, space toggles, a all,
-enter installs, q quits). --list prints what was found. --yes installs every
-supported source that is new or stale. --only installs the named groups:
-halo1 (xbox, pc, ce), halo1-xbox, halo1-pc, ce, halo2 (disc, map pack, dlc),
-mappack, dlc, halo3. Without a terminal, --list is implied unless --yes or
---only is given.";
+Shows what the disc folder holds (default: the folder of H2_DISC, else disc/)
+and imports what is picked. With a terminal: a full-screen picker (up/down
+move, space toggles, a all, enter imports, q quits). --list prints what was
+found and where each stands. --yes imports every supported source that is new
+or stale, with no screen. Without a terminal, --list is implied unless --yes
+is given. One source, with its own options: h2 import halo1|halo2|halo3.";
 
-/// The kinds a `--only` word names.
-fn group(word: &str) -> Option<&'static [Kind]> {
-    Some(match word {
-        "halo1" => &[Kind::Halo1Xbox, Kind::Halo1Pc, Kind::Halo1Ce],
-        "halo1-xbox" => &[Kind::Halo1Xbox],
-        "halo1-pc" | "pc" => &[Kind::Halo1Pc],
-        "ce" | "halo1-ce" => &[Kind::Halo1Ce],
-        "halo2" => &[Kind::Halo2Xbox, Kind::MapPack, Kind::Halo2XboxDlc],
-        "mappack" | "map-pack" => &[Kind::MapPack],
-        "dlc" => &[Kind::Halo2XboxDlc],
-        "halo3" => &[Kind::Halo3Xbox],
-        _ => return None,
-    })
-}
-
-/// Reads the flags (the words after `ark`).
+/// Reads the flags (the words after `import`).
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut out = Args::default();
     let mut it = args.iter();
@@ -94,26 +76,6 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--disc" => {
                 let v = it.next().filter(|v| !v.starts_with("--"));
                 out.disc = Some(v.ok_or("--disc needs a folder")?.into());
-            }
-            "--only" => {
-                let v = it
-                    .next()
-                    .filter(|v| !v.starts_with("--"))
-                    .ok_or("--only needs a list, e.g. halo1,halo3")?;
-                let mut kinds = Vec::new();
-                for w in v.split(',').map(str::trim).filter(|w| !w.is_empty()) {
-                    let g = group(&w.to_ascii_lowercase())
-                        .ok_or_else(|| format!("--only: unknown group {w}"))?;
-                    for k in g {
-                        if !kinds.contains(k) {
-                            kinds.push(*k);
-                        }
-                    }
-                }
-                if kinds.is_empty() {
-                    return Err("--only needs a list, e.g. halo1,halo3".into());
-                }
-                out.only = Some(kinds);
             }
             other => return Err(format!("unexpected argument {other}")),
         }
@@ -166,18 +128,7 @@ pub fn yes_picks(scan: &Scan, inst: &dyn Installer) -> Vec<Kind> {
     v
 }
 
-/// What `--only` installs: the named kinds the folder holds.
-pub fn only_picks(scan: &Scan, only: &[Kind]) -> Vec<Kind> {
-    let mut v: Vec<Kind> = Vec::new();
-    for s in &scan.sources {
-        if only.contains(&s.kind) && s.kind.status() == Status::Supported && !v.contains(&s.kind) {
-            v.push(s.kind);
-        }
-    }
-    v
-}
-
-/// `h2 ark ...` (the words after `ark`). `default_disc` is the folder used
+/// `h2 import ...` with no source (the words after `import`). `default_disc` is the folder used
 /// without `--disc`.
 pub fn run(
     args: Vec<String>,
@@ -192,14 +143,10 @@ pub fn run(
     let dir = a.disc.clone().unwrap_or(default_disc);
     let found = scan(&dir);
     let tty = std::io::stdout().is_terminal();
-    let picks = if a.yes && a.only.is_none() {
-        Some(yes_picks(&found, inst))
-    } else {
-        a.only.as_deref().map(|o| only_picks(&found, o))
-    };
-    if let Some(picks) = picks {
+    if a.yes {
+        let picks = yes_picks(&found, inst);
         if picks.is_empty() {
-            println!("nothing to install in {}", dir.display());
+            println!("nothing to import in {}", dir.display());
             return Ok(());
         }
         let lines = inst.install(&picks, &mut |e| match e {
@@ -224,7 +171,7 @@ pub fn run(
 }
 
 /// Opens the picker on `found` (new and stale add-ons start ticked), for
-/// the launch prompt's yes.
+/// the plain `h2 import`.
 pub fn pick(dir: &std::path::Path, found: Scan, inst: &mut dyn Installer) -> Result<(), String> {
     ui::run_tui(dir, found, inst).map_err(|e| format!("screen: {e}"))
 }

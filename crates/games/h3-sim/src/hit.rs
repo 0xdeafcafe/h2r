@@ -1,25 +1,29 @@
-//! What a hit leaves on a Halo 3 biped once its shield and body are settled
-//! (docs/games/h3/bipeds.md, "Stun, impulse and the lunge"): a player's
-//! movement stun ([`crate::stun::hit`], `0x82326710..0x82326840`) and the
-//! `biped_stun` task an EMP starts ([`crate::stun::start`], **S**: the task's
-//! trigger is not traced; the EMP on a `stunned_by_emp_damage` biped is the
-//! design's reading).
+//! What a hit leaves on a Halo 3 biped once Halo 2's damage has taken it
+//! (docs/games/h3/bipeds.md, "Shields and damage" and "Stun, impulse and
+//! the lunge"): a player's movement stun ([`crate::stun::hit`],
+//! `0x82326710..0x82326840`) and the `biped_stun` task an EMP starts
+//! ([`crate::stun::start`], **S**: the task's trigger is not traced; the EMP
+//! on a `stunned_by_emp_damage` biped is the design's reading).
 //!
-//! The impulse is Halo 2's: the engine's damage code already pushes the
-//! victim by the damage definition's acceleration on the engine's physics,
-//! so no Halo 3 impulse formula is ported.
+//! The amount, the shield and body split, the stun timers and the recharge
+//! are Halo 2's own (`sim_objects::damage`, `sim_objects::damage_update`) on
+//! the numbers the converter writes into Halo 2's fields; this is the one
+//! piece of a hit Halo 2 has no code for, and it feeds Halo 3's movement.
+//! The impulse is Halo 2's too: the engine's damage code pushes the victim
+//! by the damage definition's acceleration on the engine's physics.
 //!
 //! The numbers the globals hold (`matg` extension `h3_stun_movement_penalty`,
 //! `h3_minimum_stun_time`, `h3_maximum_stun_time`) are read from the loaded
 //! map's Halo 3 `matg`; with none the penalty is 0 (the speed scale does not
 //! slow) and the stun's ticks are not bounded.
 
-use sim_objects::damage_steps::{Aftermath, AftermathHost, Unported};
-use sim_tags::generated::Bipd;
+use sim_objects::damage_steps::{Aftermath, AftermathHost, DamageStep, Unported};
+use sim_objects::movement::{Kind, MovementModel};
+use sim_tags::formats::TagFormat;
+use sim_tags::generated::{Bipd, Jpt};
 use sim_tags::read::{bytes, f32_at};
 use sim_tags::{Decode, TagBytes};
 
-use super::numbers::Effect;
 use crate::stun::{self, HitNumbers};
 use crate::{H3Store, store};
 
@@ -37,6 +41,8 @@ pub const UNBOUNDED_SECONDS: f32 = 1000.0;
 /// The game mode word of a multiplayer match (the hit stun's gate, **S**:
 /// the same word the impulse reads as the campaign when it is 1).
 pub const MULTIPLAYER: u8 = 2;
+/// `side_effect` of the EMP.
+pub const EMP: u16 = 3;
 
 /// The globals' stun numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,7 +61,7 @@ impl PlayerStun {
         let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
         for i in 0..n {
             let Ok(Some(loc)) = tags.locate(i as u16) else { continue };
-            if loc.group == *b"matg" && tags.format_at(loc.address) == sim_tags::formats::TagFormat::Halo3 {
+            if loc.group == *b"matg" && tags.format_at(loc.address) == TagFormat::Halo3 {
                 let float = |offset: u32| bytes(tags, loc.address.wrapping_add(offset), 4).ok().map(|b| f32_at(&b, 0));
                 if let (Some(penalty), Some(minimum_time), Some(maximum_time)) =
                     (float(MATG_STUN_PENALTY), float(MATG_MINIMUM_STUN_TIME), float(MATG_MAXIMUM_STUN_TIME))
@@ -71,18 +77,11 @@ impl PlayerStun {
 /// The aftermath of one hit on a Halo 3 biped: the hit stun of a player, and
 /// the stun task of an EMP.
 pub fn aftermath(tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathHost) -> Result<(), Unported> {
-    let effect = Effect::read(tags, hit.damage).map_err(|_| "the damage effect does not read")?;
+    let effect = Jpt::decode(tags, hit.damage).map_err(|_| "the damage effect does not read")?;
     let bipd = Bipd::decode(tags, hit.definition).map_err(|_| "the victim's bipd does not read")?;
     let globals = PlayerStun::read(tags);
-    let numbers = HitNumbers {
-        stun: effect.stun,
-        maximum_stun: effect.maximum_stun,
-        stun_time: effect.stun_time,
-        minimum_time: globals.minimum_time,
-        maximum_time: globals.maximum_time,
-        ticks_per_second: TICKS_PER_SECOND,
-    };
-    let emp = effect.emp() && bipd.flags & stun::STUNNED_BY_EMP != 0;
+    let numbers = HitNumbers::of(&effect, globals.minimum_time, globals.maximum_time, TICKS_PER_SECOND);
+    let emp = effect.side_effect == EMP && bipd.flags & stun::STUNNED_BY_EMP != 0;
     let seed = host.seed();
     let mut next = seed;
     {
@@ -103,4 +102,48 @@ pub fn aftermath(tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathH
         host.set_seed(next);
     }
     Ok(())
+}
+
+/// Halo 3's hit aftermath on its bipeds, the [`DamageStep`] the crate
+/// registers ([`crate::register`]). Vehicles take Halo 2's damage with
+/// nothing after it (docs/games/h3/vehicles.md).
+pub struct Halo3Hit;
+
+impl DamageStep for Halo3Hit {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+
+    fn serves(&self, kind: Kind) -> bool {
+        kind == Kind::Biped
+    }
+
+    fn claims(&self, format: TagFormat) -> bool {
+        crate::lookup::has_data(format)
+    }
+
+    fn aftermath(&self, tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathHost) -> Result<(), Unported> {
+        aftermath(tags, hit, host)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sim_objects::damage_steps::DamageSteps;
+    use sim_objects::movement::Claim;
+
+    use super::*;
+    use crate::seam::register_hit_in;
+
+    #[test]
+    fn the_registered_step_follows_hits_on_halo_3_bipeds_under_halo_3_only() {
+        let mut steps = DamageSteps::default();
+        let m = MovementModel::Halo3;
+        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+        register_hit_in(&mut steps);
+        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::Has);
+        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
+        assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
+        assert_eq!(steps.claim(MovementModel::Halo2, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    }
 }

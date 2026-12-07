@@ -220,6 +220,63 @@ fn a_barrel_s_tuning_lands_at_halo_2_s_slots() {
     assert_eq!(h2_float(&b, "error_acceleration_rate"), 4.0);
 }
 
+/// The numbers Halo 2's weapon update fires a Halo 3 weapon by land in
+/// Halo 2's fields (docs/games/h3/weapons.md, "Triggers"): the Spartan
+/// laser's shape (the retail census, notes/2026-12-06-h3-weapons-research.md):
+/// one spew-charge trigger, run as Halo 2's charge, charging 2.5 s, charged
+/// 0, overcharged discharge, tracer barrel 0 and beam barrel 1; the beam's
+/// heat fills the meter in one round; the tracking type Halo 2's aim reads.
+#[test]
+fn a_charging_weapon_s_numbers_land_in_halo_2_s_fields() {
+    let weap = h3_group("weap");
+    let mut mem = Mem::default();
+    let mut trigger = Bytes::new(h3_child(&weap.root, "new_triggers"));
+    trigger
+        .u32("behavior", 6)
+        .u32("primary_barrel_index", 0)
+        .u32("secondary_barrel_index", 1)
+        .f32s("charging_time", &[2.5])
+        .f32s("charged_time", &[0.0])
+        .u32("overcharged_action", 2);
+    mem.0.insert(0x1000, trigger.b);
+    let bdef = h3_child(&weap.root, "barrels");
+    let mut tracer = Bytes::new(bdef);
+    tracer.f32s("rounds_per_second", &[20.0, 20.0]);
+    mem.0.insert(0x2000, tracer.b);
+    let mut beam = Bytes::new(bdef);
+    beam.f32s("rounds_per_second", &[30.0, 30.0]).f32s("heat_generated_per_round", &[1.0]);
+    mem.0.insert(0x2000 + bdef.size, beam.b);
+    let mut root = Bytes::new(&weap.root);
+    root.u32("tracking_type", 1)
+        .f32s("heat_recovery_threshold", &[0.1])
+        .f32s("overheated_threshold", &[1.0])
+        .f32s("overheated_heat_loss_per_second", &[1.0])
+        .block("new_triggers", 1, 0x1000)
+        .block("barrels", 2, 0x2000);
+    let w = read("weap", &mut mem, root.b);
+    let d = h2(b"weap");
+    let mut r = defs::default_record(d);
+    copy(&mut r, &w, WEAPON_FIELDS).unwrap();
+    assert_eq!(r.at("tracking_type"), Some(&Val::Enum(1)), "Halo 2's tracking field");
+    assert_eq!(h2_float(&r, "heat_recovery_threshold"), 0.1);
+    assert_eq!(h2_float(&r, "overheated_threshold"), 1.0);
+    assert_eq!(h2_float(&r, "overheated_heat_loss_per_second"), 1.0);
+    let t3 = &w.block("new_triggers").unwrap()[0];
+    let mut t = defs::default_record(child(d, "triggers"));
+    copy(&mut t, t3, TRIGGER_FIELDS).unwrap();
+    assert_eq!(trigger_behavior(int(t3, "behavior").unwrap()), (3, None), "Halo 2's charge arm");
+    assert_eq!(h2_float(&t, "charging_time"), 2.5);
+    assert_eq!(h2_float(&t, "charged_time"), 0.0);
+    assert_eq!(t.at("overcharged_action"), Some(&Val::Enum(2)), "discharge");
+    assert_eq!(t.at("primary_barrel_index"), Some(&Val::Int(0)));
+    assert_eq!(t.at("secondary_barrel_index"), Some(&Val::Int(1)), "the beam fires on the discharge");
+    let barrels = w.block("barrels").unwrap();
+    let mut b = defs::default_record(child(d, "barrels"));
+    copy(&mut b, &barrels[1], BARREL_FIELDS).unwrap();
+    assert_eq!(h2_floats(&b, "rounds_per_second"), [30.0, 30.0]);
+    assert_eq!(h2_float(&b, "heat_generated_per_round"), 1.0, "one round fills the meter");
+}
+
 /// A projectile's flight copies and its velocity change follows Halo 2's
 /// rule; a damage effect's shake duration lands at Halo 2's `+0x8c`.
 #[test]
@@ -376,9 +433,13 @@ fn a_projectile_s_grenade_blocks_land_in_the_extension() {
 #[test]
 fn halo_3_values_with_no_halo_2_counterpart_are_named() {
     assert_eq!(trigger_behavior(2), (2, None));
-    // Halo 3's own kinds hold the nearest retail value and are no loss: the extension has them.
-    assert_eq!(trigger_behavior(6), (0, None));
-    assert_eq!(trigger_behavior(7), (1, None));
+    // Halo 3's charge kinds run Halo 2's charge arm: spew-charge's extras are the step's rule
+    // (the sidecar has the Halo 3 value), sword-charge's strike is named.
+    assert_eq!(trigger_behavior(3), (3, None));
+    assert_eq!(trigger_behavior(5), (5, None));
+    assert_eq!(trigger_behavior(6), (3, None));
+    assert_eq!(trigger_behavior(7).0, 3);
+    assert!(trigger_behavior(7).1.is_some_and(|l| l.contains("strike")), "the sword's strike is named");
     assert!(trigger_behavior(8).1.is_some(), "an unnamed behaviour is named");
     assert_eq!(weapon_type(5), (5, None));
     assert_eq!(weapon_type(6), (0, None));
@@ -635,8 +696,17 @@ fn weapon_on_disc(leaf: &str) -> Option<(DiscSet, H3Id)> {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return None;
     };
-    for map in ["guardian", "riverworld"] {
-        let set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+    let found = weapon_on_maps(&path, leaf, &["guardian", "riverworld"]);
+    assert!(found.is_some(), "no weap named {leaf} on Guardian or Valhalla");
+    found
+}
+
+/// The first of `maps` that has a weapon named `leaf`, opened.
+fn weapon_on_maps(path: &std::path::Path, leaf: &str, maps: &[&str]) -> Option<(DiscSet, H3Id)> {
+    for &map in maps {
+        let Ok(set) = h3_map::disc::open_set(|| std::fs::File::open(path).map(std::io::BufReader::new), map) else {
+            continue;
+        };
         let m = &set.main;
         let found = m
             .tags_of_group(FourCc::new("weap").unwrap())
@@ -646,7 +716,7 @@ fn weapon_on_disc(leaf: &str) -> Option<(DiscSet, H3Id)> {
             return Some((set, id));
         }
     }
-    panic!("no weap named {leaf} on Guardian or Valhalla");
+    None
 }
 
 /// The converted weapon as the store holds it: every tag lays out, the weapon
@@ -704,13 +774,20 @@ fn disc_the_spartan_laser_carries_its_halo_3_kinds() {
     assert_eq!(triggers.len(), src.triggers.len());
     let beam = src.triggers.iter().position(|t| t.behavior == 6).expect("a spew-charge trigger");
     assert_eq!(sidecar[beam].at("behavior_h3"), Some(&Val::Enum(6)));
-    assert_eq!(triggers[beam].at("behavior"), Some(&Val::Enum(0)), "retail: spew");
+    assert_eq!(triggers[beam].at("behavior"), Some(&Val::Enum(3)), "Halo 2's charge arm runs it");
     for (i, t) in src.triggers.iter().enumerate() {
         assert_eq!(h2_float(&sidecar[i], "charged_drain_rate"), t.charged_drain_rate, "trigger {i}");
         assert_eq!(h2_float(&triggers[i], "charging_time"), t.charging_time, "trigger {i}: Halo 2's field of the same meaning");
+        assert_eq!(h2_float(&triggers[i], "charged_time"), t.charged_time, "trigger {i}");
         assert_eq!(h2_float(&triggers[i], "spew_time"), t.spew_time, "trigger {i}");
+        assert_eq!(triggers[i].at("overcharged_action"), Some(&Val::Enum(t.overcharged_action)), "trigger {i}");
     }
-    assert!(src.triggers[beam].charging_time > 0.0, "the laser charges");
+    // Retail: charging 2.5 s, charged 0, overcharged action 2 (discharge): Halo 2's state 2 discharges
+    // at once and fires the second barrel, the beam.
+    let t = &src.triggers[beam];
+    assert!(t.charging_time > 0.0, "the laser charges");
+    assert_eq!((t.charged_time, t.overcharged_action), (0.0, 2), "the charge discharges at once: {t:?}");
+    assert_eq!(w.at("tracking_type"), Some(&Val::Enum(src.tracking_type)), "Halo 2's tracking field");
     let named = |r: &Record, p: &str| matches!(r.at(p), Some(Val::Ref { target: Target::Id(_), .. }));
     for (i, t) in src.triggers.iter().enumerate() {
         assert_eq!(!t.discharge_damage_effect.is_none(), named(&sidecar[i], "discharge_damage_effect"), "trigger {i}: discharge damage");
@@ -788,6 +865,42 @@ fn disc_the_missile_pod_carries_its_lock_on_times() {
         }
     }
     assert!(locks > 0, "a trigger of the missile pod locks on: {:?}", src.triggers);
+    // Halo 2's update aims and guides it: the tracking type in Halo 2's field (retail: 1), each
+    // trigger's behaviour a value Halo 2's loop runs (retail: latch).
+    assert_eq!(src.tracking_type, 1, "the missile pod tracks");
+    assert_eq!(w.at("tracking_type"), Some(&Val::Enum(src.tracking_type)), "Halo 2's tracking field");
+    let triggers = blocks(&w, "triggers");
+    for (i, t) in src.triggers.iter().enumerate() {
+        assert!(t.behavior <= 5, "trigger {i}: a behaviour both games have: {t:?}");
+        assert_eq!(triggers[i].at("behavior"), Some(&Val::Enum(t.behavior)), "trigger {i}");
+    }
+}
+
+/// The rocket launcher: its tracking type and trigger behaviours land in
+/// Halo 2's fields, which Halo 2's update reads for its lock-on.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_rocket_launcher_tracks_by_halo_2_s_fields() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let maps = ["guardian", "riverworld", "cyberdyne", "zanzibar", "deadlock", "chill", "construct"];
+    let Some((mut set, id)) = weapon_on_maps(&path, "rocket_launcher", &maps) else {
+        eprintln!("skipped: no rocket_launcher on {maps:?}");
+        return;
+    };
+    let src = h3_map::weapon::read_weapon(&mut set.main, id).unwrap();
+    let o = convert_halo_3_weapon(&mut set, id, "rocket_launcher");
+    let w = record(&o, b"weap", &o.key.path);
+    assert_eq!(w.at("tracking_type"), Some(&Val::Enum(src.tracking_type)), "Halo 2's tracking field");
+    assert_eq!(w.at("weapon_type"), Some(&Val::Int(5)), "both games' rocket launcher type");
+    let triggers = blocks(&w, "triggers");
+    assert_eq!(triggers.len(), src.triggers.len());
+    for (i, t) in src.triggers.iter().enumerate() {
+        assert!(t.behavior <= 5, "trigger {i}: a behaviour both games have: {t:?}");
+        assert_eq!(triggers[i].at("behavior"), Some(&Val::Enum(t.behavior)), "trigger {i}");
+    }
 }
 
 /// The grenade table on Guardian and Valhalla (riverworld): four slots in the `matg`

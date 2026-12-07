@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
           [--aspect source|4:3|16:9] [--scaling fit|integer|stretch] [--nearest] [--fullscreen]
           [--title TEXT] [--tile I/N]
           [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced | --speed X] [--bindings FILE] [--status]
-          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3] [--no-ark-prompt] [--ark]
+          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3] [--no-import]
           [--movies DIR | --no-movies] [--film FILE]
           [--live | --live-server URL | --live-local | --offline] [--gamertag NAME] [--invite CODE]
           [--join URL] [--signin-terminal]
@@ -61,10 +61,10 @@ it off; H2_WATERMARK=full adds the player, level, world and render picture. --in
 input crate timeline (docs/platform/input/input.md) on guest time instead of live input.
 A mappack.iso next to the disc (or another .iso there with the map pack's
 layout) is installed into --data on the way in, once: a warning never stops
-the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md). On a terminal, a new
-thing in the disc folder is asked about once (`h2 ark`); --no-ark-prompt or
-H2_ARK_PROMPT=0 skips the question; --ark
-installs what is new or changed first, as `h2 ark --yes` does, without asking.
+the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
+At the start, anything in the disc folder that is new or stale (the Halo 2 tag
+store, the Map Pack, Halo 1, Halo 3) is imported with no question, one `import:`
+line per source (`h2 import`); --no-import or H2_IMPORT=0 skips it.
 A halo1.iso next to the disc is imported into --data's tag store on the way
 in (`h2 import halo1`: its campaign under Campaign, its multiplayer maps in the
 map list), again only when the disc or the converter changed; a warning never
@@ -630,8 +630,7 @@ pub(crate) fn run_with_theater(
     let mut no_mappack = false;
     let mut no_halo1 = false;
     let mut no_halo3 = false;
-    let mut no_ark_prompt = false;
-    let mut ark = false;
+    let mut no_import = false;
     let mut follow_status = None;
     let mut icons: Option<font::icons::IconChoice> = None;
     let mut frame_stats = timeline::phase::Config::from_env();
@@ -710,8 +709,7 @@ pub(crate) fn run_with_theater(
             "--no-mappack" => no_mappack = true,
             "--no-halo1" => no_halo1 = true,
             "--no-halo3" => no_halo3 = true,
-            "--no-ark-prompt" => no_ark_prompt = true,
-            "--ark" => ark = true,
+            "--no-import" => no_import = true,
             "--no-gamepads" => config.gamepads = false,
             "--no-vsync" => config.vsync = false,
             "--fps" => {
@@ -898,7 +896,7 @@ pub(crate) fn run_with_theater(
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
-    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_ark_prompt, ark));
+    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
     // The built-in Firefight kits build on a worker while the game boots.
     crate::firefight_kits::start(&disc, &data);
     // Before the build and the window, so a bad name stops here with the

@@ -1,6 +1,8 @@
-//! `h2 ark`: finds what the disc folder holds and installs it
-//! (docs/apps/cli/ark.md). [`run`] is the command; the installs are an
-//! [`Installer`] the `h2` crate supplies, and [`ui`] is the full-screen picker.
+//! Plain `h2 import`: finds what the disc folder holds and shows it, to
+//! import what is picked (docs/apps/cli/import.md). [`run`] is the command; the
+//! imports are an [`Installer`] the `h2` crate supplies (one per source, the
+//! same as `h2 import halo1|halo2|halo3`), and [`ui`] is the full-screen
+//! picker.
 //!
 //! [`scan`] looks at the folder and its immediate subfolders and names every
 //! source by its contents, never its file name: an `.iso` by the XBE title ID
@@ -11,12 +13,11 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-pub mod prompt;
 pub mod ring;
 pub mod run;
 pub mod ui;
 
-pub use run::{Args, Event, Install, Installer, parse_args, pick, run};
+pub use run::{Args, Event, Install, Installer, parse_args, pick, run, yes_picks};
 
 use xiso::{Entry, Xiso};
 
@@ -181,7 +182,7 @@ impl Scan {
     /// A stable hash of every source's kind, path, size and mtime (FNV-1a;
     /// the same across runs and builds). It changes when a source is added,
     /// removed, resized or touched, and the maps' list is part of the size
-    /// and time of a map folder.
+    /// and time of a map folder. Studio's content home rescans on a change.
     pub fn fingerprint(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut eat = |b: &[u8]| {

@@ -140,6 +140,13 @@ pub struct BipedSource {
     /// The converted `jpt!` each melee slot names: (Halo 2 `unit` field,
     /// key of the damage effect).
     pub melee: Vec<(&'static str, TagKey)>,
+    /// The melee slots Halo 3 leaves empty (the multiplayer Spartan's
+    /// `melee_damage`, `landing_melee_damage`, `flurry_melee_damage`),
+    /// written empty over the template's: Halo 2's hit test `0xcf3d0` falls
+    /// back to the unit's own `melee_damage` (`unit +0x164`) when the held
+    /// weapon names no blow, so a Halo 2 player's left in place lets a
+    /// vehicle's rider, whose weapon has none, melee for Halo 2's damage.
+    pub melee_empty: Vec<&'static str>,
     /// The converted material effects (`foot`: footsteps, landings and
     /// jumps by surface) in place of the template's; `None` keeps the
     /// template's.
@@ -349,6 +356,7 @@ pub fn convert_player_with<R: Read + Seek>(
     // effects its melee slots name, the materials of its bodies.
     let numbers = h3_map::biped::read_biped(&mut set.main, bipd)?;
     let mut melee = Vec::new();
+    let mut melee_empty = Vec::new();
     let mut named = Vec::new();
     for (h2, h3, id) in [
         ("unit.melee_damage", "melee_damage", numbers.melee_damage),
@@ -356,7 +364,9 @@ pub fn convert_player_with<R: Read + Seek>(
         ("unit.landing_melee_damage", "landing_melee_damage", numbers.landing_melee_damage),
         ("unit.flurry_melee_damage", "flurry_melee_damage", numbers.flurry_melee_damage),
     ] {
-        if !id.is_none() {
+        if id.is_none() {
+            melee_empty.push(h2);
+        } else {
             named.push((h2, h3, id));
         }
     }
@@ -419,6 +429,7 @@ pub fn convert_player_with<R: Read + Seek>(
         numbers: Some(numbers),
         materials: materials_of,
         melee,
+        melee_empty,
         foot,
     };
     tags.push(mode_out(&m, mode_key.clone(), &h1, &extra, false)?);
@@ -454,6 +465,13 @@ pub fn convert_player_with<R: Read + Seek>(
     let section_names: Vec<String> = info.as_ref().map_or_else(Vec::new, |i| {
         i.sections.iter().map(|x| set.main.string_id(x.name).unwrap_or("").to_owned()).collect()
     });
+    let damage_materials = match &info {
+        Some(i) => {
+            let m = &set.main;
+            DamageMaterials::of(i, &|sid| m.string_id(sid).unwrap_or("").to_owned(), halo2)?
+        }
+        None => DamageMaterials::default(),
+    };
     let mut damage_losses = Vec::new();
     let hlmt_root = hlmt_root_edited(
         &h1,
@@ -464,7 +482,7 @@ pub fn convert_player_with<R: Read + Seek>(
         &[],
         &mut |r| {
             if let Some(i) = &info {
-                damage_losses = damage_information(r, i, &section_names)?;
+                damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
             }
             Ok(())
         },
@@ -564,6 +582,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+    }
+    for path in &src.melee_empty {
+        put(&mut r, *path, Val::Ref { group: u32::MAX, target: Target::Null })?;
+        losses.push(format!("{path}: Halo 3 names none, so it is empty (the template's would melee for Halo 2's damage)"));
     }
     if let Some(foot) = &src.foot {
         put(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;
@@ -730,13 +752,49 @@ pub const DAMAGE_FLAGS_RETAIL: u32 = 0x1ff;
 /// Halo 3's damage section flag bits Halo 2's names (bits 0 to 8).
 pub const SECTION_FLAGS_RETAIL: u32 = 0x1ff;
 
+/// The global materials a model's damage information names, each with its
+/// element of the converted globals ([`crate::materials::index`]): the
+/// shield's (`shield_global_material_name`) and the body's indirect one
+/// (`indirect_global_material_name`, for a hit that names no collision
+/// material). `None` for a name Halo 3 leaves empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DamageMaterials {
+    pub shield: Option<(String, i16)>,
+    pub indirect: Option<(String, i16)>,
+}
+
+impl DamageMaterials {
+    /// The materials `info` names: `name` resolves a string id and
+    /// `globals` is the list a conversion indexes ([`crate::materials::globals`]).
+    /// A name with no element is an error naming it: Halo 2's damage would
+    /// read another material's armour.
+    pub fn of(info: &DamageInformation, name: &dyn Fn(u32) -> String, globals: &[String]) -> Result<Self> {
+        let pick = |sid: u32| -> Result<Option<(String, i16)>> {
+            let n = if sid == 0 { String::new() } else { name(sid) };
+            if n.trim().is_empty() {
+                return Ok(None);
+            }
+            let i = crate::materials::index(&n, globals)
+                .ok_or_else(|| invalid(format!("damage information: global material {n:?} is not in the globals")))?;
+            Ok(Some((globals[i as usize].clone(), i)))
+        };
+        Ok(DamageMaterials { shield: pick(info.shield_material)?, indirect: pick(info.indirect_material)? })
+    }
+}
+
 /// Writes Halo 3's damage information into the `hlmt` record `r`
 /// (`new_damage_info`, one element, and the extension's `h3_damage_flags`,
 /// Halo 3's flag bits 9 to 14 kept from bit 0); `names` are the damage
-/// sections' names, in order. Every number is the Halo 2 field of the same
-/// name. The losses name what has no field: the materials, damage
-/// reporting types, effects and the instant responses of the sections.
-pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[String]) -> Result<Vec<String>> {
+/// sections' names, in order, and `materials` the shield's and the indirect
+/// global materials ([`DamageMaterials::of`]). Every number is the Halo 2
+/// field of the same name, so Halo 2's own shield and body damage
+/// (`d9110`, `d8cb0`) and recharge (`d5de0`) take a hit and recharge on
+/// Halo 3's numbers (docs/games/h3/bipeds.md, "Shields and damage"). The
+/// materials are written by name and by element (`+0xcc`, `+0xce`, which
+/// Halo 2's damage reads with the globals' damage table), `-1` for none.
+/// The losses name what has no field: the damage reporting types, effects
+/// and the instant responses of the sections.
+pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[String], materials: &DamageMaterials) -> Result<Vec<String>> {
     let d = Defs::builtin().group(FourCC(*b"hlmt")).expect("a Halo 2 definition");
     let nd = d.child("new_damage_info").expect("hlmt damage information");
     let sd = d.child("new_damage_info.damage_sections").expect("hlmt damage sections");
@@ -759,8 +817,17 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
     ] {
         put(&mut e, path, Val::Float(v))?;
     }
+    for (name, index, material) in [
+        ("shield_global_material_name", "shield_global_material_index", &materials.shield),
+        ("indirect_global_material_name", "indirect_global_material_index", &materials.indirect),
+    ] {
+        if let Some((n, _)) = material {
+            put(&mut e, name, Val::text(n))?;
+        }
+        put(&mut e, index, Val::Int(material.as_ref().map_or(-1, |(_, i)| i64::from(*i))))?;
+    }
     let mut losses = vec![
-        "damage information: the indirect and shield materials, the damage reporting types, the shield effects and each section's instant responses are not carried"
+        "damage information: the damage reporting types, the shield effects and each section's instant responses are not carried"
             .to_owned(),
     ];
     let mut sections = Vec::new();

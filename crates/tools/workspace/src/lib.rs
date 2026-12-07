@@ -123,6 +123,7 @@ pub mod lightmap;
 pub mod project;
 pub mod project_build;
 mod recipe;
+pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;
@@ -178,6 +179,8 @@ mod sandbox_health_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod sandbox_weapon_hud_tests;
+#[cfg(test)]
+mod sandbox_unit_hud_tests;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]

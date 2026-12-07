@@ -47,6 +47,16 @@ scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
 # globals' materials with Halo 3's own friction, restitution, density and
 # sweeteners. Without it a build appends each one's Halo 2 alias.
 materials: { group: matg, path: 'halo3\globals\materials' }
+# Halo 3's damage table (the player globals sheet of `h2 import halo3`;
+# docs/games/h3/bipeds.md "Shields and damage"): a build merges its damage
+# groups and armour modifiers into the globals' damage table, so Halo 2's
+# own damage reads Halo 3's modifiers for Halo 3's weapons and materials.
+damage: { group: matg, path: 'halo3\globals\globals' }
+# The role ladder (docs/dev/cross-game-data.md, workspace::facets): a unit
+# with no role here (another sandbox's borrowed Elite under this HUD) draws
+# the multiplayer Spartan's HUD.
+donors:
+  unit: player.multiplayer
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle' }

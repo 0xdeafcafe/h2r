@@ -1181,9 +1181,10 @@ describes.
   that failed is stamped failed under its key (converter version, input,
   settings) and is not tried again until one changes or `--force`.
   `h2 play`, `h2 run` and `h2 serve` call `package_prepare::before_boot`
-  before they boot, which only looks (`workspace::pending`): maps not
-  converted are one line naming `h2 package prepare`, and nothing converts
-  while the game draws; it never stops the boot. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
+  before they boot, which runs `import_cmd::at_start` ([h2 import](../cli/import.md#at-start)):
+  each source the disc folder holds that `workspace::pending` finds stale
+  (a converter version bump included) converts, one line per source, and
+  nothing converts while the game draws; it never stops the boot. `--no-import` or `H2_IMPORT=0` skips it. `--no-halo1`, `--no-mappack`, `H2_HALO1` and
   `H2_MAPPACK` leave that converter out of the run, and its stamp as it
   was. `h2 package prepare [--disc] [--data] [--force] [--no-halo1]
   [--no-mappack]` runs it alone and prints what is off and what failed;

@@ -288,6 +288,20 @@ pub fn world_of(frame: &Frame, local: Vec3) -> Vec3 {
     [0, 1, 2].map(|i| frame.position[i] + frame.forward[i] * local[0] + left[i] * local[1] + frame.up[i] * local[2])
 }
 
+/// `dir` in `frame`'s axes: a direction, so the frame's position is not
+/// taken. A spike stuck to an object keeps its settle direction this way,
+/// so the nose turns with the object.
+pub fn local_dir(frame: &Frame, dir: Vec3) -> Vec3 {
+    let left = cross(frame.up, frame.forward);
+    [dot(dir, frame.forward), dot(dir, left), dot(dir, frame.up)]
+}
+
+/// The world direction of `local` in `frame`: the inverse of [`local_dir`].
+pub fn world_dir(frame: &Frame, local: Vec3) -> Vec3 {
+    let left = cross(frame.up, frame.forward);
+    [0, 1, 2].map(|i| frame.forward[i] * local[0] + left[i] * local[1] + frame.up[i] * local[2])
+}
+
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -343,16 +357,19 @@ impl ProjectileStep for Halo3Projectile {
         };
         // The hit object's frame, read before the state is borrowed: a spike
         // that sticks to an object keeps its offset in that object's frame.
-        let anchor = contact.object.and_then(|o| host.object_frame(o).map(|f| (o, local_in(&f, contact.position))));
+        // Its settle direction is kept in the same frame (`local_dir`).
+        let anchor = contact
+            .object
+            .and_then(|o| host.object_frame(o).map(|f| (o, local_in(&f, contact.position), local_dir(&f, target))));
         with_state(host, contact.handle, 0.0, |st| {
             st.bounced = true;
             st.fresh = true;
             if sticks && !st.attached {
                 st.attached = true;
                 st.attached_ticks = 0;
-                st.target = target;
                 st.omega = 0.0;
-                let (object, local) = anchor.unwrap_or((state::NO_OBJECT, [0.0; 3]));
+                let (object, local, target) = anchor.unwrap_or((state::NO_OBJECT, [0.0; 3], target));
+                st.target = target;
                 st.object = object;
                 st.local = local;
             }
@@ -402,15 +419,21 @@ impl ProjectileStep for Halo3Projectile {
     ) -> Result<Option<Settle>, Unported> {
         let p = proj(definition, host)?;
         let Some(spike) = Spike::of(&p) else { return Ok(None) };
+        // On an object, the target is in the object's frame: turn it to the
+        // world with the object's frame now. An object that is gone keeps
+        // the target as it was last seen.
+        let object = with_state(host, handle, 0.0, |st| st.object)?;
+        let frame = (object != state::NO_OBJECT).then(|| host.object_frame(object)).flatten();
         with_state(host, handle, 0.0, |st| {
             if !st.attached {
                 return None;
             }
-            let err = angle_between(forward, st.target);
+            let target = frame.as_ref().map_or(st.target, |f| world_dir(f, st.target));
+            let err = angle_between(forward, target);
             let (next, omega) = spike.settle(err, st.omega, time);
             st.omega = omega;
             let roll = spike.settled_spin(st.attached_ticks as f32 * time) * time;
-            Some(Settle { target: st.target, turn: err - next, roll })
+            Some(Settle { target, turn: err - next, roll })
         })
     }
 }

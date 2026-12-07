@@ -424,16 +424,22 @@ pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
     ("perpendicular_friction", "perpendicular_friction"),
 ];
 
-/// A trigger's Halo 2 behaviour for Halo 3's: spew, latch, latch-autofire,
-/// charge, latch-zoom and latch-rocketlauncher (0 to 5) are both games';
-/// Halo 3's spew-charge (6) and sword-charge (7) are not Halo 2's: the
-/// retail byte holds the nearest (spew, latch) and the trigger's sidecar
-/// element carries the Halo 3 value (`behavior_h3`), so neither is a loss.
+/// A trigger's Halo 2 behaviour for Halo 3's, the value Halo 2's trigger
+/// loop runs (docs/games/h3/weapons.md, "Triggers"): spew, latch,
+/// latch-autofire, charge, latch-zoom and latch-rocketlauncher (0 to 5) are
+/// both games'. Halo 3's spew-charge (6, the Spartan laser) and sword-charge
+/// (7) charge as Halo 2's charge (3) does: `charging_time`, `charged_time`
+/// and `overcharged_action` are Halo 2's fields of the same meaning, the
+/// first barrel fires on an early release and the second on the discharge.
+/// What spew-charge adds (a fresh press per charge, the first barrel while
+/// charging) is the registered step's `ChargeRule`, read from the sidecar's
+/// `behavior_h3`. Sword-charge's strike at the discharge has no Halo 2
+/// counterpart and is named (no multiplayer weapon uses 7).
 pub fn trigger_behavior(h3: i64) -> (i64, Option<&'static str>) {
     match h3 {
         0..=5 => (h3, None),
-        6 => (0, None),
-        7 => (1, None),
+        6 => (3, None),
+        7 => (3, Some("sword charge: the melee strike at the discharge has no Halo 2 counterpart; it charges as charge")),
         _ => (0, Some("an unnamed trigger behaviour: spew")),
     }
 }

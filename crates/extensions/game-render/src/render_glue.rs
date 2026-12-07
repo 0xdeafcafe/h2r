@@ -185,7 +185,7 @@ pub fn capture_with(size: (u32, u32), options: native_render::RenderOptions) -> 
 #[cfg(feature = "gpu")]
 fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>, particles: Vec<render_bridge::particle_births::Batch>) {
     crate::loading_host::note_guest_frame();
-    let image = crate::world_lines::take_mark_image().map(Arc::new);
+    let image = game_core::world_lines::take_mark_image().map(Arc::new);
     let present = gfx::present_camera::Present::Guest {
         image,
         reference: false,

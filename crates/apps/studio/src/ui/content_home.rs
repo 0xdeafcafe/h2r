@@ -3,7 +3,7 @@
 //! per game. Each source is a header row (icon, name, size, map count, its
 //! install chip and Install or Update) and its maps are cards below; a kind
 //! Studio cannot open shows its cards dimmed with the reason.
-use cmd_ark::{Game, Kind, Source};
+use cmd_import::{Game, Kind, Source};
 use dear_imgui_rs::{StyleColor, Ui};
 
 use super::{controls, states};
@@ -76,7 +76,7 @@ fn header(ui: &Ui, app: &App, s: &Source, actions: &mut Vec<Action>) {
     ui.same_line();
     ui.text_disabled(format!(
         "{} \u{b7} {}",
-        cmd_ark::ui::size(s.bytes),
+        cmd_import::ui::size(s.bytes),
         crate::app::frame::plural(s.maps.len(), "map", "maps")
     ));
     let state = app.content_state(s);

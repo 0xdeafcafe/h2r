@@ -224,7 +224,7 @@ pub fn on_build(disc: &Path, data: &Path) -> Result<()> {
 }
 
 /// Before the game boots: look, never extract. `Some(plan line)` is a
-/// store with something stale; the caller names `h2 ark` (which extracts,
+/// store with something stale; the caller names `h2 import` (which extracts,
 /// as does `h2 build`) and the game starts with what is there. Extraction
 /// runs in its own step, not in a game that is about to draw. Never fails.
 pub fn before_boot(disc: &Path, data: &Path) -> Option<String> {

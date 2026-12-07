@@ -152,7 +152,7 @@ and defaults to the one used to build the CLI. `--disc` defaults to
 select the binary and image for `--current` runs. The folder holding
 `--disc` is the lab's disc folder: before a bake, an `--own-data`, `--serve`
 or `bench` run (not a dedicated host or a sim), the host runs
-`h2 ark --disc <folder> --yes` on the job's image
+`h2 import --disc <folder> --yes` on the job's image
 ([lab-runs.md](lab-runs.md#installing-the-disc-folder)), and `h2 lab status`
 lists the folder's contents as `disc_folder`. They default to the
 host executable and the usual `h2 play` image directory. `--data` sets

@@ -5,7 +5,8 @@
 //! It sits beside `h2 import halo1` ([`crate::h1_store_import`]) and uses the
 //! same [`h1_store::Store`], opened for [`Game::Halo3`]: its files are in
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
-//! request (default `guardian`), the import opens the map and the shared maps
+//! request (default every multiplayer map of the disc, [`disc_maps`]), the
+//! import opens the map and the shared maps
 //! its `play` tag names ([`h3_map::disc::open_set`]) and runs four steps:
 //!
 //! | Step | Entry | Puts |
@@ -55,17 +56,26 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 87;
+pub const CONVERTER: u32 = 90;
 
-/// The maps imported when none is asked for.
-pub const DEFAULT_MAPS: &[&str] = &["guardian"];
+/// The maps imported when none is asked for: every `maps/*.map` of the disc
+/// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
+/// retail disc has eleven), sorted by stem.
+pub fn disc_maps(iso: &Path) -> Result<Vec<String>> {
+    let image = File::open(iso).map(BufReader::new).with_context(|| format!("opening {}", iso.display()))?;
+    let maps = disc::multiplayer_maps(image).map_err(|e| anyhow!("{}: listing the maps: {e}", iso.display()))?;
+    if maps.is_empty() {
+        return Err(anyhow!("{}: no multiplayer map in maps/", iso.display()));
+    }
+    Ok(maps)
+}
 
 const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--disc halo2.iso]
                         [--force] [--dry-run]
 
 Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
-converted to Halo 2 tags. Per map (default guardian; --map may be given more
-than once) it opens the map and the shared maps it reads, converts every
+converted to Halo 2 tags. Per map (default every multiplayer map of the
+disc; --map narrows, and may be given more than once) it opens the map and the shared maps it reads, converts every
 bitmap and every structure BSP, then the scenario (its starts, netgame flags
 and items, with the level's authored fog from content/halo3/levels/<map>.toml,
 Halo 3's own atmosphere where it authors none, and its items from the
@@ -78,6 +88,8 @@ extracted into the store first (h2 tags extract): the level is written over
 a retail level's elements and names Halo 2's items. A tag that does not
 convert, and each placement or field the scenario conversion leaves out, is
 a named error, listed by `h2 h1 store errors`; the others import. A map
+that cannot import (the disc lacks it, it does not open) is named under its
+stem and the others go on; the exit is non-zero after the last. A map
 whose SHA-256 is recorded under this converter is skipped; --force converts
 it again. The disc defaults to disc/halo3.iso. --data is the data root, as
 for `h2 play`. --disc is the Halo 2 disc whose global materials the
@@ -133,6 +145,9 @@ pub struct MapReport {
     pub stem: String,
     /// Skipped: imported already under this converter.
     pub skipped: bool,
+    /// Not imported: why the map could not start (the disc lacks it, it
+    /// does not open, the import panicked). The other maps go on.
+    pub failed: Option<String>,
     /// The bitmaps put.
     pub bitmaps: Counts,
     /// The bitmaps that are no Halo 2 `bitm` by design, each with why: no
@@ -163,6 +178,9 @@ impl MapReport {
     pub fn line(&self) -> String {
         if self.skipped {
             return format!("{}: imported already", self.stem);
+        }
+        if let Some(why) = &self.failed {
+            return format!("{}: not imported: {why}", self.stem);
         }
         let (b, s) = (&self.bitmaps, &self.bsps);
         format!(
@@ -260,7 +278,7 @@ pub struct Args {
     /// The Halo 2 disc (`--disc`; `None`: `$H2_DISC`, `halo2.iso` beside
     /// the Halo 3 disc, else `disc/halo2.iso`).
     pub disc: Option<PathBuf>,
-    /// The maps (`--map`); none is [`DEFAULT_MAPS`].
+    /// The maps (`--map`); none is every multiplayer map ([`disc_maps`]).
     pub maps: Vec<String>,
     /// `--force`.
     pub force: bool,
@@ -297,11 +315,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let a = parse(args).map_err(|e| anyhow!("{e}\n\n{USAGE}"))?;
     let iso = a.iso.unwrap_or_else(|| crate::repo_root().join("disc").join("halo3.iso"));
     let data = a.data.unwrap_or_else(content::store::default_data_root);
-    let maps: Vec<String> = if a.maps.is_empty() {
-        DEFAULT_MAPS.iter().map(|m| (*m).to_owned()).collect()
-    } else {
-        a.maps
-    };
+    let maps: Vec<String> = if a.maps.is_empty() { disc_maps(&iso)? } else { a.maps };
     let content_dir = crate::repo_root().join("content");
     let h2_disc = a
         .disc
@@ -327,10 +341,15 @@ pub fn run(args: &[String]) -> Result<()> {
         sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
     println!(
         "{} map(s) imported, {errors} named error(s); levels entered: {}; store {}",
-        sum.maps.iter().filter(|m| !m.skipped).count(),
+        sum.maps.iter().filter(|m| !m.skipped && m.failed.is_none()).count(),
         if entered.is_empty() { "none".to_owned() } else { entered.join(", ") },
         content::store::tags_root(&data).display()
     );
+    let failed: Vec<String> =
+        sum.maps.iter().filter_map(|m| m.failed.as_ref().map(|why| format!("{}: {why}", m.stem))).collect();
+    if !failed.is_empty() {
+        return Err(anyhow!("{} map(s) not imported:\n  {}", failed.len(), failed.join("\n  ")));
+    }
     Ok(())
 }
 
@@ -339,7 +358,6 @@ pub fn run(args: &[String]) -> Result<()> {
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     crate::safe_out::protect(r.iso);
     let root = content::store::tags_root(r.data);
-    let open_image = || File::open(r.iso).map(BufReader::new);
     if r.dry_run {
         for m in r.maps {
             say(format!("would import {m} into {}", root.display()));
@@ -366,129 +384,180 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     if stale {
         store.forget_sources().map_err(|e| anyhow!("{e}"))?;
     }
-    let mut sum = Summary::default();
-    for stem in r.maps {
-        let source = source_of(stem);
-        let file = format!("{}.map", source.stem);
-        let bytes = disc::read_file(open_image()?, &format!("{}{file}", disc::MAPS_DIR))
-            .with_context(|| format!("reading {file} from {}", r.iso.display()))?;
-        let sha: [u8; 32] = Sha256::digest(&bytes).into();
-        drop(bytes);
-        if !r.force && !stale && store.source_done(source.kind, &sha, &version) {
-            let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
-            say(line.line());
-            sum.maps.push(line);
-            continue;
+    let shared = Shared { globals: &globals, particle_shaders: particle_shaders.as_deref(), root: &root, version: &version, stale };
+    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, stem, say));
+    for m in &maps {
+        if let Some(why) = &m.failed {
+            // Listed by `h2 h1 store errors` under the map's scenario key.
+            let key = structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), &m.stem);
+            store.record_error(&m.stem, &key, &format!("not imported: {why}")).map_err(|e| anyhow!("{e}"))?;
         }
-        let mut set = disc::open_set(open_image, &source.stem)
-            .with_context(|| format!("opening {} and its shared maps", source.stem))?;
-        store.clear_level_errors(&source.stem);
-        let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
-        bitmaps(&mut store, &source, &mut set, &mut report)?;
-        let mut variants = BTreeMap::new();
-        sounds(&mut store, &source, &mut set, &mut report);
-        crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
-        // A level whose content authors no [fog] takes Halo 3's own
-        // atmosphere: its clusters name no Halo 2 fog. Content that does not
-        // read keeps the fog's element; the level step names the error.
-        let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
-        // The global materials a conversion indexes: Halo 2's, then this
-        // map's Halo 3 ones, ported (h3_convert::materials; the level step
-        // stores them as the sheet a build appends).
-        let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
-            .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
-        let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
-        let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
-        for (key, why) in &report.errors {
-            store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
-        }
-        let sounds = report.sounds.stored.clone();
-        // What the disc says of the level for the map list: its names,
-        // descriptions and picture (docs/games/h3/level-info.md).
-        let menu = crate::h3_store_info::read(&open_image, &source.stem);
-        for note in &menu.notes {
-            say(format!("  {note}"));
-        }
-        let inputs = LevelInputs {
-            content: r.content,
-            root: &root,
-            bsps: &bsps,
-            materials: &materials,
-            globals: &map_globals,
-            halo2_materials: globals.len(),
-            particles: particle_shaders.as_deref(),
-            halo3_materials: &halo3_materials,
-            sounds: &sounds,
-            info: &menu.info,
-        };
-        report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
-        if report.level.entered
-            && let Some(jpeg) = &menu.preview
-            && let Err(e) = store.put_level_preview(&source.stem, jpeg)
-        {
-            say(format!("  menu data: the picture not written: {e}"));
-        }
-        // The same picture as a bitmap tag the level's map carries
-        // (`h1_store::picture`, docs/games/h3/level-info.md).
-        if report.level.entered
-            && let Some(jpeg) = &menu.preview
-        {
-            let put = content::map_list::picture_rgba(jpeg)
-                .map_err(|e| anyhow!("{e}"))
-                .and_then(|rgba| {
-                    let built = h1_store::picture::built(Game::Halo3, &source.stem, &rgba)?;
-                    Ok(store.put_built(&source, CONVERTER, &built)?)
-                });
-            if let Err(e) = put {
-                say(format!("  menu data: the picture tag not written: {e}"));
-            }
-        }
-        // The packs after the level: its object models name more native
-        // materials, whose maps join each BSP's pack.
-        let objects: Vec<String> = report.level.object_methods.iter().cloned().collect();
-        let before = report.errors.len();
-        texture_packs(r.data, &source.stem, &mut set, &checksums, &objects, &mut report);
-        for (key, why) in &report.errors[before..] {
-            store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
-        }
-        say(report.line());
-        for (key, why) in &report.errors {
-            say(format!("  {key}: {why}"));
-        }
-        for (key, why) in &report.bitmaps_left {
-            say(format!("  left out {key}: {why}"));
-        }
-        for note in &report.sounds.notes {
-            say(format!("  {note}"));
-        }
-        say(format!("  {}", report.hud.line()));
-        for l in &report.hud.losses {
-            say(format!("  hud {l}"));
-        }
-        for line in &report.structure_losses {
-            say(format!("  {line}"));
-        }
-        for line in &report.lightmaps {
-            say(format!("  {line}"));
-        }
-        for line in &report.level.rows {
-            say(format!("  row {line}"));
-        }
-        for (key, why) in &report.level.unmapped {
-            say(format!("  {key}: {why}"));
-        }
-        for why in &report.level.refused {
-            say(format!("  {why}"));
-        }
-        store
-            .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
-            .map_err(|e| anyhow!("{e}"))?;
-        sum.maps.push(report);
     }
+    let sum = Summary { maps };
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
     Ok(sum)
+}
+
+/// Runs `one` for each map in order. A map whose `one` fails or panics is a
+/// report with [`MapReport::failed`] set, said; the next map runs.
+pub fn each_map(
+    maps: &[String],
+    say: &mut dyn FnMut(String),
+    mut one: impl FnMut(&str, &mut dyn FnMut(String)) -> Result<MapReport>,
+) -> Vec<MapReport> {
+    let mut out = Vec::with_capacity(maps.len());
+    for stem in maps {
+        let done = catch_unwind(AssertUnwindSafe(|| one(stem, &mut *say)))
+            .unwrap_or_else(|p| Err(anyhow!("the import panicked: {}", package::panic_text(&p))));
+        let report = done.unwrap_or_else(|e| MapReport {
+            stem: stem.to_ascii_lowercase(),
+            failed: Some(format!("{e:#}")),
+            ..MapReport::default()
+        });
+        if report.failed.is_some() {
+            say(report.line());
+        }
+        out.push(report);
+    }
+    out
+}
+
+/// What every map of one import shares.
+struct Shared<'a> {
+    /// Halo 2's global material names ([`halo2_globals`]).
+    globals: &'a [String],
+    /// Halo 2's particle stems, when read ([`halo2_particle_shaders`]).
+    particle_shaders: Option<&'a [h1_objects::particles::ParticleShader]>,
+    /// The store's root.
+    root: &'a Path,
+    /// [`converter_version`].
+    version: &'a str,
+    /// The store was under another converter.
+    stale: bool,
+}
+
+/// One map of the import. `Err` when the map cannot start (the disc lacks
+/// it, it does not open): the caller names it and goes on to the next.
+fn import_map(r: &Request, shared: &Shared, store: &mut Store, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
+    let Shared { globals, particle_shaders, root, version, stale } = *shared;
+    let open_image = || File::open(r.iso).map(BufReader::new);
+    let source = source_of(stem);
+    let file = format!("{}.map", source.stem);
+    let bytes = disc::read_file(open_image()?, &format!("{}{file}", disc::MAPS_DIR))
+        .with_context(|| format!("reading {file} from {}", r.iso.display()))?;
+    let sha: [u8; 32] = Sha256::digest(&bytes).into();
+    drop(bytes);
+    if !r.force && !stale && store.source_done(source.kind, &sha, version) {
+        let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
+        say(line.line());
+        return Ok(line);
+    }
+    let mut set = disc::open_set(open_image, &source.stem)
+        .with_context(|| format!("opening {} and its shared maps", source.stem))?;
+    store.clear_level_errors(&source.stem);
+    let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
+    bitmaps(store, &source, &mut set, &mut report)?;
+    let mut variants = BTreeMap::new();
+    sounds(store, &source, &mut set, &mut report);
+    crate::h3_store_hud::hud(store, &source, &mut set, &mut report);
+    // A level whose content authors no [fog] takes Halo 3's own
+    // atmosphere: its clusters name no Halo 2 fog. Content that does not
+    // read keeps the fog's element; the level step names the error.
+    let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
+    // The global materials a conversion indexes: Halo 2's, then this
+    // map's Halo 3 ones, ported (h3_convert::materials; the level step
+    // stores them as the sheet a build appends).
+    let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
+        .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
+    let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
+    let (bsps, materials) = structures(store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
+    let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
+    for (key, why) in &report.errors {
+        store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
+    }
+    let sounds = report.sounds.stored.clone();
+    // What the disc says of the level for the map list: its names,
+    // descriptions and picture (docs/games/h3/level-info.md).
+    let menu = crate::h3_store_info::read(&open_image, &source.stem);
+    for note in &menu.notes {
+        say(format!("  {note}"));
+    }
+    let inputs = LevelInputs {
+        content: r.content,
+        root,
+        bsps: &bsps,
+        materials: &materials,
+        globals: &map_globals,
+        halo2_materials: globals.len(),
+        particles: particle_shaders,
+        halo3_materials: &halo3_materials,
+        sounds: &sounds,
+        info: &menu.info,
+    };
+    report.level = h3_store_level::level(store, &source, &mut set, &inputs, &mut variants);
+    if report.level.entered
+        && let Some(jpeg) = &menu.preview
+        && let Err(e) = store.put_level_preview(&source.stem, jpeg)
+    {
+        say(format!("  menu data: the picture not written: {e}"));
+    }
+    // The same picture as a bitmap tag the level's map carries
+    // (`h1_store::picture`, docs/games/h3/level-info.md).
+    if report.level.entered
+        && let Some(jpeg) = &menu.preview
+    {
+        let put = content::map_list::picture_rgba(jpeg)
+            .map_err(|e| anyhow!("{e}"))
+            .and_then(|rgba| {
+                let built = h1_store::picture::built(Game::Halo3, &source.stem, &rgba)?;
+                Ok(store.put_built(&source, CONVERTER, &built)?)
+            });
+        if let Err(e) = put {
+            say(format!("  menu data: the picture tag not written: {e}"));
+        }
+    }
+    // The packs after the level: its object models name more native
+    // materials, whose maps join each BSP's pack.
+    let objects: Vec<String> = report.level.object_methods.iter().cloned().collect();
+    let before = report.errors.len();
+    texture_packs(r.data, &source.stem, &mut set, &checksums, &objects, &mut report);
+    for (key, why) in &report.errors[before..] {
+        store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
+    }
+    say(report.line());
+    for (key, why) in &report.errors {
+        say(format!("  {key}: {why}"));
+    }
+    for (key, why) in &report.bitmaps_left {
+        say(format!("  left out {key}: {why}"));
+    }
+    for note in &report.sounds.notes {
+        say(format!("  {note}"));
+    }
+    say(format!("  {}", report.hud.line()));
+    for l in &report.hud.losses {
+        say(format!("  hud {l}"));
+    }
+    for line in &report.structure_losses {
+        say(format!("  {line}"));
+    }
+    for line in &report.lightmaps {
+        say(format!("  {line}"));
+    }
+    for line in &report.level.rows {
+        say(format!("  row {line}"));
+    }
+    for (key, why) in &report.level.unmapped {
+        say(format!("  {key}: {why}"));
+    }
+    for why in &report.level.refused {
+        say(format!("  {why}"));
+    }
+    store
+        .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
+        .map_err(|e| anyhow!("{e}"))?;
+    Ok(report)
 }
 
 /// Every `bitm` of the map, through `h3_assets::store::to_store`.

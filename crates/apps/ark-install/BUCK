@@ -40,10 +40,10 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/apps/boot:boot",
-        "//crates/apps/cmd-ark:cmd-ark",
         "//crates/apps/cmd-dev:cmd-dev",
         "//crates/apps/cmd-drive:cmd-drive",
         "//crates/apps/cmd-h1:cmd-h1",
+        "//crates/apps/cmd-import:cmd-import",
         "//crates/apps/cmd-live:cmd-live",
         "//crates/formats/content:content",
         "//crates/tools/workspace:workspace",
@@ -62,10 +62,10 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/apps/boot:boot",
-        "//crates/apps/cmd-ark:cmd-ark",
         "//crates/apps/cmd-dev:cmd-dev",
         "//crates/apps/cmd-drive:cmd-drive",
         "//crates/apps/cmd-h1:cmd-h1",
+        "//crates/apps/cmd-import:cmd-import",
         "//crates/apps/cmd-live:cmd-live",
         "//crates/formats/content:content",
         "//crates/tools/workspace:workspace",
