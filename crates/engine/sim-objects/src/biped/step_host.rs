@@ -61,6 +61,47 @@ pub struct RayHit {
     pub normal: [f32; 3],
 }
 
+/// The speed, in world units a second, a full stick walks a biped when the
+/// host reads no animation root motion. Close to a Halo 2 run; the animation's
+/// own speed replaces it when a host reads one.
+pub const WALK_SPEED: f32 = 3.0;
+
+/// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
+/// speed that makes its answer a displacement per animation frame.
+const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
+
+/// The biped part's flag bit the unit's airborne state is (the animation
+/// reads it; [`Motion::unit_airborne`]).
+const UNIT_AIRBORNE: u8 = 1 << 2;
+
+/// `object`'s root motion for this tick, read from the animation Halo 2's
+/// own update left playing: the first channel of the animation block when it
+/// plays ([`Channel::plays`]), sampled by `1cbfd0` at its current frame.
+/// The answer is the displacement over the last animation frame (forward,
+/// left, up), the unit [`Motion::root_motion`] holds, so the walk, run and
+/// sneak speeds are the converted animations'. `None` when no animation
+/// plays (or the host cannot sample), and the caller falls back to
+/// [`WALK_SPEED`].
+pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: u32) -> Option<[f32; 3]> {
+    use crate::anim_channels::{Channel, block};
+    let offset = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER)).ok()?;
+    let channel = Channel(offset + block::CHANNELS[0]);
+    let (clip, frame) = {
+        let r = host.rec(object);
+        if !channel.plays(r) {
+            return None;
+        }
+        (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
+    };
+    let frame_seconds = host.read32(SECONDS_PER_FRAME);
+    if frame_seconds == 0 {
+        return None;
+    }
+    let manager = host.body_addr(object).wrapping_add(offset as u32);
+    let time = (frame * f32::from_bits(frame_seconds)).to_bits();
+    host.root_sample(manager, clip, time, frame_seconds).await.map(|v| v.map(f32::from_bits))
+}
+
 /// Everything one tick of a step needs that is read asynchronously, read
 /// before the step runs.
 #[derive(Clone, Default)]
@@ -211,7 +252,15 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
         }
         None => None,
     };
-    let root_motion = host.step_root_motion(object).await;
+    // A host that reads no animation walks the biped at `WALK_SPEED` times
+    // the stick (the unit's throttle: forward, left).
+    let root_motion = match host.step_root_motion(object).await {
+        some @ Some(_) => some,
+        None => {
+            let t = unit(host, object, UnitPart::THROTTLE);
+            Some([t[0] * WALK_SPEED / 30.0, t[1] * WALK_SPEED / 30.0, 0.0])
+        }
+    };
     let gravity = host.step_gravity();
     Some(Prepared { bipd, pill, contacts, root_motion, gravity })
 }
@@ -226,7 +275,7 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
 /// each a stated gap ([`crate::steps`] names the fields): the player's
 /// stun, full-speed and jump penalty and the air acceleration (`matg
 /// player_information`), the ground object's velocity, a player's jump
-/// cooldown, the unit's airborne bit.
+/// cooldown.
 pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
     let flags = unit(host, object, UnitPart::FLAGS);
     let control = unit(host, object, UnitPart::CONTROL_FLAGS);
@@ -239,6 +288,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         up: core(host, object, ObjectCore::UP),
         ground_normal: kept_normal(host, object),
         root_motion: prepared.root_motion.unwrap_or([0.0; 3]),
+        unit_airborne: part(host, object, BipedPart::FLAGS) & UNIT_AIRBORNE != 0,
         crouch,
         crouch_held: flags & CROUCH_REQUEST != 0,
         crouching: crouch > 0.0,
@@ -265,6 +315,13 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     set_part(host, object, BipedPart::CONTACT_NORMAL, after.ground_normal.unwrap_or([0.0; 3]).map(f32::to_bits));
     if before.landing_speed.is_some() {
         set_core(host, object, tail::SPEED, 0.0);
+    }
+    // Halo 2's animation plays its airborne state while the unit's airborne
+    // bit is set: the biped is airborne when the step left it no ground.
+    if prepared.pill.is_some() {
+        let flags = part(host, object, BipedPart::FLAGS);
+        let flags = if after.ground_normal.is_none() { flags | UNIT_AIRBORNE } else { flags & !UNIT_AIRBORNE };
+        set_part(host, object, BipedPart::FLAGS, flags);
     }
     let mut velocity = after.velocity;
     if let Some(pill) = prepared.pill {
@@ -469,6 +526,68 @@ mod tests {
         set_core(&mut f, o, tail::SPEED, 0.0);
         let m = motion(&f, o, &Prepared::default());
         assert_eq!((m.ground_normal, m.landing_speed, m.root_motion, m.world_gravity), (None, None, [0.0; 3], None));
+    }
+
+    #[test]
+    fn a_host_with_no_root_motion_walks_the_biped_by_the_stick() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        near(m.root_motion[0], WALK_SPEED / 30.0, 1e-6);
+        assert_eq!(m.root_motion[1], 0.0);
+        // No stick, no drive.
+        set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+    }
+
+    /// A biped whose first animation channel plays a clip at a frame.
+    fn playing(frame: f32) -> (Fake, u32) {
+        let (mut f, o) = standing(0.0);
+        set_core(&mut f, o, ObjectCore::ANIMATION_MANAGER, 0x300);
+        f.write32(SECONDS_PER_FRAME, (1.0f32 / 30.0).to_bits());
+        let r = f.rec_mut(o);
+        r.set_body_u32(0x300, 0x1234_0001);
+        r.set_body_u32(0x304, 0x0003_0002);
+        r.set_body_u8(0x312, 1);
+        r.set_body_u32(0x31c, frame.to_bits());
+        (f, o)
+    }
+
+    #[test]
+    fn the_root_motion_is_the_playing_animations_sample() {
+        let (mut f, o) = playing(15.0);
+        f.sample = Some([0.05f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("a clip plays");
+        assert_eq!(m, [0.05, 0.0, 0.0]);
+        let call = f.sampled[0];
+        assert_eq!(call[0], f.body_addr(o) + 0x300);
+        assert_eq!(call[1], 0x0003_0002);
+        near(f32::from_bits(call[2]), 0.5, 1e-6);
+        assert_eq!(call[3], (1.0f32 / 30.0).to_bits());
+        // The tick's root motion is the sample, not the stick's walk.
+        f.root = None;
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let channel_idle = {
+            f.rec_mut(o).set_body_u8(0x312, 0);
+            block_on(animation_root_motion(&mut f, o))
+        };
+        assert_eq!(channel_idle, None, "a channel that does not play carries no motion");
+    }
+
+    #[test]
+    fn a_step_that_leaves_no_ground_sets_the_airborne_bit_and_landing_clears_it() {
+        let (mut f, o) = standing(0.0);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let before = motion(&f, o, &p);
+        let up = Motion { ground_normal: None, ..before };
+        block_on(finish(&mut f, o, &p, &before, &up));
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, UNIT_AIRBORNE);
+        assert!(motion(&f, o, &p).unit_airborne);
+        let down = Motion { ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+        block_on(finish(&mut f, o, &p, &before, &down));
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, 0);
     }
 
     #[test]

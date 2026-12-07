@@ -56,6 +56,9 @@ pub mod at {
     /// The power group datum, and the position group datum.
     pub const POWER_GROUP: u32 = 0x130;
     pub const POSITION_GROUP: u32 = 0x13c;
+    /// The position value the network sets, and the word after it (cleared).
+    pub const POSITION: u32 = 0x140;
+    pub const POSITION_NEXT: u32 = 0x144;
     /// A control's own flag word: bit 0 usable from any side.
     pub const CONTROL_FLAGS: u32 = 0x1cc;
     /// The position the interaction test measures from, and its radius.
@@ -74,6 +77,8 @@ pub mod def {
     pub const ON: u32 = 0x12c;
     pub const OFF: u32 = 0x134;
     pub const DENY: u32 = 0x13c;
+    /// The action string id the HUD prompt shows.
+    pub const ACTION: u32 = 0x124;
 }
 
 /// The control types the definition's word names.
@@ -426,6 +431,63 @@ pub async fn notify<H: UseHost>(h: &mut H, object: u32) -> u32 {
         pending.extend(children.into_iter().rev().map(|c| (c, false)));
     }
     eax
+}
+
+/// The `0x11ba10 (eax: object) -> eax` read the HUD's press-to-use prompt
+/// makes: the control definition's action string id (`ctrl +0x124`).
+pub fn control_prompt<H: UseHost>(h: &H, object: u32) -> u32 {
+    let body = h.object_body(object);
+    h.u32(h.definition(h.u32(body + at::DEFINITION)) + def::ACTION)
+}
+
+/// What a peer sent for a device: the position (the body's value) and the
+/// target its group moves to, each only when its flag is set, and whether
+/// the target lands at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Network {
+    pub immediate: bool,
+    pub position: Option<f32>,
+    pub target: Option<f32>,
+}
+
+/// A value Halo 2 accepts from the network: not below 0 and not above 1
+/// (`comiss` against `0` and `[45dbc0]`, one). A NaN is below nothing and
+/// above nothing, so it passes.
+fn in_unit(v: f32) -> bool {
+    !(v < 0.0) && !(v > 1.0)
+}
+
+/// `0xa3fd0 (eax: object; xmm0: the position; stack: immediate, has
+/// position, has target, the target) ret 16`. A position in range goes to
+/// the body (`+0x140`; `+0x144` is cleared), the device is notified
+/// (`107520`) and the position group's value (record `+4`) takes it. A
+/// target in range, for a device with a position group: with `immediate`
+/// the group is set at once as `107370` does (`107430`, the device's flag
+/// bit 7, the mark `b7360`), else it moves (`1071e0`).
+pub async fn network_apply<H: UseHost>(h: &mut H, object: u32, net: Network) {
+    let body = h.object_body(object);
+    if let Some(position) = net.position.filter(|p| in_unit(*p)) {
+        h.set_u32(body + at::POSITION, position.to_bits());
+        h.set_u32(body + at::POSITION_NEXT, 0);
+        notify(h, object).await;
+        let group = h.u32(body + at::POSITION_GROUP);
+        if group != NONE {
+            h.set_u32(element(h, group) + group::VALUE, position.to_bits());
+        }
+    }
+    let Some(target) = net.target.filter(|p| in_unit(*p)) else { return };
+    let group = h.u32(body + at::POSITION_GROUP);
+    if group == NONE {
+        return;
+    }
+    if net.immediate {
+        h.group_set_immediate(group, target).await;
+        let flags = h.u32(body + at::FLAGS);
+        h.set_u32(body + at::FLAGS, flags | 0x80);
+        h.mark_chain(object).await;
+    } else {
+        h.group_set(group, target).await;
+    }
 }
 
 #[cfg(test)]
