@@ -795,6 +795,13 @@ impl App {
         });
     }
 
+    /// Hold the Index as building until [`Self::invalidate_index`]: a job
+    /// that never finishes (tests of what waits on it).
+    #[cfg(test)]
+    pub(crate) fn hold_index_building(&mut self) {
+        self.graph = GraphState { root: Some(self.tags_root()), job: Some(Arc::new(Job::default())), ..Default::default() };
+    }
+
     /// The tree changed: the Index is read again.
     pub fn invalidate_index(&mut self) {
         self.graph = GraphState::default();
