@@ -7,9 +7,10 @@
 
 use dear_imgui_rs::Ui;
 use geometry_edit::mesh_edit::{MeshOp, SelectMode};
-use geometry_edit::{CollisionState, Target};
+use geometry_edit::{CollisionState, SnipKind, Target, move_matrix};
 
 use crate::app::bsp_edit::{BspAction, BspStatus};
+use crate::app::bsp_surgery::SurgeryAction;
 use crate::app::level_tab::LevelTab;
 use crate::app::modeling;
 use crate::app::{Action, App, Doc};
@@ -74,6 +75,8 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     ui.text_disabled(format!("{} selected · {} vertices · {} faces", s.selected, s.verts, s.faces));
 
+    surgery_rows(ui, app, &s, actions);
+
     let mut keep = app.bsp.keep_collision;
     if theme::checkbox(ui, "Keep collision in step##bsp-keep-collision", &mut keep) {
         actions.push(Action::Bsp(BspAction::KeepCollision(keep)));
@@ -110,6 +113,116 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ui.text_wrapped(format!("Save refused: {why}"));
     }
     ui.separator();
+}
+
+/// BSP surgery's rows (docs/apps/studio/bsp-surgery.md): the Sealed
+/// read-out with Show open edges, Select connected with where it stops,
+/// Snip to instance and Snip in structure, the move and turn fields with
+/// Move and Copy (on the picked instance, else the selected piece), and the
+/// snipped instances to pick from.
+fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>) {
+    let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
+    theme::group_header(ui, "Surgery");
+    if let Some(seal) = app.seal_status() {
+        let colour = (!seal.seal.is_sealed()).then_some(theme::WARN);
+        controls::readout(ui, &seal.line(), colour);
+        ui.same_line();
+        let mut show = app.surgery.show_open_edges;
+        if controls::toggle(ui, "Show open edges", "bsp-show-open-edges", &mut show) {
+            actions.push(act(SurgeryAction::ShowOpenEdges(show)));
+        }
+        if let Some(refused) = &seal.refused {
+            controls::readout(
+                ui,
+                &format!(
+                    "Refused: it would open {} and make {} non-manifold edges (drawn in red)",
+                    refused.open.len(),
+                    refused.non_manifold.len()
+                ),
+                Some(theme::ERROR),
+            );
+        }
+    }
+
+    let no_face = (s.mode != SelectMode::Face || s.selected == 0).then_some("Select a face of the piece first");
+    if controls::action_off(ui, "Select connected", "bsp-connected", no_face) {
+        actions.push(act(SurgeryAction::SelectConnected));
+    }
+    ui.same_line();
+    let c = &mut app.surgery.connected;
+    let mut stop = c.angle.is_some();
+    if theme::checkbox(ui, "Stop at##bsp-connected-stop", &mut stop) {
+        c.angle = stop.then_some(60.0);
+    }
+    if let Some(angle) = c.angle.as_mut() {
+        ui.same_line();
+        theme::number_f32(ui, "##bsp-connected-angle", angle, 56.0, 1.0, 0);
+        *angle = angle.clamp(0.0, 180.0);
+        ui.same_line();
+        ui.text_disabled("degrees");
+    }
+    ui.same_line();
+    theme::checkbox(ui, "Stop at material##bsp-connected-material", &mut c.material);
+
+    let no_piece = (s.selected == 0 || s.mode != SelectMode::Face).then_some("Select the piece's faces first");
+    if controls::action_off(ui, "Snip to instance", "bsp-snip-instance", no_piece) {
+        actions.push(act(SurgeryAction::Snip { to: SnipKind::Instance, matrix: identity() }));
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Make the piece instanced geometry where it stands and cap the hole");
+    }
+    ui.same_line();
+    let matrix = move_matrix(app.surgery.translate, app.surgery.rotate);
+    if controls::action_off(ui, "Snip in structure", "bsp-snip-structure", no_piece) {
+        actions.push(act(SurgeryAction::Snip { to: SnipKind::Structure { copy: false }, matrix }));
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Move the piece by the fields below within the structure, capping its foot and the hole");
+    }
+
+    theme::number_row_f32(ui, "##bsp-surgery-move", &mut app.surgery.translate, 180.0, 0.05, 2, true);
+    ui.same_line();
+    ui.text_disabled("Move");
+    theme::number_f32(ui, "##bsp-surgery-turn", &mut app.surgery.rotate, 56.0, 1.0, 0);
+    ui.same_line();
+    ui.text_disabled("Rotate (degrees)");
+    let target = app.surgery.instance;
+    let off = match target {
+        Some(_) => None,
+        None => no_piece,
+    };
+    for (label, id, copy) in [("Move", "bsp-surgery-move-go", false), ("Copy", "bsp-surgery-copy", true)] {
+        if controls::action_off(ui, label, id, off) {
+            actions.push(act(match target {
+                Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy },
+                None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix },
+            }));
+        }
+        ui.same_line();
+    }
+    ui.text_disabled(match target {
+        Some((d, p)) => format!("instance {d}, placement {p}"),
+        None => "the selected piece (Alt-drag the gizmo copies it)".to_owned(),
+    });
+
+    let snipped: Vec<(usize, usize)> = app
+        .modeling
+        .session
+        .snipped()
+        .iter()
+        .enumerate()
+        .flat_map(|(d, s)| (0..s.placements.len()).map(move |p| (d, p)))
+        .collect();
+    for (d, p) in snipped {
+        let picked = target == Some((d, p));
+        if ui.selectable_config(format!("Instance {d} · placement {p}##bsp-instance-{d}-{p}")).selected(picked).build() {
+            actions.push(act(SurgeryAction::PickInstance((!picked).then_some((d, p)))));
+        }
+    }
+}
+
+fn identity() -> [[f32; 4]; 3] {
+    move_matrix([0.0; 3], 0.0)
 }
 
 /// The Map home's Environment tool, where Bake is.

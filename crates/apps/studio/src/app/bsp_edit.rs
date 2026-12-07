@@ -61,6 +61,8 @@ pub enum BspAction {
     KeepCollision(bool),
     /// Put the edits in `package` (the edit target by default).
     Save { package: Option<String> },
+    /// BSP surgery (`app::bsp_surgery`, docs/apps/studio/bsp-surgery.md).
+    Surgery(super::bsp_surgery::SurgeryAction),
 }
 
 /// Where the open area stands, for the tab and `bsp.mesh.state`.
@@ -126,6 +128,7 @@ impl App {
                 });
                 Ok(())
             }
+            BspAction::Surgery(a) => self.run_surgery(a),
             BspAction::Save { package } => self.save_bsp(package.as_deref()).map(|saved| {
                 let line = match &saved.patch {
                     Some(p) => format!("saved the level geometry in {}: {p} ({} bytes)", saved.to, saved.bytes),

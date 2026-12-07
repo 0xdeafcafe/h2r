@@ -38,6 +38,7 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
 | Bake in Environment | opens the Environment tool | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
+| Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
 
 An area picked in the tab but not open shows **Edit geometry**
 (`ui::bsp_edit::closed`). Once open, the rows above the Modeling tools
@@ -136,4 +137,5 @@ save_refusal`.
 ## Related
 
 [modeling.md](../../tools/mesh-edit/modeling.md),
-[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md).
+[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md),
+[bsp-surgery.md](bsp-surgery.md).

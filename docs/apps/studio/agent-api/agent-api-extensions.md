@@ -359,8 +359,22 @@ the window and the API stay one path.
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
   `map-patch` item. Each answers `bsp.mesh.state`: the area, mode,
   counts, `collision` (`file`, `in_step`, `pending`, `stale`),
-  `lightmap_stale`, `needs_rebake` and `save_refusal`.
+  `lightmap_stale`, `needs_rebake`, `save_refusal`, `sealed` (`{sealed,
+  open, non_manifold}`) and `instance` (the picked snipped placement).
   docs/apps/studio/bsp-editing.md.
+- **BSP surgery.** `api/bsp_mesh.rs`: a piece of the level snipped, moved
+  or copied with the structure kept sealed.
+  `bsp.mesh.select_connected {angle?, concave?, material?}` grows the
+  selected faces to the piece; `bsp.mesh.select {lasso: {eye, points}}`
+  takes the faces seen inside a lasso; `bsp.mesh.snip {to?, translate?,
+  rotate?, copy?}` snips the selection to a new instance (default) or
+  within the structure; `bsp.mesh.transform {translate?, rotate?, copy?,
+  instance?}` moves or copies the selected piece within the structure,
+  or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
+  non-manifold edges, the edges the last refused step would have opened
+  (`refused`) and the snipped instances with their placements. A step
+  that would not leave the structure sealed is REFUSED with the reason
+  and changes nothing. docs/apps/studio/bsp-surgery.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)

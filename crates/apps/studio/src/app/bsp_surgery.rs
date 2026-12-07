@@ -1,0 +1,171 @@
+//! BSP surgery in the Geometry tool (docs/apps/studio/bsp-surgery.md): select
+//! a piece of the level (connected faces, a lasso), snip it to an
+//! instance or within the structure, move it, copy it. Every step goes
+//! through `geometry_edit::GeometrySession::snip` and `place`, which keep
+//! the structure sealed or refuse whole; a refusal's edges stay for the
+//! World to draw (`viewport/mesh_tool.rs`).
+//!
+//! The window (`ui::bsp_edit`, Alt-drag on the gizmo) and the agent API
+//! (`bsp.mesh.select_connected`, `snip`, `transform`, `sealed`) both go
+//! through [`SurgeryAction`].
+
+use geometry_edit::mesh_edit::connected::{self, Connected};
+use geometry_edit::mesh_edit::seal::Seal;
+use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode};
+use geometry_edit::{Snip, SnipKind, Target, TargetKind};
+
+use super::App;
+
+/// The Geometry tool's surgery settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Surgery {
+    /// Where Select connected stops.
+    pub connected: Connected,
+    /// Draw the structure's open and non-manifold edges in the World.
+    pub show_open_edges: bool,
+    /// The numeric move and turn (degrees about up) Move and Copy use.
+    pub translate: [f32; 3],
+    pub rotate: f32,
+    /// The snipped instance placement the move fields act on, when one is
+    /// picked: (definition, placement).
+    pub instance: Option<(usize, usize)>,
+}
+
+impl Default for Surgery {
+    fn default() -> Self {
+        Surgery { connected: Connected::default(), show_open_edges: false, translate: [0.0; 3], rotate: 0.0, instance: None }
+    }
+}
+
+/// One surgery command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SurgeryAction {
+    /// The selected faces grown to the connected piece, stopped where
+    /// [`Surgery::connected`] says.
+    SelectConnected,
+    /// The faces inside a lasso drawn in the World, seen from `eye`.
+    SelectLasso { eye: [f32; 3], points: Vec<[f32; 3]>, how: SelectHow },
+    /// Snip the selected piece: to an instance, or within the structure
+    /// (moved, or with `copy`, copied), by `matrix`.
+    Snip { to: SnipKind, matrix: [[f32; 4]; 3] },
+    /// Move (or with `copy`, place a copy of) a snipped instance's
+    /// placement by `matrix`.
+    Place { definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool },
+    /// Pick the snipped placement the move fields act on, or none (the
+    /// selection).
+    PickInstance(Option<(usize, usize)>),
+    ShowOpenEdges(bool),
+}
+
+/// The structure's seal for the tool and `bsp.mesh.sealed`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SealStatus {
+    pub seal: Seal,
+    /// The edges the last refused surgery would have opened.
+    pub refused: Option<Seal>,
+}
+
+impl SealStatus {
+    /// The tool's Sealed line.
+    pub fn line(&self) -> String {
+        let s = &self.seal;
+        if s.is_sealed() {
+            "Sealed".to_owned()
+        } else {
+            format!("Sealed: {} open, {} non-manifold edges (as the file has them)", s.open.len(), s.non_manifold.len())
+        }
+    }
+}
+
+impl App {
+    pub(super) fn run_surgery(&mut self, a: SurgeryAction) -> Result<(), String> {
+        match a {
+            SurgeryAction::SelectConnected => self.surgery_select_connected(),
+            SurgeryAction::SelectLasso { eye, points, how } => {
+                let t = self.surgery_area()?;
+                let mesh = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
+                let faces = connected::lasso_faces(mesh, eye, &points);
+                self.surgery_select(t, faces.iter().map(|f| f.0).collect(), how)
+            }
+            SurgeryAction::Snip { to, matrix } => {
+                let t = self.surgery_area()?;
+                let got = self.modeling.session.snip(t, to, matrix).map_err(|e| e.to_string())?;
+                match got {
+                    Snip::Instance { definition, placement } => {
+                        self.surgery.instance = Some((definition, placement));
+                        self.info("snipped the piece to an instance; the hole is capped and the structure sealed");
+                    }
+                    Snip::Structure => self.info(match to {
+                        SnipKind::Structure { copy: true } => "copied the piece; the structure is sealed",
+                        _ => "moved the piece; the structure is sealed",
+                    }),
+                }
+                Ok(())
+            }
+            SurgeryAction::Place { definition, placement, matrix, copy } => {
+                let at = self
+                    .modeling
+                    .session
+                    .place(definition, placement, matrix, copy)
+                    .map_err(|e| e.to_string())?;
+                self.surgery.instance = Some((definition, at));
+                Ok(())
+            }
+            SurgeryAction::PickInstance(pick) => {
+                self.surgery.instance = pick;
+                Ok(())
+            }
+            SurgeryAction::ShowOpenEdges(on) => {
+                self.surgery.show_open_edges = on;
+                Ok(())
+            }
+        }
+    }
+
+    /// The open cluster surgery works on.
+    fn surgery_area(&self) -> Result<Target, String> {
+        self.modeling
+            .session
+            .active
+            .filter(|t| t.kind == TargetKind::Cluster)
+            .ok_or_else(|| OPEN_FIRST.to_owned())
+    }
+
+    fn surgery_select(&mut self, t: Target, ids: Vec<u32>, how: SelectHow) -> Result<(), String> {
+        let mut ops = Vec::new();
+        if self.modeling.session.mesh(t).is_some_and(|m| m.selection().mode() != SelectMode::Face) {
+            ops.push(MeshOp::Mode { mode: SelectMode::Face });
+        }
+        ops.push(MeshOp::Select { ids, how });
+        self.modeling.session.seal();
+        self.modeling.session.apply(t, &ops, None).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// [`SurgeryAction::SelectConnected`].
+    fn surgery_select_connected(&mut self) -> Result<(), String> {
+        let t = self.surgery_area()?;
+        let mesh = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
+        let seeds: Vec<_> = mesh.selection().faces().filter(|&f| mesh.is_face(f)).collect();
+        if seeds.is_empty() {
+            return Err("select a face of the piece first: Select connected grows it to the piece".into());
+        }
+        let faces = connected::connected_faces(mesh, &seeds, self.surgery.connected);
+        self.surgery_select(t, faces.iter().map(|f| f.0).collect(), SelectHow::Add)
+    }
+
+    /// The open area's structure's seal, when an area is open.
+    pub fn seal_status(&self) -> Option<SealStatus> {
+        let t = self.modeling.session.active.filter(|t| matches!(t.kind, TargetKind::Cluster))?;
+        Some(SealStatus {
+            seal: self.modeling.session.sealed(t.tag),
+            refused: self.modeling.session.surgery_refusal().cloned(),
+        })
+    }
+}
+
+/// Why surgery needs an open area.
+pub const OPEN_FIRST: &str = "open an area of the level first: click it in the World";
+
+#[cfg(test)]
+#[path = "bsp_surgery_tests.rs"]
+mod tests;
