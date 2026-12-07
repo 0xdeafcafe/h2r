@@ -183,7 +183,7 @@ fn a_vehicle(handle: u32) -> H1Object {
             flip_kind: 3,
             flip_ticks: 29,
             spare: 7,
-            travel: [0.25, -0.0],
+            travel: [0.25, -0.0, 0.5],
             hover: 0.375,
             points: vec![
                 PointState::REST,
