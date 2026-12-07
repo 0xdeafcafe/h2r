@@ -609,7 +609,7 @@ mod tests {
         let t = Instant::now();
         shared.push(
             PadSample {
-                b: bit::A | bit::Y | bit::RIGHT_TRIGGER | bit::START | bit::LEFT_GRIP | bit::RIGHT_GRIP,
+                b: bit::A | bit::Y | bit::LEFT_TRIGGER | bit::RIGHT_TRIGGER | bit::START | bit::LEFT_GRIP | bit::RIGHT_GRIP,
                 lx: 1.0,
                 ly: -1.0,
                 rx: 0.5,
@@ -623,7 +623,7 @@ mod tests {
         );
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 255);
-        assert_eq!(g.analog(AnalogButton::Y), 255);
+        assert_eq!(g.analog(AnalogButton::Y), 255, "left trigger switches weapons");
         assert_eq!(g.analog(AnalogButton::B), 255, "right trigger is melee");
         assert_eq!(g.analog(AnalogButton::Black), 255, "left Y switches grenades");
         assert_eq!(g.analog(AnalogButton::X), 0, "no grip is the action button");
@@ -660,7 +660,7 @@ mod tests {
         shared.push(PadSample { edge: bit::A, ..PadSample::default() }, t, true);
         let _ = pad(&mut h, t);
         // Melee arrives between that poll and the read of the state it made.
-        shared.push(PadSample { edge: bit::RIGHT_STICK, ..PadSample::default() }, t, true);
+        shared.push(PadSample { edge: bit::RIGHT_TRIGGER, ..PadSample::default() }, t, true);
         h.state_read(HostPadId(1));
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 0, "A was read");
