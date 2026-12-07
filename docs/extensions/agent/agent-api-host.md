@@ -24,6 +24,12 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   module registration, the map stage, the map list install, feature
   registration, ...), in the order they began (`crates/runtime/timeline/src/launch.rs`).
   The same first tick prints them once on stderr as the `launch:` line.
+  Every answer also has `launch {now_ms, steps}`: the steps and marks so
+  far (`hook plan build`, `agent listening`, `level requested`, `level
+  loaded`, `first present`, `first level frame`, ...), which a game held at
+  rest reads, as it never ticks and its `boot` load never closes
+  (`agent::loads::launch_timeline`;
+  [the boot timeline](../../apps/studio/notes/2026-12-07-game-boot-timeline.md)).
 - **What each segment counted.** The difference of the frame-stats running
   totals (`timeline::phase::totals`) across it: frames, ms per phase
   (`cpu`, `gpu-wait`, `render-wait`, ...) and each counter that moved
