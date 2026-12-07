@@ -1,0 +1,274 @@
+// The GPU paths' sums and denoiser (gpu-lightmaps.md, "The bake", steps 6
+// and 6b), for a fixed sample count: the samples never leave the device.
+//
+// `accumulate` adds a chunk's samples to their texels' sums in pass order,
+// as `accumulate::add_to` does, keeping the luminance's running mean and
+// squared deviations (Welford) for the variance. `prepare` turns the sums
+// into records (`denoise::records`), `atrous` is one pass of
+// `denoise::pass`, and `output` writes each texel's layers
+// (`Accumulator::finish`, `denoise::store`) for one read back.
+//
+// A row is a covered texel of the group, page after page, as
+// `gpu_paths::PathTracer::accumulate` lists them.
+
+struct SumParams {
+    first: u32,
+    count: u32,
+    groups_x: u32,
+    spread: i32,
+};
+
+struct Sample {
+    dir: vec3<f32>,
+    buried: u32,
+    radiance: vec3<f32>,
+    pad: u32,
+};
+
+@group(0) @binding(0) var<uniform> sp: SumParams;
+@group(0) @binding(1) var<storage, read> samples: array<Sample>;
+// 16 floats a row: n, back, radiance (3), flux (3 x 3), mean, m2.
+@group(0) @binding(2) var<storage, read_write> sums: array<f32>;
+// 8 words a row: position (3), chart, smooth normal (3), page.
+@group(0) @binding(3) var<storage, read> guide: array<u32>;
+// x | y << 16, a row.
+@group(0) @binding(4) var<storage, read> coord: array<u32>;
+// Per page texel, page after page: its row, or NONE.
+@group(0) @binding(5) var<storage, read> texel_rows: array<u32>;
+// Per page: its first texel in `texel_rows`, width, height, spacing's bits.
+@group(0) @binding(6) var<storage, read> pages: array<vec4<u32>>;
+// 16 floats a row: ambient (3), gradients (9), variance, have, 2 spare.
+@group(0) @binding(7) var<storage, read> src: array<f32>;
+@group(0) @binding(8) var<storage, read_write> dst: array<f32>;
+
+const NONE: u32 = 0xffffffffu;
+const PI: f32 = 3.14159265358979;
+// accumulate::COSINE_FLOOR, accumulate::SH_SCALE, finish::BURIED.
+const COSINE_FLOOR: f32 = 0.1;
+const SH_SCALE: f32 = 4.0;
+const BURIED_SHARE: f32 = 0.5;
+// denoise::NORMAL_POWER, PLANE_SIGMA, STRETCH, LUMINANCE_SIGMA.
+const NORMAL_POWER: i32 = 16;
+const PLANE_SIGMA: f32 = 1.0;
+const STRETCH: f32 = 2.0;
+const LUMINANCE_SIGMA: f32 = 4.0;
+
+fn row_of(wg: vec3<u32>, li: u32) -> u32 {
+    return (wg.y * sp.groups_x + wg.x) * 64u + li;
+}
+
+fn luminance(c: vec3<f32>) -> f32 {
+    return 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z;
+}
+
+@compute @workgroup_size(64)
+fn accumulate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
+        return;
+    }
+    let s = samples[j];
+    let o = (sp.first + j) * 16u;
+    sums[o] = sums[o] + 1.0;
+    if (s.buried != 0u) {
+        sums[o + 1u] = sums[o + 1u] + 1.0;
+        return;
+    }
+    let r = s.radiance;
+    sums[o + 2u] = sums[o + 2u] + r.x;
+    sums[o + 3u] = sums[o + 3u] + r.y;
+    sums[o + 4u] = sums[o + 4u] + r.z;
+    let w = s.dir / max(s.dir.z, COSINE_FLOOR);
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        let f = w * r[c];
+        sums[o + 5u + 3u * c] = sums[o + 5u + 3u * c] + f.x;
+        sums[o + 6u + 3u * c] = sums[o + 6u + 3u * c] + f.y;
+        sums[o + 7u + 3u * c] = sums[o + 7u + 3u * c] + f.z;
+    }
+    let k = sums[o] - sums[o + 1u];
+    let e = PI * luminance(r);
+    let mean = sums[o + 14u];
+    let delta = e - mean;
+    let next = mean + delta / k;
+    sums[o + 14u] = next;
+    sums[o + 15u] = sums[o + 15u] + delta * (e - next);
+}
+
+@compute @workgroup_size(64)
+fn prepare(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = row_of(wg, li);
+    if (i >= sp.count) {
+        return;
+    }
+    let o = i * 16u;
+    let n = sums[o];
+    let back = sums[o + 1u];
+    let valid = n - back;
+    var a = vec3<f32>(0.0);
+    if (valid > 0.0) {
+        a = vec3<f32>(sums[o + 2u], sums[o + 3u], sums[o + 4u]) * (PI / valid);
+    }
+    for (var k = 0u; k < 16u; k = k + 1u) {
+        dst[o + k] = 0.0;
+    }
+    dst[o] = a.x;
+    dst[o + 1u] = a.y;
+    dst[o + 2u] = a.z;
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        if (valid > 0.0 && a[c] > 1e-6) {
+            let g = vec3<f32>(sums[o + 5u + 3u * c], sums[o + 6u + 3u * c], sums[o + 7u + 3u * c]) * (PI / valid);
+            let v = clamp(g / (a[c] * SH_SCALE), vec3<f32>(-1.0), vec3<f32>(1.0));
+            dst[o + 3u + 3u * c] = a[c] * v.x;
+            dst[o + 4u + 3u * c] = a[c] * v.y;
+            dst[o + 5u + 3u * c] = a[c] * v.z;
+        }
+    }
+    var variance = -1.0;
+    if (valid >= 2.0) {
+        variance = max(sums[o + 15u] / (valid - 1.0), 0.0) / valid;
+    }
+    dst[o + 12u] = variance;
+    let buried = n > 0.0 && back / n > BURIED_SHARE;
+    dst[o + 13u] = select(0.0, 1.0, n > 0.0 && !buried);
+}
+
+fn position(r: u32) -> vec3<f32> {
+    return bitcast<vec3<f32>>(vec3<u32>(guide[r * 8u], guide[r * 8u + 1u], guide[r * 8u + 2u]));
+}
+
+fn normal(r: u32) -> vec3<f32> {
+    return bitcast<vec3<f32>>(vec3<u32>(guide[r * 8u + 4u], guide[r * 8u + 5u], guide[r * 8u + 6u]));
+}
+
+fn chart(r: u32) -> u32 {
+    return guide[r * 8u + 3u];
+}
+
+// denoise::KERNEL.
+fn kernel(k: i32) -> f32 {
+    var w = 3.0 / 8.0;
+    if (k == 0 || k == 4) {
+        w = 1.0 / 16.0;
+    } else if (k == 1 || k == 3) {
+        w = 1.0 / 4.0;
+    }
+    return w;
+}
+
+@compute @workgroup_size(64)
+fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = row_of(wg, li);
+    if (i >= sp.count) {
+        return;
+    }
+    let o = i * 16u;
+    for (var k = 0u; k < 16u; k = k + 1u) {
+        dst[o + k] = src[o + k];
+    }
+    if (src[o + 13u] == 0.0) {
+        return;
+    }
+    let page = pages[guide[i * 8u + 7u]];
+    let w = i32(page.y);
+    let h = i32(page.z);
+    let spacing = bitcast<f32>(page.w);
+    let x = i32(coord[i] & 0xffffu);
+    let y = i32(coord[i] >> 16u);
+    let pi = position(i);
+    let ni = normal(i);
+    let ci = chart(i);
+    let lum_i = luminance(vec3<f32>(src[o], src[o + 1u], src[o + 2u]));
+    let var_i = src[o + 12u];
+    var acc: array<f32, 12>;
+    for (var k = 0u; k < 12u; k = k + 1u) {
+        acc[k] = 0.0;
+    }
+    var total = 0.0;
+    var variance = 0.0;
+    var unknown = false;
+    for (var ky = 0; ky < 5; ky = ky + 1) {
+        for (var kx = 0; kx < 5; kx = kx + 1) {
+            let dx = (kx - 2) * sp.spread;
+            let dy = (ky - 2) * sp.spread;
+            let xx = x + dx;
+            let yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) {
+                continue;
+            }
+            let j = texel_rows[page.x + u32(yy * w + xx)];
+            if (j == NONE) {
+                continue;
+            }
+            let q = j * 16u;
+            if (src[q + 13u] == 0.0 || chart(j) != ci) {
+                continue;
+            }
+            let lj = luminance(vec3<f32>(src[q], src[q + 1u], src[q + 2u]));
+            let taps = max(sqrt(f32(dx * dx + dy * dy)), 1.0);
+            // denoise::stop.
+            let nj = normal(j);
+            let cosine = max(dot(ni, nj), 0.0);
+            var wn = 1.0;
+            for (var p = 0; p < NORMAL_POWER; p = p + 1) {
+                wn = wn * cosine;
+            }
+            let d = position(j) - pi;
+            let wp = exp(-abs(dot(ni, d)) / (PLANE_SIGMA * spacing));
+            let wd = exp(-max(length(d) / (spacing * taps) - STRETCH, 0.0));
+            var wl = 1.0;
+            if (var_i >= 0.0) {
+                let eps = 1e-4 * (lum_i + lj) + 1e-8;
+                wl = exp(-abs(lum_i - lj) / (LUMINANCE_SIGMA * sqrt(var_i) + eps));
+            }
+            let weight = kernel(kx) * kernel(ky) * wn * wp * wd * wl;
+            if (!(weight > 0.0)) {
+                continue;
+            }
+            for (var k = 0u; k < 12u; k = k + 1u) {
+                acc[k] = acc[k] + weight * src[q + k];
+            }
+            total = total + weight;
+            if (src[q + 12u] < 0.0) {
+                unknown = true;
+            }
+            variance = variance + weight * weight * src[q + 12u];
+        }
+    }
+    if (!(total > 0.0)) {
+        return;
+    }
+    for (var k = 0u; k < 12u; k = k + 1u) {
+        dst[o + k] = acc[k] / total;
+    }
+    dst[o + 12u] = select(variance / (total * total), -1.0, unknown);
+}
+
+// A row's layers: ambient, the buried share, the three vectors (stored
+// `/ SH_SCALE`, clamped), the samples taken and the variance.
+@compute @workgroup_size(64)
+fn output(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    let i = row_of(wg, li);
+    if (i >= sp.count) {
+        return;
+    }
+    let o = i * 16u;
+    let n = sums[o];
+    let back = sums[o + 1u];
+    dst[o] = src[o];
+    dst[o + 1u] = src[o + 1u];
+    dst[o + 2u] = src[o + 2u];
+    dst[o + 3u] = select(0.0, back / n, n > 0.0);
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        let a = src[o + c];
+        var v = vec3<f32>(0.0);
+        if (a > 1e-6) {
+            v = clamp(vec3<f32>(src[o + 3u + 3u * c], src[o + 4u + 3u * c], src[o + 5u + 3u * c]) / a, vec3<f32>(-1.0), vec3<f32>(1.0));
+        }
+        dst[o + 4u + 4u * c] = v.x;
+        dst[o + 5u + 4u * c] = v.y;
+        dst[o + 6u + 4u * c] = v.z;
+    }
+    dst[o + 7u] = n;
+    dst[o + 11u] = src[o + 12u];
+    dst[o + 15u] = 0.0;
+}

@@ -140,6 +140,12 @@ pub fn clouds_of(answer: &Value) -> Vec<Value> {
     params_of(answer).into_iter().filter(is_cloud).collect()
 }
 
+/// Whether a parameter's value reaches the game's `render.clouds` answer: a
+/// cloud field, or one of the sky light's dials (`look::ATMOSPHERE`).
+fn in_layer(name: &str) -> bool {
+    name.starts_with(CLOUDS_PREFIX) || super::look::atmosphere_key(name).is_some()
+}
+
 /// Whether a `render.param` row is one of the cloud layer's.
 pub fn is_cloud(row: &Value) -> bool {
     row["name"].as_str().is_some_and(|n| n.starts_with(CLOUDS_PREFIX))
@@ -401,7 +407,7 @@ impl Engine {
     /// makes the held layer stale.
     pub fn param_sent(&mut self, name: &str) {
         *self.outstanding.entry(name.to_owned()).or_default() += 1;
-        if name.starts_with(CLOUDS_PREFIX) {
+        if in_layer(name) {
             self.cloud_sets += 1;
         }
     }
@@ -484,7 +490,7 @@ impl Engine {
     pub fn layer_fresh(&self) -> bool {
         self.cloud_layer.is_some()
             && self.layer_at == self.cloud_sets
-            && !self.asks.iter().any(|a| matches!(a, Ask::Param { name, .. } if name.starts_with(CLOUDS_PREFIX)))
+            && !self.asks.iter().any(|a| matches!(a, Ask::Param { name, .. } if in_layer(name)))
     }
 
     /// The clouds panel as `clouds.params` answers it: the game's

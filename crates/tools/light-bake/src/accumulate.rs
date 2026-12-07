@@ -92,8 +92,16 @@ pub struct BakedPage {
     pub sun: Vec<[f32; 4]>,
     /// The share of each texel's samples whose first hit was a back face.
     pub buried: Vec<f32>,
+    /// The variance of each texel's mean irradiance luminance (the square
+    /// of [`Accumulator::standard_error`]); negative where it is not known
+    /// (under two valid samples). The denoiser's luminance stop reads it
+    /// ([`crate::denoise`]).
+    pub variance: Vec<f32>,
     /// Samples taken over the page.
     pub samples: u64,
+    /// `ambient` and the vectors are already filtered ([`crate::denoise`]):
+    /// the GPU's paths filter on the device.
+    pub denoised: bool,
 }
 
 impl Accumulator {
@@ -189,6 +197,13 @@ impl Accumulator {
         (var / n).sqrt() as f32
     }
 
+    /// The variance of the mean irradiance luminance: the standard error
+    /// squared, negative where it is not known (under two valid samples).
+    pub fn variance(&self, i: usize) -> f32 {
+        let e = self.standard_error(i);
+        if e.is_finite() { e * e } else { -1.0 }
+    }
+
     /// The texel has [`MIN_SAMPLES`] and its standard error is within
     /// `bar`, or it has them and is invalid (`finish` fills it, so more
     /// samples change nothing). A negative bar is never met.
@@ -206,7 +221,9 @@ impl Accumulator {
             sh: std::array::from_fn(|_| vec![[0.0; 4]; n]),
             sun: vec![[0.0; 4]; n],
             buried: (0..n).map(|i| self.buried(i)).collect(),
+            variance: (0..n).map(|i| self.variance(i)).collect(),
             samples: self.sums.iter().map(|s| u64::from(s.n)).sum(),
+            denoised: false,
         };
         for i in 0..n {
             let texel = &page.texels[i];

@@ -112,19 +112,19 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 12),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 15),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
-its version is older than `cache::TRACE_SINCE`, 9) and runs the solve and fit,
+its version is older than `cache::TRACE_SINCE`, 15) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
 layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets, so `TRACE_SINCE` is 13).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface, so `TRACE_SINCE` is 15).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -159,7 +159,7 @@ takes its surfel; a ray that leaves the level is sky.
 
 | Product | What it is | Size (**Design** caps; G0 counts the levels) |
 |---|---|---|
-| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid (coarser where a BSP would be over 150,000; the transport keeps the size, `transport.rs` `surfels`), per facing and cluster, over all static surfaces. Position, normal, area, albedo, emission group, cluster | at most 150,000 a BSP; 03a BSP 0 needs a 0.42 unit grid |
+| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid (coarser where a BSP would be over 150,000; the transport keeps the size, `transport.rs` `surfels`), per facing of the smoothed shading normal and cluster, over all static surfaces. Position (on the smooth surface over the cell's sub-centroid nearest its mean), normal, area, albedo, emission group, cluster | at most 150,000 a BSP; 03a BSP 0 needs a 0.42 unit grid |
 | **Receivers** | Where the result is read: the retail lightmap pages' covered texels (level 1 of a page when the BSP is over the cap), and the vertices lit per vertex (streams `2e`, `2f`). Position and normal from rasterising each lit triangle in lightmap space, as the split's step 1 does | at most 500,000 |
 | **Probes** | For objects: a 1 world unit grid inside each cluster's bounds, less those in solid ([collision.md](../../../formats/tags/collision.md)) or seeing mostly back faces. Nine SH coefficients per channel, the basis the retail probes use ([lighting.md](../../../formats/tags/lighting.md)), and a small map of mean hit distance | at most 8,000 |
 | **Links** | For each surfel, receiver and probe: 256 cosine-weighted rays, their hits merged by the surfel hit, the weakest dropped. A link is a sender index, a weight and a gate in 32 bits; probe links add a direction | 32 to 48 a receiver; 64 MB a BSP resident |
@@ -180,7 +180,7 @@ does not do yet:
 
 | Part | Choice | Not done |
 |---|---|---|
-| Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes | |
+| Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes. A surfel's and a receiver's rays leave the smooth surface over their facet; a texel receiver's spread over 16 footprint points; a direction below the facet is dropped and the next candidate drawn ("Normals") | |
 | Links | merged by sender, the strongest 48 kept; the dropped rays' weight is shared over the kept links by largest remainder, so a point's weights still sum to the rays that found a sender | |
 | Bounce colour | each material's base map mean, from its smallest 2D level, luminance held in 0.05 to 0.85 | the mean over each surfel's footprint, and the tint of a pass that multiplies one |
 | Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `scalar_1c` when set | |
@@ -188,7 +188,7 @@ does not do yet:
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
 | Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
-| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers, over-costs and channels fit at once (`transport::par_each`), each over a sparse design (8 bytes an entry: the group and the solve's `f32`) that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
+| Fit | the three channels in one solve, a sun or a sky one unknown a channel and a glow or a placed light definition one unknown for all three ([fit-tints.md](fit-tints.md)), projected coordinate descent on the normal equations inside 8 reweighted passes, each channel's residuals weighed by its own median; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers and over-costs fit at once (`transport::par_each`), each over a sparse design per channel (8 bytes an entry: the group and the solve's `f32`) that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |
@@ -268,7 +268,7 @@ refuses it by name and reason in the bake's warnings (`not a bake source`).
 | Frustum | Half extent across a unit of depth `z` from the light is `tan(fov / 2) * z + near_width` across, times the height stretch up; lit from the light out to the cutoff times scale | **E** `pose` (`0x000c1a80`) |
 | Frustum strength | Facing times 1 to the falloff distance, then a linear fade to zero at the cutoff. Retail draws it from an attenuation volume, so the fade is the hypothesis the fit tests | **S** |
 | Facing | The placement's forward from its yaw, pitch and roll (`+0x14`, `geometry::rotation`); the target point (`+0x4c`) when set and ahead of forward | rotation **V** (placements); target as this placement's **S** |
-| Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a group is one scale per channel, so the tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
+| Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a definition's colour is its tag's, [fit-tints.md](fit-tints.md), so a gel's tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
 | Refused, logged | Orthogonal and pyramid shapes, a dynamic-only light, and a frustum with a non-finite or empty field | |
 
 The transport cache holds the footprints, so a cache from spheres only
@@ -297,7 +297,7 @@ glowing material, each light definition) and fits their scales to the
 retail lightmap, texel for texel in its own units (base times lightmap
 times two, no gamma step; dynamic-lighting.md, "The split"):
 
-1. **Fit.** Non-negative least squares per colour channel over texels
+1. **Fit.** Non-negative least squares over texels and colour channels
    away from chart edges, with outlier-resistant weights and with light over
    retail's costing 1, 2 or 4 times light under it (**Design**). Three
    more parameters by search: one gain on every albedo, that over-cost,
@@ -307,9 +307,8 @@ times two, no gamma step; dynamic-lighting.md, "The split"):
    taps spread by more than half their mean luminance (retail's value
    there is not one light), and receivers whose link weights sum under
    0.5 (texels under geometry, where the model is near 0). The fill still
-   covers both.
-2. **Hold out.** A third of the charts take no part in the fit and give
-   the reported error.
+   covers both. Glows and lamps keep their colour ([fit-tints.md](fit-tints.md)).
+2. **Hold out.** A third of the charts give the reported error, not the fit.
 3. **Fill.** Where the fitted solve is under retail, the bake finds the
    static direct term whose light plus its own bounce closes the gap,
    low-passed, with the sun's edge bands filled from both sides as the
@@ -356,10 +355,10 @@ The fit is in stored units, 0 to 255; the bundle takes its scales over
 - **Normals.** A receiver's shading normal is the structure's vertex
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the
-  cosine lobe and the sun's and lights' facing. The BVH, the surfels'
-  facing and the side a receiver's rays leave from keep the triangle's
-  winding normal: a ray starts a hair off the surface along it, and one
-  that the lobe aims below its plane is mirrored above it. Instances'
+  cosine lobe and the sun's and lights' facing. A surfel's normal and its cell's facing are the smoothed normal of its facets (`transport::smooth_normals`), as is a hit's.
+  Rays leave the smooth surface over the facet (`transport::phong_point`; Hanika, RTG II ch. 4), lifted by `crate::offset`: a receiver finds its facet with one short ray down its winding normal (`receiver_anchors`, on the device), and a texel receiver's 256 rays leave its 16 footprint points in turn (`footprints_of`).
+  A direction below the facet under its origin is dropped and the next of up to 1,024 candidates drawn (`Tracer::shoot`): never mirrored, so a facet's rays have no bias that steps at its edges.
+  A surfel over half of whose rays meet back faces takes its cell neighbours' mean links (`mend_buried`). Instances'
   normals are rotated by their placement. A triangle whose part has no
   normals, or whose interpolated normal faces away from its winding,
   shades with the winding normal, and the bake's report counts those in

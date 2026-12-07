@@ -219,8 +219,10 @@ fn read_bundle(
 /// lighting"): where the frame's sample under an object reads a retail
 /// lightmap page, the bundle's texel at the same page and coordinates, on
 /// the flat normal: `ambient` plus the first sun's facing under its baked
-/// `V`, the inputs the layer-3 arm lights with. One sample under the
-/// object, as retail's; installed for the BSP while its bundle draws
+/// `V`, the inputs the layer-3 arm lights with. Under Lighting Dynamic's
+/// live mode the texel's `ambient` is the live ambient the world draws at
+/// that texel (`native_render::live_bounce::live_ambient_at`), the sun term
+/// unchanged. One sample under the object, as retail's; installed for the BSP while its bundle draws
 /// (`engine::sim_lightmap::bundle`), read only under the Lightmaps row's
 /// Rebaked.
 pub(crate) struct ObjectLight {
@@ -238,6 +240,13 @@ impl ObjectLight {
     /// The light at (`u`, `v`) of page `page`, point sampled at mip 0 with
     /// the coordinates wrapped; `None` for a page the bundle lacks.
     pub(crate) fn at(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+        self.at_live(page, u, v, native_render::live_bounce::live_ambient_at)
+    }
+
+    /// [`at`](Self::at) with the live ambient read through `live` (bundle
+    /// page, x, y at mip 0): where it answers, it stands in for the bundle
+    /// texel's `ambient`. The transfer encodes the sum, as for the bundle's.
+    fn at_live(&self, page: i32, u: f32, v: f32, live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>) -> Option<[f32; 3]> {
         let page = u32::try_from(page).ok()?;
         let p = self.bundle.pages.iter().find(|p| p.index == page)?;
         let texel = |t: f32, n: u32| -> Option<u32> {
@@ -245,7 +254,11 @@ impl ObjectLight {
             x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
         };
         let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
-        let light = self.bundle.sample(at)?.irradiance([0.0, 0.0, 1.0], &self.suns);
+        let mut sample = self.bundle.sample(at)?;
+        if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(live)) = (&mut sample, live(page, at.x, at.y)) {
+            *ambient = live;
+        }
+        let light = sample.irradiance([0.0, 0.0, 1.0], &self.suns);
         Some(self.bundle.manifest.transfer.map_or(light, |t| t.encode(light)))
     }
 }
@@ -549,6 +562,16 @@ mod tests {
         assert!(close(light.at(4, 1.25, -0.5).unwrap(), want(0)), "the coordinates wrap");
         assert_eq!(light.at(3, 0.25, 0.5), None);
         assert_eq!(light.at(-1, 0.25, 0.5), None);
+        // The live ambient stands in for the texel's ambient, the sun term
+        // kept, the transfer after; where it is silent, the bundle's.
+        let live = |page: u32, x: u32, y: u32| (page == 4 && x == 0 && y == 0).then_some([0.5, 0.5, 0.5]);
+        let s = sun[0].map(snorm8_unpack);
+        let sun_term: [f32; 3] = std::array::from_fn(|c| k[c] * s[2].max(0.0) * s[3]);
+        let lit = light.at_live(4, 0.25, 0.5, live).unwrap();
+        assert!(close(lit, std::array::from_fn(|c| 0.5 + sun_term[c])), "{lit:?}");
+        let lit = gamma.at_live(4, 0.25, 0.5, live).unwrap();
+        assert!(close(lit, std::array::from_fn(|c| (0.5 + sun_term[c]).powf(1.0 / 2.2))), "{lit:?}");
+        assert!(close(light.at_live(4, 0.75, 0.5, live).unwrap(), want(1)), "texel 1: no live answer");
         assert_eq!(light.at(4, f32::NAN, 0.5), None);
     }
 

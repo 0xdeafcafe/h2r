@@ -608,3 +608,76 @@ fn a_row_of_buckets_is_its_buckets_in_order() {
     shade::buckets_rows_match(&seeds, w, h, (5, 31));
     shade::buckets_rows_match(&seeds, w, h, (0, h));
 }
+
+/// The terminator on a faceted shallow curve (lighting-tiers.md, "Retail:
+/// the shade layer"): a cylinder of 8 m cut into 5-degree facets, lit 22
+/// degrees up from +x, so the facet from -25 to -20 degrees faces away by
+/// its plane while its smooth normal faces the sun over its upper 2
+/// degrees. Its hard rays there leave the smooth surface as `V`'s do: no
+/// facet's mean drawn shade parts from its mean `V` by over 0.15 (a facet
+/// whose interior went to contact shade parts by its lit share), and the
+/// facets well inside the light draw lit, so no edge between them steps.
+#[test]
+fn a_faceted_curve_draws_the_shade_its_visibility_has() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let (radius, from, to, facets) = (8.0f32, -40.0f32, 40.0f32, 16usize);
+    let mesh = receivers::fixtures::arc(radius, from, to, facets);
+    let tris: Vec<Tri> = mesh
+        .tris
+        .iter()
+        .map(|t| Tri {
+            p: t.v.map(|v| v.position),
+            uv: [[0.0; 2]; 3],
+            material: 0,
+            cluster: 0,
+        })
+        .collect();
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &walls::scene(&tris));
+    let size = [256, 128];
+    let mut page = receivers::reference(&mesh, 0, size);
+    receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+    let e = 22f32.to_radians();
+    let params = SunParams::new([e.cos(), 0.0, e.sin()], FINAL);
+    let v = sun::visibility(&tracer, &mesh, &page, &params);
+    let trace = |r: &[Ray]| tracer.trace(r);
+    let baked = shade::bake_page(&trace, &mesh, &page, &[v.as_slice()], &[params], 4).expect("a layer");
+    let bundle = wrap(&baked.shade, size);
+    // Per facet, over the middle rows: mean drawn shade and mean `V`.
+    let step = (to - from) / facets as f32;
+    let mut sums = vec![(0.0f32, 0.0f32, 0u32); facets];
+    for y in 32..96u32 {
+        for x in 0..size[0] {
+            let i = (y * size[0] + x) as usize;
+            let t = &page.texels[i];
+            if !t.covered() {
+                continue;
+            }
+            let [px, _, pz] = t.position;
+            let a = px.atan2(pz + radius).to_degrees();
+            let f = (((a - from) / step).floor().max(0.0) as usize).min(facets - 1);
+            let uv = [(x as f32 + 0.5) / size[0] as f32, (y as f32 + 0.5) / size[1] as f32];
+            let drawn = bundle.drawn_shade(0, 0, uv, 1.0, 0.0).expect("the page's shade");
+            let s = &mut sums[f];
+            (s.0, s.1, s.2) = (s.0 + drawn, s.1 + v[i], s.2 + 1);
+        }
+    }
+    let means: Vec<(f32, f32)> = sums
+        .iter()
+        .map(|&(d, v, n)| (d / n.max(1) as f32, v / n.max(1) as f32))
+        .collect();
+    eprintln!("per facet (drawn, V): {means:?}");
+    for (f, &(drawn, vis)) in means.iter().enumerate() {
+        assert!((drawn - vis).abs() <= 0.15, "facet {f}: drawn {drawn} against V {vis}");
+        // From -10 degrees up the facets face the sun by over 12 degrees.
+        if from + step * f as f32 >= -10.0 {
+            assert!(drawn >= 0.95, "facet {f} in the light draws {drawn}");
+        }
+    }
+    // The facet the terminator crosses is partly lit, not contact shade.
+    let cut = ((-25.0 - from) / step) as usize;
+    assert!(means[cut].1 > 0.0, "V lights the smooth side of facet {cut}: {:?}", means[cut]);
+    assert!(means[cut].0 > 0.0, "facet {cut} drawn as contact shade: {:?}", means[cut]);
+}

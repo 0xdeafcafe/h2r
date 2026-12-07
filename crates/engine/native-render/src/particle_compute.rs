@@ -28,11 +28,14 @@ fn module(device: &wgpu::Device, label: &str, body: &str) -> wgpu::ShaderModule 
     })
 }
 
-/// The draw module (particle_draw.wgsl after the common structs): the
-/// particle draw's entry points and the strip draw's
-/// (`crate::ribbon_draw`).
+/// The draw module (particle_draw.wgsl after the common structs and the
+/// sun's lookup, `crate::particle_light::sun_wgsl`): the particle draw's
+/// entry points, the lit ones and the smoke's, and the strip draw's
+/// (`crate::ribbon_draw`). A pipeline's layout holds only the bindings its
+/// entries read, so the sun's are in the lit draws' alone.
 pub(crate) fn draw_module(device: &wgpu::Device, label: &str) -> wgpu::ShaderModule {
-    module(device, label, include_str!("particle_draw.wgsl"))
+    let body = format!("{}\n{}", crate::particle_light::sun_wgsl(), include_str!("particle_draw.wgsl"));
+    module(device, label, &body)
 }
 
 /// The three update kernels and the mirror's one, shared by every system
@@ -588,6 +591,9 @@ pub struct ParticleDraw {
     early: Option<wgpu::RenderPipeline>,
     /// The pipeline reads the frame copy ([`DrawPlan::frame`]).
     frame: bool,
+    /// The lit draw: the sun and the smoke's shadow on the colour
+    /// ([`ParticleDraw::w_buffered_lit`]), with their bindings.
+    lit: bool,
 }
 
 /// A system's draw bindings: its two particle buffers, the view and the
@@ -601,7 +607,7 @@ impl ParticleDraw {
     /// `depth`: the pass's depth format, tested (less-equal), written only
     /// by a blend whose pass writes it ([`DrawPlan::depth_write`]).
     pub fn new(device: &wgpu::Device, color: wgpu::TextureFormat, depth: Option<wgpu::TextureFormat>, blend: Blend) -> Self {
-        Self::with_fragment(device, color, depth, blend, false, wgpu::StencilState::default())
+        Self::with_fragment(device, color, depth, blend, false, wgpu::StencilState::default(), false)
     }
 
     /// The draw into a guest W-buffer of `depth`'s format: the depth each
@@ -611,7 +617,17 @@ impl ParticleDraw {
     /// not the clip's z (docs/graphics/retire-d3d-r2.md, "R2's particle
     /// mirror").
     pub fn w_buffered(device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, blend: Blend) -> Self {
-        Self::with_fragment(device, color, Some(depth), blend, true, wgpu::StencilState::default())
+        Self::with_fragment(device, color, Some(depth), blend, true, wgpu::StencilState::default(), false)
+    }
+
+    /// [`ParticleDraw::w_buffered`] lit by the live sun when `lit` and the
+    /// blend is one the sun lights (`crate::particle_light::lit_blend`):
+    /// the `fs_lit_*` entries, which bind the sun, the uniform and the
+    /// smoke's opacity map besides (`crate::particle_light::bindings`).
+    /// Unlit, it is [`ParticleDraw::w_buffered`].
+    pub fn w_buffered_lit(device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, blend: Blend, lit: bool) -> Self {
+        let lit = lit && crate::particle_light::lit_blend(blend);
+        Self::with_fragment(device, color, Some(depth), blend, true, wgpu::StencilState::default(), lit)
     }
 
     /// [`ParticleDraw::w_buffered`] under `stencil`, the guest draw's
@@ -623,7 +639,7 @@ impl ParticleDraw {
         blend: Blend,
         stencil: wgpu::StencilState,
     ) -> Self {
-        Self::with_fragment(device, color, Some(depth), blend, true, stencil)
+        Self::with_fragment(device, color, Some(depth), blend, true, stencil, false)
     }
 
     fn with_fragment(
@@ -633,9 +649,13 @@ impl ParticleDraw {
         blend: Blend,
         w_buffered: bool,
         stencil: wgpu::StencilState,
+        lit: bool,
     ) -> Self {
         let module = draw_module(device, "particle draw");
-        let plan = blend.plan();
+        let mut plan = blend.plan();
+        if lit {
+            plan.fragments = plan.fragments.map(crate::particle_light::lit_fragment);
+        }
         let build = |vertex: &str, fragment: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particle draw"),
@@ -674,7 +694,7 @@ impl ParticleDraw {
         // clip z, for a blend that only tests (a written depth stays the
         // fragment's).
         let early = (w_buffered && depth.is_some() && !plan.depth_write).then(|| build("vs_early", plan.fragments[0]));
-        Self { pipeline, early, frame: plan.frame() }
+        Self { pipeline, early, frame: plan.frame(), lit }
     }
 
     /// Bind `system` for drawing with `view` (a [`crate::particle_system::View`]
@@ -688,12 +708,20 @@ impl ParticleDraw {
         texture: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
     ) -> DrawBinding {
-        self.bind_frame(device, system, view, texture, sampler, None)
+        self.bind_frame(device, system, view, texture, sampler, None, None)
+    }
+
+    /// Whether the draw is the lit one, which binds
+    /// `crate::particle_light::LitResources`.
+    pub fn lit(&self) -> bool {
+        self.lit
     }
 
     /// [`ParticleDraw::bind`] with the frame copy a distortion draw reads
     /// ([`DrawPlan::frame`]; other draws take none, and a distortion draw
-    /// without one is a bug: it panics).
+    /// without one is a bug: it panics), and the lit draw's resources
+    /// ([`ParticleDraw::lit`]; a lit draw without them panics, an unlit one
+    /// ignores them).
     pub fn bind_frame(
         &self,
         device: &wgpu::Device,
@@ -702,8 +730,10 @@ impl ParticleDraw {
         texture: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         frame: Option<&wgpu::TextureView>,
+        light: Option<&crate::particle_light::LitResources>,
     ) -> DrawBinding {
         let frame = self.frame.then(|| frame.expect("a distortion draw binds the frame copy"));
+        let light = self.lit.then(|| light.expect("a lit draw binds the sun and the smoke"));
         let groups = |pipeline: &wgpu::RenderPipeline| {
             let layout = pipeline.get_bind_group_layout(0);
             [0, 1].map(|i: usize| {
@@ -716,6 +746,9 @@ impl ParticleDraw {
                 ];
                 if let Some(frame) = frame {
                     entries.push(wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(frame) });
+                }
+                if let Some(light) = light {
+                    entries.extend(light.entries());
                 }
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("particle draw"),
