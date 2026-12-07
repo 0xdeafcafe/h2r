@@ -29,7 +29,7 @@ use crate::structure::{block, int, resource_of};
 use crate::{Error, Result, invalid};
 
 /// The bundle's tier for an import.
-pub const TIER: &str = "import";
+pub const TIER: &str = level_packs::lightmap_bundle::IMPORT_TIER;
 /// Slices of the SH texture array.
 pub const SH_SLICES: u32 = 8;
 /// Slices of the dominant light texture array.

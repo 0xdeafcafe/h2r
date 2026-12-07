@@ -14,9 +14,8 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// file takes its bounce colours from (`live`); version 11 the fill alone
 /// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
-/// lights its texels with. A version 9 to 11 cache keeps its trace and is
-/// fitted again.
-pub const VERSION: u32 = 12;
+/// lights its texels with; version 13 the cards' and water's trace ([`TRACE_SINCE`]).
+pub const VERSION: u32 = 13;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -24,7 +23,15 @@ pub const VERSION: u32 = 12;
 /// Version 9 changed the trace: a cluster's sky, and so its sky senders
 /// and its rays' links, comes from the lighting selector (0x00130f60), as
 /// the receivers' does, not the drawn sky; 8's traces are refused.
-pub const TRACE_SINCE: u32 = 9;
+/// Version 13 changed it again: palettised cutouts (tree leaves cut out
+/// by their P8Bump bump map's alpha) let rays through where they were
+/// solid, a ray that meets a card's back face takes the card's surfel
+/// rather than counting as a leak (`World::is_card`), and a surfel's
+/// normal is its smoothed shading normal (`transport::smooth_normals`),
+/// which it gathers about, and a water surface is no surface a ray meets
+/// (`World::water`), so the bed under it is lit and seen through it and
+/// the transport has no surfel on water; 12's traces are refused.
+pub const TRACE_SINCE: u32 = 13;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -371,13 +378,10 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    // Version 9 ends after its glows, version 10 after its gain, version
-    // 11 after its fill: none kept the placed lights' scales, so their fit
-    // runs again on the trace.
     let suns = r.many(|r| r.v3())?;
     let glows = r.many(|r| r.v3())?;
-    let gain = if version >= 10 { r.f32()? } else { 1.0 };
-    let fill = if version >= 11 { r.many(|r| r.v3())? } else { Vec::new() };
+    let gain = r.f32()?;
+    let fill = r.many(|r| r.v3())?;
     let baseline = if version == VERSION {
         Some(Baseline {
             suns,

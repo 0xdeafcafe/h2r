@@ -51,26 +51,10 @@ pub fn install_wave_tables(xbe: &xbe::Xbe<'_>) -> Result<(), String> {
 pub struct ScenePalette([u32; 256]);
 
 impl ScenePalette {
-    /// Read the palette copied at startup from the open source's Xbox image.
+    /// Read the palette copied at startup from the open source's Xbox image
+    /// (`tags::lighting::scene_palette`, which the light bake reads too).
     pub fn read(xbe: &xbe::Xbe<'_>) -> Result<Self, String> {
-        // Check the retail startup call's arguments and size before treating
-        // fixed addresses in another executable (e.g. a title update) as colours.
-        const SOURCE: u32 = 0x0046_8848;
-        if xbe.read_u32(0x125fa).ok() != Some(0x0048_4dbc)
-            || xbe.read_u32(0x125ff).ok() != Some(SOURCE)
-            || xbe.read_u32(0x12604).ok() != Some(3)
-            || xbe.read_u32(0x0043_e8e8 + 4 * 3).ok() != Some(256)
-        {
-            return Err("the executable does not have the retail scene palette setup".into());
-        }
-        let bytes = xbe
-            .bytes_at(SOURCE, 256 * 4)
-            .map_err(|e| format!("the scene palette does not read: {e}"))?;
-        let mut words = [0; 256];
-        for (word, entry) in words.iter_mut().zip(bytes.as_chunks::<4>().0) {
-            *word = u32::from_le_bytes(*entry);
-        }
-        Ok(Self(words))
+        tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok()).map(Self)
     }
 
     fn decoder(palette: Option<&Self>) -> StageDecoder {

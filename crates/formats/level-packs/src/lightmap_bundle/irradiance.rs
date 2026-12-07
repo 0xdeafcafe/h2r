@@ -311,6 +311,211 @@ pub fn irradiance(
     bundle.sample(at).map(|s| s.irradiance(normal, sun_colours))
 }
 
+/// A texel's tangent frame in world space: what a [`Sample::Halo2`]'s
+/// vectors and suns are stored about (the bake's receivers: the tangent
+/// along the lightmap's `u`, `bitangent = cross(normal, tangent) * w`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub tangent: [f32; 3],
+    pub bitangent: [f32; 3],
+    pub normal: [f32; 3],
+}
+
+impl Frame {
+    /// The frame about world `+z`: a floor's.
+    pub const UP: Self = Self { tangent: [1.0, 0.0, 0.0], bitangent: [0.0, 1.0, 0.0], normal: [0.0, 0.0, 1.0] };
+
+    /// A vector in this frame, in world space.
+    pub fn to_world(&self, v: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|k| self.tangent[k] * v[0] + self.bitangent[k] * v[1] + self.normal[k] * v[2])
+    }
+}
+
+/// The one common form of the light at a point
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Other games"):
+/// world-space linear SH a colour channel (`L00`, `L1-1`, `L10`, `L11`)
+/// with one dominant light folded in, and that light's intensity, as a
+/// Halo 3 texel holds it. Every bundle's texel converts to it
+/// ([`Sample::world_sh`]), so an object probe, a Halo 3 family's page and
+/// our bake of a converted level read one form, whichever bundle the
+/// Lighting row draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorldSh {
+    pub sh: [[f32; 3]; 4],
+    pub dominant: [f32; 3],
+}
+
+impl WorldSh {
+    /// The irradiance on unit world `normal`: Halo 3's evaluator
+    /// ([`Sample::irradiance`] of a [`Sample::Halo3`]).
+    pub fn irradiance(&self, normal: [f32; 3]) -> [f32; 3] {
+        Sample::Halo3 { sh: self.sh, dominant: self.dominant }.irradiance(normal, &[])
+    }
+
+    /// The four layers a Halo 3 texel and a probe hold: `rgb` coefficient
+    /// `k`, `w` of the first three the dominant light's red, green, blue.
+    pub fn layers(&self) -> [[f32; 4]; 4] {
+        std::array::from_fn(|k| {
+            let w = if k < 3 { self.dominant[k] } else { 0.0 };
+            [self.sh[k][0], self.sh[k][1], self.sh[k][2], w]
+        })
+    }
+
+    /// The form of a texel's or a probe's four layers ([`Self::layers`]).
+    pub fn from_layers(l: [[f32; 4]; 4]) -> Self {
+        Self { sh: l.map(|v| [v[0], v[1], v[2]]), dominant: [l[0][3], l[1][3], l[2][3]] }
+    }
+
+    /// Adds `colour` arriving from unit world direction `to_light` as the
+    /// dominant light, `colour * max(0, n·d)` on a normal `n`, its
+    /// projection folded into the SH as Halo 3 stores it.
+    fn add_dominant(&mut self, to_light: [f32; 3], colour: [f32; 3]) {
+        let d = colour.map(|c| c / (std::f32::consts::PI * HALO3_DOMINANT));
+        let y = [SH_Y0, -SH_Y1 * to_light[1], SH_Y1 * to_light[2], -SH_Y1 * to_light[0]];
+        for k in 0..4 {
+            for c in 0..3 {
+                self.sh[k][c] += y[k] * d[c];
+            }
+        }
+        for c in 0..3 {
+            self.dominant[c] += d[c];
+        }
+    }
+
+    /// Adds irradiance `e0 + dot(w, n)` per channel on world normal `n`.
+    fn add_linear(&mut self, e0: [f32; 3], w: [[f32; 3]; 3]) {
+        for c in 0..3 {
+            self.sh[0][c] += e0[c] / SH_E0;
+            self.sh[1][c] -= w[c][1] / SH_E1;
+            self.sh[2][c] += w[c][2] / SH_E1;
+            self.sh[3][c] -= w[c][0] / SH_E1;
+        }
+    }
+}
+
+impl Sample {
+    /// The texel in the common form ([`WorldSh`]). A [`Sample::Halo3`] is
+    /// it already. A [`Sample::Halo2`] needs its texel's `frame`: its
+    /// ambient and vectors become the linear SH exactly, its first sun
+    /// (`sun_colours[0]` times the baked `V`) the dominant light, and any
+    /// later sun its clamped cosine's linear part, `k V (1/4 + n·d / 2)`.
+    /// Halo 3's evaluator takes the dominant direction from the SH's
+    /// luminance: the sun's exactly where the sun is the texel's only
+    /// directional light, near it where the sun dominates (**S**).
+    /// `None` for a Halo 2 texel with no frame.
+    pub fn world_sh(&self, frame: Option<&Frame>, sun_colours: &[[f32; 3]]) -> Option<WorldSh> {
+        match self {
+            Self::Halo3 { sh, dominant } => Some(WorldSh { sh: *sh, dominant: *dominant }),
+            Self::Halo2 { ambient, vectors, suns } => {
+                let f = frame?;
+                let mut out = WorldSh::default();
+                // a (1 + s v·(n - z)) = a (1 - s v_z) + dot(a s F v, n_world)
+                let e0: [f32; 3] = std::array::from_fn(|c| ambient[c] * (1.0 - HALO2_VECTOR_SCALE * vectors[c][2]));
+                let w: [[f32; 3]; 3] =
+                    std::array::from_fn(|c| f.to_world(vectors[c]).map(|v| v * ambient[c] * HALO2_VECTOR_SCALE));
+                out.add_linear(e0, w);
+                let mut first = true;
+                for (sun, k) in suns.iter().zip(sun_colours) {
+                    let Some(to_sun) = unit_of(f.to_world([sun[0], sun[1], sun[2]])) else { continue };
+                    let kv = k.map(|c| c * sun[3].max(0.0));
+                    if first {
+                        out.add_dominant(to_sun, kv);
+                        first = false;
+                    } else {
+                        let half: [[f32; 3]; 3] = std::array::from_fn(|c| to_sun.map(|d| 0.5 * kv[c] * d));
+                        out.add_linear(kv.map(|c| 0.25 * c), half);
+                    }
+                }
+                Some(out)
+            }
+        }
+    }
+}
+
+fn unit_of(v: [f32; 3]) -> Option<[f32; 3]> {
+    let l = dot(v, v).sqrt();
+    (l > 1e-6 && l.is_finite()).then(|| v.map(|c| c / l))
+}
+
+#[cfg(test)]
+mod world_sh_tests {
+    use super::*;
+
+    fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tol * (1.0 + y.abs()))
+    }
+
+    /// A tilted texel frame: tangent and bitangent about a normal that
+    /// leans off `+z`.
+    fn tilted() -> Frame {
+        let n = unit_of([0.3, -0.2, 0.93]).unwrap();
+        let t = unit_of(cross([0.0, 1.0, 0.0], n)).unwrap();
+        Frame { tangent: t, bitangent: cross(n, t), normal: n }
+    }
+
+    fn normals() -> Vec<[f32; 3]> {
+        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.2], [-0.4, 0.8, 0.5], [0.1, -0.9, 0.3], [0.5, 0.5, -0.2]]
+            .into_iter()
+            .map(|n| unit_of(n).unwrap())
+            .collect()
+    }
+
+    /// Our Halo 2 texel with no sun is the common form exactly: the same
+    /// irradiance on every normal, the Halo 2 one in its tangent frame,
+    /// the common one in the world.
+    #[test]
+    fn a_halo2_texel_without_a_sun_converts_exactly() {
+        let f = tilted();
+        let s = Sample::Halo2 {
+            ambient: [0.6, 0.4, 0.3],
+            vectors: [[0.05, -0.02, 0.1], [0.0, 0.08, 0.03], [-0.06, 0.01, 0.02]],
+            suns: Vec::new(),
+        };
+        let w = s.world_sh(Some(&f), &[]).unwrap();
+        for nt in normals() {
+            let (got, want) = (w.irradiance(f.to_world(nt)), s.irradiance(nt, &[]));
+            assert!(close(got, want, 1e-4), "{nt:?}: {got:?} against {want:?}");
+        }
+        let flat = Sample::Halo2 { ambient: [1.0; 3], vectors: [[0.0; 3]; 3], suns: Vec::new() };
+        assert_eq!(flat.world_sh(None, &[]), None, "a Halo 2 texel needs its frame");
+    }
+
+    /// A texel lit by its sun alone: the sun becomes the dominant light,
+    /// Halo 3's evaluator finds its direction, and the light on every
+    /// normal is the Halo 2 texel's.
+    #[test]
+    fn a_sun_alone_becomes_the_dominant_light() {
+        let f = tilted();
+        let to_sun = unit_of([0.4, 0.2, 0.89]).unwrap();
+        let s = Sample::Halo2 { ambient: [0.0; 3], vectors: [[0.0; 3]; 3], suns: vec![[to_sun[0], to_sun[1], to_sun[2], 0.75]] };
+        let k = [[2.0, 1.8, 1.5]];
+        let w = s.world_sh(Some(&f), &k).unwrap();
+        let d = dominant_direction(&w.sh).unwrap();
+        assert!(close(d, f.to_world(to_sun), 1e-4), "{d:?}");
+        for nt in normals() {
+            let (got, want) = (w.irradiance(f.to_world(nt)), s.irradiance(nt, &k));
+            assert!(close(got, want, 1e-3), "{nt:?}: {got:?} against {want:?}");
+        }
+    }
+
+    /// The one probe seam: a Halo 3 texel is its own common form and its
+    /// layers round trip; a Halo 2 texel of the same light on a floor
+    /// (its ambient alone) answers with the same light on every normal
+    /// the form's linear part reaches.
+    #[test]
+    fn every_basis_answers_in_the_one_form() {
+        let h3 = Sample::Halo3 { sh: [[0.5, 0.4, 0.3], [0.0; 3], [0.0; 3], [0.0; 3]], dominant: [0.0; 3] };
+        let a = h3.world_sh(None, &[]).unwrap();
+        assert_eq!(WorldSh::from_layers(a.layers()), a);
+        let e = a.irradiance([0.0, 0.0, 1.0]);
+        let h2 = Sample::Halo2 { ambient: e, vectors: [[0.0; 3]; 3], suns: Vec::new() };
+        let b = h2.world_sh(Some(&Frame::UP), &[]).unwrap();
+        for n in normals() {
+            assert!(close(a.irradiance(n), b.irradiance(n), 1e-4), "{n:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod live_sun_tests {
     use super::*;

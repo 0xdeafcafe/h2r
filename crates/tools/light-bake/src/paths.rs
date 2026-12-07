@@ -119,8 +119,9 @@ pub struct Scene<'a, 'w> {
 pub struct Sample {
     pub dir: V3,
     pub radiance: V3,
-    /// The path's first hit was a back face: the texel's origin is inside
-    /// a solid (`finish` fills a texel most of whose rays are).
+    /// The path's first hit was a back face of a solid (a card's is not,
+    /// `World::is_card`): the texel's origin is inside a solid (`finish`
+    /// fills a texel most of whose rays are).
     pub buried: bool,
 }
 
@@ -259,20 +260,23 @@ fn path(scene: &Scene, mut o: V3, mut d: V3, s: &mut Stream, buried: &mut bool) 
             return sum;
         };
         let tri = &world.tris[hit.tri as usize];
-        // A back face is a leak, as in the transport: dark.
-        if !hit.front {
+        // A back face is a leak, as in the transport: dark. A card's
+        // (`World::is_card`) is not: it lights and bounces off the side
+        // the ray met.
+        if !hit.front && !world.is_card(tri.material) {
             *buried |= depth == 0;
             return sum;
         }
-        let Some(mut n) = tri.normal() else {
+        let Some(own) = tri.normal() else {
             return sum;
         };
-        if dot(n, d) > 0.0 {
-            n = scale(n, -1.0);
-        }
+        // The side the ray met.
+        let n = if dot(own, d) > 0.0 { scale(own, -1.0) } else { own };
         let p = add(o, scale(d, hit.t));
         if depth == 2 {
-            gain(&mut sum, through, scene.tail.radiance(tri.cluster, p, n));
+            // A card's one surfel faces its own normal, whichever side.
+            let facing = if hit.front { n } else { own };
+            gain(&mut sum, through, scene.tail.radiance(tri.cluster, p, facing));
             return sum;
         }
         let look = scene
@@ -405,6 +409,81 @@ mod tests {
 
     fn dark_sky(_: V3, _: V3) -> V3 {
         [0.0; 3]
+    }
+
+    fn bright_sky(_: V3, _: V3) -> V3 {
+        [1.0; 3]
+    }
+
+    /// A card on z = 1 over x and y in 0..2, of material 1, facing up or
+    /// down. Its UV is half its position, so each texel of [`checker`]'s
+    /// 2 by 2 mask is a metre square: covered about (0.5, 0.5) and
+    /// (1.5, 1.5), clear about (1.5, 0.5) and (0.5, 1.5).
+    fn card(up: bool) -> Vec<Tri> {
+        face(2, 1.0, [0.0, 0.0], [2.0, 2.0], up, 1)
+            .map(|mut t| {
+                t.uv = t.p.map(|p| [p[0] / 2.0, p[1] / 2.0]);
+                t
+            })
+            .to_vec()
+    }
+
+    fn checker() -> crate::mask::Masks {
+        use crate::mask::{Coverage, Masks};
+        Masks::new(&[
+            Coverage::Solid,
+            Coverage::Mask {
+                width: 2,
+                height: 2,
+                covered: vec![true, false, false, true],
+            },
+        ])
+    }
+
+    /// One path straight up from `(x, y, 0)` under a sky of 1: its
+    /// radiance and whether it was buried.
+    fn up_from(w: &World, looks: &[Look], x: f32, y: f32) -> (V3, bool) {
+        let (sources, lights) = (Sources::default(), Lights::default());
+        let scene = Scene {
+            world: w,
+            sources: &sources,
+            lights: &lights,
+            looks,
+            tail: &Dark,
+            sky: &bright_sky,
+        };
+        let mut buried = false;
+        let mut s = Stream { key: 1, n: 0 };
+        let radiance = path(&scene, [x, y, 0.0], Z, &mut s, &mut buried);
+        (radiance, buried)
+    }
+
+    #[test]
+    fn a_path_passes_a_cards_clear_texel() {
+        // A black card facing down, met from below on its front.
+        let masks = checker();
+        let w = World::new(card(false), vec![Material::default(); 2], &masks);
+        let looks = [look(0.0, 0.0), look(0.0, 0.0)];
+        // Clear: the ray goes on to the sky. Covered: the black card.
+        assert_eq!(up_from(&w, &looks, 1.5, 0.5), ([1.0; 3], false));
+        assert_eq!(up_from(&w, &looks, 0.5, 1.5), ([1.0; 3], false));
+        assert_eq!(up_from(&w, &looks, 0.5, 0.5), ([0.0; 3], false));
+        assert_eq!(up_from(&w, &looks, 1.5, 1.5), ([0.0; 3], false));
+    }
+
+    #[test]
+    fn a_cards_back_face_is_lit_not_buried() {
+        // A glowing card facing up: the ray from below meets its back
+        // face where it is covered, and takes its glow there.
+        let looks = [look(0.0, 0.0), look(0.0, 1.0)];
+        let masks = checker();
+        let w = World::new(card(true), vec![Material::default(); 2], &masks);
+        assert_eq!(up_from(&w, &looks, 0.5, 0.5), ([1.0; 3], false));
+        assert_eq!(up_from(&w, &looks, 1.5, 0.5), ([1.0; 3], false), "clear: the sky");
+        // A solid sheet's back face is a leak: dark, and the texel buried.
+        let solid = crate::mask::Masks::solid(2);
+        let w = World::new(card(true), vec![Material::default(); 2], &solid);
+        assert_eq!(up_from(&w, &looks, 0.5, 0.5), ([0.0; 3], true));
     }
 
     /// A quad on the plane `axis = at`, facing `+axis` or `-axis`.

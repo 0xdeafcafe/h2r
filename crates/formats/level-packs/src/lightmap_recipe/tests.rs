@@ -173,3 +173,15 @@ fn a_manifest_refuses_a_bundle_or_a_transport_cache() {
         );
     }
 }
+
+/// A bake fitted to a level's own lighting is stale when either its own
+/// state or the bundle it was fitted to changes.
+#[test]
+fn a_fitted_state_follows_both_its_state_and_what_it_was_fitted_to() {
+    let (a, b) = (Sha256::of(b"state a"), Sha256::of(b"state b"));
+    let (i, j) = (Sha256::of(b"import i"), Sha256::of(b"import j"));
+    assert_eq!(fitted_state(a, i), fitted_state(a, i));
+    assert_ne!(fitted_state(a, i), fitted_state(b, i));
+    assert_ne!(fitted_state(a, i), fitted_state(a, j));
+    assert_ne!(fitted_state(a, i), a, "never the unfitted state");
+}

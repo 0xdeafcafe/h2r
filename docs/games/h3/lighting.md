@@ -1,7 +1,7 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not converted (Guardian has none); objects are lit by a stand-in probe from the bundle ([materials.md](materials.md), "Object lighting"). Disc tests compile, not yet run.
-Code: `crates/games/h3-convert/src/lighting.rs` (`convert`, `decode_pair`, `decode_word`, `instances`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`, `Stream`, `stream_atlas`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`), `crates/games/h3-render/src/world.rs` (`atlas_texels`, `batch_uniform`). Tests: `h3-convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`, `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3-convert`.
+Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not converted (Guardian has none); objects are lit by a stand-in probe from the bundle ([materials.md](materials.md), "Object lighting"). Our own bake of a converted level writes a second bundle beside the import, which Evolved and Dynamic draw ("Our bake"). Disc tests compile, not yet run.
+Code: `crates/games/h3-convert/src/lighting.rs` (`convert`, `decode_pair`, `decode_word`, `instances`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`, `Stream`, `stream_atlas`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`), `crates/games/h3-render/src/world.rs` (`atlas_texels`, `batch_uniform`), `crates/games/h3-render/src/bundles.rs` (`pick`), `crates/games/h3-convert/src/bake.rs` (`Halo3Level`), `crates/tools/light-bake/src/level.rs` (`LevelSource`). Tests: `h3-convert/src/bake_tests.rs`, `h3-render/src/bundles.rs`, `h3-convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`, `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3-convert`.
 Switch: none. Evidence: [notes/2026-12-05-lighting-evidence.md](notes/2026-12-05-lighting-evidence.md), [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md).
 
 ```mermaid
@@ -84,7 +84,42 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 
 The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings), the sky's sun and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under, and the sun the level's sky names (`sky_sun`, [dynamic-lighting.md](dynamic-lighting.md#the-sun)). `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`level_packs::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
 
-The game takes the newest bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum (`halo3_bundle` in `native_world_glue.rs`, `Bundle::read_manifest`).
+The game takes the newest bundle of basis `halo3` and tier `import` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum as the level's own (`halo3_bundles` in `native_world_glue.rs`, `lightmap_bundle::of_structure`). An import and our bake never supersede each other (`Manifest::is_import`).
+
+## Our bake
+
+The Lighting row picks the bundle (`h3_render::bundles::pick`):
+
+| Lighting | Draws | Ours not baked |
+|---|---|---|
+| Retail | the level's own (the import) | the import |
+| Evolved, Dynamic | ours | the import, logged once with the bake command |
+
+`lightmap.source` 1 and 2 force the pick for A/B. The world's materials (`H3World::bound`, one material group a bundle) and the object probes (`objects::Level::probes`) take the same pick, so a Halo 1, 2 or 3 object is lit by the bundle the level beside it shows ([materials.md](materials.md), "Object lighting"). Camera exposure, the sky's sun and the water read the import under every value.
+
+```mermaid
+flowchart LR
+  lvl[converted BSP, rmsh materials] --> src[h3_convert::bake::Halo3Level]
+  imp[import .h2lm] --> src
+  src -- receivers per chart, albedo, glow, sun --> bake[light_bake::bake_bsp]
+  src -- target: import irradiance --> fit[trace_and_fit, linear]
+  fit --> bake
+  bake -- Halo 2 basis pages --> conv[world_pages: WorldSh per texel]
+  conv -- import's charts, streams, exposure --> ours[ours .h2lm, basis halo3]
+```
+
+| Step | Is |
+|---|---|
+| The seam | `light_bake::level::LevelSource`, registered by `h3_convert::bake::register` from `h2 lighting lightmaps`; it claims a BSP whose materials are stored `rmsh` shaders. A BSP no source claims bakes as Halo 2 |
+| Receivers | each page part's triangles at its lightmap coordinates on its page; each part lit per vertex as a quad a vertex around its stream texel on one atlas page after the import's (`Open::atlas_page`, 1024 wide); unlit parts are not baked |
+| Materials | the base map's mean from the texture pack, linear, times `albedo_color`, held to luminance 0.05 to 0.85; self-illumination colour times intensity times its map's mean as a glow group |
+| Lights | the sky's sun (`sky_sun`), one fitted sky, the BSP's placed lights |
+| The fit | each texel's target is the import's irradiance under it at its normal, in stored units (255 a unit of light); the transfer is linear |
+| The pages | the bake's Halo 2 basis turned to world SH through each texel's tangent frame (`Sample::world_sh`): ambient and vectors exact, the first sun the dominant light, a further sun folded into the linear band. The atlas page goes back to the streams; a page not baked keeps the import's |
+| The hash | `lightmap_recipe::fitted_state(state, import's state)`: a new import or a changed level makes ours stale (`lighting.state`) |
+
+`h2 lighting lightmaps guardian` and `h2 lab bake --map guardian` bake it. The live bounce (`.h2lb`) is not drawn on Halo 3 surfaces: Evolved and Dynamic draw ours as baked.
+
 
 ## Draw to chart
 

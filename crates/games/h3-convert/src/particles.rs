@@ -230,6 +230,8 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
             velocity_cone: emitter.cone.clamp(0.0, 180.0).to_radians(),
             radius: [side; 2],
             tint: [[emitter.alpha, 1.0, 1.0, 1.0]; 2],
+            direction: [0.0; 2],
+            offset: [0.0; 3],
         },
         part: H1Particle {
             flags: 0,
@@ -239,6 +241,8 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
             sequences: [0, 1, 0, 0],
             blend,
             lifespan: life,
+            animation_rate: [0.0; 2],
+            orientation: 0,
         },
         physics: emitter.physics,
         movement: None,
@@ -382,7 +386,7 @@ pub fn convert_prt3<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id, key: TagKey, pre
     let image = bm.images.first().ok_or_else(|| format!("bitmap {path} has no image"))?;
     let size = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
     let bitmap = (refs.id(&shader::bitmap_key(prefix, &path)), size(image.width), size(image.height));
-    let flag = H1Particle { flags: 0, bitmap: None, collision_effect: None, death_effect: None, sequences: [0, 1, 0, 0], blend, lifespan: [1.0; 2] };
+    let flag = H1Particle { flags: 0, bitmap: None, collision_effect: None, death_effect: None, sequences: [0, 1, 0, 0], blend, lifespan: [1.0; 2] , animation_rate: [0.0; 2], orientation: 0};
     let root = particles::particle(&flag, &sh, Some(bitmap), None, None).map_err(|e| e.to_string())?;
     let frames: Vec<[f32; 4]> = tag
         .root

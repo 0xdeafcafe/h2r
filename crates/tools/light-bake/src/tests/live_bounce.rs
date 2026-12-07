@@ -385,3 +385,29 @@ fn shade_is_sky_coloured_not_black_and_the_key_follows_the_fit() {
     assert!((raised.clusters[0].key - want).abs() < 1e-3 * want, "{} against {want}", raised.clusters[0].key);
     assert!(lb.meter_ref.is_finite() && lb.meter_ref > level_packs::live_bounce::METER_FLOOR.ln());
 }
+
+/// Two facets of a shallow crease share their edge's normals; a wall at 90
+/// degrees to the floor keeps its own.
+#[test]
+fn a_shallow_crease_smooths_and_a_wall_keeps_its_edge() {
+    use crate::Tri;
+    let tri = |p: [V3; 3]| Tri { p, uv: [[0.0; 2]; 3], material: 0, cluster: 0 };
+    // Floor facet, a facet tilted up 20 degrees past x = 1, and a wall at x = 0.
+    let rise = 20f32.to_radians().tan();
+    let tris = [
+        tri([[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]]),
+        tri([[1., 0., 0.], [2., 0., rise], [1., 1., 0.]]),
+        tri([[0., 0., 0.], [0., 1., 0.], [0., 0., 1.]]),
+    ];
+    let n = transport::smooth_normals(&tris);
+    // Corner 1 of the floor is corner 0 of the tilted facet: one normal.
+    for c in 0..3 {
+        assert!((n[0][1][c] - n[1][0][c]).abs() < 1e-5);
+    }
+    assert!(n[0][1][2] < 1.0 && n[0][1][0] < 0.0, "the shared corner leans towards the tilt");
+    // The wall's corner at the origin is the wall's face normal alone.
+    let wall = tris[2].normal().unwrap();
+    for c in 0..3 {
+        assert!((n[2][0][c] - wall[c]).abs() < 1e-5);
+    }
+}

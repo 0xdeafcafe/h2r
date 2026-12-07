@@ -882,3 +882,29 @@ fn a_new_bundle_supersedes_the_old_one_of_its_structure() {
     assert_eq!(Bundle::superseded(&new_path).unwrap(), vec![old_path.clone()]);
     assert_eq!(Bundle::superseded(&old_path).unwrap(), vec![new_path]);
 }
+
+/// A converted level's import and our bake of it share a directory and a
+/// basis: a new import never removes our bake, nor our bake the import,
+/// and `of_structure` finds both, newest first.
+#[test]
+fn an_import_and_our_bake_of_the_level_live_side_by_side() {
+    let dir = tmp("import-and-ours");
+    let import = halo3_sample();
+    let import_path = path_for(&dir, "guardian", 0, &Sha256::of(b"import"));
+    import.write(&import_path).unwrap();
+    let mut ours = halo3_sample();
+    ours.manifest.tier = "standard".into();
+    ours.manifest.state_hash = Sha256::of(b"ours");
+    let ours_path = path_for(&dir, "guardian", 0, &Sha256::of(b"ours"));
+    ours.write(&ours_path).unwrap();
+    assert!(import.manifest.is_import() && !ours.manifest.is_import());
+    assert_eq!(Bundle::superseded(&import_path).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(Bundle::superseded(&ours_path).unwrap(), Vec::<PathBuf>::new());
+    let found = of_structure(&dir, 0, 0x120c_1512, Basis::Halo3);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found.iter().filter(|(_, m)| m.is_import()).count(), 1);
+    assert!(of_structure(&dir, 0, 0x120c_1513, Basis::Halo3).is_empty(), "another structure");
+    assert!(of_structure(&dir, 0, 0x120c_1512, Basis::Halo2).is_empty(), "another basis");
+    assert!(of_structure(&dir, 1, 0x120c_1512, Basis::Halo3).is_empty(), "another BSP");
+    fs::remove_dir_all(&dir).unwrap();
+}

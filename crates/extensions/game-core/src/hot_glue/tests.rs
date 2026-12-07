@@ -345,6 +345,7 @@ fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
     assert_eq!([default("gi.sky"), default("gi.lamps"), default("gi.glow"), default("gi.fill")], [k.sky, k.lamps, k.glow, k.fill]);
     assert_eq!([default("gi.floor"), default("gi.bounce.gain"), default("gi.bounces")], [k.floor, k.gain, k.bounces as f32]);
     assert_eq!([default("gi.exposure"), default("gi.exposure.auto"), default("gi.shoulder"), default("gi.view")], [1.0, 1.0, 0.8, 0.0]);
+    assert_eq!(default("gi.water"), k.water);
     // The mode under Dynamic and `gi.live` is `native_render::live_bounce`'s
     // own test: the Lighting value is a global the test above reads too.
     hub.set_param("gi.sky", Some(2.5)).unwrap();

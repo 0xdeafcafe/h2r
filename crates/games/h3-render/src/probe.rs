@@ -308,6 +308,23 @@ fn bilinear(level: &ShLevel, width: u32, height: u32, uv: [f32; 2]) -> Probe {
     out
 }
 
+/// A floor over `[-1, 1]` at height 0 on one 1 x 1 page lit `L00 = v`,
+/// over a mean of none: an invented level's probes for tests.
+#[cfg(test)]
+pub(crate) fn lit_floor(v: f32) -> Probes {
+    use level_packs::lightmap_bundle::f16_pack;
+    let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+    let p = |i: usize| [quad[i][0], quad[i][1], 0.0];
+    let uv = |i: usize| [(quad[i][0] + 1.0) / 2.0, (quad[i][1] + 1.0) / 2.0];
+    let tris = vec![
+        Tri { p: [p(0), p(1), p(2)], uv: [uv(0), uv(1), uv(2)], chart: Chart::Page(0) },
+        Tri { p: [p(0), p(2), p(3)], uv: [uv(0), uv(2), uv(3)], chart: Chart::Page(0) },
+    ];
+    let texel: Probe = [[v, v, v, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
+    let level = ShLevel { sh: std::array::from_fn(|k| vec![texel[k].map(f16_pack)]) };
+    Probes::of_triangles(tris, vec![(1, 1, level)], None, [[0.0; 4]; 4])
+}
+
 #[cfg(test)]
 mod tests {
     use level_packs::lightmap_bundle::f16_pack;

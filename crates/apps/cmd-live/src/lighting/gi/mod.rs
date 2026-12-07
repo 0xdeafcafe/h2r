@@ -7,9 +7,12 @@
 //! `h2 lighting rays` bench. `receivers_mesh` reads a BSP as the GPU
 //! lightmap bake's inputs and `lightmaps` is the `h2 lighting lightmaps`
 //! verb: it bakes them into the BSP's bundle, or with `--census` counts them.
+//! `level_bake` bakes a BSP another game's source claims
+//! (`light_bake::level::LevelSource`, gpu-lightmaps.md, "Other games").
 //! Nothing here draws or runs at play time.
 pub(super) mod bake;
 pub(super) mod disc;
+pub(super) mod level_bake;
 pub(super) mod lightmaps;
 pub(super) mod rays;
 mod receivers_mesh;
