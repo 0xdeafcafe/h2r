@@ -92,11 +92,11 @@ guest_layout::record! {
         state @ (0x348 - 0x12c): u8,
         /// Body `+349`: bit 0 lets the early mover run.
         mover @ (0x349 - 0x12c): u8,
-        /// Body `+350`: the ramp kind (`f42f0`): 0 none, 1 and 2 hold for
+        /// Body `+350`: the trick mode (`f42f0`; type 5's roll and loop): 0 none, 1 and 2 hold for
         /// the short limit, 3 for the long one.
-        ramp_kind @ (0x350 - 0x12c): u8,
-        /// Body `+351`: the ticks the ramp has run.
-        ramp_age @ (0x351 - 0x12c): u8,
+        trick_mode @ (0x350 - 0x12c): u8,
+        /// Body `+351`: the ticks the trick has run.
+        trick_ticks @ (0x351 - 0x12c): u8,
         /// Body `+354`: the speed the state test reads.
         speed @ (0x354 - 0x12c): f32,
         /// Body `+358`, `+370`, `+374` and `+378`: input values

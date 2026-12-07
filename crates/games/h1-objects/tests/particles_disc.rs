@@ -782,7 +782,11 @@ fn every_effect_particle_becomes_a_particle_system() {
                             assert_eq!(got.particle_type_flags, physics.type_flags(), "{name}");
                             assert_eq!(got.mass, f32_at(4), "{name}");
                             assert_eq!(got.drag, [f32_at(0x24), f32_at(0x28)], "{name}");
-                            assert_eq!(got.radius, physics.radius(p.radius), "{name}");
+                            // The drag radius at birth; its end, when the
+                            // radius animation moves it, in a third curve.
+                            let radius = physics.radius(p.radius, life, part.lifespan);
+                            assert_eq!(got.radius, radius[0], "{name}");
+                            assert_eq!(end_radius_of(&mv.root), (radius[1] != radius[0]).then_some(radius[1]), "{name}");
                             if t.name == "weapons\\plasma grenade\\effects\\detonation start"
                                 && pt.name == "effects\\particles\\energy\\smoke c generic"
                             {
@@ -804,6 +808,23 @@ fn every_effect_particle_becomes_a_particle_system() {
     println!("{systems} particle systems on {effects} effects, {moving} with point physics ({smoke} plasma grenade smoke)");
     assert!(systems > 0);
     assert!(moving > 0);
+}
+
+/// The drag radius at the end of the life a converted `pmov` carries in
+/// a third collision curve (`h1_tags::attachment::end_radius_words`), if
+/// any.
+fn end_radius_of(root: &map::build::Block) -> Option<f32> {
+    use tags::defs::{self, Defs, Val};
+    let d = Defs::builtin().group(map::FourCC(*b"pmov")).unwrap();
+    let r = defs::from_built(d, root).unwrap();
+    let Some(Val::Data(curve)) = r.at("movements[0].parameters[2].function") else {
+        return None;
+    };
+    let mut words = [0u32; 4];
+    for (word, b) in words.iter_mut().zip(curve[12..].chunks_exact(4)) {
+        *word = u32::from_le_bytes(b.try_into().unwrap());
+    }
+    Some(h1_tags::attachment::end_radius_from_words(words).expect("a third curve is the end radius"))
 }
 
 /// The Halo 1 point physics a converted `pmov` carries in its two
@@ -920,14 +941,16 @@ fn every_pctl_part_becomes_particle_systems() {
                         parts += 1;
                         let types = particle_system_types(&m, pt).unwrap();
                         let conv = c.particle_system_states(pt).unwrap();
-                        assert_eq!(
-                            conv.len(),
-                            types.iter().flat_map(|t| &t.states).filter(|s| s.lasts() && s.draws()).count(),
-                            "{name}: {}", pt.name
-                        );
-                        for (prt3, st, n) in conv {
+                        // Each state's size scale: its type's first system
+                        // state's multiplier ("Particle systems' scale").
+                        let scales: Vec<_> = types
+                            .iter()
+                            .flat_map(|t| t.states.iter().filter(|s| s.lasts() && s.draws()).map(move |_| t.size_scale()))
+                            .collect();
+                        assert_eq!(conv.len(), scales.len(), "{name}: {}", pt.name);
+                        for ((prt3, st, n), scale) in conv.into_iter().zip(scales) {
                             *blends.entry(st.blend).or_default() += 1;
-                            states.push((prt3, st, n, p.location));
+                            states.push((prt3, st, n, p.location, scale, p.create_in));
                         }
                     }
                     want.push((*dur, first, states));
@@ -938,7 +961,7 @@ fn every_pctl_part_becomes_particle_systems() {
                     let ps = blk(ev, "particle_systems");
                     assert_eq!(ps.len(), first + states.len(), "{name}: systems");
                     let dm = mid(*dur).max(TICK);
-                    for (s, (prt3, st, n, loc)) in ps[*first..].iter().zip(states) {
+                    for (s, (prt3, st, n, loc, scale, create_in)) in ps[*first..].iter().zip(states) {
                         let Some(Val::Ref { target: Target::Id(pid), .. }) = s.at("particle") else { panic!() };
                         assert_eq!(pid, prt3, "{name}");
                         assert_eq!(c.tree.tags[pid.0 as usize & 0xffff].1.group, map::FourCC(*b"prt3"));
@@ -946,7 +969,8 @@ fn every_pctl_part_becomes_particle_systems() {
                         let em = &blk(s, "emitters")[0];
                         assert!(close(constant(em, "property_8") * 30.0 * dm, f32::from(*n)), "{name}: count");
                         assert!(close(constant(em, "lifespan"), mid(st.duration) + mid(st.transition)), "{name}: lifespan");
-                        assert!(close(constant(em, "property_48"), mid(st.radius())), "{name}: size");
+                        assert!(close(constant(em, "property_48"), mid(st.radius()) * scale.scale), "{name}: size");
+                        assert_eq!(s.at("environment"), Some(&Val::Int((*create_in).into())), "{name}: environment");
                         assert_eq!(constant(em, "property_28"), 0.0, "{name}: still");
                         systems += 1;
                     }
@@ -1031,11 +1055,11 @@ fn retail_maximum_and_premultiplied_particles_keep_their_mask_and_motion() {
                 );
                 assert_eq!(
                     p.at("flags"),
-                    Some(&Val::Int(if mode == ParticleCoordinates::Primary {
-                        0x34
-                    } else {
-                        0x36
-                    }))
+                    Some(&Val::Int(
+                        if mode == ParticleCoordinates::Primary { 0x34 } else { 0x36 }
+                            // `part` flag 0x10, dies at rest.
+                            | if source.flags & 0x10 != 0 { 0x200 } else { 0 }
+                    ))
                 );
                 let Some(Val::Block(b)) = p.at("postprocess[0].bitmaps") else {
                     panic!()

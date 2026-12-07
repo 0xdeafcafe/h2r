@@ -84,7 +84,7 @@ impl VehicleBehaviour for Halo3Vehicle {
 
     fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion {
         match crate::vehicle::Extension::read(TagFormat::Halo3, word) {
-            Some(ext) => crate::vehicle::fighter_step(&ext, crate::vehicle::step(&ext, m, t), t),
+            Some(ext) => crate::vehicle::step(&ext, m, t),
             None => m,
         }
     }

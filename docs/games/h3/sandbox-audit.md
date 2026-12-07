@@ -50,14 +50,14 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 |---|---|---|---|---|
 | Warthog (chaingun, gauss, troop) | `warthog`, its turrets; `warthog_gauss` | `vehicle.warthog`, `.rocket` (variant `gauss`, `also` `warthog_gauss`), `.troop` | `warthog`, its turrets | |
 | Mongoose | `mongoose` | `vehicle.mongoose` | `warthog` | |
-| Ghost, Banshee, Scorpion, Wraith | their own | their own | Halo 2's own | |
+| Ghost, Banshee, Scorpion, Wraith | their own | their own | Halo 2's own | the Banshee's roll and loop are Halo 2's type 5's (`f4800`), not Halo 3's tag times |
 | Machine-gun turret | `machinegun_turret` | `vehicle.turret.machinegun` | `h_turret_ap` | |
 | Shade | `shade` | `vehicle.turret.shade` | `c_turret_ap` | |
 | Plasma cannon | `plasma_cannon` | `vehicle.turret.plasma` | `c_turret_ap` | |
 | Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | yaw torque (turning stays the Ghost's); speeds, thrust and drag are Halo 3's ([vehicles.md](vehicles.md)) |
 | Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | the tank's forward arc, turn scales and differentials (turning stays the Scorpion's); engine, gears, mass are Halo 3's; Halo 2 and Halo 1 drop it |
 | Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
-| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | rise target (kept per tick), up acceleration, self-righting, rotor damping and yaw gains run; drag is type 3's terminal speeds; lift arms and propellers are model-function only |
+| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | rise target (kept per tick), up acceleration, self-righting and rotor damping run; the yaw is type 3's own at the converted `turn_rate`; drag is type 3's terminal speeds; lift arms and propellers are model-function only |
 | Covenant defender | `snowbound\cov_defender` | `vehicle.turret.defender` | `c_turret_ap` | the map's turret AI: a manned turret; Halo 2 and Halo 1 alias it to the Shade |
 | Automated turrets | `shrine_defender`, `security_camera` | no | | the map's turret AI |
 

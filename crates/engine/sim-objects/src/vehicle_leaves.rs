@@ -56,13 +56,13 @@ pub fn inputs_live(body: &ObjectRecord, flags_1ec: u32) -> bool {
         || (flag(flags_1ec, 5) && nonzero(0x358))
 }
 
-/// `f42f0 (object: eax) -> al`: whether the attach timer is still running.
+/// `f42f0 (object: eax) -> al`: whether the trick is still running.
 /// The mode byte `+350` is none (zero) and the answer false, or the count
 /// byte `+351` times the clock's `step` (`[[510c54] + 4]`, in `f32`) is
 /// compared with the limit the mode names: `short` (`[4678c0]`) for modes 1
 /// and 2, `long` (`[4678bc]`) for mode 3, zero for any other. True when the
 /// limit is above it (`comiss`: NaN is false).
-pub fn attach_running(body: &ObjectRecord, step: f32, short: f32, long: f32) -> bool {
+pub fn trick_running(body: &ObjectRecord, step: f32, short: f32, long: f32) -> bool {
     let mode = body.field(Off::<u8>::new(0x350));
     if mode == 0 {
         return false;

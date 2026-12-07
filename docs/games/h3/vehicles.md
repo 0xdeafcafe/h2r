@@ -32,7 +32,7 @@ flowchart LR
 |---|---|---|
 | `vehi` header | the template's | the Halo 3 `hlmt`, bounding sphere and default variant; the render model as predicted resource; attachments only at markers the Halo 3 model has; no widgets |
 | unit fields | `UNIT_FIELDS` | camera marker, hand and gun nodes, acceleration, look ranges, field of view, boarding and seat fields of the same meaning |
-| `seats` | `seats` | each over the template seat of its label, else of its kind (`template_seat`): `SEAT_FIELDS`, flags bits 0 to 18 (`SEAT_FLAGS_KEPT`: driver, gunner, allow AI noncombatants, boarding, player gunner) with the boarding bit also set on a seat that names a boarding target (`seat_flags`), the invisible region by name; the template seat's HUD stays. A seat or entry marker the model lacks takes the template seat's when the model has it, else is empty, the object's origin that Halo 2's enter-seat search accepts (`seat_marker`). A label the vehicle's converted graph has no mode for takes the template seat's, so Halo 2's rider graph animates the entry (`seat_label`) |
+| `seats` | `seats` | each over the template seat of its label, else of its kind (`template_seat`): `SEAT_FIELDS`, flags bits 0 to 19 (`SEAT_FLAGS_KEPT`: driver, gunner, allow AI noncombatants, boarding, player gunner, invisible under major damage) with the boarding bit also set on a seat that names a boarding target (`seat_flags`), the invisible region by name; the template seat's HUD stays. A seat or entry marker the model lacks takes the template seat's when the model has it, else is empty, the object's origin that Halo 2's enter-seat search accepts (`seat_marker`). A label the vehicle's converted graph has no mode for takes the template seat's, so Halo 2's rider graph animates the entry (`seat_label`) |
 | `powered_seats` | `powered_seats` | `POWERED_FIELDS` |
 | `attachments` (`lsnd`) | the template's looping-sound attachments | the engine loop: each Halo 3 looping sound, converted through the sound sink (`ItemSounds::convert`, `h3_assets::sounds::looping_to_store`), replaces the sound of the template's looping-sound attachment of the same index (`VehicleSource::engine_sounds`); the attachment keeps its marker, even one the Halo 3 model lacks, and its primary and secondary scale functions, so pitch and gain follow speed as the template's do |
 | `weapons` | unit weapons | Halo 3's, converted; one that does not convert keeps the template's of its index |
@@ -73,7 +73,8 @@ has no field for goes in the engine extension past the retail root
 The native vehicle update applies part of it on top of the type (the
 Hornet's self-righting, rotor damping and hover on the lift input; the
 Chopper's boost push, gyroscope, magic turning and bank; the Hornet's yaw
-toward the driver's aim); the Hornet's rise target is kept between ticks, so a released stick settles on
+is Halo 2's: type 3 steers toward the aim at the tag's `turn_rate`, which
+the converter writes from the Hornet's `turn_rate`); the Hornet's rise target is kept between ticks, so a released stick settles on
 the height it was heading for; its drag is run as type 3's terminal speeds
 (running it again would count it twice) and its lift arms and propellers
 drive the model's function values only
@@ -148,31 +149,19 @@ while boosting, not Halo 2's rise, peak and fall cycle; V for the limit).
 Nothing runs while reversing, at the limit or with a peak of 1 or less. The
 Chopper's extra push is its own ([The Hornet and the Chopper](#the-hornet-and-the-chopper)).
 
-**Trick.** The Banshee's `alien_fighter_type` holds `maximum_trick_frequency`,
-`loop_trick_duration` and `roll_trick_duration`. Halo 2 has no trick, so the
-three go in the extension's vtol words a fighter does not use
-(`FIGHTER_EXTENSION`: `+0x348`, `+0x34c`, `+0x350`) with bit 2 of
-`h3_behaviours` (`BEHAVIOUR_FIGHTER`). `h3_sim::vehicle::fighter_step` runs
-through the vehicle behaviour seam after the type's physics: on the press of
-the trick button, with no trick running and `maximum_trick_frequency` seconds
-since the last, the stick picks a roll (sideways, that way; neutral rolls
-right) or a loop (back lifts the nose, forward drops it), and while it runs
-the body's angular velocity about the heading (roll) or its right (loop) is a
-whole turn over the trick's duration. The host (`sim_bridge::sim_vehicle`)
-reads the button and stick from the vehicle's unit part: the control flags'
-jump bit (bit 1, the A button) and the throttle's forward and left.
+**Trick.** Halo 2's type 5 (the Banshee's `f4800`) already rolls and loops:
+`f4360` starts a trick (mode byte `+350`, tick counter `+351`), `f44a0` with
+its fraction `f4250` runs it, and `f42f0` holds the mode against two
+constants (`0x4678c0` for modes 1 and 2, `0x4678bc` for mode 3;
+`sim_objects::vehicle_leaves::trick_running`). The Banshee runs that code,
+so there is no Halo 3 trick: the converter does not carry
+`maximum_trick_frequency`, `loop_trick_duration` and `roll_trick_duration`
+(named as a loss) and the vehicle has no engine-extension behaviour bit. The
+trick's times are Halo 2's constants, close enough to Halo 3's per-tag times.
+The Banshee's boost goes in Halo 2's boost words.
 
-| Choice | Value | Evidence |
-|---|---|---|
-| The button | A (jump, control flags bit 1): a Banshee driver has no jump, so the bit is free | S: Halo 3's button is not read from its input code; Halo 2's manual has the roll and loop on A with the stick (the bots doc's guess) |
-| Roll or loop by stick | sideways rolls, back loops nose up | S |
-| Frequency | the least seconds between two starts | S: the field's name |
-| The trick's state | a table in `h3_sim::vehicle` by object, not in the world: a save or rollback mid-trick drops it | the seam gives a behaviour no per-object word |
-
-Tests: `h3_sim::vehicle_tests` (`a_press_rolls_the_banshee_a_whole_turn`,
-`a_loop_lifts_the_nose_and_tricks_are_spaced`,
-`the_fighter_step_keeps_a_trick_per_vehicle`, ...) and
-`h3_convert::vehicles_tests` (`the_banshee_carries_its_trick_and_its_boost`,
+Tests: `h3_convert::vehicles_tests`
+(`the_banshee_carries_its_boost_and_runs_halo_2_s_tricks`,
 `the_ghost_boosts_on_halo_3_s_numbers`, `a_boosting_jeep_carries_the_boost_bit`) and
 `h3_sim::vehicle_tests` (`a_boosting_jeep_climbs_to_its_boosted_limit`).
 
@@ -236,7 +225,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
 
 - A store without the template refuses the vehicle, named (`h2 tags extract` first).
 - A Halo 3 vehicle with no template (`template_of`), a type block Halo 2 has no type for (`UNSUPPORTED_TYPES`: plane, mantis, guardian) or more than one filled block refuses the vehicle, named. The Hornet's and Chopper's Halo 3 code: [notes/2026-12-06-hornet-chopper-research.md](notes/2026-12-06-hornet-chopper-research.md). A variant's object that does not convert is left off its variant, named.
-- Seat flag bits 0 to 18 are Halo 2's own. Bits 19 to 30 (invisible under major damage, melee instant killable, leader preference, allows exit and detach, blocks headshots, exits to ground, the closes-early/late bits, forward from attachment, disallow AI shooting, prevents weapon stowing) have no Halo 2 bit: they ride in the same seat flags word (`SEAT_FLAGS_CARRIED`; Halo 2's code tests none of them) and each seat names them in the losses as carried, not run. The one with a Halo 2 counterpart is `prevents weapon stowing` on a passenger seat (neither driver nor gunner), which also sets Halo 2's `allows weapons` (bit 5), so the Warthog passenger keeps its weapon out; the driver and gunner seats do not take it. `sim_objects::seat_ext` names the carried bits and reads them from the word (`melee_kills`, `keeps_weapon`). Not run yet: nothing calls those readers, so a melee blow on a Mongoose or Ghost passenger does not yet kill at once (it needs a kill edit in the melee hit test, `sim_bridge::sim_melee`, from the struck unit's parent seat), nor does `exits to ground` change where a rider lands. Also dropped, named: a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
+- Seat flag bits 0 to 19 are Halo 2's own (bit 19 is its `invisible under major damage`). Bits 20 to 30 (melee instant killable, leader preference, allows exit and detach, blocks headshots, exits to ground, the closes-early/late bits, forward from attachment, disallow AI shooting, prevents weapon stowing) have no Halo 2 bit: they ride in the same seat flags word (`SEAT_FLAGS_CARRIED`; Halo 2's code tests none of them) and each seat names them in the losses as carried, not run. The one with a Halo 2 counterpart is `prevents weapon stowing` on a passenger seat (neither driver nor gunner), which also sets Halo 2's `allows weapons` (bit 5), so the Warthog passenger keeps its weapon out; the driver and gunner seats do not take it. `sim_objects::seat_ext` names the carried bits and reads them from the word (`melee_kills`, `keeps_weapon`). Not run yet: nothing calls those readers, so a melee blow on a Mongoose or Ghost passenger does not yet kill at once (it needs a kill edit in the melee hit test, `sim_bridge::sim_melee`, from the struck unit's parent seat), nor does `exits to ground` change where a rider lands. Also dropped, named: a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
 - Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, the speeds the jeep, tank and Chopper blocks lack (those vehicles drive on Halo 3's engine, gears and wheel, `DRIVE_FIELDS`) and nothing of the material effects when the vehicle names no `foot`. The engine loop is Halo 3's (the `attachments` row); its pitch and gain curves are the template's functions, not Halo 3's. A Halo 3 loop past the template's looping-sound attachments, the gear shift sound and the melee sound are left out, named. Its weapons' sounds are Halo 3's.
 - Damage is the vehicle's own: its Halo 3 `hlmt` damage information (body and shield vitality, stun and recharge, each damage section's name, health, stun and recharge) is written into the `hlmt`'s `new_damage_info` by the biped path (`characters::damage_information`, [bipeds.md](bipeds.md) "Shields and damage"), read by `vehicles::model_damage`. Halo 2's section effects machinery runs on those sections; the section responses, materials, reporting types and destroyed effects Halo 2 has no field for are named losses, as for a biped. A vehicle whose `hlmt` has no damage information is named.
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).

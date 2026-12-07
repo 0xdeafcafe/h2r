@@ -7,7 +7,7 @@
 //!
 //! The impulse is Halo 2's: the engine's damage code already pushes the
 //! victim by the damage definition's acceleration on the engine's physics,
-//! so [`crate::impulse`]'s formulas are not called here.
+//! so no Halo 3 impulse formula is ported.
 //!
 //! The numbers the globals hold (`matg` extension `h3_stun_movement_penalty`,
 //! `h3_minimum_stun_time`, `h3_maximum_stun_time`) are read from the loaded

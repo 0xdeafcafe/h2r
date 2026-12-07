@@ -411,8 +411,8 @@ fn the_attach_matches_the_lifted_ef4f0() {
             body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
         }
         body[0x38b] = rng.pick(&[0u8, 1, 0xff]);
-        writes.push((K_ATTACH_SHORT, f(rng.pick(&[0.5f32, 4.0, 40.0]))));
-        writes.push((K_ATTACH_LONG, f(rng.pick(&[1.0f32, 8.0, 80.0]))));
+        writes.push((K_TRICK_SHORT, f(rng.pick(&[0.5f32, 4.0, 40.0]))));
+        writes.push((K_TRICK_LONG, f(rng.pick(&[1.0f32, 8.0, 80.0]))));
         writes.push((BODY, body));
         // The lifted `eec90`, `2053c0`, `2054b0`, `d1210` and `f42f0` run:
         // the typed ones are kernels. The CRT's `pow` is the one callee.

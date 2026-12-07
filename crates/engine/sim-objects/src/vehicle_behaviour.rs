@@ -46,20 +46,8 @@ pub struct Tick {
     /// degenerate.
     pub aim: Option<Aim>,
     /// The vehicle's object datum (raw), for a behaviour that keeps a state
-    /// per vehicle (the Banshee's trick).
+    /// per vehicle (the Hornet's rise target).
     pub object: u32,
-    /// The driver's trick input, `None` when nothing drives.
-    pub trick: Option<TrickInput>,
-}
-
-/// The driver's trick button and stick for a tick.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TrickInput {
-    /// The trick button is held (Halo 2's jump bit, the A button).
-    pub pressed: bool,
-    /// The stick's forward and left, -1..1 (the unit's `throttle`).
-    pub forward: f32,
-    pub left: f32,
 }
 
 /// The driver's aim against the body.
