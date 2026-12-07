@@ -29,6 +29,7 @@ use std::io::{Read, Seek};
 
 use h1_assets::models::h1 as h1m;
 use h1_store::Refs;
+use h3_map::biped::DamageInformation;
 use h3_map::resource::MapSet;
 use h3_map::tag::{Struct, Value};
 use h3_map::{FourCc, H3Map, TagId as H3Id};
