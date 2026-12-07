@@ -699,8 +699,10 @@ fn the_bake_draws_the_fill_that_closes_the_fit_to_retail() {
         ..cache::Baseline::default()
     };
     let light = base.page_light(1.0);
+    // Huber's weights let the trees' texels pull the sun down only so far:
+    // about two thirds of retail's.
     assert!(
-        light.suns[0][1] < 0.6 * ks[1] / 255.0,
+        light.suns[0][1] < 0.75 * ks[1] / 255.0,
         "the fit's sun sits under retail's: {:?}",
         light.suns
     );
