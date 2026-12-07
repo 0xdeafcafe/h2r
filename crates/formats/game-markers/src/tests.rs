@@ -20,8 +20,8 @@ fn white(kind: &Kind) -> Mesh {
 
 #[test]
 fn every_kind_has_its_lines_faces_and_bounds() {
-    // The samples include a round and a four-corner zone, each with three grid lines
-    // per axis in the edit form. The same footprint stays clear in play.
+    // The samples' zones and plates carry the edit floor's band (`area_look`,
+    // "Edit"): two faces an outline edge, in the edit form only.
     // Markers stay player-sized: a spawn disc of SPAWN_RADIUS (0.25), pads of
     // PAD (0.22) and the plate's post at POST (0.85, over a 0.7 player). The
     // spawn has one inner ring, an objective pad none, and a round wall a post
@@ -38,12 +38,12 @@ fn every_kind_has_its_lines_faces_and_bounds() {
         ("spawn", 53, 82, ([-0.25, -0.25, LIFT], [0.42, 0.25, post]), 0, 0),
         ("spawn", 125, 114, ([-0.25, -0.25, LIFT], [0.42, 0.25, post]), 0, 0),
         ("flag_stand", 38, 65, pad(p), 33, 0),
-        ("flag_return", 179, 192, plate, 100, 64),
+        ("flag_return", 173, 256, plate, 100, 64),
         ("bomb_spawn", 45, 72, pad(p), 32, 0),
-        ("bomb_goal", 213, 192, plate, 134, 64),
+        ("bomb_goal", 207, 256, plate, 134, 64),
         ("ball_spawn", 69, 64, pad(p), 32, 0),
-        ("hill", 115, 68, hill, 68, 64),
-        ("territory", 115, 68, hill, 69, 64),
+        ("hill", 109, 132, hill, 68, 64),
+        ("territory", 109, 132, hill, 69, 64),
         ("teleporter_sender", 100, 128, ([-0.4, -0.5, LIFT], [0.4, 0.5, 1.12]), 64, 64),
         ("teleporter_receiver", 104, 128, ([-0.4, -0.5, LIFT], [0.8, 0.5, 1.12]), 68, 64),
         // The long gun's outline reaches past the pad behind; the facing
@@ -60,8 +60,8 @@ fn every_kind_has_its_lines_faces_and_bounds() {
         ("ff_drop", 40, 64, ([-0.5, -0.5, LIFT], [0.9, 0.5, 1.3]), 0, 0),
         ("ff_base", 38, 3, pad(0.6), 0, 0),
         ("ff_cover", 41, 2, ([-0.25, -0.3, LIFT], [0.6, 0.3, post]), 0, 0),
-        ("siege_site", 115, 68, hill, 69, 64),
-        ("siege_goal", 213, 192, plate, 134, 64),
+        ("siege_site", 109, 132, hill, 69, 64),
+        ("siege_goal", 207, 256, plate, 134, 64),
         ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, post]), 0, 0),
     ];
     let samples = Kind::samples();
@@ -410,18 +410,18 @@ fn a_hill_on_a_path_has_a_wall_an_edge() {
         let area = Area::path(points);
         assert_eq!(area.validate(), Ok(()));
         let mesh = white(&Kind::Hill(area));
-        // The foot, the top and a post at each corner, two faces an edge,
-        // the pip's eight lines and the post to the plate, and the centre
-        // stake's four faces.
-        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 14 + 9, 4 * 2 + 4));
+        // The foot, the top and a post at each corner and the floor's
+        // outline, two faces an edge, the stake's eight lines and the post
+        // to the plate, the stake's four faces and the band's two an edge.
+        assert_eq!((mesh.lines.len(), mesh.tris.len()), (4 * 4 + 9, 4 * 2 + 4 + 4 * 2));
         let (low, high) = mesh.bounds().unwrap();
         assert!(near(low, [-2.0, -2.0, -0.5]) && near(high, [2.0, 2.0, 1.5]));
     }
-    // A wider radius has more cells inside the same number of wall segments
-    // (and the centre stake's four faces). The wall: foot and top rings of
-    // 32, a post every eighth point (4), the stake's 8 and the plate's post.
+    // A circle: foot and top rings of 32, a post every eighth point (4), the
+    // stake's 8, the plate's post and the floor's outline of 32; the wall's
+    // 64 faces, the stake's 4 and the band's 64.
     let mesh = white(&Kind::Hill(Area::radius(3.0)));
-    assert_eq!((mesh.lines.len(), mesh.tris.len()), (77 + 32 + 22, 64 + 4));
+    assert_eq!((mesh.lines.len(), mesh.tris.len()), (77 + 32, 64 + 4 + 64));
     let (low, high) = mesh.bounds().unwrap();
     assert!(near(low, [-3.0, -3.0, -0.5]) && near(high, [3.0, 3.0, 1.5]));
 }
@@ -911,39 +911,6 @@ fn stroke_digits_light_their_segments_and_no_two_numbers_match() {
             assert_ne!(drawn[i], drawn[j], "{i} and {j}");
         }
     }
-}
-
-#[test]
-fn the_ground_grid_splits_a_scanline_across_a_concave_hill() {
-    // A U whose centre lies in its notch. At y=1.5 both arms intersect the grid.
-    let area = Area::path(vec![
-        [-2.0, -2.0],
-        [2.0, -2.0],
-        [2.0, 2.0],
-        [1.0, 2.0],
-        [1.0, -1.0],
-        [-1.0, -1.0],
-        [-1.0, 2.0],
-        [-2.0, 2.0],
-    ]);
-    let kind = Kind::Hill(area);
-    let mesh = white(&kind);
-    let spans: Vec<_> = mesh
-        .lines
-        .iter()
-        .filter(|l| l.colour[3] == crate::look::GRID_ALPHA && l.a[1] == 1.5 && l.b[1] == 1.5)
-        .map(|l| {
-            assert_eq!((l.a[2], l.b[2]), (LIFT, LIFT));
-            [l.a[0], l.b[0]]
-        })
-        .collect();
-    assert_eq!(spans, [[-2.0, -1.0], [1.0, 2.0]]);
-    assert!(
-        kind.mesh_in(Form::Play, [1.0; 3])
-            .lines
-            .iter()
-            .all(|l| l.colour[3] != crate::look::GRID_ALPHA)
-    );
 }
 
 #[test]

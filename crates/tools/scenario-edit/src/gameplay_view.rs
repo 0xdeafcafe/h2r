@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{Palette, look};
+use crate::marker_view::game_markers::{AreaState, Palette, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
@@ -28,12 +28,43 @@ pub enum Target {
 }
 
 /// How an annotation draws (docs/apps/studio/view-gameplay-objects.md,
-/// "The four states").
+/// "The states"). A hidden layer draws nothing: it never reaches the index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Rest,
+    /// Named by the outliner's filter ([`Marks::filtered`]).
+    Filtered,
+    /// An area live in the paired game ([`Marks::active`]).
+    Active,
     Hover,
     Selected,
+}
+
+/// The annotations drawn filtered in or active rather than at rest: the
+/// ones the outliner's filter names, and the areas live in a paired game
+/// (the current hill). Hover and selection win over both, and active over
+/// filtered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub filtered: BTreeSet<Target>,
+    pub active: BTreeSet<Target>,
+}
+
+impl Marks {
+    /// The state of `a`, whose selection state is `s`.
+    pub fn state(&self, a: &Annotation, s: State) -> State {
+        if s != State::Rest {
+            return s;
+        }
+        let named = |set: &BTreeSet<Target>| set.iter().any(|&t| a.covers(t));
+        if named(&self.active) {
+            State::Active
+        } else if named(&self.filtered) {
+            State::Filtered
+        } else {
+            State::Rest
+        }
+    }
 }
 
 /// The colour family of an annotation (docs/apps/studio/view-gameplay-objects.md,
@@ -328,6 +359,9 @@ pub const REST_WIDTH: f32 = 1.0;
 pub const HOVER_WIDTH: f32 = 2.0;
 /// Maximum resting wire opacity. Resting glyph faces use their solid mesh colour.
 pub const REST_LINE: f32 = 0.55;
+/// Screen width of a filtered-in or active annotation's wires: firmer
+/// than rest, short of the focused detail.
+pub const MARKED_WIDTH: f32 = 1.5;
 /// Glyph opacity when hovered or selected.
 pub const GLYPH_HOVER: f32 = 0.85;
 pub const GLYPH_SELECTED: f32 = 0.95;
@@ -364,9 +398,16 @@ pub fn pack(
 }
 
 fn push_annotation(out: &mut Batches, a: &Annotation, palette: &Palette, eye: Option<Vec3>, s: State) {
-    if s == State::Rest {
-        a.push_rest(out, palette, 1.0);
-        return;
+    match s {
+        State::Rest => {
+            a.push_rest(out, palette, 1.0);
+            return;
+        }
+        State::Filtered | State::Active => {
+            push_marked(out, a, palette, s);
+            return;
+        }
+        State::Hover | State::Selected => {}
     }
     match &a.shape {
         Shape::Marker { placed, model_bounds } => {
@@ -401,6 +442,39 @@ fn selection_state(a: &Annotation, selected: &[(BlockKind, usize)], volume: Opti
     } else {
         State::Rest
     }
+}
+
+/// A filtered-in or active annotation. An area draws its floor in that
+/// state (`game_markers::area_look`): filtered in, a firm outline and a
+/// narrow glow band; active, what the game draws for it, the wall and
+/// the active floor. Anything else draws its rest geometry with its wires
+/// at full strength and [`MARKED_WIDTH`]: only an area goes live.
+fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, s: State) {
+    let state = if s == State::Active {
+        AreaState::Active
+    } else {
+        AreaState::Filtered
+    };
+    if let Shape::Marker { placed, .. } = &a.shape
+        && let Some(mesh) = placed.area_mesh(palette, state)
+    {
+        let (mut faces, lines) = marker_view::vertices(&mesh);
+        marker_view::soften(placed, &mut faces);
+        out.fills.extend(faces);
+        out.wires.extend(lines.chunks_exact(2).map(|l| {
+            Wire::new(l[0].position, l[1].position, l[0].color, l[0].alpha, MARKED_WIDTH)
+        }));
+        return;
+    }
+    let mut rest = Batches::default();
+    a.push_rest(&mut rest, palette, 1.0);
+    if s == State::Filtered {
+        for w in &mut rest.wires {
+            w.color[3] = 1.0;
+            w.a[3] = MARKED_WIDTH;
+        }
+    }
+    out.extend(rest);
 }
 
 fn lift(c: [f32; 3], by: f32) -> [f32; 3] {
@@ -490,7 +564,7 @@ pub fn box_edges() -> impl Iterator<Item = (usize, usize)> {
 /// show its full extent in family colour or white.
 fn push_bounds(out: &mut Batches, marker: &Marker, local: &Bounds, family: Family, s: State) {
     let (color, alpha, width) = match s {
-        State::Rest => (BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH),
+        State::Rest | State::Filtered | State::Active => (BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH),
         State::Hover => (family.colour(), 1.0, HOVER_WIDTH),
         State::Selected => (marker_view::SELECTED, 1.0, HOVER_WIDTH),
     };

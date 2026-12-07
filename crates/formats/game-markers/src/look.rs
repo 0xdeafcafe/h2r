@@ -193,6 +193,7 @@ pub const RIM_INNER_ALPHA: f32 = 0.08;
 pub const WALL_LOW: f32 = 0.30;
 pub const WALL_HIGH: f32 = 0.04;
 pub const WALL_POST_ALPHA: f32 = 0.22;
+/// A volume's floor grid in the edit form.
 pub const GRID_ALPHA: f32 = 0.32;
 pub const GRID_STEP: f32 = 0.5;
 /// At most this many cells across the longer side of a zone.
@@ -201,6 +202,23 @@ pub const GRID_MAX_CELLS: usize = 24;
 pub const CHEVRON_DEPTH: f32 = 0.42;
 pub const CHEVRON_HALF_WIDTH: f32 = 0.34;
 pub const HELD_ALPHA: f32 = 0.45;
+
+/// An area's floor outline at rest (`area_look`, "Rest"): a hairline,
+/// quiet beside the scene, with no faces under it.
+pub const AREA_REST_EDGE: f32 = 0.3;
+/// A filtered-in area's floor outline: firm, short of the edit form's
+/// full line.
+pub const AREA_FIRM_EDGE: f32 = 0.85;
+/// The glow band inside an area's outline (`area_look::band`): its width
+/// in world units and its alpha at the outline, falling to nothing at its
+/// inner edge. Narrow when filtered in, wider in the edit form, widest and
+/// brightest live in a running game.
+pub const AREA_BAND_FILTERED: [f32; 2] = [0.25, 0.2];
+pub const AREA_BAND_EDIT: [f32; 2] = [0.4, 0.28];
+pub const AREA_BAND_ACTIVE: [f32; 2] = [0.6, 0.45];
+/// The most of the radius of the circle with an area's floor its band
+/// takes, so a small area keeps an open middle.
+pub const AREA_BAND_MAX: f32 = 0.3;
 
 /// Keep square cells on both axes. Small zones have at least four cells on their longer
 /// side, and a full-map trigger costs no more lines than a room-sized one.

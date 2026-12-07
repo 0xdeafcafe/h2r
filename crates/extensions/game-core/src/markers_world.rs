@@ -635,7 +635,9 @@ fn reach_of(area: &Area) -> f32 {
 }
 
 /// The groups of `walls` as seen from `eye`, and what they show for
-/// `render.markers` (kind `wall`): each wall alone in its team's colour
+/// `render.markers` (kind `wall`): each a live area
+/// ([`game_markers::area_look::live`]: the wall and the active floor) in
+/// its team's colour
 /// (the neutral colour for none), fading over [`AREA_FADE`], with no label
 /// and no pip, and not counted against [`BUDGET`] (a script shows at most
 /// eight). A wall past its fade is not drawn. With no eye every wall draws.
@@ -647,7 +649,7 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
             continue;
         }
         let colour = palette.colour(Tint::Team, w.team);
-        let mesh = Kind::wall(&w.area, colour).placed(&area_place(&w.area, w.at, w.yaw));
+        let mesh = game_markers::area_look::live(&w.area, colour).placed(&area_place(&w.area, w.at, w.yaw));
         let top = mesh.bounds().map_or(w.at[2], |(_, max)| max[2]);
         let anchor = [w.at[0], w.at[1], top];
         let lines = mesh.lines.len();

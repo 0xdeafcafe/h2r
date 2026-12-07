@@ -46,6 +46,9 @@ pub struct Projected {
     pub clusters: Vec<Cluster>,
     /// Visible logical annotations, before clustering, in near/middle/far order.
     pub counts: [usize; 3],
+    /// What the next [`Projected::repack`] draws filtered in or active.
+    /// The caller keeps it current; a repack only reads it.
+    pub marks: Marks,
     glyphs: BTreeMap<Target, f32>,
     dots: Vec<Dot>,
     hovered: Vec<Target>,
@@ -326,18 +329,21 @@ impl Projected {
         }
         let view = View::new(camera, size);
         let mut bins = BTreeMap::new();
-        let mut focused = Vec::new();
+        let mut expanded = Vec::new();
         for a in annotations {
             let at = a.anchor();
             let pixel = view.pixel(at);
             let distance = a.distance(view.eye, at);
-            let s = selection_state(a, selected, selected_volume, hover);
+            let s = self.marks.state(a, selection_state(a, selected, selected_volume, hover));
+            // Filtered-in and active annotations draw their whole look at any
+            // distance, but keep the resting tiers for captions and culling.
+            let focused = matches!(s, State::Hover | State::Selected);
             if pixel.is_none()
-                && ((distance >= FAR && s == State::Rest) || !view.intersects(&a.bounds))
+                && ((distance >= FAR && !focused) || !view.intersects(&a.bounds))
             {
                 continue;
             }
-            let tier = if s != State::Rest || distance < NEAR {
+            let tier = if focused || distance < NEAR {
                 0
             } else if distance < FAR {
                 1
@@ -345,7 +351,7 @@ impl Projected {
                 2
             };
             self.counts[tier] += 1;
-            let near = if s != State::Rest {
+            let near = if focused {
                 1.0
             } else {
                 ((NEAR - distance) / (NEAR * 0.25)).clamp(0.0, 1.0)
@@ -358,7 +364,7 @@ impl Projected {
             }
             let dot_alpha = 1.0 - ((FAR - distance) / ((FAR - NEAR) * 0.25)).clamp(0.0, 1.0);
             if s != State::Rest {
-                focused.push((s, distance, a));
+                expanded.push((s, distance, a));
             } else if dot_alpha < 1.0 {
                 a.push_rest(&mut self.batches, palette, 1.0 - dot_alpha);
             }
@@ -372,7 +378,7 @@ impl Projected {
                 distance,
                 color: a.rest_colour(palette),
             };
-            if tier == 2 && view.cluster {
+            if tier == 2 && view.cluster && s == State::Rest {
                 let cell = (
                     (pixel[0] / CELL) as u32,
                     (pixel[1] / CELL) as u32,
@@ -411,15 +417,21 @@ impl Projected {
             }
         }
         self.clusters.sort_by_key(|c| c.first);
-        // Focused geometry is submitted last so coincident resting marks cannot
-        // cover it. The selected, nearer and lower row wins in that order.
-        focused.sort_by(|(sa, da, a), (sb, db, b)| {
-            (*sa == State::Selected)
-                .cmp(&(*sb == State::Selected))
+        // Expanded geometry is submitted last so coincident resting marks cannot
+        // cover it. The selected, then hovered, nearer and lower row wins in
+        // that order, over filtered-in and active ones.
+        let rank = |s: &State| match s {
+            State::Selected => 2,
+            State::Hover => 1,
+            _ => 0,
+        };
+        expanded.sort_by(|(sa, da, a), (sb, db, b)| {
+            rank(sa)
+                .cmp(&rank(sb))
                 .then(db.total_cmp(da))
                 .then(b.target.cmp(&a.target))
         });
-        for (s, _, a) in focused {
+        for (s, _, a) in expanded {
             push_annotation(&mut self.batches, a, palette, Some(view.eye), s);
         }
     }

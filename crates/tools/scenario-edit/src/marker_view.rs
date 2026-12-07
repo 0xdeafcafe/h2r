@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use game_markers::form::icon_scale;
-use game_markers::{Area, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, SpawnUse, Volume};
+use game_markers::{Area, AreaState, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, SpawnUse, Volume};
 
 use crate::BlockKind;
 use crate::geometry::{Gameplay, Marker, Vec3, cross, normalize, scale, sub};
@@ -60,13 +60,41 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// The authored team's colour, or the kind's colour for an unowned placement.
+    /// The team the marker is drawn in: its flag's, but none for an area
+    /// no team owns (`Kind::area_owned`: a hill, a territory, a siege
+    /// zone), which belongs to whoever holds it in a match. The team pips
+    /// still show the authored team.
+    pub fn drawn_team(&self) -> Option<u8> {
+        let kind = &self.marker.kind;
+        if kind.area().is_some() && !kind.area_owned() {
+            None
+        } else {
+            self.marker.team
+        }
+    }
+
+    /// The marker's colour in the edit form: its drawn team's
+    /// ([`Placed::drawn_team`]), else its kind's.
+    pub fn colour(&self, palette: &Palette) -> [f32; 3] {
+        palette.colour(self.marker.kind.tint(), self.drawn_team())
+    }
+
+    /// The drawn team's colour, or the kind's colour for an unowned placement.
     pub fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
         let tint = match self.marker.kind.tint() {
             game_markers::Tint::Fixed(c) => game_markers::Tint::TeamOr(c),
             tint => tint,
         };
-        palette.colour(tint, self.marker.team)
+        palette.colour(tint, self.drawn_team())
+    }
+
+    /// The area the marker draws on the floor: its kind's, but none for a
+    /// stock return or plant point, whose radius the editor supplies.
+    pub fn shown_area(&self) -> Option<&Area> {
+        match (&self.marker.kind, self.area_from) {
+            (Kind::FlagReturn(_) | Kind::BombGoal(_), Some("default")) => None,
+            (kind, _) => kind.area(),
+        }
     }
 
     /// The compact edit glyph in world space, without its interactive detail.
@@ -78,6 +106,20 @@ impl Placed {
             (kind, _) => kind,
         };
         kind.rest_mesh(self.rest_colour(palette)).placed(&self.place)
+    }
+
+    /// The area's floor in `state` ([`game_markers::area_look`]) in world
+    /// space, in its rest colour, or its live form (the wall and the
+    /// active floor) for [`AreaState::Active`]. `None` for a marker with
+    /// no shown area ([`Placed::shown_area`]).
+    pub fn area_mesh(&self, palette: &Palette, state: AreaState) -> Option<Mesh> {
+        let area = self.shown_area()?;
+        let colour = self.rest_colour(palette);
+        let mesh = match state {
+            AreaState::Active => game_markers::area_look::live(area, colour),
+            state => game_markers::area_look::floor(area, state, colour),
+        };
+        Some(mesh.placed(&self.place))
     }
 
     /// The marker's shape in the world, in `palette`'s colours, or white
@@ -111,7 +153,7 @@ impl Placed {
         let colour = if selected {
             SELECTED
         } else {
-            self.marker.colour(palette)
+            self.colour(palette)
         };
         // The edit form carries the team pips (`Marker::pips`).
         let pips = || self.marker.pips(colour).placed(&self.place);

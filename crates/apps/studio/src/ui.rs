@@ -37,7 +37,7 @@ mod layers;
 pub mod map_list;
 mod modeling;
 mod uv;
-mod outliner;
+pub(crate) mod outliner;
 mod palette;
 mod menu_commands;
 mod native_menu;
