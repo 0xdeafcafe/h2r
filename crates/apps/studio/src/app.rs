@@ -527,6 +527,10 @@ pub enum Action {
     OpenDoc(Doc),
     /// Bring a tab to the front, showing its document in its editor.
     FocusDoc(Doc),
+    /// Open a tag of the open map in a kept tab beside the one in front,
+    /// which stays in front (a Cmd/Ctrl-click or a middle click on a
+    /// reference's **Open**; `App::open_tag_beside`).
+    OpenTagBeside(map::TagId),
     /// Bring the Home tab to the front (`shell.front`): the levels, with
     /// every document left open.
     ShowHome,
@@ -1650,6 +1654,9 @@ impl App {
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
             Action::FocusDoc(doc) => self.focus_tab(doc),
+            Action::OpenTagBeside(id) => {
+                self.open_tag_beside(id);
+            }
             Action::ShowHome => {
                 self.frame.home = true;
                 self.show_home();

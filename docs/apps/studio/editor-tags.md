@@ -295,8 +295,8 @@ change reaches the game for a tag edited here (`tags::link_lines`: `Changes
 are saved with the map.`; viewing, `Changes wait in Pending until you
 turn Edit on.`; with Edit on, `Changes are sent as you make them.` and
 what an unmarked field means), and why the tag is read-only. The datum,
-address, size and the layout's coverage are under a folded **Developer
-details**. Section rules read the embedded struct's `title=`
+address, size and the layout's coverage are the tooltip of the size on
+the sheet's path row. Section rules read the embedded struct's `title=`
 (`fields::row::section_title`).
 
 `fields.rs` is the field panel, reusable by any tool:

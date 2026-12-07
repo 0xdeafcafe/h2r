@@ -537,6 +537,9 @@ fn nearer_upper(at: f32, lo: f32, hi: f32) -> bool {
 /// A range as one bar with two handles: the fill between them is the
 /// range. Drag a handle; the numbers show on hover or drag. Whether
 /// either end changed.
+// The standards' range control (design-standards.md, "Visual tools");
+// no Studio value is a range yet.
+#[allow(dead_code)]
 pub fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2], width: f32) -> bool {
     let h = theme::control_h();
     let (_, hovered, _) = theme::press_box(ui, &format!("##{id}"), [width, h]);

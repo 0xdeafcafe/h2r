@@ -1728,7 +1728,7 @@ impl App {
             } => {
                 self.remove_sprite(tag, sequence, sprite)?;
             }
-            BitmapAction::Preview(p) => self.bitmap_preview(p)?,
+            BitmapAction::Preview(p) => self.bitmap_op_preview(p)?,
             BitmapAction::Copy { tag, layer } => {
                 let r = self.bitmap_copy(tag, layer)?;
                 self.info(format!("copied {}x{} pixels", r.w, r.h));

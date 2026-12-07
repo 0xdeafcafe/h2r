@@ -1,6 +1,5 @@
 //! The Tags tool's field and resource windows: the Bench's tag sheet (its
-//! path row, Links and the form) and its Bytes lens, and the edit scope
-//! chip of the Bench head. Actions go through the same navigation and
+//! path row, edit line, Links and the form) and its Bytes lens. Actions go through the same navigation and
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -31,10 +30,6 @@ use crate::viewport::Gpu;
 mod disc;
 #[path = "tag_preview.rs"]
 pub(super) mod preview;
-
-/// The scope chip's room in the Bench head, points: under it the chip
-/// gives way to the name.
-pub(super) const SCOPE_CHIP_W: f32 = 84.0;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -80,6 +75,8 @@ pub struct TagsUi {
     links_open: HashSet<&'static str>,
     scopes: HashMap<(TagKey, String), Scope>,
     opening_for_edit: Option<EditScope>,
+    /// The folded lists' facts for the tag in front (`more`).
+    more: Option<MoreFacts>,
 }
 
 struct EditScope {
@@ -163,29 +160,46 @@ impl TagsUi {
     }
 }
 
-/// The edit scope chip in the Bench head (docs/apps/studio/tag-editing.md,
-/// "The tag sheet"): **This map** or **All maps**, what it means in its
-/// tooltip, and a click switches it. A tag this map may not write reads
-/// **Read only**, its reason the tooltip.
-pub(super) fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey) {
+/// The sheet's first row (docs/apps/studio/tag-editing.md, "The tag
+/// sheet"): where edits to the tag go, in words, and the scope chip that
+/// switches it. **Editing inside <map>** is the open map alone; **Editing
+/// in n maps** is every map that uses the tag. A map browsed without
+/// being open reads **Viewing in <map>** with **Edit in a map** beside it.
+/// A tag this map may not write says nothing here: the status line under
+/// it has **Read only** and the reason.
+fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Access, actions: &mut Vec<Action>) {
+    if let Some(map) = app.browsing().map(str::to_owned) {
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(format!("Viewing in {map}"));
+        edit_elsewhere(ui, app, st, key, true, actions);
+        return;
+    }
+    if *access != Access::Edit {
+        return;
+    }
     let address = Address::tag(key);
     let Some(scope) = app.frame.chain.current().filter(|l| l.address == address).map(|l| l.scope.clone()) else {
         return;
     };
-    let text = ::workspace::edits::key_text(key);
-    let access = {
-        let doc = app.shown_tags();
-        tag_api::find_tag(doc, &text).and_then(|id| doc.tag(id)).map(|t| t.access.clone())
+    let text = match &scope {
+        Scope::Level(m) => format!("Editing inside {m}"),
+        Scope::Everywhere => match app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len()) {
+            Some(1) => "Editing in 1 map".to_owned(),
+            Some(n) => format!("Editing in {n} maps"),
+            None => "Editing in every map that uses it".to_owned(),
+        },
     };
-    if app.browsing().is_some() || access != Some(Access::Edit) {
-        let why = match &access {
-            Some(Access::Read(why) | Access::None(why)) => short_reason(why).to_owned(),
-            _ => "A map browsed read only: Edit in a map opens one to edit".to_owned(),
-        };
-        theme::badge(ui, theme::DIM, "Read only");
-        ui.set_item_tooltip(why);
-        return;
-    }
+    ui.align_text_to_frame_padding();
+    ui.text(&text);
+    ui.same_line();
+    scope_chip(ui, app, st, key, scope);
+}
+
+/// The edit scope chip of [`edit_line`]: **This map** or **All maps**,
+/// what it means in its tooltip, and a click switches it; then **This map
+/// only** or **Only in <map>** for a tag one map alone holds.
+fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scope) {
+    let address = Address::tag(key);
     let package = app.patch_package(None);
     let here = app.loaded_map().map(str::to_owned);
     let maps = match app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len()) {
@@ -233,7 +247,7 @@ pub(super) fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey) 
             return;
         }
         theme::badge(ui, theme::DIM, &label);
-        ui.set_item_tooltip("No other map holds this tag: editing it changes this map alone. Bringing it into another map copies it there.");
+        ui.set_item_tooltip("No other map holds this tag: an edit changes this map alone");
     }
 }
 
@@ -250,14 +264,46 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 /// The sheet's width from which the aside (preview, Links, history)
 /// stands beside the form instead of over it.
 const WIDE: f32 = 760.0;
-/// The aside's width on a wide sheet.
-const ASIDE: (f32, f32) = (260.0, 380.0);
+/// The aside's width on a wide sheet before it is dragged: its least and most.
+const ASIDE: (f32, f32) = (240.0, 340.0);
+/// A dragged aside's floor, and the form's beside it.
+const ASIDE_MIN: f32 = 200.0;
+const FORM_MIN: f32 = 380.0;
+/// The grip between the form and the aside.
+const GRIP: f32 = 8.0;
+
+/// The form and the aside side by side with a grip between them. Each
+/// takes the whole height left in the panel and scrolls on its own (one
+/// point short of it, so the panel itself never scrolls): `body` draws
+/// pane 0, `left` wide, then pane 1 in the rest. The aside's width while
+/// the grip is dragged.
+fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32> {
+    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    ui.child_window("##tag-form").size([left, height]).build(ui, || body(0));
+    ui.same_line_with_spacing(0.0, 0.0);
+    ui.invisible_button("##tag-aside-grip", [GRIP, height]);
+    let active = ui.is_item_active();
+    let hot = active || ui.is_item_hovered();
+    if hot {
+        ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
+    }
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let x = ((min[0] + max[0]) * 0.5).round();
+    theme::splitter_line(&ui.get_window_draw_list(), [x, min[1]], [x, max[1]], hot, active);
+    let dragged = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left))
+        .then(|| right - ui.io().mouse_pos()[0] - GRIP * 0.5);
+    ui.same_line_with_spacing(0.0, 0.0);
+    ui.child_window("##tag-aside").size([0.0, height]).build(ui, || body(1));
+    dragged
+}
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
-/// sheet"). The Bench head names the tag with its type and scope chips;
-/// the sheet goes on with the path row (the path cut in the middle, Copy,
-/// the size, the group's own editor and **Tag**), a status line only when
-/// the tag is not plainly editable, then the form, editable at once. A
+/// sheet"). The Bench head names the tag with its type chip; the sheet
+/// goes on with the path row (the path cut in the middle, Copy, the size,
+/// the group's own editor and **Tag**), the edit line (where edits go and
+/// the scope chip), a status line only when the tag is not plainly
+/// editable, then the form, editable at once. A
 /// wide sheet puts the preview, Links and the history beside the form; a
 /// narrow one stacks the preview and Links above it and the history under
 /// it. Export, import and favourites are on the **Tag** menu. A group with
@@ -291,34 +337,50 @@ pub fn fields(
         st.keep_scope(app, &key);
     }
     path_row(ui, app, st, &t, &heading, &address, dialogs, actions);
+    edit_line(ui, app, st, &key, &t.access, actions);
     heading.draw_status(ui);
-    if t.access != Access::Edit || app.browsing().is_some() {
-        edit_elsewhere(ui, app, st, &key, actions);
+    if t.access != Access::Edit && app.browsing().is_none() {
+        edit_elsewhere(ui, app, st, &key, false, actions);
     }
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    if width >= WIDE {
-        let spacing = ui.clone_style().item_spacing()[0];
-        let aside_w = (width * 0.3).clamp(ASIDE.0, ASIDE.1);
-        theme::side_by_side(
-            ui,
-            ["##tag-form", "##tag-aside"],
-            width - aside_w - spacing,
-            |pane| {
-                if pane == 0 {
-                    tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-                    return;
-                }
-                let edge = ui.content_region_avail()[0];
-                let well = preview::Visual::well_height(edge);
-                st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-                if sound {
-                    st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-                }
-                links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
-                more(ui, app, &t, actions);
-            },
-        );
+    if width >= WIDE && app.frame.widths.links_hidden {
+        // The aside is folded away: the form has the sheet.
+        let x = ui.cursor_pos()[0] + width - theme::control_h();
+        ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+        if theme::chevron_button(ui, "tag-aside-show", "Show the preview and Links", theme::Chevron::Left) {
+            app.frame.widths.links_hidden = false;
+        }
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
+    } else if width >= WIDE {
+        // The aside keeps the width it was dragged to (`Frame::widths`).
+        let most = (width - FORM_MIN - GRIP).max(ASIDE_MIN);
+        let aside_w = app.frame.widths.links.unwrap_or((width * 0.26).clamp(ASIDE.0, ASIDE.1)).clamp(ASIDE_MIN, most);
+        let mut fold = false;
+        let dragged = form_and_aside(ui, width - aside_w - GRIP, |pane| {
+            if pane == 0 {
+                tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
+                return;
+            }
+            let edge = ui.content_region_avail()[0];
+            ui.set_cursor_pos([ui.cursor_pos()[0] + edge - theme::control_h(), ui.cursor_pos()[1]]);
+            if theme::chevron_button(ui, "tag-aside-hide", "Fold the preview and Links away", theme::Chevron::Right) {
+                fold = true;
+            }
+            let well = preview::Visual::well_height(edge);
+            st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
+            if sound {
+                st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
+            }
+            links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
+            more(ui, app, st, &t, actions);
+        });
+        if let Some(w) = dragged {
+            app.frame.widths.links = Some(w.clamp(ASIDE_MIN, most));
+        }
+        if fold {
+            app.frame.widths.links_hidden = true;
+        }
     } else {
         let well = preview::Visual::well_height(ui.content_region_avail()[0]);
         st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
@@ -329,7 +391,7 @@ pub fn fields(
         theme::section_gap(ui);
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
         ui.spacing();
-        more(ui, app, &t, actions);
+        more(ui, app, st, &t, actions);
     }
 }
 
@@ -367,44 +429,61 @@ fn path_row(
     ui.same_line();
     ui.align_text_to_frame_padding();
     ui.text_disabled(&facts);
+    // The developer facts: the datum, the address and the layout's coverage.
+    let mut dev = format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size);
+    if let Some(line) = coverage(app.shown_tags(), t.id) {
+        dev = format!("{dev} \u{b7} {line}");
+    }
+    ui.set_item_tooltip(dev);
     // A browsed map's tags open read-only, so their own editors stay shut;
     // its scenario still opens, as the map itself (`dedicated_editor`).
     let editor = app.browsing().is_none() || t.group.0 == *b"scnr";
     tag_actions(ui, app, st, t, address, editor, dialogs, actions);
 }
 
-/// Under the form or the aside: History and Resources, lists that fold,
-/// then the developer facts.
-fn more(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
-    theme::section_gap(ui);
-    if let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
-        let set = crate::app::assets::read_set(&app.data_root());
-        let rows = if t.name.starts_with('#') {
+/// What the sheet's folded lists hold for the tag in front, read once a
+/// tag and package set.
+struct MoreFacts {
+    key: (TagId, Option<String>, usize),
+    history: Vec<crate::app::mods::ChangedBy>,
+    resources: bool,
+}
+
+/// Under the form or the aside: History and Resources, lists that fold. A
+/// list with nothing in it is not drawn; the datum and the address are in
+/// the size's tooltip on the path row.
+fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
+    let set = app.package_set();
+    let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
+    let key = (t.id, map.clone(), std::sync::Arc::as_ptr(&set) as usize);
+    if st.more.as_ref().is_none_or(|m| m.key != key) {
+        let history = if t.name.starts_with('#') {
             Vec::new()
         } else {
-            let key = tags::repo::TagKey::new(t.group, t.name.clone());
-            crate::app::mods::changed_by(&set, &key, app.shown_map_name().or_else(|| app.session.map_name()), None)
+            crate::app::mods::changed_by(&set, &TagKey::new(t.group, t.name.clone()), map.as_deref(), None)
         };
-        if rows.is_empty() {
-            ui.text_disabled("No package changes found for this tag.");
-        } else {
-            let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
-            inspector::changed_by_rows(ui, &t.name, t.group, &rows, edit_map, actions);
-        }
+        let resources = tag_api::resources(app.shown_tags(), t.id)
+            .is_ok_and(|res| ["data", "raw"].iter().any(|k| res[*k].as_array().is_some_and(|a| !a.is_empty())));
+        st.more = Some(MoreFacts { key, history, resources });
+    }
+    let Some(facts) = &st.more else { return };
+    if facts.history.is_empty() && !facts.resources {
+        return;
+    }
+    theme::section_gap(ui);
+    if !facts.history.is_empty()
+        && let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty())
+    {
+        let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
+        inspector::changed_by_rows(ui, &t.name, t.group, &facts.history, edit_map, actions);
         if crate::ui::controls::ghost(ui, "Open project history", "open-project-history") {
             actions.push(Action::HistoryWindow(true));
         }
     }
-    if let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty()) {
+    if facts.resources
+        && let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty())
+    {
         resource_list(ui, app.shown_tags(), t.id);
-    }
-    // The datum, the address and the layout's coverage are developer
-    // facts: folded, never on screen until asked for.
-    if let Some(_dev) = crate::theme::tree_node(ui, "tag-dev", "Developer", dear_imgui_rs::TreeNodeFlags::empty()) {
-        ui.text_disabled(format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size));
-        if let Some(line) = coverage(app.shown_tags(), t.id) {
-            ui.text_disabled(line);
-        }
     }
 }
 
@@ -522,10 +601,11 @@ fn dedicated_editor(
     }
 }
 
-/// **Edit in a map**, under the status line of a tag this sheet may not
-/// write (a browsed map, a read-only copy): the maps that hold it, and
-/// every map at once; a pick opens that map with the tag, its scope set.
-fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
+/// **Edit in a map**, for a tag this sheet may not write (a browsed map on
+/// the edit line, `inline`; a read-only copy under the status line): the
+/// maps that hold it, and every map at once. A pick opens that map with
+/// the tag's tab in front, its scope set (`TagsUi::follow_edit_scope`).
+fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, inline: bool, actions: &mut Vec<Action>) {
     if key.group.0 == *b"scnr" {
         return;
     }
@@ -534,15 +614,18 @@ fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions
     let total = maps.len();
     maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
     let Some(home) = maps.first().cloned() else { return };
+    if inline {
+        ui.same_line();
+    }
     let Some(_menu) = super::controls::menu(ui, "Edit in a map", "tag-edit-in", "Open a map that holds this tag, to edit it there") else {
         return;
     };
     let mut choice = None;
-    if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
+    if total > 1 && ui.selectable_config(format!("Edit in all {total} maps that use this tag")).build() {
         choice = Some((home.clone(), Scope::Everywhere));
     }
     for map in maps {
-        if ui.selectable_config(format!("Only {map}")).build() {
+        if ui.selectable_config(format!("Edit only in {map}")).build() {
             choice = Some((map.clone(), Scope::Level(map)));
         }
     }
@@ -637,7 +720,8 @@ fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
 /// naming the field it is linked through, then what holds it, its
 /// placements and the maps it is in. Chips narrow to one kind; a long
 /// kind shows `rows` rows until **Show all**. A click previews the target
-/// in a tab, a double-click keeps the tab, Cmd/Ctrl-click opens it beside.
+/// in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle
+/// click opens it in a tab beside.
 fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
     theme::section(ui, "Links");
     if st.links_for.as_ref() != Some(address) {
@@ -745,10 +829,13 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
                 open = Some((i, g.id, beside, keep));
             }
+            if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle) {
+                open = Some((i, g.id, true, false));
+            }
             if g.id == "maps" {
                 ui.set_item_tooltip(format!("{} · Click opens this map with the tag selected", row.tip));
             } else {
-                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd-click opens beside", row.tip));
+                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
             }
         }
         if g.rows.len() > shown
@@ -1142,9 +1229,6 @@ impl<'a> TagHeader<'a> {
     /// where a change goes while a game is linked; then the shared-cache
     /// note when there is one.
     fn draw_status(&self, ui: &Ui) {
-        if let Some(map) = &self.browsed {
-            ui.text_disabled(format!("In {map}, browsed read only"));
-        }
         match self.access {
             Access::Read(why) => {
                 ui.text_disabled(format!("Read only \u{b7} {}", short_reason(why)));
@@ -1217,7 +1301,7 @@ pub(crate) fn link_lines(link: fields::Link) -> &'static [&'static str] {
     }
 }
 
-/// The layout's coverage, under the header's Developer details: how many
+/// The layout's coverage, in the size's tooltip on the path row: how many
 /// of its fields have names. None without a layout.
 pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
     let layout = doc.layout(id)?;
