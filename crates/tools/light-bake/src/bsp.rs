@@ -256,6 +256,12 @@ pub struct Baked {
     pub skyless_texels: u64,
     /// The bytes the pages' `shade` layers hold ([`settle_shades`]).
     pub shade_bytes: u64,
+    /// The charts repacked onto the bundle's pages (`crate::repack`), the
+    /// pages that kept retail's layout, and the target the charts were
+    /// drawn at, bundle texels a metre.
+    pub packed_charts: usize,
+    pub kept_pages: usize,
+    pub texels_per_metre: f64,
     /// The memory profile it ran under.
     pub memory: Memory,
     /// Where its time went.
@@ -904,6 +910,17 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         None => Bounds::new(memory, gpu_paths::CHUNK, gpu_paths::CHUNK),
     });
     let density = tier.density(input.recipe);
+    // The charts on the bundle's pages (gpu-lightmaps.md, "Repacked
+    // charts"): every step below reads the repacked mesh.
+    let at = Instant::now();
+    let packed = crate::repack::repack(
+        input.mesh,
+        input.pages,
+        density,
+        input.recipe.texels_per_metre_at(recipe::Tier::from(tier)),
+    );
+    let mesh = &packed.mesh;
+    phases.setup += at.elapsed();
     let (mut texels, mut held_footprints, mut edge_texels) = (0u64, 0u64, 0u64);
     let sun_params: Vec<SunParams> = input
         .suns
@@ -917,7 +934,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         scene: &scene,
         tracer: &tracer,
         walk: &scene_gpu,
-        mesh: input.mesh,
+        mesh,
         suns: input.suns,
         sun_params: &sun_params,
         shade_cap: u32::from(input.recipe.shade_density),
@@ -936,21 +953,21 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         let span = crate::pace::span(0.0, 0.2);
         let visible: Vec<Vec<Vec<f32>>> = sun_params
             .iter()
-            .map(|params| sun::visibility_pages(&tracer, input.mesh, &refs, params))
+            .map(|params| sun::visibility_pages(&tracer, mesh, &refs, params))
             .collect();
         drop(span);
         phases.sun += at.elapsed();
         let _span = crate::pace::span(0.2, 0.9);
         let at = Instant::now();
         let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
-            Some(p) => match p.bake_pages(input.mesh, &refs, tier.plan()) {
+            Some(p) => match p.bake_pages(mesh, &refs, tier.plan()) {
                 Ok(b) => b.into_iter().map(Some).collect(),
                 // A group over the device's limits: each page alone, as
                 // a page is baked by itself.
                 Err(_) => group
                     .iter()
                     .map(|w| {
-                        p.bake_page(input.mesh, &w.page, tier.plan(), None)
+                        p.bake_page(mesh, &w.page, tier.plan(), None)
                             .inspect_err(|e| {
                                 eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", w.index)
                             })
@@ -973,7 +990,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             .iter()
             .map(|s| (s.index, s.size.map(|v| v * density)))
             .collect();
-        crate::receivers_cache::key(input.mesh, input.world, input.masks, &list)
+        crate::receivers_cache::key(mesh, input.world, input.masks, &list)
     });
     let mut reader = match (&cache_file, &cache_key) {
         (Some(f), Some(k)) => crate::receivers_cache::Reader::open(f, k),
@@ -1019,7 +1036,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 group.iter_mut().filter(|w| !w.resolved).map(|w| &mut w.page).collect();
             if !todo.is_empty() {
                 // A card has no inside to push a centre out of.
-                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| {
+                receivers::resolve_traced(mesh, &mut todo, &|rays: &[flat::Ray]| {
                     tracer.trace_two_sided_or_walk(rays, &scene_gpu)
                 });
             }
@@ -1085,10 +1102,10 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                         }
                         phases.receivers_cached = false;
                     }
-                    let mut page = rasteriser.page(input.mesh, spec.index, size);
+                    let mut page = rasteriser.page(mesh, spec.index, size);
                     phases.raster += at.elapsed();
                     let at = Instant::now();
-                    let edges = receivers::edge_receivers(input.mesh, &mut page);
+                    let edges = receivers::edge_receivers(mesh, &mut page);
                     let took = at.elapsed();
                     phases.receivers += took;
                     phases.receivers_edges += took;
@@ -1101,7 +1118,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             edge_texels += edges as u64;
             let covered = page.covered();
             texels += covered as u64;
-            held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
+            held_footprints += crate::receivers::held_footprints(mesh, &page) as u64;
             if !group.is_empty()
                 && !joins(
                     (group_texels, group_covered),
@@ -1178,6 +1195,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             .collect(),
     );
     manifest.transfer = Some(input.transfer);
+    manifest.packed = packed.charts.clone();
     Ok(Baked {
         pages: pages.len(),
         bundle: Bundle::halo2(manifest, pages),
@@ -1192,6 +1210,9 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         edge_texels,
         skyless_texels: path_tracer.as_ref().map_or(0, PathTracer::skyless),
         shade_bytes,
+        packed_charts: packed.charts.len(),
+        kept_pages: packed.kept.len(),
+        texels_per_metre: packed.target,
         memory,
         phases,
     })

@@ -247,7 +247,10 @@ pub fn page_frames(mesh: &Mesh, page: u32, size: [u32; 2]) -> Vec<Frame> {
 /// form: mip 0 of each, every texel through its frame on `mesh`
 /// ([`page_frames`] at the bake's page size, the mesh's UVs being the
 /// page's whole square) with the manifest's suns' colours. `pages` are the
-/// source's page sizes, which give each page's scale.
+/// source's page sizes, which give each page's scale. The pages are laid
+/// out as `mesh`'s coordinates are, the level's own: a texel of a page
+/// whose charts the bake repacked (gpu-lightmaps.md, "Repacked charts")
+/// reads the bundle's texel its centre remaps to (`Bundle::page_uv`).
 pub fn world_pages(bundle: &Bundle, mesh: &Mesh, pages: &[PageSpec]) -> Result<Vec<WorldPage>, String> {
     if bundle.manifest.basis != Basis::Halo2 {
         return Err("our bake writes Halo 2 basis pages".into());
@@ -258,7 +261,11 @@ pub fn world_pages(bundle: &Bundle, mesh: &Mesh, pages: &[PageSpec]) -> Result<V
         let frames = page_frames(mesh, p.index, [p.width, p.height]);
         let mut texels = Vec::with_capacity(frames.len());
         for (i, frame) in frames.iter().enumerate() {
-            let at = BundleTexel { page: p.index, mip: 0, x: i as u32 % p.width, y: i as u32 / p.width };
+            let (x, y) = (i as u32 % p.width, i as u32 / p.width);
+            let centre = [(x as f32 + 0.5) / p.width as f32, (y as f32 + 0.5) / p.height as f32];
+            let packed = bundle.page_uv(p.index, centre).unwrap_or(centre);
+            let texel = |v: f32, n: u32| ((v * n as f32).floor().max(0.0) as u32).min(n.saturating_sub(1));
+            let at = BundleTexel { page: p.index, mip: 0, x: texel(packed[0], p.width), y: texel(packed[1], p.height) };
             let sample = bundle.sample(at).ok_or_else(|| format!("page {} has no texel {i}", p.index))?;
             texels.push(sample.world_sh(Some(frame), &colours).unwrap_or_default());
         }
