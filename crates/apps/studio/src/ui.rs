@@ -775,8 +775,9 @@ impl Studio {
         let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
-        // showed (`frame::step`), as the tag head's two buttons.
-        if !typing {
+        // showed (`frame::step`), as the tag head's two buttons. Not under
+        // a menu or a dialog, as Cmd+[ and Cmd+] below.
+        if !typing && !popup {
             if ui.is_mouse_clicked(MouseButton::Extra1) {
                 frame::step(app, false);
             }

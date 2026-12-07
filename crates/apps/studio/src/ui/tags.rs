@@ -245,7 +245,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             return;
         }
         theme::badge(ui, theme::DIM, &label);
-        ui.set_item_tooltip("No other map holds this tag: editing it changes this map alone. Bringing it into another map copies it there.");
+        ui.set_item_tooltip("No other map holds this tag: an edit changes this map alone");
     }
 }
 

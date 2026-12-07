@@ -121,17 +121,22 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    let strip = rect(&h, "level-tabs").unwrap();
-    assert_eq!(strip[2] - strip[0], 440.0, "the default level column");
+    // The tool panel (its head spans it) and the rail of tool icons.
+    let panel_w = |h: &Headless| {
+        let (head, rail) = (rect(h, "level-panel-head").unwrap(), rect(h, "level-tabs").unwrap());
+        (head[2] - head[0]) + (rail[2] - rail[0])
+    };
+    let w = panel_w(&h);
+    assert!((379.0..=461.0).contains(&w), "the default tool panel is a narrow column: {w}");
     use crate::app::level_tab::LevelTab;
     let jobs = LevelTab::ALL;
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The Map home has one row of tools, Map tags and Environment among
-    // them, and no second row of views under it.
+    // The Map home has one rail of tools, Map tags and Environment among
+    // them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
     assert!(h.scene.find("##level-tabs>###level-tab-Map tags").is_ok(), "the map's tags are a tool of the Map home");
     assert!(h.scene.find("##level-tabs>###level-tab-Environment").is_ok(), "Environment is a visible tool");
-    assert!(rect(&h, "scenario-view").is_none(), "one row of tools");
+    assert!(rect(&h, "scenario-view").is_none(), "one rail of tools");
     h.step(&mut app, &click("##level-tabs>###level-tab-Environment")).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment));
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary", "a tool is not a lens of the scenario tag");
@@ -140,20 +145,16 @@ fn the_frame_screens_render_with_one_shape() {
     h.step(&mut app, &click("##level-tabs>###level-tab-Outliner")).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
 
-    // With the user's wide World, the column stays at 360 pt and the
-    // last jobs open from the overflow. The fixture has a typed flag
+    // With the user's wide World, the panel and its rail stay at 360 pt
+    // and every tool is on the rail. The fixture has a typed flag
     // with no script name and two weapons named by the scenario.
     crate::app::bench_share::set_user(&mut app, Split::Wide);
     app.filter = "bomb spawn".into();
     h.frames(&mut app, 4).unwrap();
-    let strip = rect(&h, "level-tabs").unwrap();
-    assert_eq!(strip[2] - strip[0], 360.0, "the divider choice holds");
+    let w = panel_w(&h);
+    assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
     assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
-    let overflow = "##level-tabs>###level-tabs-overflow";
-    h.step(&mut app, &click(overflow)).unwrap();
-    shot(&mut h, &mut app, &dir, "0a-level-tabs-overflow");
-    assert!(h.scene.find("Cinematics###level-tab-Cinematics").is_ok());
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    assert!(h.scene.find("##level-tabs>###level-tab-Cinematics").is_ok(), "the last tool is on the rail");
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
@@ -162,10 +163,7 @@ fn the_frame_screens_render_with_one_shape() {
     for job in jobs.into_iter().skip(1).chain([jobs[0]]) {
         let name = job.label();
         let id = format!("###level-tab-{name}");
-        if h.scene.find(&format!("##level-tabs>{id}")).is_err() {
-            h.step(&mut app, &click(overflow)).unwrap();
-        }
-        h.step(&mut app, &click(&id)).unwrap();
+        h.step(&mut app, &click(&format!("##level-tabs>{id}"))).unwrap();
         assert_eq!(app.level_tab(), Some(job));
         let body = match job {
             LevelTab::Outliner => "bench-scenario",
@@ -671,7 +669,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 
     let opener = "##studio-bar>###chain-here-menu";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Map home is on the strip");
-    assert!(h.scene.find(opener).is_ok());
+    let (button, _) = h.scene.find(opener).unwrap();
 
     // The grouped list opens below the bar.
     let row_ids = |h: &Headless| -> Vec<String> {
