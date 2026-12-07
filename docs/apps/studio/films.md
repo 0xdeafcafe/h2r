@@ -35,7 +35,12 @@ one large picture or grid with an inspector at the right.
 
 Opening a film (`App::open_film`) queues `pair::Request::Film(FilmOp::Open)`.
 `Play::start_film` then launches `h2 theater play <film> --editor
---editor-size <picture size>` as the session's process. This replaces a game
+--editor-size <picture size>` as the session's process. The player builds
+the game image first when it is out of date for this `h2` or the disc, as
+`h2 play` does (`theater_cmd::run`, `boot::tier::prepare`), so the film
+stays in Starting for that build.
+
+The film replaces a game
 Studio started. A game Studio only connected to is left running. The
 player's picture arrives through `render.picture` like any game's. Studio
 reads `theater.state` every 200 ms (`play::film::POLL`) into

@@ -226,6 +226,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ensure!((start..end).contains(&target), "seek outside film clip");
     }
     ensure!(target <= header.meta.length_ticks, "seek beyond film");
+    // The player runs the image `h2 play` runs: build it first when this
+    // h2 or the disc has moved on since it was built, as `h2 play` does
+    // (docs/apps/studio/films.md, "The film player").
+    #[cfg(feature = "desktop")]
+    {
+        let xbe = boot::read_xbe(&opts.disc)?;
+        if boot::theater::playback_images(&xbe, &opts.out).is_empty() {
+            let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+            boot::tier::prepare(&xbe, &opts.disc, &opts.out, boot::tier::Choice::from_env()?, jobs, true)?;
+        }
+    }
     let mut presentation = boot::theater::Presentation::default();
     if let Some(view) = view {
         presentation.start_view(view);
