@@ -865,7 +865,7 @@ fn views_switch(ui: &Ui, app: &mut App) {
 /// Studio starts.
 pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
     use crate::play::engine::Lighting;
-    let chosen = app.pairing.engine.lighting;
+    let chosen = Some(app.pairing.engine.lighting_shown());
     app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting · {}", l.label()));
     if let Some(_list) = super::controls::menu(ui, &text, "world-lighting", "What kind of lighting the game draws with") {

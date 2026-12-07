@@ -178,8 +178,23 @@ impl Sun {
         }
     }
 
-    /// The tag's sun back, at strength 1.
+    /// The tag's sun back, at strength 1; the game is told only when
+    /// something was set here (it is at the tag's otherwise).
     pub fn reset(&mut self) {
+        if self.touched || self.sweeping || self.by_time {
+            self.reset_game();
+            return;
+        }
+        self.scale = 1.0;
+        self.time = NOON;
+        if let Some([yaw, pitch]) = self.tag {
+            (self.yaw, self.pitch) = (yaw, pitch);
+        }
+    }
+
+    /// The tag's sun back, at strength 1, and the game told so (Reset to
+    /// game: the game may hold a sun that was set outside Studio).
+    pub fn reset_game(&mut self) {
         self.touched = false;
         self.sweeping = false;
         self.by_time = false;

@@ -55,7 +55,7 @@ page's subject; every value is dragged, none is typed into a box
 
 | Part | Holds |
 |---|---|
-| Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
+| Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under the game's own lighting), then **Save environment**, **Revert** and **Reset to game** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
@@ -165,6 +165,31 @@ dial moved ──> environment_undo::set_dial ──> Engine::set_param ──> 
 hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / live_bounce / volumes
 the renderer reads that state at its next frame
 ```
+
+### Defaults are the game's
+
+A Studio with nothing changed shows, and a game it starts draws, exactly
+what the game draws on its own. The rule:
+
+- Every sun, sky, cloud and lighting default shown is the game's answer
+  (`render.param` rows' `default`, the tag's sun, the authored hour,
+  `Lighting::game_default`), never a number Studio holds. The frame is the
+  new pipeline set so that it is the original look: the sun is the tag's
+  at the authored hour (the sky bodies' relight is exactly 1 there, so the
+  painted ring and planet show their retail paint), the level's own
+  lightmaps, the game's exposure and clouds. There is no separate
+  "original" mode beside it.
+- The live (Dynamic) sun relights only once the time or the sun is moved
+  away from the authored values.
+- Only what the user changed is sent to the game: a dial put back at its
+  default, a map's open with nothing saved, and an untouched sun send no
+  `render.param` or `render.sun` (`Engine::set_param`, `Sun::reset`). A new game
+  takes what is set (`live_params`, `Sun::resend`), nothing else.
+- **Reset to game** (`app::environment::reset_to_game`, `Engine::reset_to_game`)
+  clears every set dial, the cloud overrides, the live sun and the lighting
+  choice, and the draft's time, sun and strength, and sends each reset
+  (`render.param` with a null value, `render.sun` with `reset`). It is greyed
+  while nothing is set (`app::environment::overridden`).
 
 ### Where the values live
 

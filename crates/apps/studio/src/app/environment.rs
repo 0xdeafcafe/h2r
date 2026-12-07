@@ -754,6 +754,48 @@ fn put(app: &mut App) -> Sent {
     sent
 }
 
+/// Whether anything in the Light and Sky panels is set away from the game's
+/// own: a dial, the live sun, a lighting chosen, or a draft that moves the
+/// sun off the sky's own (what Reset to game would clear).
+pub fn overridden(app: &App) -> bool {
+    let e = &app.pairing.engine;
+    let d = &app.pairing.environment.draft;
+    e.lighting.is_some()
+        || e.sun.touched
+        || any_dial_set()
+        || d.kind == CycleKind::Cycle
+        || d.hour.is_some()
+        || d.sun.is_some()
+        || (d.strength - 1.0).abs() > 1e-6
+}
+
+fn any_dial_set() -> bool {
+    crate::play::local::hub().params().iter().any(|p| p.set)
+}
+
+/// Reset to game: every sun, sky, cloud and lighting setting back at the
+/// game's own, here and on the game Studio started. The draft's time, sun
+/// and strength go back to the sky's own (the sky choice and the saved file
+/// stay); the renderer dials, the cloud overrides, the live sun and the
+/// lighting choice are cleared, and each reset is sent to the game as the
+/// change it is. A fresh game then looks as the game does.
+pub fn reset_to_game(app: &mut App) {
+    crate::app::clouds::clear_overrides(app);
+    app.pairing.engine.reset_to_game();
+    let env = &mut app.pairing.environment;
+    let mut doc = env.draft.clone();
+    if doc.kind == CycleKind::Cycle {
+        doc.kind = CycleKind::Static;
+    }
+    doc.hour = None;
+    doc.sun = None;
+    doc.strength = 1.0;
+    doc.clouds.clear();
+    env.take(doc);
+    env.said = Some("Reset to the game's own light".into());
+    sync_world(app);
+}
+
 /// Moves the timeline to `hour`: a static map's sun stands there, a
 /// cycle carries on from there. Live in the renderer's state at once (only
 /// the clock's time goes out: a drag sends one a frame). Refused for a
