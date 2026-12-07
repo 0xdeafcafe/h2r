@@ -1,7 +1,7 @@
 # Studio Chat
 
 Status: Built. The Chat is Studio's one conversation: a Rush session on the user's own Claude or Codex sign-in that drives the whole app through the Chat's socket, which refuses only the owner's verdicts.
-Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
+Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
 The Chat shows the user's Rush session inside Studio as the real Rush view, cut down: `rush open <id> --hosted --bare` runs in its own PTY with the Console's Decline backend and painting ([studio-console.md](studio-console.md)). The bare view (Rush v0.1.0-beta.41 and later) draws a one-line strip with the session's name and state, one row per agent the session started (`ctrl+6` shows them all, a click opens one to answer it), then the conversation and its box.
@@ -68,6 +68,18 @@ sequenceDiagram
 
 `rush open` and `rush session info` take Rush's short id: the first eight hex digits of the UUID (`chat_session::short_id`). `rush session start` takes the whole UUID.
 
+## Ask AI
+
+Studio has no text model of its own. The script editor's **Ask AI** (`ui/script_ai.rs`) sends the Chat a message and opens the Console on the Chat, signing in or starting it as any open does.
+
+| Step | Where |
+|---|---|
+| **Send to Chat** | `ScriptAction::AskChat`: `App::ask_chat` queues the message (`chat_outbox`) and asks the window to open the Chat (`command_panel`). |
+| The message | `chat_session::script_edit_message`: the definition's kind, name and map, the editor's text, the request, and the steps: `script.source`, then `script.compile` with no `apply` as the check, then `script.compile` with `apply: true` (one undo step; `script.undo` or **Undo compile** takes it back), and a one-line report of the change and the check. |
+| Delivery | `Chat::pump`, once the session runs: `rush session send <short id>` with the message on stdin, one at a time on a thread. A failed send is logged, the message is kept and the Chat shows its Try again card. |
+
+The edit lands in the open map, so the editor's draft is replaced by the map's new text. The `openai` key is for image generation only.
+
 ## Scope
 
 The session drives the whole app: every method the owner's ordinary socket answers, but the owner's verdicts.
@@ -100,6 +112,7 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `rush session info <short id> --json` | `chat_session::info_args` |
 | `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --env K=V ... --json` | `chat_session::start_args` |
 | `rush open <short id> --hosted --bare` | `chat_session::open_args` |
+| `rush session send <short id>` (message on stdin) | `chat_session::send_args` |
 
 | Session `--env` | Value |
 |---|---|

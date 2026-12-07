@@ -4,14 +4,14 @@
 //! privacy class, keys read from the Keychain at send time ([`keys`]), a
 //! policy gate ([`policy`]), jobs with progress and cancel ([`jobs::Hub`]),
 //! a cache ([`cache`]), a provenance record on each output
-//! ([`provenance`]) and a monthly budget ([`budget`]). [`chat`] is the text
-//! model behind the script editor's Ask AI edit.
+//! ([`provenance`]) and a monthly budget ([`budget`]). It has no text
+//! model: every text call goes through the Chat, a Rush session on the
+//! user's own account (docs/apps/studio/studio-chat.md).
 //!
 //! The `ai.*` agent API over it is `api/ai.rs`.
 
 pub mod budget;
 pub mod cache;
-pub mod chat;
 pub mod jobs;
 pub mod keys;
 pub mod policy;

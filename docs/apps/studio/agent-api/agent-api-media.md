@@ -441,11 +441,11 @@ above keep their own jobs and keys until they move onto it.
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
 | Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
-| Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures, a scripted chat. All tests use it |
+| Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures. All tests use it |
 
 | Method | Params | Result |
 |---|---|---|
-| `ai.providers` | none | Generators and chat providers: kinds, privacy, `key_service`, `key_present` (boolean only) |
+| `ai.providers` | none | Generators: kinds, privacy, `key_service`, `key_present` (boolean only) |
 | `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?, confirm?` | `{id, state, cached}` |
 | `ai.estimate` | as `ai.generate`, without `confirm` | `{usd, seconds, cached}` |
 | `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |
@@ -463,17 +463,12 @@ its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 `ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.
 
-### Text model provider
+### Text
 
-`ai/chat.rs` has `ChatProvider`: a request of messages streams text
-events and returns the whole reply with its token usage. `OpenAiChat`
-speaks OpenAI's chat completions over a transport trait, so tests read a
-canned stream. The script editor's Ask AI edit (`ui/script_ai.rs`) is
-its one user: a tool-free request that rewrites the selected
-definition's draft. `H2_CHAT_MODEL` names the model
-([switches](../../../runtime/switches.md)). Studio's conversation is the
-[Chat](../studio-chat.md), a Rush session on the user's own sign-in, not
-this provider.
+Studio has no text model provider and keeps no text key. Every text call is the
+[Chat](../studio-chat.md), a Rush session on the user's own sign-in. The script
+editor's Ask AI sends it a message ([Ask AI](../studio-chat.md#ask-ai)); the
+`openai` key serves image generation only.
 
 ## Content checks
 

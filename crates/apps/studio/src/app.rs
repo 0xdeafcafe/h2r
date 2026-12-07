@@ -812,6 +812,8 @@ pub struct App {
     chat_socket: Option<PathBuf>,
     /// The Chat's session id, kept in the workspace (`app::chat_session`).
     chat_session: Option<String>,
+    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
+    chat_outbox: Vec<String>,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1076,6 +1078,7 @@ impl App {
             agent_socket: None,
             chat_socket: None,
             chat_session: None,
+            chat_outbox: Vec::new(),
             session: Session::new(),
             loads: Default::default(),
             pending: None,

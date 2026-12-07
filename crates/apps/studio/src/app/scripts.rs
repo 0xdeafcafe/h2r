@@ -163,6 +163,9 @@ pub enum ScriptAction {
     /// Play the recording `name` on `player`'s unit in the paired game
     /// and keep the path it takes (`recording.play`).
     PlayRecording { name: String, player: u16 },
+    /// Open the Chat and send its session `message` (the script editor's
+    /// Ask AI).
+    AskChat { message: String },
     /// Evaluate an expression in the paired game (`hs.eval`); `ty` names
     /// the result's type where the expression's own is not fixed.
     Eval { expression: String, ty: Option<String> },
@@ -584,6 +587,7 @@ impl super::App {
                     Err(e) => self.error(format!("script documentation: {e}")),
                 }
             }
+            ScriptAction::AskChat { message } => self.ask_chat(message),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {

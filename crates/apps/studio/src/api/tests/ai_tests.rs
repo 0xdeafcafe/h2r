@@ -192,8 +192,7 @@ fn providers_say_whether_a_key_is_there_and_never_what_it_is() {
     assert_eq!(fish["key_present"], false);
     assert_eq!(before["providers"][1]["privacy"], "local");
     assert_eq!(before["providers"][1]["key_present"], false);
-    assert_eq!(before["chat"][0]["id"], "openai");
-    assert_eq!(before["chat"][0]["key_service"], "openai");
+    assert!(before.get("chat").is_none(), "no text provider");
     // Generating without the key says which service to add it to.
     let r = api.call(&mut app, "ai.generate", json!({"kind": "speech", "provider": "fish", "prompt": "x"}));
     assert_eq!(error_name(r).1, "ai.no_key");

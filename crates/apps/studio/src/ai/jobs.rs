@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 
 use super::budget;
 use super::cache;
-use super::chat::{ChatProvider, OpenAiChat};
 use super::keys::{self, KeyStore, Keychain};
 use super::policy;
 use super::provenance::{self, InputRecord, Provenance};
@@ -108,7 +107,6 @@ struct Job {
 struct Inner {
     root: Mutex<Option<PathBuf>>,
     providers: Mutex<Vec<Arc<dyn Provider>>>,
-    chats: Mutex<Vec<Arc<dyn ChatProvider>>>,
     keys: Mutex<Arc<dyn KeyStore>>,
     jobs: Mutex<Vec<Arc<Job>>>,
     next: AtomicU64,
@@ -143,14 +141,12 @@ fn digests(inputs: &[Input]) -> Result<Vec<String>, AiError> {
 }
 
 impl Hub {
-    /// A hub with the OpenAI chat provider and the Keychain; no
-    /// generators until a slice adds them.
+    /// A hub with the Keychain; no generators until a slice adds them.
     pub fn new() -> Hub {
-        let hub = Hub {
+        Hub {
             inner: Arc::new(Inner {
                 root: Mutex::new(None),
                 providers: Mutex::new(Vec::new()),
-                chats: Mutex::new(Vec::new()),
                 keys: Mutex::new(Arc::new(Keychain)),
                 jobs: Mutex::new(Vec::new()),
                 next: AtomicU64::new(0),
@@ -159,19 +155,11 @@ impl Hub {
                 slot_free: Condvar::new(),
                 cache_cap: AtomicU64::new(CACHE_CAP_BYTES),
             }),
-        };
-        hub.add_chat(Arc::new(OpenAiChat::default()));
-        hub
+        }
     }
 
     pub fn add_provider(&self, p: Arc<dyn Provider>) {
         let mut all = lock(&self.inner.providers);
-        all.retain(|x| x.id() != p.id());
-        all.push(p);
-    }
-
-    pub fn add_chat(&self, p: Arc<dyn ChatProvider>) {
-        let mut all = lock(&self.inner.chats);
         all.retain(|x| x.id() != p.id());
         all.push(p);
     }
@@ -218,18 +206,6 @@ impl Hub {
             .find(|p| p.id() == id)
             .cloned()
             .ok_or_else(|| AiError::NoProvider(format!("no provider {id} (ai.providers lists them)")))
-    }
-
-    pub fn chats(&self) -> Vec<Arc<dyn ChatProvider>> {
-        lock(&self.inner.chats).clone()
-    }
-
-    pub fn chat_provider(&self, id: &str) -> Result<Arc<dyn ChatProvider>, AiError> {
-        lock(&self.inner.chats)
-            .iter()
-            .find(|p| p.id() == id)
-            .cloned()
-            .ok_or_else(|| AiError::NoProvider(format!("no chat provider {id}")))
     }
 
     /// The checks a request passes before it runs: provider, kind, policy,
