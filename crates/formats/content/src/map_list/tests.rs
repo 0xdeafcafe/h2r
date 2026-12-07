@@ -18,6 +18,7 @@ fn base_entry() -> BaseEntry {
     BaseEntry {
         map_id: 7,
         map: "alpha".into(),
+        name: "Alpha".into(),
         sort: 30,
         flags: 0x5,
         teams: [3; 16],
@@ -291,6 +292,7 @@ fn base_entries_read_from_a_slot() {
         BaseEntry {
             map_id: 0x55,
             map: "bravo".into(),
+            name: String::new(),
             sort: 40,
             flags: 2,
             teams: [4; 16]
@@ -345,4 +347,39 @@ fn a_preview_takes_retail_s_frame_colours_and_keeps_its_picture() {
     let mut short = vec![9u8; 16];
     with_frame(&mut short, &retail);
     assert_eq!(short, [9u8; 16]);
+}
+
+/// A map variant of a mode is named mode then map, from the base map's own
+/// list name, in every language, with no suffix on the map.
+#[test]
+fn a_mode_variant_is_named_mode_then_its_base_maps_name() {
+    let mut m = Manifest::retail("alpha", Sha256([1; 32]));
+    m.package.name = "alpha".into();
+    m.package.mode = Some("firefight".into());
+    m.validate().unwrap();
+    let b = base_entry();
+    let e = Entry::for_manifest(&m, LIST_ID_FIRST, Some(&b), vec![0; PREVIEW_LEN]);
+    assert!(e.names.iter().all(|n| n == "Firefight \u{b7} Alpha"), "{:?}", e.names);
+    // A base entry of another map (the list's first slot, used for flags)
+    // does not name the variant.
+    let other = BaseEntry { map: "bravo".into(), name: "Bravo".into(), ..base_entry() };
+    let e = Entry::for_manifest(&m, LIST_ID_FIRST, Some(&other), vec![0; PREVIEW_LEN]);
+    assert_eq!(e.names[0], "Firefight \u{b7} alpha");
+    let e = Entry::for_manifest(&m, LIST_ID_FIRST, None, vec![0; PREVIEW_LEN]);
+    assert_eq!(e.names[0], "Firefight \u{b7} alpha");
+    // A plain map keeps its package name.
+    let plain = derived("Coldsnap", "coldsnap");
+    let e = Entry::for_manifest(&plain, LIST_ID_FIRST, None, vec![0; PREVIEW_LEN]);
+    assert_eq!(e.names[0], "Coldsnap");
+}
+
+/// The list names a variant never says "firefight" after the map.
+#[test]
+fn a_variants_name_has_the_mode_once_and_first() {
+    use crate::manifest::{split_variant_name, variant_name};
+    assert_eq!(variant_name("firefight", "Lockout"), "Firefight \u{b7} Lockout");
+    assert_eq!(variant_name("firefight-probe", "Lockout"), "Firefight Probe \u{b7} Lockout");
+    assert_eq!(split_variant_name("Firefight \u{b7} Lockout"), Some(("Firefight", "Lockout")));
+    assert_eq!(split_variant_name("Lockout"), None);
+    assert_eq!(split_variant_name("Firefight \u{b7} "), None);
 }

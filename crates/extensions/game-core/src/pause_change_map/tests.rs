@@ -118,7 +118,7 @@ fn adding_the_row_writes_every_word_in_slot_order() {
 fn kit_map() -> Map {
     Map {
         id: 0x2_0010,
-        name: "Firefight \u{2013} Lockout".into(),
+        name: "Firefight \u{b7} Lockout".into(),
         sort: 1000,
         path: r"t:\$C\4d53006400020010\lockout".into(),
         custom: false,
@@ -629,7 +629,7 @@ fn a_change_rules_press_limits_the_map_rows_to_the_chosen_wave_set() {
     let chosen = draft.variant.as_ref();
     let creek = Map {
         id: 73,
-        name: "Firefight – Beaver Creek".into(),
+        name: "Firefight · Beaver Creek".into(),
         path: r"t:\$C\4d53006400020011\beavercreek".into(),
         ..Map::default()
     };

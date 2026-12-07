@@ -145,7 +145,8 @@ never sees it, since a member's X does nothing here.
 **The game line** is the lobby's "<game type> on <map>" text. Retail's
 panel update writes it from the record's game type and the map slot's
 name. A game with a mode of its own plays on the Slayer record, and a
-Firefight map is a kit package named "Firefight – <map>", so the update
+Firefight map is a kit package, the map's Firefight variant listed as
+"Firefight · <map>" (mode then map), so the update
 writes the line from the mode and the variant
 (`lobby_tabs::header::own_mode`, `title`). The base game type is never
 part of it.

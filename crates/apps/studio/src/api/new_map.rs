@@ -52,7 +52,7 @@ pub(crate) fn custom_maps(data_root: &std::path::Path) -> Value {
         .map(|p| {
             json!({
                 "dir": p.dir_name(),
-                "name": p.manifest.package.name,
+                "name": p.manifest.display_name(),
                 "map": p.manifest.base.map,
                 "map_id": p.id.to_string(),
                 "derived": p.manifest.base.derived,

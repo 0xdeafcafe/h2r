@@ -110,7 +110,10 @@ fn stamp_path(maps_dir: &Path, map: &str) -> PathBuf {
 }
 
 fn stamp(t: &Target<'_>) -> String {
-    format!("firefight kit {KIT_VERSION} layout {:016x}\n", t.layout_hash)
+    // `variant` marks the shape: the kit is its base map's Firefight
+    // variant (`[package] mode`), not a map named `Firefight · <map>`; a
+    // stamp of the old shape is stale.
+    format!("firefight kit {KIT_VERSION} layout {:016x} variant\n", t.layout_hash)
 }
 
 fn current(t: &Target<'_>, maps_dir: &Path) -> bool {

@@ -231,12 +231,55 @@ pub struct Package {
     /// `MapId`; a downloaded package drops it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// The game mode this package is a variant of its base map for
+    /// (`firefight`): the package is not a map of its own, it is
+    /// `[base] map` played in that mode, and every screen names it as
+    /// mode then map ([`variant_name`]). `name` is then the base map's
+    /// name. Not part of the `MapId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+/// `[package] mode` of Firefight's map variant (docs/formats/firefight/firefight.md, "The kit").
+pub const MODE_FIREFIGHT: &str = "firefight";
+/// `[package] mode` of the Firefight probe's map variant.
+pub const MODE_FIREFIGHT_PROBE: &str = "firefight-probe";
+
+/// The separator between a mode and its map in a variant's name.
+pub const VARIANT_SEPARATOR: &str = " \u{b7} ";
+
+/// A mode's name as the game shows it (`firefight` is `Firefight`).
+pub fn mode_label(mode: &str) -> String {
+    mode.split('-')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A map variant's name: the mode, then the map (`Firefight · Lockout`).
+/// The one place the shape is made; [`split_variant_name`] reads it back.
+pub fn variant_name(mode: &str, map: &str) -> String {
+    format!("{}{VARIANT_SEPARATOR}{}", mode_label(mode), map.trim())
+}
+
+/// The mode label and map of a [`variant_name`]; `None` for any other name.
+pub fn split_variant_name(name: &str) -> Option<(&str, &str)> {
+    let (mode, map) = name.split_once(VARIANT_SEPARATOR)?;
+    (!mode.is_empty() && !map.trim().is_empty()).then_some((mode, map.trim()))
 }
 
 /// `[package] tool` of a package Studio wrote.
 pub const STUDIO_TOOL: &str = "studio";
 
 impl Package {
+    /// Whether the package is a mode's variant of its base map ([`Package::mode`]).
+    pub fn is_mode_variant(&self) -> bool {
+        self.mode.is_some()
+    }
+
     /// Whether Studio made the package ([`STUDIO_TOOL`]).
     pub fn studio_made(&self) -> bool {
         self.tool.as_deref() == Some(STUDIO_TOOL)
@@ -319,11 +362,23 @@ pub enum ManifestError {
     Image(String, String),
     #[error("[list] {0}")]
     List(String),
+    #[error("[package] mode {0}")]
+    Mode(String),
     #[error("[[variant]] {0}")]
     Variant(String),
 }
 
 impl Manifest {
+    /// The name every screen shows: the package's, or for a mode's variant
+    /// of its base map, the mode then the map (`Firefight · Lockout`,
+    /// [`variant_name`]).
+    pub fn display_name(&self) -> String {
+        match &self.package.mode {
+            Some(mode) => variant_name(mode, &self.package.name),
+            None => self.package.name.clone(),
+        }
+    }
+
     /// A manifest with only `[base]`: how a retail map is named.
     pub fn retail(map: &str, sha256: Sha256) -> Self {
         Self {
@@ -334,6 +389,7 @@ impl Manifest {
                 description: None,
                 image: None,
                 tool: None,
+                mode: None,
             },
             base: Base {
                 map: map.to_owned(),
@@ -435,6 +491,16 @@ impl Manifest {
         }
         if !is_map_name(&self.base.map) {
             return Err(ManifestError::MapName(self.base.map.clone()));
+        }
+        if let Some(mode) = &self.package.mode {
+            let word = !mode.is_empty()
+                && mode.split('-').all(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()));
+            if !word {
+                return Err(ManifestError::Mode(format!("{mode:?} is not a lower-case mode name")));
+            }
+            if self.base.derived {
+                return Err(ManifestError::Mode("needs a retail base map to be a variant of".into()));
+            }
         }
         if self.base.sha256.is_none() && !self.base.derived {
             return Err(ManifestError::BaseHash);
@@ -584,6 +650,29 @@ mod tests {
 
     const H1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
     const H2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+    /// A package that is Firefight's variant of its base map: its name is
+    /// the map's, its mode says what it is, and the mode is display data,
+    /// so the id is that of base plus layers.
+    #[test]
+    fn a_mode_package_names_its_base_and_keeps_the_id_of_its_layers() {
+        let plain = Manifest::from_toml(&sample()).unwrap();
+        let mut variant = plain.clone();
+        variant.package.mode = Some(MODE_FIREFIGHT.into());
+        variant.validate().unwrap();
+        assert!(variant.package.is_mode_variant() && !plain.package.is_mode_variant());
+        assert_eq!(variant.map_id(), plain.map_id(), "the mode is not part of the MapId");
+        let round = Manifest::from_toml(&variant.to_toml()).unwrap();
+        assert_eq!(round.package.mode.as_deref(), Some("firefight"));
+        assert!(!plain.to_toml().contains("mode"), "no mode, no member");
+        for bad in ["", "Firefight", "fire fight", "a--b"] {
+            variant.package.mode = Some(bad.into());
+            assert!(matches!(variant.validate(), Err(ManifestError::Mode(_))), "{bad:?}");
+        }
+        variant.package.mode = Some("firefight".into());
+        variant.base.derived = true;
+        assert!(variant.validate().is_err(), "a mode variant has a retail base");
+    }
 
     fn sample() -> String {
         format!(

@@ -97,7 +97,19 @@ fn ensure_builds_missing_and_stale_kits_only() {
     assert!(pending_with(&court(1), &dir).is_empty());
     let lib = Library::open(&dir);
     assert_eq!(lib.packages().len(), 1);
-    assert_eq!(lib.packages()[0].manifest.package.name, "Firefight \u{2013} court");
+    // The kit is the base map's Firefight variant: the map's name, a mode,
+    // and the list names it mode then map.
+    let pkg = &lib.packages()[0].manifest;
+    assert_eq!(pkg.package.name, "court");
+    assert_eq!(pkg.package.mode.as_deref(), Some("firefight"));
+    assert_eq!(pkg.base.map, "court");
+    // A kit stamped before the variant shape is stale and is rebuilt.
+    let stamp_file = dir.join(".firefight-kit-court.stamp");
+    let stamp = std::fs::read_to_string(&stamp_file).unwrap();
+    assert!(stamp.trim_end().ends_with("variant"), "{stamp}");
+    std::fs::write(&stamp_file, stamp.replace(" variant", "")).unwrap();
+    assert_eq!(pending_with(&court(1), &dir), [testkit::NAME], "the old shape is stale");
+    std::fs::write(&stamp_file, stamp).unwrap();
     // Current: no build, and the disc is not read.
     let again = ensure_with(&court(1), &disc, &rows, &dir);
     assert_eq!(again[0].outcome, Outcome::Current);
