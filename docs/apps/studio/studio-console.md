@@ -46,7 +46,24 @@ The CLI generates its completion forms from its command declarations and the too
 | `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string; a switch field (`bake-lightmaps`'s `all`) is `"true"` or `"false"`. `bake-lightmaps` is the Environment tool's bake ([light-lens.md](light-lens.md#bake)). `install-content` (`source`: a `content.sources` id) runs `h2 ark`'s installer in Studio on a worker thread (`app/jobs/install.rs`), as Home's Install does ([home.md](home.md)); it cannot be stopped. |
 | `job.log` | `{"id":1,"after":0}` | `lines` in sequence order with `seq`, `at` (Unix milliseconds), `stream` and `text`. Pass `next` as the next request's exclusive `after`. |
 | `job.stop` | `{"id":1}` | The job ID. Read its state with `job.list`. |
-| `problems.list` | `{"source":"build"}` | Job diagnostics have area `jobs`. |
+| `problems.list` | `{"source":"build"}` | Job diagnostics have area `jobs`; their `path` is the job's log file. |
+
+## The job's log and its `h2`
+
+| Where | Actions |
+|---|---|
+| The Console's job header | **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
+| The Console's job list, right-click | The same two. A click opens the job's log. |
+| The Problems panel, a job's row | **Open log** (the Console's job view, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
+
+A child job's first log lines say which `h2` runs it (`using the h2 at <path>`)
+and name each dangling `h2` link `launch::locate_h2_from` skipped. Before an
+`h2 lighting` command (`bake-lightmaps`, `split-lighting`) starts, Studio runs
+that binary's `h2 lighting --help` (at most 5 s, cached per path and
+modification time, `app/jobs/h2.rs`) and fails the job in one line when the
+command is not listed: `the h2 at <path> is older than this Studio: it has no
+`h2 lighting lightmaps``. `game.status.h2` carries the path and the skipped
+links.
 
 ## Rules and limits
 
@@ -66,6 +83,7 @@ The CLI generates its completion forms from its command declarations and the too
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |
 | **Code**. UI and API validate job fields against one catalogue. | `crates/apps/studio/src/app/jobs/catalog.rs` |
 | **Test**. A failed child writes both streams and publishes a diagnostic. | `child_streams_finish_before_terminal_state_and_errors_reach_problems` |
+| **Test**. A stale `h2` fails the job without running it, and the log names the `h2`. | `app::jobs::tests::a_stale_h2_fails_the_job_in_one_line_and_never_runs`, `app::jobs::h2::tests` |
 | **Test**. A slow reader can detect overwritten output and resume at the cursor. | `ring_eviction_and_exclusive_cursors` |
 
 ## Not verified

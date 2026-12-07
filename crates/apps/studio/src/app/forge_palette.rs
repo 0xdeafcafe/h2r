@@ -5,7 +5,8 @@ use super::App;
 use super::assets::{self, Query, Root};
 use super::forge_variants::ITEMS_KIND;
 
-pub const CATEGORIES: [&str; 5] = ["weapons", "vehicles", "scenery", "blockout", "prefabs"];
+pub const CATEGORIES: [&str; 7] =
+    ["weapons", "vehicles", "scenery", "blockout", "prefabs", "spawns", "goals"];
 
 pub fn piece_def(name: &str) -> Result<forge_shapes::PieceDef, String> {
     let parsed = forge_shapes::ParsedName::parse(name).map_err(|e| e.to_string())?;
@@ -55,6 +56,14 @@ impl App {
             rows.push(json!({
                 "name": item["name"], "path": item["path"], "asset": item["asset"],
                 "category": category, "source": source, "group": item["group"],
+            }));
+        }
+        // The spawn and the goals: entries of the variant with no tag.
+        for m in super::forge_variants::MARKERS {
+            rows.push(json!({
+                "name": m.name, "asset": format!("marker:{}", m.key),
+                "category": if m.flag_type.is_some() { "goals" } else { "spawns" },
+                "source": "marker", "marker": m.key, "block": m.block.name(),
             }));
         }
         let mut problems = items["problems"].take();

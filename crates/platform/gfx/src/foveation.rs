@@ -462,18 +462,20 @@ impl Warp {
     }
 
     /// The GPU pass's uniform (`nv12.wgsl`'s `Params`): the encoded frame,
-    /// the encoded eye, the drawn eye, the inset (u32 each), then each
-    /// axis as `scale, centre, edge, ramp` (f32).
-    pub fn uniform(&self) -> [u8; 64] {
+    /// the encoded eye, the drawn eye, the inset (u32 each), the depth word
+    /// [`crate::nv12`] fills and padding, then each axis as `scale, centre,
+    /// edge, ramp` (f32) from byte 48.
+    pub fn uniform(&self) -> [u8; 80] {
         let (w, h) = self.out_size();
-        let words: [u32; 8] = [w, h, self.encoded.0, self.encoded.1, self.render.0, self.render.1, self.inset.0, self.inset.1];
+        // Word 8 (`Params.ten`) is the converter's; 9..11 pad the axes to 48.
+        let words: [u32; 12] = [w, h, self.encoded.0, self.encoded.1, self.render.0, self.render.1, self.inset.0, self.inset.1, 0, 0, 0, 0];
         let [ax, ay] = self.foveation.axes();
-        let mut out = [0u8; 64];
+        let mut out = [0u8; 80];
         for (i, v) in words.iter().enumerate() {
             out[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
         }
         for (i, v) in [ax.scale, ax.centre, ax.edge, ax.ramp, ay.scale, ay.centre, ay.edge, ay.ramp].iter().enumerate() {
-            out[32 + i * 4..36 + i * 4].copy_from_slice(&v.to_le_bytes());
+            out[48 + i * 4..52 + i * 4].copy_from_slice(&v.to_le_bytes());
         }
         out
     }

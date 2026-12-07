@@ -826,6 +826,7 @@ impl ViewportView {
             readiness::overlay(ui, app, app.session.camera(), rect);
             encounters::overlay(ui, app, app.session.camera(), rect);
             game_setup::overlay(ui, app, app.session.camera(), rect);
+            level::gap_overlay(ui, self.level.drawn.as_ref(), rect);
             captions
         };
         let hovered = ui.is_item_hovered();

@@ -1746,7 +1746,7 @@ runs unchanged.
 | `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
-| `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15) | `game_vr::head_pose_server::draw_sample` |
+| `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15); `ten_bit`: the stream is HEVC Main10 (true, "Ten-bit stream") | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1840,7 +1840,7 @@ replaced by a new size is dropped, not encoded.
 
 | Setting | Value (`head_eyes/hevc_units.rs::properties`) |
 |---|---|
-| Codec, profile | HEVC, Main, level chosen by the encoder |
+| Codec, profile | HEVC, Main10 over P010 by default (`stream.ten_bit`, "Ten-bit stream"), Main over NV12 when it is off; level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
 | Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
 | Frames inside | one: `VTCompressionSessionCompleteFrames` runs on the encoder thread right after each submit (`hevc_units::InFlight`, whose depth of 2 is built only for its tests). The serial encode bounds the stream near 31 frames a second at the stream's size |
@@ -1908,6 +1908,34 @@ odd last row; any other size, a readback `vr.capture` also asks of, the
 test card and the window's frame all come as RGBA, and the encoder converts
 those on the CPU with `gfx::nv12::reference`, the version the pass is
 tested against (within one code value), so the sidecar's input stays NV12.
+
+#### Ten-bit stream
+
+The in-process encoder streams HEVC Main10 by default, the VR tuning's
+`stream.ten_bit` (read live: `vr.tuning.set` switches it on the next
+frame, the session is remade at the other depth and its first picture is a
+key). Eight-bit limited range has 219 luma codes, and the foveation warp's
+bilinear squeeze lands between them, so a dark scene or a sky ramp bands;
+ten bits has four times the steps (Y 64 to 940, Cb and Cr 64 to 960), the
+same BT.709, sRGB-transfer, limited-range tags.
+
+| Step | What |
+|---|---|
+| Choice | `head_eyes::wants_ten_bit`: `ten_bit` on, the in-process session is the encoder (the sidecar takes NV12, so it stays 8-bit), VideoToolbox has not refused Main10, and the headset has not asked for 8-bit (`hevc_units::stream_depth`) |
+| Read | `native_render::EyeFormat::P010`: `Nv12Pass::convert(.., Depth::Ten)` writes each sample as a little-endian `u16` holding its 10-bit code shifted left six (`nv12.wgsl`, `Params.ten`), 3 bytes a pixel; the CPU version is `gfx::nv12::reference_at(.., Depth::Ten)` (within two codes) |
+| Land | `Picture::fill` writes the rows into a `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange` pool buffer (`gfx::readback::copy_p010`); a pool of the other depth takes none of a read, which then arrives as a `Vec` and remakes the session |
+| Encode | `vt::Session::new(.., ten_bit)` asks `kVTProfileLevel_HEVC_Main10_AutoLevel`; the SPS's `general_profile_idc` is 2 |
+| Mac refuses Main10 | the log says `head eyes: VideoToolbox refused HEVC Main10 (...); streaming 8-bit Main` once, the frame is lost and the stream is 8-bit from the next |
+| Headset cannot decode it | the app logs `codec: HEVC Main10 cannot be decoded here` and reconnects with `/eyes?profile=immersive&feedback=1&ten=0`; the server reads that at each connection (`head_eyes::set_client_eight_bit`), so it stays 8-bit until a headset connects without it |
+
+On the headset `codec.c` reads the SPS's profile from each key unit: a
+unit whose profile differs from the running decoder's rebuilds the decoder
+(a change of bit depth is not followed in place), and Main10 is configured
+with `profile` 2. `limits.c` logs whether any hevc decoder lists Main10
+(`decoder ...: HEVC Main10 listed`); one that lists none makes the app ask
+for 8-bit at once. The decoder writes a 10-bit surface that the external
+OES sampler converts to RGB at full precision, so the 10-bit steps reach
+the eye with no 8-bit step in between.
 
 An immersive frame read as RGBA (`vr.capture` asked the same frame) is the
 eyes as drawn; `head_eyes::stream_pixels` warps it with
@@ -2052,7 +2080,7 @@ Colour is one chain, each link named and tested:
 | Link | Value | Where |
 |---|---|---|
 | Game readback | sRGB-encoded RGBA8 (`Rgba8Unorm` sink, the same values the flat window shows) | `gfx::presenter::SINK_FORMAT` |
-| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
+| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240; four times that at ten bits, "Ten-bit stream"), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
 | Encoder tags | `-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv` | `immersive_args` |
 | SPS VUI | `hevc_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
 | Decoder | `color-standard` 1 (BT.709) and `color-range` 2 (limited) in the MediaFormat, so a decoder that ignores the VUI converts the same way | `codec.c` |

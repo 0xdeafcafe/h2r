@@ -68,6 +68,7 @@ pub mod clouds_style;
 pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
+pub mod world_view;
 pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
@@ -144,6 +145,7 @@ pub mod ui_screens;
 pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
+pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
@@ -307,8 +309,12 @@ pub enum Action {
     SetLayers(Layers),
     /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
-    /// The viewport's Lighting mode (docs/apps/studio/editor.md).
+    /// The viewport's Lighting mode (docs/apps/studio/editor.md). A debug
+    /// look is refused in the render view ([`world_view::WorldView::allows`]).
     SetLighting(scenario_edit::native_view::Lighting),
+    /// The World's view: Render (the game's renderer only) or Edit
+    /// (docs/apps/studio/frame.md, "One World"). Render shows the Game look.
+    SetWorldView(world_view::WorldView),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -552,6 +558,8 @@ pub enum Action {
     RefreshProblems(Option<String>),
     /// Open the document of row `.0` of the Problems list (`app::problems`).
     OpenProblem(usize),
+    /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
+    RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
     /// as the **Preview in game** button does (`app::preview_switch`).
     PreviewInGame(Option<Doc>),
@@ -827,6 +835,8 @@ pub struct App {
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
     pub forge_variants: forge_variants::ForgeVariants,
+    /// Forge mode: the open scenario edited as a map variant.
+    pub forge_mode: forge_mode::ForgeMode,
     /// The open Map Pack, beside the Halo 2 source (its maps resolve their
     /// shared caches from that source).
     mappack: Option<MapPack>,
@@ -859,8 +869,12 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// What the viewport's level shows: the Lighting menu's mode.
+    /// What the viewport's level shows: the Lighting menu's mode. Always
+    /// Game in the render view.
     pub lighting: scenario_edit::native_view::Lighting,
+    /// The World's view: Render (the game's renderer only, the default)
+    /// or Edit (the debug looks; `app::world_view`).
+    pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
     /// selection.
@@ -1078,6 +1092,7 @@ impl App {
             browse: assets::Browse::default(),
             fields_only: Default::default(),
             forge_variants: Default::default(),
+            forge_mode: Default::default(),
             mappack: None,
             pack: Vec::new(),
             pack_notes: Vec::new(),
@@ -1095,6 +1110,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             lighting: Default::default(),
+            world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
             new_map: None,
@@ -1535,6 +1551,9 @@ impl App {
 
     /// Run one action, then give the tabs what it opened or closed.
     fn run(&mut self, action: Action) {
+        let Some(action) = self.forge_mode_gate(action) else {
+            return;
+        };
         // Any action may write a package: the cached set is read again
         // (`app::package_set`).
         self.packages_changed();
@@ -1627,7 +1646,14 @@ impl App {
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
-            Action::SetLighting(lighting) => self.lighting = lighting,
+            Action::SetLighting(lighting) => match self.world_view.allows(lighting) {
+                Ok(()) => self.lighting = lighting,
+                Err(why) => self.error(why),
+            },
+            Action::SetWorldView(view) => {
+                self.world_view = view;
+                self.lighting = view.shown(self.lighting);
+            }
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
@@ -1675,6 +1701,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
             Action::FocusDoc(doc) => self.focus_tab(doc),

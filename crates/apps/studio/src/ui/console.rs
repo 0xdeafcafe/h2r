@@ -7,7 +7,7 @@ pub(crate) mod chat;
 mod completion;
 mod form;
 mod log;
-pub(super) use log::{app_row, short_paths};
+pub(super) use log::{app_row, copy_text, short_paths};
 mod terminal;
 
 use std::sync::LazyLock;
@@ -157,6 +157,16 @@ impl ConsoleUi {
                     {
                         self.selected = Some(id);
                         self.reveal = None;
+                    }
+                    if let Some(_menu) = ui.begin_popup_context_item() {
+                        if let Some(path) = job["log_path"].as_str() {
+                            if ui.menu_item("Reveal in Finder") {
+                                app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
+                            }
+                            if ui.menu_item("Copy path") {
+                                log::copy_text(ui, path);
+                            }
+                        }
                     }
                     let reason = job["reason"].as_str().filter(|_| state == "failed");
                     if ui.is_item_hovered() {

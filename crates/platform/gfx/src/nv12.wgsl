@@ -12,6 +12,11 @@
 // inset (`inset_w` above 0) both frames carry a column right of the eyes
 // holding the two insets, left on top, copied one to one; what no eye
 // covers is black.
+//
+// With `ten` set the output is P010: every sample a u16 holding its
+// 10-bit code (Y 64..940, UV 64..960) shifted left six, two to a word, so
+// a row is `out_w / 2` words and the thread writes two words of luma a
+// row and two of chroma. Mirrors `nv12.rs`'s `reference_at` at `Depth::Ten`.
 struct Params {
     out_w: u32,
     out_h: u32,
@@ -21,6 +26,10 @@ struct Params {
     src_h: u32,
     inset_w: u32,
     inset_h: u32,
+    ten: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
     // scale, centre, edge slope, ramp width
     ax: vec4f,
     ay: vec4f,
@@ -109,26 +118,41 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= words || id.y >= p.out_h / 2u {
         return;
     }
+    let ten = p.ten != 0u;
+    // The code scale: the 10-bit ranges are the 8-bit ones times four.
+    let k = select(1.0, 4.0, ten);
+    let row_words = select(words, p.out_w / 2u, ten);
     let x0 = id.x * 4u;
     let y0 = id.y * 2u;
     var px: array<vec3f, 8>;
     for (var r = 0u; r < 2u; r++) {
-        var packed = 0u;
+        var ys: array<u32, 4>;
         for (var c = 0u; c < 4u; c++) {
             let rgb = fetch(x0 + c, y0 + r);
             px[r * 4u + c] = rgb;
-            packed |= code(16.0 + 219.0 * luma(rgb), 16.0, 235.0) << (8u * c);
+            ys[c] = code(k * (16.0 + 219.0 * luma(rgb)), 16.0 * k, 235.0 * k);
         }
-        out[(y0 + r) * words + id.x] = packed;
+        let at = (y0 + r) * row_words;
+        if ten {
+            out[at + id.x * 2u] = (ys[0] << 6u) | (ys[1] << 22u);
+            out[at + id.x * 2u + 1u] = (ys[2] << 6u) | (ys[3] << 22u);
+        } else {
+            out[at + id.x] = ys[0] | (ys[1] << 8u) | (ys[2] << 16u) | (ys[3] << 24u);
+        }
     }
-    var uv = 0u;
+    var uv: array<u32, 2>;
     for (var pair = 0u; pair < 2u; pair++) {
         let c = pair * 2u;
         let mean = (px[c] + px[c + 1u] + px[4u + c] + px[4u + c + 1u]) * 0.25;
         let y = luma(mean);
-        let u = code(128.0 + 224.0 * (mean.z - y) / (2.0 * (1.0 - KB)), 16.0, 240.0);
-        let v = code(128.0 + 224.0 * (mean.x - y) / (2.0 * (1.0 - KR)), 16.0, 240.0);
-        uv |= (u | (v << 8u)) << (16u * pair);
+        let u = code(k * (128.0 + 224.0 * (mean.z - y) / (2.0 * (1.0 - KB))), 16.0 * k, 240.0 * k);
+        let v = code(k * (128.0 + 224.0 * (mean.x - y) / (2.0 * (1.0 - KR))), 16.0 * k, 240.0 * k);
+        uv[pair] = select(u | (v << 8u), (u << 6u) | (v << 22u), ten);
     }
-    out[p.out_h * words + id.y * words + id.x] = uv;
+    if ten {
+        out[p.out_h * row_words + id.y * row_words + id.x * 2u] = uv[0];
+        out[p.out_h * row_words + id.y * row_words + id.x * 2u + 1u] = uv[1];
+    } else {
+        out[p.out_h * words + id.y * words + id.x] = uv[0] | (uv[1] << 16u);
+    }
 }

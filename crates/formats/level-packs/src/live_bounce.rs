@@ -188,6 +188,70 @@ impl Page {
         }
         Some(taps.into_iter().map(|(g, w)| (g, w / sum)).collect())
     }
+
+    /// The page laid out as the bundle's repacked page is
+    /// (gpu-lightmaps.md, "Repacked charts"): the same grid, each grid
+    /// texel taking the gather of the retail point its centre comes from
+    /// under its chart (`charts`, this page's, of a retail page of
+    /// `retail` texels on a bundle page of `bundle`). A texel in the
+    /// gutter within [`crate::lightmap_bundle::packed::REACH`] bundle
+    /// texels of a chart takes that chart's nearest point, so the edge
+    /// filters against its own light. No charts: the page as it is.
+    pub fn repacked(&self, charts: &[crate::lightmap_bundle::ChartRemap], retail: [u32; 2], bundle: [u32; 2]) -> Page {
+        if charts.is_empty() {
+            return self.clone();
+        }
+        let [gw, gh] = self.grid;
+        let reach = crate::lightmap_bundle::packed::REACH as f32;
+        let mut full = vec![NO_GATHER; (gw as usize) * (gh as usize)];
+        for y in 0..gh {
+            for x in 0..gw {
+                // The centre, in bundle texels.
+                let p = [(x as f32 + 0.5) * bundle[0] as f32 / gw.max(1) as f32, (y as f32 + 0.5) * bundle[1] as f32 / gh.max(1) as f32];
+                let near = charts
+                    .iter()
+                    .map(|c| {
+                        let [x0, y0, x1, y1] = c.placed().map(|v| v as f32);
+                        let q = [p[0].clamp(x0, x1), p[1].clamp(y0, y1)];
+                        ((p[0] - q[0]).abs().max((p[1] - q[1]).abs()), q, c)
+                    })
+                    .filter(|(d, _, _)| *d <= reach)
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((_, q, c)) = near else { continue };
+                let uv = c.unmap_uv([q[0] / bundle[0] as f32, q[1] / bundle[1] as f32], retail, bundle);
+                // Inside the chart's own retail texels, half a grid texel in.
+                let [rx0, ry0, rx1, ry1] = c.rect.map(|v| v as f32);
+                let inside = |v: f32, lo: f32, hi: f32, n: u32, g: u32| {
+                    let half = 0.5 * n as f32 / g.max(1) as f32;
+                    (v * n as f32).clamp(lo + half.min(0.5 * (hi - lo)), hi - half.min(0.5 * (hi - lo))) / n as f32
+                };
+                let uv = [inside(uv[0], rx0, rx1, retail[0], gw), inside(uv[1], ry0, ry1, retail[1], gh)];
+                let g = |v: f32, n: u32| ((v * n as f32).floor().max(0.0) as u32).min(n.saturating_sub(1));
+                if let Some(gather) = self.gather_at(g(uv[0], gw), g(uv[1], gh)) {
+                    full[(y * gw + x) as usize] = gather;
+                }
+            }
+        }
+        let mut crop: Option<[u32; 4]> = None;
+        for y in 0..gh {
+            for x in 0..gw {
+                if full[(y * gw + x) as usize] != NO_GATHER {
+                    crop = Some(match crop {
+                        None => [x, y, x + 1, y + 1],
+                        Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)],
+                    });
+                }
+            }
+        }
+        let [x0, y0, x1, y1] = crop.unwrap_or([0, 0, 0, 0]);
+        let mut texels = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                texels.push(full[(y * gw + x) as usize]);
+            }
+        }
+        Page { page: self.page, grid: self.grid, crop: [x0, y0, x1 - x0, y1 - y0], texels }
+    }
 }
 
 /// A cluster's live light: the flat sky it sees and its key.

@@ -336,6 +336,14 @@ pub struct Stream {
     /// The band over which the inset blends into the periphery, a fraction
     /// of the inset's half-width in from its edge.
     pub inset_feather: f32,
+    /// Encode the eye stream as HEVC Main10 (P010 from the GPU pass),
+    /// which the headset decodes to a 10-bit surface: the foveation warp's
+    /// smooth ramps (dark scenes, sky) keep four times the steps 8-bit
+    /// limited range has. A Mac whose encoder refuses Main10 logs once and
+    /// streams 8-bit; so does a headset whose decoder fails Main10
+    /// (`ship/platform/quest/README.md`). Switching it live restarts the
+    /// encoder, whose first picture is a key.
+    pub ten_bit: bool,
 }
 
 /// How the stream's eyes are drawn (`stream.foveation`).
@@ -391,6 +399,7 @@ impl Default for Stream {
             periphery_ppd: 8.0,
             periphery_scale: 1.8,
             inset_feather: 0.15,
+            ten_bit: true,
         }
     }
 }
@@ -1214,6 +1223,13 @@ mod tests {
     use super::*;
 
     /// The shipped values, as the constants they replaced held them.
+    #[test]
+    fn the_stream_is_ten_bit_by_default_and_the_tuning_turns_it_off() {
+        assert!(Stream::default().ten_bit);
+        assert!(VrTuning::parse("stream:\n  render_scale: 1.4\n").unwrap().stream.ten_bit);
+        assert!(!VrTuning::parse("stream:\n  ten_bit: false\n").unwrap().stream.ten_bit);
+    }
+
     #[test]
     fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
         let d = Stream::default();

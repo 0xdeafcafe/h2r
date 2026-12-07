@@ -313,6 +313,9 @@ impl ObjectLight {
             let x = (t * n as f32).floor();
             x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
         };
+        // The retail coordinates on the bundle's page (gpu-lightmaps.md,
+        // "Repacked charts").
+        let [u, v] = self.bundle.page_uv(page, [u, v])?;
         let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
         let mut sample = self.bundle.sample(at)?;
         if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(live)) = (&mut sample, live(page, at.x, at.y)) {
@@ -343,6 +346,7 @@ impl ObjectLight {
         };
         let at = u32::try_from(page).ok().and_then(|page| {
             let p = self.bundle.pages.iter().find(|p| p.index == page)?;
+            let [u, v] = self.bundle.page_uv(page, [u, v])?;
             Some((page, texel(u, p.width)?, texel(v, p.height)?))
         });
         let ambient = at.and_then(|(p, x, y)| live(p, x, y)).or_else(|| point.and_then(&sky)).unwrap_or([0.0; 3]);
