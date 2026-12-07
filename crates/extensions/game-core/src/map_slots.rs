@@ -768,10 +768,12 @@ mod tests {
         let mut bytes = Vec::new();
         let mut buf = [0u8; 0x777];
         loop {
-            let n = v.read(h, vfs::Offset::Current, &mut buf).unwrap();
-            if n == 0 {
-                break;
-            }
+            // A read at the end of the file is `EndOfFile`, as the guest's.
+            let n = match v.read(h, vfs::Offset::Current, &mut buf) {
+                Ok(n) => n,
+                Err(vfs::Error::EndOfFile) => break,
+                Err(e) => panic!("reading {file}: {e:?}"),
+            };
             bytes.extend_from_slice(&buf[..n]);
         }
         v.close(h).unwrap();

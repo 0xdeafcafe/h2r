@@ -123,6 +123,9 @@ fn app(t: &Temp) -> App {
     // the ones that grow turn it on).
     app.session.set_allow_growth(false);
     app.tags.allow_growth = false;
+    // The editor's marks, volumes and gizmos draw in the Edit view only
+    // (docs/apps/studio/frame.md, "One World"); the snapshot tests look at them.
+    app.dispatch(Action::SetWorldView(crate::app::world_view::WorldView::Edit));
     app
 }
 
@@ -2408,6 +2411,7 @@ mod paired_socket {
 fn view_lighting_sets_the_mode_and_stats_report_it() {
     let t = Temp::new("view-lighting");
     let mut app = app(&t);
+    app.dispatch(Action::SetWorldView(crate::app::world_view::WorldView::Render));
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");

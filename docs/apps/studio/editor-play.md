@@ -38,7 +38,8 @@ mode").
 started (`sim.mount {mounted: false}`): the game stays booted, drawing the
 Render view on the editor camera, and the next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
-`sim.mount` is paused instead, or closed when `keep_game_loaded` is off.
+`sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
+game either way.
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the copy in editor mode, with no window of its own:
 

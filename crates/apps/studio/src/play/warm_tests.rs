@@ -16,8 +16,26 @@ fn playing(tag: &str) -> (super::testing::Temp, Game, App, Play) {
     (t, game, app, play)
 }
 
+/// [`playing`], with a game that does not offer `sim.mount`: Stop pauses it.
+fn playing_without_mount(tag: &str) -> (super::testing::Temp, Game, App, Play) {
+    let (t, game, app, mut play) = playing(tag);
+    play.methods.as_mut().expect("the method list").remove(SIM_MOUNT);
+    assert!(!play.rests());
+    (t, game, app, play)
+}
+
+/// A game that rests, stopped: its simulation unmounted, the state warm.
 fn warm(tag: &str) -> (super::testing::Temp, Game, App, Play) {
     let (t, game, mut app, mut play) = playing(tag);
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "the simulation unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
+    (t, game, app, play)
+}
+
+/// A game without `sim.mount`, stopped: paused, the state warm.
+fn warm_paused(tag: &str) -> (super::testing::Temp, Game, App, Play) {
+    let (t, game, mut app, mut play) = playing_without_mount(tag);
     play.request(Request::Stop);
     until(&mut play, &mut app, "the pause", |p, _| p.paused);
     assert_eq!(app.pairing.play_state, PlayState::Warm);
@@ -34,8 +52,8 @@ fn a_first_start_that_reaches_its_level_is_playing() {
 }
 
 #[test]
-fn stop_keeps_the_game_paused_and_returns_the_preview() {
-    let (_t, game, mut app, mut play) = playing("warm-stop");
+fn stop_keeps_a_game_without_mount_paused_and_returns_the_preview() {
+    let (_t, game, mut app, mut play) = playing_without_mount("warm-stop");
     app.pairing.input.request_capture();
     play.request(Request::Stop);
     until(&mut play, &mut app, "the game paused", |p, _| p.paused);
@@ -48,17 +66,21 @@ fn stop_keeps_the_game_paused_and_returns_the_preview() {
 
 #[test]
 fn stop_with_the_setting_off_ends_the_game() {
-    let (_t, _game, mut app, mut play) = playing("warm-off");
-    app.pairing.keep_game_loaded = false;
-    play.request(Request::Stop);
-    play.update(&mut app);
-    assert_eq!(app.pairing.play_state, PlayState::Idle);
-    assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft);
+    // A game that rests ends too: the setting is the owner's say on Stop.
+    for (tag, mount) in [("warm-off", true), ("warm-off-paused", false)] {
+        let (_t, game, mut app, mut play) = if mount { playing(tag) } else { playing_without_mount(tag) };
+        app.pairing.keep_game_loaded = false;
+        play.request(Request::Stop);
+        play.update(&mut app);
+        assert_eq!(app.pairing.play_state, PlayState::Idle, "{tag}");
+        assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "{tag}");
+        assert!(game.calls(SIM_MOUNT).is_empty(), "{tag}: ended, not unmounted");
+    }
 }
 
 #[test]
 fn the_next_play_unpauses_the_warm_game_at_the_camera() {
-    let (_t, game, mut app, mut play) = warm("warm-play");
+    let (_t, game, mut app, mut play) = warm_paused("warm-play");
     app.session.camera_mut().target = [3.0, 4.0, 5.0];
     play.request(Request::Play);
     until(&mut play, &mut app, "playing again", |_, a| a.pairing.play_state == PlayState::Playing);
@@ -71,7 +93,7 @@ fn the_next_play_unpauses_the_warm_game_at_the_camera() {
 
 #[test]
 fn edits_made_while_warm_wait_and_are_sent_on_play() {
-    let (_t, game, mut app, mut play) = warm("warm-edits");
+    let (_t, game, mut app, mut play) = warm_paused("warm-edits");
     move_flag(&mut app, [5.0, 6.0, 7.0]);
     for _ in 0..20 {
         play.update(&mut app);
