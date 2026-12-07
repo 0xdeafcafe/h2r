@@ -299,9 +299,9 @@ grown is not in that overlay; the read shows the map's own.
 `ShaderInstance` and `ShaderPostprocess` (`bitmaps`, `colors`, `vectors`,
 `properties`, `animations`, `lods`), `ShaderTemplate`,
 `TemplatePostprocess`, `ParameterBinding`, `ShaderPass`, `PassPostprocess`;
-`tags::material::ShaderLibrary::material` resolves an instance to
+`tags_material::ShaderLibrary::material` resolves an instance to
 `ResolvedPass` values. The fields the editor writes are named in
-`crates/formats/tags/src/defs/shad.txt`, and the bitmap, colour and vector
+`crates/formats/tag-defs-data/defs/shad.txt`, and the bitmap, colour and vector
 slots carry `applies=frame`. Gaps:
 
 - **Parameter names.** Slots bind by index (`ParameterBinding::source`).

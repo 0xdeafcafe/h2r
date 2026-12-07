@@ -476,7 +476,7 @@ pub fn write_element(p: &Ported, base: usize, bytes: &mut [u8], fixups: &mut Vec
     }
 }
 
-/// The size of a Halo 2 globals tag's root (`tags/src/defs/matg.txt`).
+/// The size of a Halo 2 globals tag's root (`tag-defs-data/defs/matg.txt`).
 pub const MATG_ROOT: usize = 0x284;
 
 /// The sheet's root: a globals root whose materials block holds `ported`,

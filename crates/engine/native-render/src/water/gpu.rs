@@ -15,8 +15,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use content::texture_pack::{Pack as TexturePack, Texture};
-use content::water_pack::{Layout, MapRef, Pack, map};
+use level_packs::texture_pack::{Pack as TexturePack, Texture};
+use level_packs::water_pack::{Layout, MapRef, Pack, map};
 use gfx::external::ExternalAttachments;
 use wgpu::util::DeviceExt as _;
 
@@ -41,7 +41,7 @@ struct Surface {
 }
 
 struct LookState {
-    look: content::water_pack::Look,
+    look: level_packs::water_pack::Look,
     uniform: wgpu::Buffer,
     /// The colour map's and the foam maps' curves (0 linear, 1 gamma 2,
     /// 2 sRGB).
@@ -72,8 +72,8 @@ pub struct Water {
     triangles: usize,
 }
 
-fn curve_of(c: content::texture_pack::Curve) -> f32 {
-    use content::texture_pack::Curve;
+fn curve_of(c: level_packs::texture_pack::Curve) -> f32 {
+    use level_packs::texture_pack::Curve;
     match c {
         Curve::Linear => 0.0,
         Curve::Gamma2 => 1.0,
@@ -116,7 +116,7 @@ fn layered(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture, layers: u32,
 
 /// A one-texel texture of `layers` slices holding `texel`.
 fn solid(device: &wgpu::Device, queue: &wgpu::Queue, texel: [u8; 4], layers: u32, label: &str) -> wgpu::Texture {
-    let t = Texture { key: 0, width: 1, height: layers, format: content::texture_pack::Format::Rgba8, curve: content::texture_pack::Curve::Linear, levels: vec![texel.repeat(layers as usize)] };
+    let t = Texture { key: 0, width: 1, height: layers, format: level_packs::texture_pack::Format::Rgba8, curve: level_packs::texture_pack::Curve::Linear, levels: vec![texel.repeat(layers as usize)] };
     layered(device, queue, &t, layers, label)
 }
 
@@ -273,7 +273,7 @@ impl Water {
         for s in &pack.surfaces {
             let li = usize::from(s.look);
             let look = &pack.looks[li];
-            let views: Vec<(wgpu::TextureView, f32)> = (0..content::water_pack::MAPS).map(|k| view_of(k, &look.maps[k], &look.name)).collect();
+            let views: Vec<(wgpu::TextureView, f32)> = (0..level_packs::water_pack::MAPS).map(|k| view_of(k, &look.maps[k], &look.name)).collect();
             looks[li].curves = [views[map::WATERCOLOR].1, views[map::FOAM].1];
             let mut entries: Vec<wgpu::BindGroupEntry> = vec![wgpu::BindGroupEntry { binding: 0, resource: looks[li].uniform.as_entire_binding() }];
             for (k, (v, _)) in views.iter().enumerate() {
@@ -336,7 +336,7 @@ impl Water {
     }
 
     /// The looks, in the pack's order ([`super::look_block`]'s input).
-    pub fn looks(&self) -> impl Iterator<Item = (&content::water_pack::Look, [f32; 2])> {
+    pub fn looks(&self) -> impl Iterator<Item = (&level_packs::water_pack::Look, [f32; 2])> {
         self.looks.iter().map(|l| (&l.look, l.curves))
     }
 

@@ -1,10 +1,10 @@
 //! `h2 lighting measure`: the baked bundles' counts, read-only
 //! (docs/engine/native-render/lighting/lighting-tiers.md, slice 0;
-//! `content::lightmap_bundle::measure` holds the counts).
+//! `level_packs::lightmap_bundle::measure` holds the counts).
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use content::lightmap_bundle::{Bundle, EXTENSION, measure};
+use level_packs::lightmap_bundle::{Bundle, EXTENSION, measure};
 
 const USAGE: &str = "usage: h2 lighting measure [PATH...] [--pages] [--tsv FILE]
 
@@ -50,7 +50,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     if paths.is_empty() {
         paths.push(
-            content::store::default_data_root().join(content::lightmap_bundle::DIRECTORY),
+            content::store::default_data_root().join(level_packs::lightmap_bundle::DIRECTORY),
         );
     }
     let mut files = Vec::new();

@@ -8,6 +8,10 @@
 //! later reader can implement over a `.map` file.
 #![deny(clippy::disallowed_methods)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 use std::marker::PhantomData;
 
 pub mod device;

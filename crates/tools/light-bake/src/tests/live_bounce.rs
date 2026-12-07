@@ -1,10 +1,10 @@
 //! The live sun's bounce (live-bounce.md, "The live sun's bounce"): the file
 //! made from an invented shaft's transport, and its CPU reference
-//! (`content::live_bounce::Solver`) with the sun turned and dragged.
+//! (`level_packs::live_bounce::Solver`) with the sun turned and dragged.
 use super::{GREY, bake, room, sky};
 use crate::transport::{self, At, Cell, Links, Receiver, Surfel, Transport, sender};
 use crate::{Solid, V3, World, dot, live, solve, unit};
-use content::live_bounce::{LiveBounce, Mode, REFERENCE_PASSES, REFERENCE_PER_FRAME, SETTLE_FRAMES, Solver, surfel_of, tap_weight};
+use level_packs::live_bounce::{LiveBounce, Mode, REFERENCE_PASSES, REFERENCE_PER_FRAME, SETTLE_FRAMES, Solver, surfel_of, tap_weight};
 
 /// Each wall's receivers' grid.
 const GRID: [u32; 2] = [4, 12];
@@ -43,7 +43,7 @@ fn bounce_file(t: &Transport, to_sun: V3) -> LiveBounce {
     live::make(
         t,
         &live::Inputs {
-            state_hash: content::Sha256([1; 32]),
+            state_hash: content_hash::Sha256([1; 32]),
             to_sun,
             k: [1.0; 3],
             rho: &rho,
@@ -231,7 +231,7 @@ fn texels_either_side_of_a_triangle_edge_read_the_same_bounce() {
     let lb = live::make(
         &t,
         &live::Inputs {
-            state_hash: content::Sha256([1; 32]),
+            state_hash: content_hash::Sha256([1; 32]),
             to_sun: [0.0, 0.0, 1.0],
             k: [1.0; 3],
             rho: &rho,

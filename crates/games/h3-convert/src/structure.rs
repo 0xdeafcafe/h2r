@@ -15,7 +15,7 @@
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
-//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page, or the bundle's stream atlas for an instance lit per vertex, whose vertices' coordinates name their atlas texels instead ([`crate::shader::Chart`], [`content::lightmap_bundle::atlas_coordinates`]) |
+//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page, or the bundle's stream atlas for an instance lit per vertex, whose vertices' coordinates name their atlas texels instead ([`crate::shader::Chart`], [`level_packs::lightmap_bundle::atlas_coordinates`]) |
 //! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
 //!
 //! The writer is Halo 1's ([`h1_convert::structure::Structure`]); a tag's
@@ -546,13 +546,13 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         .iter()
         .enumerate()
         .map(|(k, p)| {
-            Ok(content::lightmap_bundle::StreamShape {
+            Ok(level_packs::lightmap_bundle::StreamShape {
                 index: k as u32,
                 vertices: crate::lighting::per_vertex_buffer(&buffers, p)?.count,
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let (_, _, firsts) = content::lightmap_bundle::stream_atlas(&shapes);
+    let (_, _, firsts) = level_packs::lightmap_bundle::stream_atlas(&shapes);
     let vertex_lit: BTreeMap<usize, (u32, u32)> = lit_per_vertex
         .iter()
         .zip(firsts.iter().zip(&shapes))
@@ -769,7 +769,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
                 )));
             }
             for (j, v) in m.vertices.iter_mut().enumerate() {
-                v.lightmap = Some(content::lightmap_bundle::atlas_coordinates(first + j as u32));
+                v.lightmap = Some(level_packs::lightmap_bundle::atlas_coordinates(first + j as u32));
             }
         }
         source.vertices += m.vertices.len();

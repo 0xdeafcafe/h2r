@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::package::{MANIFEST_FILE, Manifest, SET_FILE, SetFile};
-use crate::{Hasher, Sha256};
+use content_hash::{Hasher, Sha256};
 
 /// The recipe format this build reads.
 pub const FORMAT: u32 = 1;

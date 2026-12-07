@@ -312,7 +312,7 @@ pub struct LightmapArm {
 pub const LIGHTMAP_ARM_BINDINGS: [u32; 7] = [16, 17, 18, 19, 20, 21, 22];
 
 /// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
-/// layer's distance spans (`content::lightmap_bundle::SHADE_SPREAD`).
+/// layer's distance spans (`level_packs::lightmap_bundle::SHADE_SPREAD`).
 pub const SHADE_SPREAD: f32 = 4.0;
 
 /// The uniform block at the last of [`LIGHTMAP_ARM_BINDINGS`] (`XpsLmArm`),
@@ -322,13 +322,13 @@ pub struct LightmapArmBlock {
     /// `rgb`: `k`, the sky light's colour times its power; `w`: 1 where the
     /// bundle draws, 0 where the stage's own page does.
     pub k: [f32; 4],
-    /// `x`: `s`, the vectors' scale (`content::lightmap_bundle::HALO2_VECTOR_SCALE`);
+    /// `x`: `s`, the vectors' scale (`level_packs::lightmap_bundle::HALO2_VECTOR_SCALE`);
     /// `y`: 1 where the shade is the cascades' lit fraction (Dynamic), 0
     /// where it is the baked `V`; `z`: 1 where the light is drawn to the
-    /// power 1 / 2.2 (`content::lightmap_bundle::Transfer::Gamma22`).
+    /// power 1 / 2.2 (`level_packs::lightmap_bundle::Transfer::Gamma22`).
     pub p: [f32; 4],
     /// `xyz`: the world-space direction towards the sun the bundle's sun
-    /// layer was baked with (`content::lightmap_bundle::Sun::direction`);
+    /// layer was baked with (`level_packs::lightmap_bundle::Sun::direction`);
     /// `w`: 1 when it is known. Under Dynamic the arm turns the live sun
     /// (the sun block's `light`) into each texel's tangent frame through
     /// it ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_live_sun`), so the sun's facing
@@ -435,7 +435,7 @@ const XPS_LM_SPREAD: f32 = 4.0;
 @group(1) @binding(22) var<uniform> xps_lm: XpsLmArm;
 
 // The sun's shade from a shade texel's [d, p] (the CPU reference is
-// content::lightmap_bundle::irradiance::shade_of): sd is the signed
+// level_packs::lightmap_bundle::irradiance::shade_of): sd is the signed
 // distance to the edge in shade texels, lit side positive, hw the edge's
 // half width, at least `fl`, the screen pixel's half footprint.
 fn xps_lm_shade_of(dp: vec2f, fl: f32) -> f32 {
@@ -458,7 +458,7 @@ fn xps_lm_normal(v: vec3f) -> vec3f {
 
 // The live sun in the texel's tangent frame, with the baked V
 // (docs/engine/native-render/lighting/live-sun-facing.md; the CPU reference is
-// content::lightmap_bundle::irradiance::live_sun). `baked` is the sun
+// level_packs::lightmap_bundle::irradiance::live_sun). `baked` is the sun
 // layer's texel: the bake's sun (xps_lm.d) in the tangent frame, and V.
 // `n` is the fragment's geometric normal in world space (or zero) and
 // `to_eye` points from the fragment to the eye, which picks the normal's
@@ -663,7 +663,7 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 /// "The evaluator"): the irradiance a lightmap bundle texel gives a unit
 /// normal, in either of the bundle's bases. The arm samples the page's
 /// layers and calls `xps_lightmap_irradiance`; the CPU reference is
-/// `content::lightmap_bundle::irradiance`, and the two agree
+/// `level_packs::lightmap_bundle::irradiance`, and the two agree
 /// (`tests/lightmap.rs`).
 ///
 /// | `basis` | `t0` | `t1`, `t2`, `t3` | `n` |
@@ -678,7 +678,7 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 pub const LIGHTMAP_WGSL: &str = r#"
 const XPS_LM_HALO2: u32 = 0u;
 const XPS_LM_HALO3: u32 = 1u;
-// content::lightmap_bundle::HALO2_VECTOR_SCALE
+// level_packs::lightmap_bundle::HALO2_VECTOR_SCALE
 const XPS_LM_VECTOR_SCALE: f32 = 4.0;
 
 // Halo 2: ambient_c (1 + s dot(vec_c, n - z)), z the flat normal.

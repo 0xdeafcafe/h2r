@@ -147,6 +147,7 @@ the workspace checks are in
 |---|---|---|---|---|
 | `asf` | formats | ASF demuxer for the retail sound permutations ([wma.md](platform/wma/wma.md)) † | [wma.md](platform/wma/wma.md) | done |
 | `content` | formats | Map packages: the manifest, MapId, PPF/IPS/BPS patch readers and the resolver that turns a package into the bytes of maps\<name>.map (docs/formats/content/maps.md) | [maps.md](formats/content/maps.md) | foundation built |
+| `content-hash` | formats | SHA-256 digests as lowercase hex (Sha256, Hasher), the form every manifest, MapId and tag-repo entry uses | [maps.md](formats/content/maps.md) |  |
 | `dev-texture` | formats | Forge block-out dev textures: code-drawn family grid tiles, a 5 by 7 font atlas and the face label layout | [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
 | `firefight` | formats | Portable Firefight definitions and admission rules |  |  |
 | `font` | formats | Halo 2 packed bitmap font parser and CPU text rasteriser | [fonts.md](formats/font/fonts.md) | done |
@@ -156,6 +157,7 @@ the workspace checks are in
 | `host-dirs` | formats | The per-user data, cache and config directories under each host's convention (docs/runtime/vfs/storage.md) | [storage.md](runtime/vfs/storage.md) |  |
 | `host-log` | formats | Canonical hash-chained command entries for Forge and Firefight |  |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
+| `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
 | `mopp` | formats | Havok MOPP code for Halo 2 structure BSPs: the engine's interpreter semantics as a query model, and an offline compiler over collision surfaces | [mopp.md](formats/mopp/mopp.md) | done |
 | `movies` | formats | Manifest, hashing and naming for optional Bink-to-MP4 conversion with the user's ffmpeg ([movies.md](formats/movies/movies.md)) † | [movies.md](formats/movies/movies.md) | done |
@@ -164,10 +166,13 @@ the workspace checks are in
 | `rules` | formats | Scripted game types: the rules language, verified IR, capabilities and VM |  |  |
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
 | `shaders` | formats | Xbox (NV2A) vertex microcode and register-combiner translation to WGSL | [shaders.md](formats/shaders/shaders.md) | done |
+| `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
 | `tags` | formats | Reviewed tag definitions, fixed-record codecs and owned domain types, including sound ([sound.md](formats/tags/sound.md)), localized text ([localization.md](formats/tags/localization.md)) and the effects family ([effects.md](formats/tags/effects.md)) † | [sound.md](formats/tags/sound.md), [localization.md](formats/tags/localization.md), [effects.md](formats/tags/effects.md) | done |
+| `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
+| `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
 | `xenos-ucode` | formats | *(no description)* † |  |  |
 | `xiso` | formats | Reads the XDVDFS game partition (plain XISO or full Redump image) † |  | done |

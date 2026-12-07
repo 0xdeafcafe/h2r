@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rustc_hash::FxHashMap;
 
-use content::Sha256;
+use content_hash::Sha256;
 
 use crate::autonav::shared_cache;
 use crate::cache::{self, MapData, Stamp};

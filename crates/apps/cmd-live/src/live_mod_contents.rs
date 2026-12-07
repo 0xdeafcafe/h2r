@@ -108,7 +108,7 @@ const fn stat(
     }
 }
 
-/// The stats reported. Evidence: `crates/formats/tags/src/defs/item.txt` (weapon
+/// The stats reported. Evidence: `crates/formats/tag-defs-data/defs/item.txt` (weapon
 /// magazines), `proj.txt`, `jpt_.txt`, and the Halo 1 converter's barrel
 /// and projectile rows (`h1_objects::arsenal::BARREL_WORDS`,
 /// `PROJECTILE_WORDS`: rounds per second at barrel `+0x4`/`+0x8`,

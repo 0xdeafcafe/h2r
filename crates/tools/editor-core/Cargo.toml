@@ -13,6 +13,7 @@ tags.workspace = true
 xiso.workspace = true
 xbe.workspace = true
 # The runtime's default data root (variant saves live under it).
+content-hash.workspace = true
 content.workspace = true
 variants = { path = "../../formats/variants" }
 # Converted packages' manifests read as plain TOML.

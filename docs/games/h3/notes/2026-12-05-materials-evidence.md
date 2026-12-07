@@ -70,7 +70,7 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
 | The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
 | Guardian drawn untextured, albedo only (`sqrt(albedo)`) and lit, from a view inside the most-covered cluster, its maps from the texture pack; the coverage by triangle area per option set | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |
-| The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/content/src/texture_pack_tests.rs`) |
+| The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/level-packs/src/texture_pack_tests.rs`) |
 | Each map reads through its curve | Test | `h3_world_each_map_reads_through_its_curve` |
 
 ## The standard family and the texture pack
@@ -87,5 +87,5 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
 | The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
 | Guardian drawn untextured, albedo only (`sqrt(albedo)`) and lit, from a view inside the most-covered cluster, its maps from the texture pack; the coverage by triangle area per option set | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |
-| The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/content/src/texture_pack_tests.rs`) |
+| The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/level-packs/src/texture_pack_tests.rs`) |
 | Each map reads through its curve | Test | `h3_world_each_map_reads_through_its_curve` |

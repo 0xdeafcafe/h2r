@@ -228,8 +228,8 @@ fn scattered_or_low_lights_fit_no_sun() {
 /// its texels would fit.
 #[test]
 fn the_sun_is_the_one_the_bundle_stores_from_the_sky() {
-    use content::lightmap_bundle::{Basis, Manifest, SkySun};
-    let mut manifest = Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "import", 1, Vec::new());
+    use level_packs::lightmap_bundle::{Basis, Manifest, SkySun};
+    let mut manifest = Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "import", 1, Vec::new());
     manifest.basis = Basis::Halo3;
     let mut bundle = Bundle { manifest, pages: Vec::new(), sh_pages: Vec::new(), streams: Vec::new() };
     assert_eq!(sky_sun(&bundle), None);
@@ -257,7 +257,7 @@ fn the_sun_share_rises_over_its_cosines() {
 /// its baked shade.
 #[test]
 fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
-    use content::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    use level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
     let sun = [0.0, 0.0, 1.0];
     let t = texel(sun, 2.0);
     let n = [0.0, 0.0, 1.0];

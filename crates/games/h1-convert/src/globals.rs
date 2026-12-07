@@ -393,7 +393,7 @@ pub mod sounds {
 
     // ---- Halo 2 ----
 
-    /// The root sizes the sheets are laid out at (`tags/src/defs`).
+    /// The root sizes the sheets are laid out at (`tag-defs-data/defs`).
     pub const MATG_SIZE: usize = 0x284;
     pub const HUDG_SIZE: usize = 0x488;
     /// `matg +0xe0`: the global sounds, one 8-byte reference per element.

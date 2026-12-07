@@ -1,5 +1,6 @@
 use super::*;
-use content::{map_list::PREVIEW_LEN, patch_lvl, Sha256};
+use content::{map_list::PREVIEW_LEN, patch_lvl};
+use content_hash::Sha256;
 
 struct Temp(PathBuf);
 impl Temp {

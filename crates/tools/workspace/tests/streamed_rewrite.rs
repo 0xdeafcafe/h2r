@@ -4,12 +4,16 @@
 //! byte-equal to the buffered build (`workspace::build_map`), and the
 //! rewrite's peak memory is bounded by what it changes, not by the map.
 //! No disc bytes.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Lock, Manifest, MapScope, Package};
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};

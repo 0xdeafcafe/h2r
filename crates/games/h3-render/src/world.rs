@@ -24,8 +24,8 @@
 
 use std::collections::HashMap;
 
-use content::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
-use content::texture_pack::Curve;
+use level_packs::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
+use level_packs::texture_pack::Curve;
 use h3_tags::shader::{BlendMode, Family, Glow, Halo3Shader, LAYERS, Map};
 
 use native_render::family::{ShaderFamily, Write};
@@ -1315,8 +1315,8 @@ pub fn current_camera() -> Option<Camera> {
 
 /// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
 /// a device that takes them) and its curve; `None` when the pack lacks it.
-pub fn pack_image(pack: &content::texture_pack::Pack, key: u64) -> Option<(Image, Curve)> {
-    use content::texture_pack::Format;
+pub fn pack_image(pack: &level_packs::texture_pack::Pack, key: u64) -> Option<(Image, Curve)> {
+    use level_packs::texture_pack::Format;
     let t = pack.get(key)?;
     let mut levels = t.rgba_levels();
     let rgba = levels.remove(0);

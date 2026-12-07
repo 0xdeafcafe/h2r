@@ -8,5 +8,9 @@
 //!
 //! Nothing here writes. Converting a map to Halo 2 is `h1-convert`'s job.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod art;
 pub mod view;

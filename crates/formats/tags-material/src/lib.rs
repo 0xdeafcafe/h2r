@@ -7,11 +7,11 @@
 //! inputs the instance root supplies. Animated instance parameters are listed
 //! with their targets but not evaluated (the mapping-function evaluator
 //! `0x0013b390` is not reimplemented here). See `docs/formats/tags/shader-instances.md`.
-use crate::bytes::u32_at;
-use crate::shader::*;
-use crate::{Error, Result};
 use map::{FourCC, TagId};
 use std::collections::HashMap;
+use tags::bytes::u32_at;
+use tags::shader::*;
+use tags::{Error, Result};
 
 /// Engine inputs for one draw (`0x0001ae70` fills them from the masks in
 /// each implementation). Integer inputs select combiner variants.
@@ -1920,3 +1920,8 @@ mod uses_tests {
         assert!(m.uses(TagId(0xf123_0003)), "another salt of the same index");
     }
 }
+
+/// The shader decoder's tests, with the material resolve they feed.
+#[cfg(test)]
+#[path = "shader_tests.rs"]
+mod shader_tests;

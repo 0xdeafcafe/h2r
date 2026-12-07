@@ -131,7 +131,7 @@ What the real egors (`blur`, `desaturate`) show the look must take:
 | 4 | clears the stage |
 | 10, 12 | the light's |
 | 16, 18, 27 | chosen at run time |
-| 26 | a bitmap parameter of the drawn shader, bound by the material resolver (`tags::material::PROPERTY_BITMAP_TEXTURE`) |
+| 26 | a bitmap parameter of the drawn shader, bound by the material resolver (`tags_material::PROPERTY_BITMAP_TEXTURE`) |
 | 7, 11 | null entries |
 
 A template pass binding the light's, a run-time one or an invalid id is refused (`ScreenRefusal::EngineTexture`); the rest the draw supplies.
@@ -140,7 +140,7 @@ A template pass binding the light's, a run-time one or an invalid id is refused 
 
 `screen_look::ScreenConstants`: `0x0002d140` copies its four values to `0x004c19b0`, and the scalar evaluator `0x000336f0` (its table at `0x000338d4`) returns `[0x004c19b0]` for scalar 41 and `[0x004c19b4]` for 42 (`screen_look::SCREEN_SCALARS`), so a pass reading those is supplied. The blur's `copy_texaccum_to_fb` reads 41 into `c0.a` (pixel mode 3), the mix of its two stages, and sets `c18`..`c21` from its stages' sizes (vertex modes 14 and 15 of stages 1 and 2: `[w, 0, 0, 0]`, `[0, h, 0, 0]`), which carry its coordinates into texels.
 
-Per call the pass gets each combiner constant reading a value, packed as `0x00019ca0` packs it (the binding's transform, then `pack_engine_colour`, into its lanes). It also gets each vertex constant reading a value or an engine stage's size, evaluated as `0x00019be0` evaluates it (`tags::material::EngineVertexConstant`, from the `spas`, keeping what no later binding of the register writes). The size is the guest size of the target the stage binds (`screen_gpu::stage_sizes`: the view's, target 1's as the call drew it).
+Per call the pass gets each combiner constant reading a value, packed as `0x00019ca0` packs it (the binding's transform, then `pack_engine_colour`, into its lanes). It also gets each vertex constant reading a value or an engine stage's size, evaluated as `0x00019be0` evaluates it (`tags_material::EngineVertexConstant`, from the `spas`, keeping what no later binding of the register writes). The size is the guest size of the target the stage binds (`screen_gpu::stage_sizes`: the view's, target 1's as the call drew it).
 
 The rest stay as resolved at load: the instance's scalar 21, the pixel side's sizes (`0x00019ca0` takes 1 by 1) and a bitmap stage's size. A vertex register the resolver took from the engine that no external of the implementation names is refused (`ScreenRefusal::EngineVertexConstants`).
 

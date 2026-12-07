@@ -8,7 +8,7 @@
 //! its family slice builds it; a group drawn so logs once
 //! ([`placeholder`]), never panics.
 
-use tags::material::H1Group;
+use tags_material::H1Group;
 use map::TagId;
 
 use super::blend::{Blend, FadeMode};
@@ -163,13 +163,13 @@ pub fn placeholder(group: H1Group, tag: TagId, origin: Origin, before_water: boo
 
 /// The Halo 1 look of an object material whose shader tag names one of the
 /// nine groups, `None` for any other tag (a Halo 2 material resolves through
-/// [`tags::material::ShaderLibrary::material`], unchanged). `before_water` is
+/// [`tags_material::ShaderLibrary::material`], unchanged). `before_water` is
 /// the tag's flag to draw before the water. A group whose family is built
 /// (`spla`: [`super::plasma::look`], from the tag's own bytes) gets its
 /// look; any other logs once per group that the look is the placeholder
 /// ([`placeholder`]). Never panics.
-pub fn object_look(lib: &tags::material::ShaderLibrary, shader: TagId, before_water: bool) -> Option<H1Look> {
-    let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) else { return None };
+pub fn object_look(lib: &tags_material::ShaderLibrary, shader: TagId, before_water: bool) -> Option<H1Look> {
+    let Ok(tags_material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) else { return None };
     if group == H1Group::Spla
         && let Some(root) = lib.h1_bytes(tag, h1_contract::shaders::plasma::ROOT_LEN)
         && let Some(plasma) = super::plasma::look(tag, Origin::Object, before_water, root)

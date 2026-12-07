@@ -27,7 +27,7 @@ use assets::ResourceFiles;
 use map::{CacheType, FourCC, Map, RawPointer, TagId};
 use tags::anim::{Action, AnimationGraph};
 use tags::geometry::{RawSource, TagView};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use tags::model::RenderModelGeometry;
 use tags::sound::ResourceReader;
 use tags::wire::StringId;
@@ -511,7 +511,7 @@ pub enum Blend {
 /// detail writes to the frame ([`blend_of_pass`]): every opaque overlay
 /// decal on the disc's vehicles is `DESTCOLOR`, `SRCCOLOR` (double). `None`
 /// when no pass blends in one of the ways [`blend_of_pass`] knows.
-pub fn frame_blend(material: &tags::material::Material) -> Option<Blend> {
+pub fn frame_blend(material: &tags_material::Material) -> Option<Blend> {
     let mut out = None;
     for layer in material.layers.iter().filter(|l| l.lod == 0) {
         for pass in &layer.passes {
@@ -3633,7 +3633,7 @@ fn build_vehicles(disc: &Disc) -> Vec<(String, Result<Model>)> {
 }
 
 /// A vehicle's seats block: `vehi +0x1c8` (count, address; stride `0xb0`,
-/// crates/formats/tags/src/defs/unit.txt and crates/extensions/game-core/src/touch_glue.rs), the
+/// crates/formats/tag-defs-data/defs/unit.txt and crates/extensions/game-core/src/touch_glue.rs), the
 /// block the unit's seat index (`unit +0x1fc` at run time) points into.
 /// Each seat's label (string ID at `+4`) is the rider's animation mode and
 /// `+8` (string ID) the marker the rider sits at.

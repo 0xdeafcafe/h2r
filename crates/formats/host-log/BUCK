@@ -42,6 +42,7 @@ workspace_library(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
     ],
 )
@@ -60,6 +61,7 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
     ],
 )
@@ -78,6 +80,7 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         ":host-log",
     ],

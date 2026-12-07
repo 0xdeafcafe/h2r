@@ -36,7 +36,7 @@ extra layer. Read a map's bitmap through the block, never by a fixed offset.
 
 | Piece | Where | What it is |
 |---|---|---|
-| Group switch | `crates/formats/tags/src/material.rs`, `ShaderLibrary::drawn` | `Drawn::Halo1 { group: H1Group, tag }` for a tag of the nine groups, else `Drawn::Translated` from `drawn_shader`, which refuses a Halo 1 group. The only place a group is tested |
+| Group switch | `crates/formats/tags-material/src/lib.rs`, `ShaderLibrary::drawn` | `Drawn::Halo1 { group: H1Group, tag }` for a tag of the nine groups, else `Drawn::Translated` from `drawn_shader`, which refuses a Halo 1 group. The only place a group is tested |
 | Layouts | `crates/games/h1-contract/src/shaders/` | one typed reader per group over Halo 1's bytes; no GPU, no workspace dependency; the converter, renderer and Studio share it |
 | Look | `h1/look.rs`, `blend.rs`, `pipeline.rs`, `world.rs` | `H1Look`: `Family` (`Plasma` for `spla`, `Placeholder` for every other group), `PassState` (blend, cull, alpha test, depth write, bias), slot, sort class, bitmaps by role, uniform block. `H1Look::transparent_entry` is its transparent-list entry. `world::H1World` binds a level's looks to the world's batches |
 | Reference maths | `h1/reference/<family>.rs` | each family's pixel maths over `[f32; 4]`; tests and WGSL are checked against it |

@@ -11,6 +11,7 @@ status = "in progress"
 
 [dependencies]
 anyhow.workspace = true
+content-hash.workspace = true
 content.workspace = true
 # The stage's collision BSP and a block-out piece's, compiled from the same
 # faces they draw, and the block-out dev tiles, font atlas and plate layout.
@@ -43,6 +44,7 @@ vfs.workspace = true
 fixture = []
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 workspace = { path = "../workspace" }
 xiso.workspace = true
 

@@ -18,7 +18,7 @@ use crate::{Poly, Vec3};
 const SCENARIO_BSPS: usize = 0x210;
 const SCENARIO_BSP_ROW: usize = 0x44;
 /// Scenario `+0x100`: the player starting locations, 0x34 a row, the
-/// position at `+0x00` (`crates/formats/tags/src/defs/scnr.txt`).
+/// position at `+0x00` (`crates/formats/tag-defs-data/defs/scnr.txt`).
 const SCENARIO_STARTS: usize = 0x100;
 const SCENARIO_START_ROW: usize = 0x34;
 /// A map's structure and instances together stay well under this; past it

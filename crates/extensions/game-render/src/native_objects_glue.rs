@@ -2045,14 +2045,14 @@ fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String
 pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
     files: &mut assets::ResourceFiles,
-    lib: &mut tags::material::ShaderLibrary,
+    lib: &mut tags_material::ShaderLibrary,
     decoder: &mut StageDecoder,
     images: &mut StageImages,
     shader: TagId,
     object: bool,
 ) -> Result<Option<Cutout>, String> {
     use gfx::state::CompareFunc;
-    use tags::material::{PassSelection, TextureSource};
+    use tags_material::{PassSelection, TextureSource};
     if shader == TagId::NULL {
         return Ok(None);
     }
@@ -2182,7 +2182,7 @@ struct Opened {
     /// (`native_render::stage_images::MapStageSource`).
     layered: LayeredImages,
     /// Resolves shader tags against the same metadata as `ctx`.
-    lib: tags::material::ShaderLibrary,
+    lib: tags_material::ShaderLibrary,
     /// The vector normalization cube, loaded as the lights load it at the
     /// first lit model (`Some(None)`: it does not load).
     normalization: Option<Option<Arc<StaticLightTexture>>>,
@@ -2208,7 +2208,7 @@ struct Opened {
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
     let (mut map, files) = native_map::open(name)?;
     let ctx = tags::object::Context::read(&mut map)?;
-    let lib = tags::material::ShaderLibrary::with_metadata(&map, ctx.meta.shader_view());
+    let lib = tags_material::ShaderLibrary::with_metadata(&map, ctx.meta.shader_view());
     Ok(Opened {
         map,
         ctx,
@@ -2555,7 +2555,7 @@ fn load_model_tinted(
     let mut h1_looks = HashMap::new();
     let mut h3_looks = HashMap::new();
     let mut reflective = false;
-    let default_texture = o.lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
+    let default_texture = o.lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
     for (index, m) in geo.materials.iter().enumerate() {
         reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
             s.compiled()
@@ -2706,19 +2706,19 @@ fn load_model_tinted(
 
 /// Whether `shader` is a stored Halo 3 shader, by its group alone
 /// (`h3_tags::shader::GROUP`).
-pub(crate) fn is_h3_shader(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
+pub(crate) fn is_h3_shader(lib: &tags_material::ShaderLibrary, shader: TagId) -> bool {
     lib.group_of(shader) == Some(h3_tags::shader::GROUP)
 }
 
 /// A stored Halo 3 shader's root; `None` for a tag of another group or one
 /// the metadata does not cover.
-pub(crate) fn h3_root(lib: &tags::material::ShaderLibrary, tag: TagId) -> Option<h3_tags::shader::Halo3Shader> {
+pub(crate) fn h3_root(lib: &tags_material::ShaderLibrary, tag: TagId) -> Option<h3_tags::shader::Halo3Shader> {
     h3_tags::shader::Halo3Shader::parse(lib.stored_bytes(tag, h3_tags::shader::GROUP, h3_tags::shader::ROOT)?)
 }
 
 /// The look of `shader` when it is a stored Halo 3 shader: an error when its
 /// root does not read; `None` for a shader of another kind.
-pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Option<Result<h3_render::world::H3Look, String>> {
+pub(crate) fn h3_look(lib: &tags_material::ShaderLibrary, shader: TagId) -> Option<Result<h3_render::world::H3Look, String>> {
     if !is_h3_shader(lib, shader) {
         return None;
     }
@@ -2727,11 +2727,11 @@ pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Opt
 }
 
 /// Whether `shader` is a native family's tag: a Halo 1 group's
-/// (`tags::material::Drawn::Halo1`) or a stored Halo 3 shader
+/// (`tags_material::Drawn::Halo1`) or a stored Halo 3 shader
 /// ([`is_h3_shader`]). Its parts are the family's, and the item walk never
 /// reads the shader.
-pub(crate) fn is_family(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
-    matches!(lib.drawn(shader), Ok(tags::material::Drawn::Halo1 { .. })) || is_h3_shader(lib, shader)
+pub(crate) fn is_family(lib: &tags_material::ShaderLibrary, shader: TagId) -> bool {
+    matches!(lib.drawn(shader), Ok(tags_material::Drawn::Halo1 { .. })) || is_h3_shader(lib, shader)
 }
 
 /// The parts of `geo` whose material has a Halo 1 look (`looks`, by
@@ -2873,7 +2873,7 @@ fn implementation_masks(lit: &LitModelInput) -> HashMap<(u16, u8), u8> {
 
 /// What an opaque material's programs draw with: the material and its
 /// shader's values (`shad +0x44`, `+0x48`), or why they do not read.
-fn lit_material(o: &Opened, material: tags::material::Material) -> Result<LitMaterial, String> {
+fn lit_material(o: &Opened, material: tags_material::Material) -> Result<LitMaterial, String> {
     if o.formats.is_none() {
         return Err("the game's stream formats do not read".into());
     }
@@ -2882,8 +2882,8 @@ fn lit_material(o: &Opened, material: tags::material::Material) -> Result<LitMat
 
 fn shader_material(
     map: &NativeMap,
-    lib: &tags::material::ShaderLibrary,
-    material: tags::material::Material,
+    lib: &tags_material::ShaderLibrary,
+    material: tags_material::Material,
 ) -> Result<LitMaterial, String> {
     let shader = material.shader;
     let address = map.tag(shader).ok().and_then(|t| t.location).map(|l| l.address).ok_or("its shader tag has no address")?;
@@ -3107,7 +3107,7 @@ fn object_lightmap(o: &mut Opened) -> Result<Image, String> {
 /// object's: the BSP's stream `0x2e`) or leaves (a decorator's: none)
 /// then do not matter.
 pub(crate) fn engine_lightmap<R: std::io::Read + std::io::Seek>(
-    map: &mut map::Map<R>, lib: &tags::material::ShaderLibrary, files: &mut assets::ResourceFiles,
+    map: &mut map::Map<R>, lib: &tags_material::ShaderLibrary, files: &mut assets::ResourceFiles,
     decoder: &mut StageDecoder, images: &mut StageImages, stage: usize,
 ) -> Result<Image, String> {
     let matg = map
@@ -3141,7 +3141,7 @@ fn object_vertex_program(o: &mut Opened, vs: TagId, geometry: u16, influences: u
 /// loader takes the same programs (`native_first_person_load`).
 pub(crate) fn vertex_program(
     map: &NativeMap,
-    lib: &tags::material::ShaderLibrary,
+    lib: &tags_material::ShaderLibrary,
     vs: TagId,
     geometry: u16,
     influences: u8,

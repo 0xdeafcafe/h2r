@@ -37,7 +37,8 @@ use std::path::Path;
 use content::manifest::{Layer, ListInfo, Manifest as MapManifest, is_map_name};
 use content::package::{Item, Kind, Maps, Package};
 use content::patch::Patch;
-use content::{MapId, Sha256, store};
+use content::{MapId, store};
+use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 use crate::build::{Failure, Loaded, Target};

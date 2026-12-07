@@ -1147,7 +1147,7 @@ impl<'a> Cx<'a> {
         match self.source.level {
             LevelKind::Multiplayer => {
                 let mut base = self.bases.map(&base_name)?;
-                let sha = content::Sha256::of(&self.opened.bytes);
+                let sha = content_hash::Sha256::of(&self.opened.bytes);
                 let p = h1_cmd::prepare_mp(h1, sha, &mut base, &base_name)?;
                 let mopp = structure_mopp(&p.collision)?;
                 Ok(p.level_set(&mut base, &mopp, scenario)?)

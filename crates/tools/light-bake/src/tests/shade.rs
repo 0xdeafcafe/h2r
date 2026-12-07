@@ -9,9 +9,9 @@ use crate::rooms::walls;
 use crate::shade::{self, Frame, Want};
 use crate::sun::{self, DISC_DEGREES, FINAL, SunParams};
 use crate::{Tri, V3};
-use content::Sha256;
-use content::lightmap_bundle::irradiance::{shade_of, smoothstep, soft_texel, unorm_pack, unorm_pair};
-use content::lightmap_bundle::{Bundle, Manifest, Page as BundlePage, Shade, Sun};
+use content_hash::Sha256;
+use level_packs::lightmap_bundle::irradiance::{shade_of, smoothstep, soft_texel, unorm_pack, unorm_pair};
+use level_packs::lightmap_bundle::{Bundle, Manifest, Page as BundlePage, Shade, Sun};
 
 /// A floor at `z = 0` over `lo..hi` in x and y, one chart whose UVs fill
 /// the page: its tracer triangles and its receivers.
@@ -187,7 +187,7 @@ fn the_edge_is_soft_with_distance() {
         .collect();
     assert!(samples[0].1 < 0.01 && samples[6000].1 > 0.99);
     // smoothstep's 10% to 90% is 0.608 of its whole span.
-    let t10 = content::lightmap_bundle::irradiance::inverse_smoothstep(0.1);
+    let t10 = level_packs::lightmap_bundle::irradiance::inverse_smoothstep(0.1);
     let fraction = 1.0 - 2.0 * t10;
     let width = (crossing(&samples, 0.9) - crossing(&samples, 0.1)) / fraction;
     let rho = DISC_DEGREES.to_radians();
@@ -485,8 +485,8 @@ fn strips_give_the_whole_page() {
 fn a_layer_at_the_edge_cap_is_worked_within_its_bytes() {
     use crate::bsp::{Bounds, GROUP_BYTES, group_bytes};
     use crate::gpu_paths::CHUNK;
-    let edge = content::lightmap_bundle::MAX_EDGE as usize;
-    for density in content::lightmap_bundle::SHADE_DENSITIES.map(|d| d as usize) {
+    let edge = level_packs::lightmap_bundle::MAX_EDGE as usize;
+    for density in level_packs::lightmap_bundle::SHADE_DENSITIES.map(|d| d as usize) {
         let rows = shade::strip_rows(edge, density);
         assert!(rows >= 16, "{density}x: strips of {rows} rows");
         let bytes = shade::strip_bytes(edge, rows, density);

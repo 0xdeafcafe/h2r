@@ -22,6 +22,10 @@
 //! the `#[ignore]`d ones read maps from `$H1_MAP_DIR` at run time.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod ambience;
 pub mod apply;
 pub mod bsp_physics;

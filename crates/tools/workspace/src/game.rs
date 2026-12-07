@@ -116,7 +116,7 @@ pub struct GameSet {
     pub problems: Vec<String>,
     /// The content set's hash ([`Set::content_hash`]), when the set
     /// ordered.
-    pub content_hash: Option<content::Sha256>,
+    pub content_hash: Option<content_hash::Sha256>,
 }
 
 fn scope_word(s: ItemScope) -> &'static str {

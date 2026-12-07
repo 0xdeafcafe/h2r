@@ -306,6 +306,8 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
+    // The tag definitions, before anything reads one.
+    boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
     boot::registration::register_screens();
     // The UI screens' docs are the checkout's `ui` package's (boot installs

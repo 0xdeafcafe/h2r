@@ -15,6 +15,7 @@ status = "in progress"
 map.workspace = true
 # The bitmap tag (`map_file::MapFile`'s sprites).
 tags.workspace = true
+tags-material.workspace = true
 # The strip's texels, for the cropped meter's ramp.
 assets.workspace = true
 # The pictures a gauge draws (`font::ring`): the charge ring's arcs.
@@ -22,6 +23,9 @@ font = { path = "../../formats/font" }
 # A HUD as data: the YAML of a package's `hud` item.
 serde.workspace = true
 serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+tag-defs-data.workspace = true
 
 [lints]
 workspace = true

@@ -366,7 +366,7 @@ fn byte_writes_inside_a_widget_are_edits() {
 }
 
 /// The `nhdt` definition the generic field panel labels widgets from
-/// (`tags/src/defs/nhdt.txt`) has the widget blocks where the layout says
+/// (`tag-defs-data/defs/nhdt.txt`) has the widget blocks where the layout says
 /// and a typed field over every field of the tables; only the two spans
 /// the schema types otherwise are left to the HUD tool's own rows.
 #[test]

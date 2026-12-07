@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/forge-shapes:forge-shapes",
@@ -62,6 +63,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/forge-shapes:forge-shapes",

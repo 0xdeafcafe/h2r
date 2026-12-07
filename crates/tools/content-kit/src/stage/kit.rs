@@ -53,9 +53,9 @@ pub const MODE: FourCC = FourCC(*b"mode");
 pub fn biped() -> &'static str {
     &crate::stage::data::data().biped
 }
-/// `bipd +0x268`: standing height (tags/src/defs/unit.txt).
+/// `bipd +0x268`: standing height (tag-defs-data/defs/unit.txt).
 const HEIGHT_STANDING: usize = 0x268;
-/// `bipd +0x270`: radius (tags/src/defs/unit.txt).
+/// `bipd +0x270`: radius (tag-defs-data/defs/unit.txt).
 const RADIUS: usize = 0x270;
 
 /// The global material every stage surface is made of: footsteps, impacts

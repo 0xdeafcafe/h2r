@@ -2,6 +2,9 @@
 //! control"): a client connects over loopback, a "game thread" answers,
 //! and host methods (pad input, the profiler) come back through it.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;

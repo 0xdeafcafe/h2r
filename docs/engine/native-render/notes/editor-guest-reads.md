@@ -15,7 +15,7 @@ Classes: **tag**, an address reached only through tag memory; **run**, the game'
 | mixed | 2 | 28 | 30 |
 | unsure | 0 | 5 | 5 |
 
-**The material path reads no guest memory.** `layer_pass::Materials` is answered from a library read from the map file: `tags::material::ShaderLibrary::read(map)` in `native_layers_glue::load` (`crates/extensions/game-render/src/native_layers_glue.rs`), which resolves each world material and its instance (`shad +0x3c`, `+0x44`, `+0x48`). `layer_pass.rs` and `program.rs` name `GuestRead` only in a test.
+**The material path reads no guest memory.** `layer_pass::Materials` is answered from a library read from the map file: `tags_material::ShaderLibrary::read(map)` in `native_layers_glue::load` (`crates/extensions/game-render/src/native_layers_glue.rs`), which resolves each world material and its instance (`shad +0x3c`, `+0x44`, `+0x48`). `layer_pass.rs` and `program.rs` name `GuestRead` only in a test.
 
 **The five tag readers** are `light_groups::tag` and `light_groups::material`, `layout::object_nodes::section_node`, and `layout::decorators::implementation` and `definition`. Each reaches tag memory through one of three pointer words: `0x004e3b44` (the tag instance table), `0x004e0348` (the active BSP) and `0x004e0350` (the scenario). A reader serving tag memory answers those three words as well as the tag space.
 

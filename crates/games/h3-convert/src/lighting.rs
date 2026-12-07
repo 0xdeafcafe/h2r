@@ -17,8 +17,8 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, SkySun, Stream, StreamData, f16_pack};
-use content::{Hasher, Sha256};
+use level_packs::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, SkySun, Stream, StreamData, f16_pack};
+use content_hash::{Hasher, Sha256};
 use h3_map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3_map::resource::MapSet;
 use h3_map::tag::Struct;

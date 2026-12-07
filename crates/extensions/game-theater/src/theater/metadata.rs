@@ -785,7 +785,7 @@ mod tests {
         let id = map_identity(&vfs, "level", Some(path), None).unwrap();
         assert_eq!(
             id.sha256,
-            content::Sha256::of(b"film map on disc").to_string()
+            content_hash::Sha256::of(b"film map on disc").to_string()
         );
         assert_eq!(id.origin, "retail");
         assert!(verify_map(&vfs, &id).is_ok());

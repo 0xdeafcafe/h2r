@@ -13,7 +13,7 @@
 use std::io::{BufReader, Cursor};
 
 use native_render::object_program::{object_layer3_at, object_layer3_levels, object_pass_state};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 
 /// One shader's layer-3 states per level: (level, implementation, depth
 /// write, depth function).

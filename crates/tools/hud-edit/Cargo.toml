@@ -25,6 +25,7 @@ scenario-edit = { path = "../scenario-edit", default-features = false }
 fixture = []
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 hud-edit = { path = ".", features = ["fixture"] }
 
 [lints]

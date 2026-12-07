@@ -1,7 +1,7 @@
 # Halo 3 particles, native
 
 Status: Design. Nothing is built: `h3_convert::effects` keeps an effect's sound and damage parts and names every particle system, light and decal as a loss ([weapons.md](../../games/h3/weapons.md#effects-and-sounds)). "Slices" is the build order; "Open choices" waits on the owner.
-Code: none yet. The slices add `crates/games/h3-map/src/defs/prt3.txt` and `pmdf.txt`, `crates/games/h3-convert/src/particles.rs`, a tag definition for the new group in `crates/formats/tags/src/defs/`, a births module in `crates/engine/sim-effects`, and extend `crates/engine/native-render/src/particle_*.rs` and `frame_graph/particles.rs`. Tests: "Test plan" below.
+Code: none yet. The slices add `crates/games/h3-map/src/defs/prt3.txt` and `pmdf.txt`, `crates/games/h3-convert/src/particles.rs`, a tag definition for the new group in `crates/formats/tag-defs-data/defs/`, a births module in `crates/engine/sim-effects`, and extend `crates/engine/native-render/src/particle_*.rs` and `frame_graph/particles.rs`. Tests: "Test plan" below.
 Switch: none.
 
 Halo 3 effects keep their particles, lights and decals. A Halo 3 particle system becomes a tag of a new group that holds Halo 3's own particle system; the converted `effe` stays a Halo 2 `effe` and names it from a part. The sim makes each particle's birth, deterministically, from the effect's own random stream; the native renderer ages, moves and draws the particles on the GPU through the buffers, kernels and stage that already draw Halo 2's. Lights and decals are converted to Halo 2's `ligh` and `deca` and go through the existing effect part arms and native light and decal stages. The rule: a birth is a function of sim state alone, and nothing after the birth reaches the sim.

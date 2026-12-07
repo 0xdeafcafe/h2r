@@ -59,7 +59,7 @@ The boxes follow the Placement markers layer and each placement's layer, so the 
 
 ## The kinds
 
-Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout sources are `crates/formats/map/src/scenario_layout.rs` and `crates/formats/tags/src/defs/scnr.txt` unless another reader is named. H1 and H3 conversions show what survives in the edited map. Source-only features carry a separate label.
+Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout sources are `crates/formats/map/src/scenario_layout.rs` and `crates/formats/tag-defs-data/defs/scnr.txt` unless another reader is named. H1 and H3 conversions show what survives in the edited map. Source-only features carry a separate label.
 
 ### Players
 
@@ -246,8 +246,8 @@ The tests below specify acceptance for each proposed slice. A missing capability
 | GO2: the map palette and the form sheets | **Test** Studio `viewport::gameplay::tests::the_map_palette_takes_the_maps_team_colours`, `api::tests::markers_tests::form_sheets_of_every_team_read_on_bright_and_dark` (needs a GPU) |
 | GO1: the 2,000-row CPU baseline | **Test** `gameplay_view::tests::two_thousand_rows_baseline` (ignored; run with `--ignored --nocapture`) |
 | Grouped hills, explicit areas, modelled pads and generic glyphs | **Test** `marker_view::tests::{a_hills_corners_give_one_hill,a_flag_with_an_area_is_one_hill_at_the_flag,a_modelled_item_keeps_its_pad_and_an_unread_flag_keeps_its_glyph}` |
-| Game type matcher, respawn conditions and collections | **Code** `crates/formats/map/src/scenario_layout.rs`, `crates/formats/tags/src/defs/itmc.txt` and `vehc.txt` |
-| Device placement, tags and pose | **Code** `crates/formats/tags/src/object/mod.rs`, `crates/formats/tags/src/defs/devi.txt`, `crates/formats/tags/src/anim_sample.rs` and `native_view.rs` |
+| Game type matcher, respawn conditions and collections | **Code** `crates/formats/map/src/scenario_layout.rs`, `crates/formats/tag-defs-data/defs/itmc.txt` and `vehc.txt` |
+| Device placement, tags and pose | **Code** `crates/formats/tags/src/object/mod.rs`, `crates/formats/tag-defs-data/defs/devi.txt`, `crates/formats/tags/src/anim_sample.rs` and `native_view.rs` |
 | Render order, filter and picking | **Code** `crates/tools/scenario-edit/src/render.rs`, `layers.rs`, `scene.rs`, Studio's `viewport.rs`, `viewport/mirror.rs` and `api/view.rs` |
 | Map conversions, bot edges and actor traces | **Code** `crates/games/h3-convert/src/objects.rs`, `scenario.rs`, `decals.rs`, `crates/live/bots/src/autonav/traversals.rs` and `crates/extensions/agent/src/trace.rs` |
 

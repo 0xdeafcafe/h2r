@@ -1,7 +1,7 @@
 # The live sun's bounce
 
 Status: Built, with tests written but not yet run, and no cost measured.
-Code: `crates/formats/content/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `content/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; texels either side of a 12° crease whose face normals fall in different facings read the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `content/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; texels either side of a 12° crease whose face normals fall in different facings read the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -22,7 +22,7 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 ## How it works
 
 **The file.** `h2 lighting lightmaps` writes
-`<bundle>.h2lb` (`content::live_bounce`, version 1) beside each bundle:
+`<bundle>.h2lb` (`level_packs::live_bounce`, version 1) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, and per
@@ -62,7 +62,7 @@ bundle exactly. The baked `ambient` holds the fit's fill
 ([gpu-lightmaps.md](gpu-lightmaps.md), "Units"), which has no direction
 and is in neither `I`: the change leaves it as baked.
 
-**The schedule** (`content::live_bounce::Schedule`, the same on the CPU
+**The schedule** (`level_packs::live_bounce::Schedule`, the same on the CPU
 and the GPU; it counts frames, never the clock):
 
 | Phase | Each working frame | Ends |

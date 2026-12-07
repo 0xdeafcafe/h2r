@@ -81,6 +81,8 @@ workspace_test(
         "//build/third-party/rust:zstd",
         "//crates/formats/content:content",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/live/bots:bots",
         "//crates/runtime/vfs:vfs",

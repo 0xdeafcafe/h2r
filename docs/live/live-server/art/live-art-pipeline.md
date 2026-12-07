@@ -248,7 +248,7 @@ step for that and for video memory.
    be an `overlay` (named so first: `overlay`, `overlay_...`; an opaque
    `tex_bump_detail_overlay`, Coagulation's rocks, is a solid surface and
    has a look); its base map is what the shader draws on texture
-   stage 0 (`live_basemap`): the resolved material's (`tags::material`,
+   stage 0 (`live_basemap`): the resolved material's (`tags_material`,
    docs/shader-instances.md) first level of detail, pass by pass, the
    instance bitmap on stage 0, skipping engine defaults (`rasterizer`,
    `default_bitmaps`) and bump maps (`P8Bump`); its tiling is that pass's

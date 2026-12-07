@@ -265,7 +265,7 @@ fn entry(file: &str, name: &str, sentence: Option<&str>) -> VariantEntry {
         name: name.into(),
         sentence: sentence.map(str::to_owned),
         detail: format!("By Builder. Adds 2 Crates ({name})."),
-        id: Some(content::Sha256::of(file.as_bytes())),
+        id: Some(content_hash::Sha256::of(file.as_bytes())),
         suggested_for: None,
         ground: true,
         waves: false,
@@ -314,7 +314,7 @@ fn the_map_variant_picker_offers_original_first_and_the_variants_by_name() {
 
 /// A King of the Hill game variant named `Hill` suggesting the map
 /// variants whose entries (`entry`) have these files, on the base `base`.
-fn suggesting(base: &content::Sha256, files: &[&str]) -> variants::portable::Bundle {
+fn suggesting(base: &content_hash::Sha256, files: &[&str]) -> variants::portable::Bundle {
     use variants::portable::MapSuggestion;
     let mut v = variants::GameVariant::blank(variants::GameType::King);
     v.set_name("Hill").unwrap();
@@ -322,7 +322,7 @@ fn suggesting(base: &content::Sha256, files: &[&str]) -> variants::portable::Bun
         .iter()
         .map(|f| MapSuggestion {
             base: base.to_string(),
-            variant: content::Sha256::of(f.as_bytes()).to_string(),
+            variant: content_hash::Sha256::of(f.as_bytes()).to_string(),
             name: (*f).to_owned(),
         })
         .collect();
@@ -334,7 +334,7 @@ fn suggesting(base: &content::Sha256, files: &[&str]) -> variants::portable::Bun
 
 #[test]
 fn the_picker_opens_on_a_suggested_variant_and_keeps_its_order() {
-    let base = content::Sha256::of(b"base map");
+    let base = content_hash::Sha256::of(b"base map");
     let mut listed = vec![
         entry("Castle", "Castle", None),
         entry("Two_Towers", "Two Towers", None),
@@ -354,8 +354,8 @@ fn the_picker_opens_on_a_suggested_variant_and_keeps_its_order() {
 
 #[test]
 fn a_suggestion_for_another_base_or_an_unusable_variant_does_not_focus() {
-    let base = content::Sha256::of(b"base map");
-    let other = content::Sha256::of(b"another map");
+    let base = content_hash::Sha256::of(b"base map");
+    let other = content_hash::Sha256::of(b"another map");
     let mut listed = vec![entry("Castle", "Castle", None)];
     crate::map_variant::suggest(&mut listed, &suggesting(&other, &["Castle"]), &base);
     assert_eq!(listed[0].suggested_for, None);

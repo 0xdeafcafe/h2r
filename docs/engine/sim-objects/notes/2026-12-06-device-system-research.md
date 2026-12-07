@@ -49,7 +49,7 @@ device tags; Valhalla's man cannons are not devices.
 
 ### 1. Halo 3 device layer and groups against Halo 2's
 
-Halo 2 offsets and engine reads from `crates/formats/tags/src/defs/devi.txt`
+Halo 2 offsets and engine reads from `crates/formats/tag-defs-data/defs/devi.txt`
 (**E** addresses there) and this pass. Halo 3's object header is `0xf8`
 bytes against Halo 2's `0xbc`; the device layer starts there. Halo 3
 tag references are 16 bytes, Halo 2's 8, so offsets drift from the first

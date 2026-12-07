@@ -31,7 +31,8 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use content::{DiscHashes, Sha256};
+use content::{DiscHashes};
+use content_hash::Sha256;
 use vfs::Backend;
 
 /// The stamp file, under `<data>/maps/cache/`.
@@ -178,7 +179,7 @@ impl DiscBases {
             .ok()?;
         let path = format!("maps\\{map}.map");
         let meta = disc.stat(&path).ok().filter(|m| !m.is_directory())?;
-        let mut h = content::Hasher::default();
+        let mut h = content_hash::Hasher::default();
         let mut buf = vec![0; 1 << 20];
         let mut at = 0;
         while at < meta.end_of_file {
@@ -459,7 +460,7 @@ fn write_stamp(file: &Path, text: &str) -> std::io::Result<()> {
 fn hash_file(path: &Path) -> Option<Sha256> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).ok()?;
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     let mut buf = vec![0; 1 << 20];
     loop {
         let n = f.read(&mut buf).ok()?;

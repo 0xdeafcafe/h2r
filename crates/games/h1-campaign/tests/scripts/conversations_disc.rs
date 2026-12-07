@@ -1,6 +1,9 @@
 //! Evidence from the owner's two discs. VM tests use an in-memory world
 //! and exercise the generated HaloScript against the retail descriptors.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,

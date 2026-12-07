@@ -7,7 +7,7 @@
 //! each material resolved once, with its instance's animated properties
 //! and input scales, for the plan (`layer_pass`), with the library kept
 //! to resolve it again with a draw's engine inputs ([`Resolved`]). Read
-//! from the map file alone (`tags::material::ShaderLibrary`), so the
+//! from the map file alone (`tags_material::ShaderLibrary`), so the
 //! game's glue and the editor load the same layers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
 use map::{Map, TagId};
-use tags::material::{EngineInputs, Material};
+use tags_material::{EngineInputs, Material};
 
 use crate::fog_gpu::{self, FogProgram, FogWords};
 use crate::gpu::Image;
@@ -170,7 +170,7 @@ pub struct LayersView {
 /// (`layer_pass::input_key` over `layer_pass::material_reads`).
 #[derive(Default)]
 pub struct PerDraw {
-    pub library: Option<tags::material::ShaderLibrary>,
+    pub library: Option<tags_material::ShaderLibrary>,
     pub drawn: DrawnCache<Result<Arc<Material>, String>>,
 }
 
@@ -236,7 +236,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     if materials.is_empty() {
         return out;
     }
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
             eprintln!(
@@ -252,13 +252,13 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     // Engine texture 1, the globals' vector normalization cube, and 14 and
     // 15, the rasterizer data's bitmap, as the D3D path binds them
     // (`0x00019581`, `0x000197e6`).
-    let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
-    let rasterizer = lib.rasterizer_datum(tags::material::RASTERIZER_BITMAP_14);
+    let normalization = lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION);
+    let rasterizer = lib.rasterizer_datum(tags_material::RASTERIZER_BITMAP_14);
     // Engine textures 9, 10 and 12 (outside a light's passes), 18 and 27:
     // the attenuation volume and the default texture
     // (`screen_look::bound`).
-    let attenuation = lib.rasterizer_datum(tags::material::RASTERIZER_ATTENUATION);
-    let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
+    let attenuation = lib.rasterizer_datum(tags_material::RASTERIZER_ATTENUATION);
+    let default_texture = lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
     out.default_texture = default_texture;
     if given.is_some() {
         out.fog_ramp = Some(fog_ramp(map, files, images, decoder, rasterizer, default_texture));
@@ -435,7 +435,7 @@ pub fn water_planes(
 fn compile<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
-    lib: &tags::material::ShaderLibrary,
+    lib: &tags_material::ShaderLibrary,
     images: &mut StageImages,
     layered: &mut LayeredImages,
     decoder: &mut StageDecoder,
@@ -706,7 +706,7 @@ pub fn load_layer3<R: std::io::Read + std::io::Seek>(
     if materials.is_empty() {
         return out;
     }
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
             out.data.refused.insert(
@@ -719,8 +719,8 @@ pub fn load_layer3<R: std::io::Read + std::io::Seek>(
     // Engine textures 1 and 18 as the world glue binds them
     // (`native_world_glue::material_programs`).
     let engine = Layer3Engine {
-        normalization: lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION),
-        default_texture: lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT),
+        normalization: lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION),
+        default_texture: lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT),
     };
     for &m in &materials {
         let compiled = match shaders.get(usize::from(m)) {
@@ -817,7 +817,7 @@ fn check_layer3_accumulation(pass: &look::WorldPass, stage: usize) -> Result<(),
 fn compile_layer3<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
-    lib: &mut tags::material::ShaderLibrary,
+    lib: &mut tags_material::ShaderLibrary,
     images: &mut StageImages,
     layered: &mut LayeredImages,
     decoder: &mut StageDecoder,
@@ -828,7 +828,7 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
 ) -> Result<(FogProgram, Option<layer_pass::PassAnimation>), String> {
     let properties = layer_pass::instance_properties(lib, shader);
     let (pass, animation) = if unlit_bsp {
-        let selection = tags::material::PassSelection {
+        let selection = tags_material::PassSelection {
             lod: 0,
             layer: look::LIGHTMAP_LAYER,
             pass: 0,
@@ -837,7 +837,7 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         let selected = lib
             .selected_implementation(shader, selection, None, None)
             .map_err(|e| format!("material: {e}"))?;
-        look::unlit_bsp_pass_sampled(&selected, &tags::material::EngineInputs::default(), engine.normalization, &properties)
+        look::unlit_bsp_pass_sampled(&selected, &tags_material::EngineInputs::default(), engine.normalization, &properties)
             .map_err(|r| format!("layer 3: {r:?}"))?
     } else {
         let material = lib
@@ -1129,7 +1129,7 @@ mod tests {
     #[test]
     fn a_per_draw_resolution_is_kept_by_the_draws_input_key() {
         use crate::layer_pass::tests::{implementation, material};
-        use tags::material::InputReads;
+        use tags_material::InputReads;
         let reads = InputReads { scalars: 1 << 40, ..Default::default() };
         let own = material(2, vec![vec![implementation(0, reads, Vec::new())]], EngineInputs::default());
         let shader = own.shader.0;
@@ -1270,7 +1270,7 @@ mod tests {
         pass.look.pixel_shader = shaders::PixelShaderDef::default().to_bytes();
         assert!(check_layer3_accumulation(&pass, 0).is_ok(), "an unused binding needs no target");
         pass.texaccum_dimensions.push((
-            tags::material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 },
+            tags_material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 },
             0b0010,
         ));
         assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
@@ -1309,7 +1309,7 @@ mod tests {
     fn layer_3s_plan_samples_its_animated_materials() {
         use crate::layer_pass::tests::{animated_z, implementation};
         let (target, props) = animated_z();
-        let imp = implementation(0, tags::material::InputReads::default(), vec![target]);
+        let imp = implementation(0, tags_material::InputReads::default(), vec![target]);
         let (_, animation) = layer_pass::PassAnimation::baseline(&imp, &props, false, 0).unwrap();
         let mut layer = Layer3::default();
         let part = ((Owner::Cluster(0), 0), (0, 6, None, 4));

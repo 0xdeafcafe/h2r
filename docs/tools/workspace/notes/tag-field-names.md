@@ -376,7 +376,7 @@ file from either source is in this repository.
 
 | Source | Where | Licence | Used |
 |---|---|---|---|
-| This repository's definitions, `crates/formats/tags/src/defs/*.txt` | here | MIT or Apache-2.0 | field names and `doc` text written here, each with its evidence |
+| This repository's definitions, `crates/formats/tag-defs-data/defs/*.txt` | here | MIT or Apache-2.0 | field names and `doc` text written here, each with its evidence |
 | Assembly's plugins, folder `Halo2Xbox` | <https://github.com/XboxChaos/Assembly>, `src/Assembly/Plugins/Halo2Xbox` | GPL-3.0 (the repository's licence; the plugin files carry no licence line of their own) | read at run time from the user's own copy; names, types, enum options, bit names and comments are shown in the inspector and never written into this repository |
 | Halo 2 editing kit for MCC | the user's install of the kit | the kit's end-user licence | read at run time from the user's install; the reader is not built |
 

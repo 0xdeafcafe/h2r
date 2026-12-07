@@ -16,7 +16,7 @@
 //! before anything is written.
 use std::collections::BTreeMap;
 
-use content::Sha256;
+use content_hash::Sha256;
 
 use crate::load::MAX_FILE_BYTES;
 

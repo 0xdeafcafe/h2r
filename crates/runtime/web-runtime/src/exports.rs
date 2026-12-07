@@ -148,6 +148,9 @@ pub unsafe extern "C" fn h2rt_init(
     // Every panic from here on is logged before its trap, with WebGPU or
     // without (a worker with none never calls `h2rt_gpu`).
     crate::host::log_panics();
+    // The tag definitions the game's HUD and rules read.
+    #[cfg(feature = "services")]
+    tags::defs::install(tag_defs_data::FILES);
     // A background job slow enough to cost the page a frame is named in
     // the log; a quick one costs no line (the panic hook names the job a
     // panic came from, `background::running`).

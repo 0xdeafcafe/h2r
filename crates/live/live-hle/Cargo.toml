@@ -23,6 +23,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 live-proto.workspace = true
 # Custom maps on join: packages, MapId, the active.toml choice (docs/formats/content/maps.md §5).
+content-hash.workspace = true
 content.workspace = true
 toml = { workspace = true }
 # HTTP as a host service: ureq natively, the page's fetch in the browser.

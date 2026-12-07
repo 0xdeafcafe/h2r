@@ -2232,7 +2232,8 @@ mod packages {
     use crate::Session as ScenarioEditor;
     use crate::package::{self, PackageForm};
     use content::patch::Format;
-    use content::{Library, Manifest, MapId, Sha256};
+    use content::{Library, Manifest, MapId};
+    use content_hash::Sha256;
     use std::path::{Path, PathBuf};
 
     struct Temp(PathBuf);

@@ -700,7 +700,7 @@ fn scope_masks_use_the_hud_screen_effect_in_each_view() {
     use h1_objects::h1hud::scope::ScopeMask;
     use map::{FourCC, Map};
     use tags::defs::{Defs, Target, Val};
-    use tags::material::{EngineInputs, TextureSource};
+    use tags_material::{EngineInputs, TextureSource};
     use tags::scope_zoom::{Blur, WORDS};
 
     let h1 = h1("bloodgulch");
@@ -760,7 +760,7 @@ fn scope_masks_use_the_hud_screen_effect_in_each_view() {
     let defs = Defs::builtin();
     let nhdt = defs.group(FourCC(*b"nhdt")).unwrap();
     let egor = defs.group(FourCC(*b"egor")).unwrap();
-    let mut lib = tags::material::ShaderLibrary::read(&mut built).unwrap();
+    let mut lib = tags_material::ShaderLibrary::read(&mut built).unwrap();
     for (hud, images, source_profile) in scopes {
         let record = converted.record(nhdt, ids[hud]).unwrap();
         let id = |p: &str| match record.at(p) {

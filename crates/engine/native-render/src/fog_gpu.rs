@@ -29,7 +29,7 @@ use crate::world::{LightmapKey, ModelRows, Owner, World};
 use gfx::state::RenderStateType;
 use gfx::xdk::{HALO2_BUILD, RenderStateTable};
 use shaders::psh::{self, PixelShaderDef, TexMode};
-use tags::material::{Material, Register, ResolvedImplementation};
+use tags_material::{Material, Register, ResolvedImplementation};
 use shaders::vsh::VertexUniforms;
 use tags::shader::RenderStateValue;
 
@@ -125,13 +125,13 @@ pub struct FogPass {
 /// Pixel registers written by the planar implementation's engine externals.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanarBindings {
-    vectors: Vec<tags::material::VectorBinding>,
-    scalars: Vec<tags::material::VectorBinding>,
+    vectors: Vec<tags_material::VectorBinding>,
+    scalars: Vec<tags_material::VectorBinding>,
 }
 
 impl PlanarBindings {
     fn from_implementation(imp: &ResolvedImplementation) -> Option<Self> {
-        use tags::material::VectorTarget;
+        use tags_material::VectorTarget;
         let reads = imp.input_reads;
         if reads.ints != 0 || reads.vectors & !(1u64 << 31) != 0
             || reads.scalars & !((1u64 << 35) | (1u64 << 36)) != 0
@@ -147,7 +147,7 @@ impl PlanarBindings {
     }
 
     pub fn sample(&self, base: &psh::PixelUniforms, inputs: &PlanarInputs) -> LayerConstants {
-        use tags::material::{VectorTarget, engine_scalar, pack_engine_colour};
+        use tags_material::{VectorTarget, engine_scalar, pack_engine_colour};
         let mut pixel = *base;
         for (bindings, vector) in [(&self.vectors, true), (&self.scalars, false)] {
             for b in bindings {
@@ -246,16 +246,16 @@ pub struct Selection {
     /// naming one refuses the material.
     pub rasterizer: Option<map::TagId>,
     /// The globals' vector normalization cube (the rasterizer data's
-    /// `+0xc`, `tags::material::RASTERIZER_NORMALIZATION`), which engine
+    /// `+0xc`, `tags_material::RASTERIZER_NORMALIZATION`), which engine
     /// texture 1 binds (`0x00019581`). `None`: a stage naming it refuses
     /// the material.
     pub normalization: Option<map::TagId>,
     /// The rasterizer data's attenuation volume (`+4`,
-    /// `tags::material::RASTERIZER_ATTENUATION`): engine texture 9, and 12
+    /// `tags_material::RASTERIZER_ATTENUATION`): engine texture 9, and 12
     /// outside a light's passes. `None`: a stage naming one refuses.
     pub attenuation: Option<map::TagId>,
     /// The rasterizer data's default texture (`+0x64`,
-    /// `tags::material::RASTERIZER_DEFAULT`): engine textures 10, 18 and
+    /// `tags_material::RASTERIZER_DEFAULT`): engine textures 10, 18 and
     /// 27 when their own source is absent ([`crate::screen_look::bound`]).
     pub default_texture: Option<map::TagId>,
     /// The draw supplies the render-target engine textures
@@ -272,14 +272,14 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// The rasterizer data's bitmap at `offset` (`tags::material::RASTERIZER_*`),
+    /// The rasterizer data's bitmap at `offset` (`tags_material::RASTERIZER_*`),
     /// when this selection carries it.
     pub fn bitmap_at(&self, offset: u32) -> Option<map::TagId> {
         match offset {
-            tags::material::RASTERIZER_NORMALIZATION => self.normalization,
-            tags::material::RASTERIZER_BITMAP_14 => self.rasterizer,
-            tags::material::RASTERIZER_ATTENUATION => self.attenuation,
-            tags::material::RASTERIZER_DEFAULT => self.default_texture,
+            tags_material::RASTERIZER_NORMALIZATION => self.normalization,
+            tags_material::RASTERIZER_BITMAP_14 => self.rasterizer,
+            tags_material::RASTERIZER_ATTENUATION => self.attenuation,
+            tags_material::RASTERIZER_DEFAULT => self.default_texture,
             _ => None,
         }
     }
@@ -463,10 +463,10 @@ fn passes_of(
             let mut textures = [Stage::Empty; 4];
             for (n_stage, (stage, t)) in textures.iter_mut().zip(&imp.textures).enumerate() {
                 *stage = match t.map(|t| t.source) {
-                    None | Some(tags::material::TextureSource::None) => Stage::Empty,
-                    Some(tags::material::TextureSource::Bitmap { bitmap, image, .. }) => Stage::Bitmap { bitmap, image },
-                    Some(tags::material::TextureSource::Lightmap) => Stage::Lightmap,
-                    Some(tags::material::TextureSource::Engine(id)) => {
+                    None | Some(tags_material::TextureSource::None) => Stage::Empty,
+                    Some(tags_material::TextureSource::Bitmap { bitmap, image, .. }) => Stage::Bitmap { bitmap, image },
+                    Some(tags_material::TextureSource::Lightmap) => Stage::Lightmap,
+                    Some(tags_material::TextureSource::Engine(id)) => {
                         use crate::screen_look::Bound as B;
                         let unsupplied = FogRefusal::Unsupplied { pass: n, stage: n_stage, id };
                         // The one supply every stage shares
@@ -490,10 +490,10 @@ fn passes_of(
                             _ => return Err(unsupplied),
                         }
                     }
-                    Some(tags::material::TextureSource::Default) => {
+                    Some(tags_material::TextureSource::Default) => {
                         return Err(FogRefusal::Look { pass: n, refusal: Refusal::DefaultTexture })
                     }
-                    Some(tags::material::TextureSource::UnsetSlot(s)) => {
+                    Some(tags_material::TextureSource::UnsetSlot(s)) => {
                         return Err(FogRefusal::Look { pass: n, refusal: Refusal::UnsetSlot(s) })
                     }
                 };
@@ -518,7 +518,7 @@ fn passes_of(
         if !imp.animated.is_empty() {
             return Err(FogRefusal::Look { pass: n, refusal: Refusal::Animated });
         }
-        if let Some(r) = imp.vertex_constants.iter().find(|r| r.origin == tags::material::Origin::Engine) {
+        if let Some(r) = imp.vertex_constants.iter().find(|r| r.origin == tags_material::Origin::Engine) {
             return Err(FogRefusal::Look { pass: n, refusal: Refusal::EngineVertexConstant(r.index) });
         }
         // Engine-driven states over the pass's own, from the instance's
@@ -533,8 +533,8 @@ fn passes_of(
         // dynamic fragment selector, the shader itself is view-independent.
         if layer.layer == crate::fog::FOG_LAYER
             && !imp.pixel_constants_from_engine
-            && imp.vertex_defaults.iter().all(|r| r.origin != tags::material::Origin::Engine)
-            && (!imp.variant || imp.input_reads.ints & !tags::material::INSTANCE_INTS == 0)
+            && imp.vertex_defaults.iter().all(|r| r.origin != tags_material::Origin::Engine)
+            && (!imp.variant || imp.input_reads.ints & !tags_material::INSTANCE_INTS == 0)
         {
             look.per_draw_inputs = false;
         }
@@ -582,7 +582,7 @@ fn passes_of(
 /// and 5 selects its fragments (another variant, another program), or an
 /// engine input drives a render or stage state (the pipeline's).
 pub(crate) fn inputs_reach_constants_only(imp: &ResolvedImplementation) -> bool {
-    imp.input_reads.ints & !tags::material::INSTANCE_INTS == 0
+    imp.input_reads.ints & !tags_material::INSTANCE_INTS == 0
         && imp.engine_render_states.is_empty()
         && imp.engine_stage_states.is_empty()
 }
@@ -1933,7 +1933,7 @@ pub(crate) mod tests {
     fn a_layer_sample_reaches_both_uniform_blocks_and_keeps_the_placement_rows() {
         let (_, p) = pass(Stage::Empty);
         let mut imp = crate::engine_states::tests::implementation(Vec::new(), 0);
-        let reg = Register { index: 21, value: [3.0, 5.0, 7.0, 9.0], written: 0b1010, origin: tags::material::Origin::Instance };
+        let reg = Register { index: 21, value: [3.0, 5.0, 7.0, 9.0], written: 0b1010, origin: tags_material::Origin::Instance };
         imp.vertex_constants.push(reg);
         imp.vertex_defaults.push(Register { index: 7, ..reg });
         let mut def = PixelShaderDef::default();
@@ -2339,7 +2339,7 @@ mod selection_tests {
     use super::*;
     use crate::engine_states::tests::implementation;
     use map::TagId;
-    use tags::material::{EngineInputs, ResolvedImplementation, ResolvedLayer, ResolvedPass};
+    use tags_material::{EngineInputs, ResolvedImplementation, ResolvedLayer, ResolvedPass};
 
     const ALPHA_BLEND_ENABLE: u32 = 59;
     const Z_WRITE_ENABLE: u32 = 64;
@@ -2391,7 +2391,7 @@ mod selection_tests {
     fn planar_pass_samples_the_current_views_combiner_constants() {
         use scene_extract::layout::layer_inputs::{FADE, MATERIAL, ONE};
         use scene_extract::testing::Mem;
-        use tags::material::{VectorBinding, VectorTarget};
+        use tags_material::{VectorBinding, VectorTarget};
 
         let mut i = imp(0, &[state(CULL_MODE, CW)]);
         i.per_draw_inputs = true;
@@ -2428,7 +2428,7 @@ mod selection_tests {
 
     #[test]
     fn water_binds_both_images_of_the_supplied_rasterizer_bitmap() {
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let mut pass = imp(0, &[state(CULL_MODE, CW)]);
         for (slot, id) in [14, 15].into_iter().enumerate() {
             pass.textures[slot] = Some(StageTexture { source: TextureSource::Engine(id), size: None, stage_size: None });
@@ -2473,7 +2473,7 @@ mod selection_tests {
     /// refused by name.
     #[test]
     fn a_layer_pass_whose_inputs_reach_only_its_registers_compiles_at_the_load() {
-        use tags::material::Origin;
+        use tags_material::Origin;
         let mut pass = imp(0, &[state(CULL_MODE, CW)]);
         pass.per_draw_inputs = true;
         pass.input_reads.scalars = 1 << 40;
@@ -2493,7 +2493,7 @@ mod selection_tests {
         assert!(refused.look.per_draw_inputs);
         assert_eq!(FogProgram::compile(&refused, &super::tests::cluster_code()).unwrap_err(), "per-draw engine inputs");
         let mut own = pass.clone();
-        own.input_reads.ints = tags::material::INSTANCE_INTS;
+        own.input_reads.ints = tags_material::INSTANCE_INTS;
         assert!(inputs_reach_constants_only(&own), "the instance's integers 4 and 5 do not change per draw");
         let mut driven = pass;
         driven.engine_stage_states.push(tags::shader::ExternalBinding { bytes: [0; 4] });
@@ -2502,7 +2502,7 @@ mod selection_tests {
 
     #[test]
     fn fog_ignores_an_unbound_input_and_retains_dynamic_bindings() {
-        use tags::material::{VectorBinding, VectorTarget};
+        use tags_material::{VectorBinding, VectorTarget};
 
         let mut pass = imp(0, &[state(CULL_MODE, CW)]);
         pass.per_draw_inputs = true;
@@ -2602,7 +2602,7 @@ mod selection_tests {
     /// A layer-15 implementation sampling engine texture 1 as a cube map
     /// at stage 0, its own final combiner, cull set.
     fn normalization_pass() -> ResolvedImplementation {
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let mut i = imp(0, &[state(CULL_MODE, CW)]);
         i.stage_states = implementation(Vec::new(), 1).stage_states;
         i.textures[0] = Some(StageTexture { source: TextureSource::Engine(1), size: None, stage_size: None });
@@ -2654,7 +2654,7 @@ mod selection_tests {
 
     /// A layer-15 implementation sampling engine texture `id` at stage 0.
     fn engine_pass(id: u8) -> ResolvedImplementation {
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let mut i = normalization_pass();
         i.textures[0] = Some(StageTexture { source: TextureSource::Engine(id), size: None, stage_size: None });
         i.pixel_shader = PixelShaderDef::default().with_default_final_combiner(false, false).to_bytes();
@@ -2818,7 +2818,7 @@ mod selection_tests {
     #[test]
     fn an_animated_bitmap_layer_pass_compiles_and_binds_its_frames_image() {
         use crate::layer_pass::tests::{animated, identity, timed};
-        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        use tags_material::{AnimationKind, FrameStage, StageTexture, TextureSource};
         let bitmap = TagId(0xe011_0011);
         let mut i = imp(0, &[state(CULL_MODE, CW)]);
         i.stage_states = implementation(Vec::new(), 1).stage_states;
@@ -2876,7 +2876,7 @@ mod selection_tests {
     fn a_change_of_texture_filtering_binds_the_layer_groups_again_at_the_next_draw() {
         use crate::layer_pass::tests::{animated, identity, timed};
         use crate::options::{TextureFiltering, set_texture_filtering};
-        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        use tags_material::{AnimationKind, FrameStage, StageTexture, TextureSource};
         let bitmap = TagId(0xe011_0011);
         let mut i = imp(0, &[state(CULL_MODE, CW)]);
         i.stage_states = implementation(Vec::new(), 1).stage_states;
@@ -2937,7 +2937,7 @@ mod selection_tests {
     #[test]
     fn a_pass_mixing_frame_images_and_engine_textures_has_an_entry() {
         use crate::layer_pass::tests::{animated, identity, timed};
-        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        use tags_material::{AnimationKind, FrameStage, StageTexture, TextureSource};
         let bitmap = TagId(0xe011_0012);
         let mut i = imp(0, &[state(CULL_MODE, CW)]);
         i.stage_states = implementation(Vec::new(), 1).stage_states;

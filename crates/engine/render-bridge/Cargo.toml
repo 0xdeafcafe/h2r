@@ -20,6 +20,7 @@ hooks = { path = "../../hooking/hooks" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 runtime.workspace = true
 tags.workspace = true
+tags-material.workspace = true
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 timeline = { path = "../../runtime/timeline" }

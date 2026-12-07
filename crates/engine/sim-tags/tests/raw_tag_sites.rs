@@ -2,6 +2,9 @@
 //! `raw-tag-sites.toml` bounds the lines per crate that call `tag_data(`.
 //! Read a tag through the typed store instead, and lower its line.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

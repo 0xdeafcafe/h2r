@@ -6,7 +6,7 @@ use super::{
     solve::{Fit, PageSplit, Stats, Vertex},
 };
 use anyhow::Result;
-use content::Sha256;
+use content_hash::Sha256;
 use std::fmt::Write as _;
 
 fn escape(s: &str) -> String {

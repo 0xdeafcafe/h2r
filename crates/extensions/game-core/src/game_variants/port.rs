@@ -8,7 +8,7 @@
 //!   variants (`rules::builtin::LISTED`), on request (they are already in
 //!   the game's list, so they are not put in the store at boot).
 
-use content::Sha256;
+use content_hash::Sha256;
 pub use variants::portable::PortScript;
 use variants::record::GameVariant;
 use variants::save::SaveStore;

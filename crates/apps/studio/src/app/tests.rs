@@ -816,7 +816,7 @@ fn halo1_folder(t: &Temp) -> (PathBuf, String) {
     std::fs::create_dir_all(&dir).unwrap();
     let map = h1_map::testing::tiny_map();
     std::fs::write(dir.join("bloodgulch.map"), &map).unwrap();
-    (dir, content::Sha256::of(&map).to_string())
+    (dir, content_hash::Sha256::of(&map).to_string())
 }
 
 #[test]

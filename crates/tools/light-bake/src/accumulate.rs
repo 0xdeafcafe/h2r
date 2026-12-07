@@ -60,7 +60,7 @@ pub struct SunInput<'a> {
     pub visibility: &'a [f32],
 }
 
-/// A page's layers, ready for `content::lightmap_bundle`: `ambient` for
+/// A page's layers, ready for `level_packs::lightmap_bundle`: `ambient` for
 /// `rgb9e5_pack`, `sh` and `sun` for `snorm8_pack`. An uncovered texel
 /// is zero.
 #[derive(Clone, Debug, PartialEq)]

@@ -1,5 +1,9 @@
 //! `h2 shader --all <map>` exit status on synthetic maps. Every byte is
 //! invented (a two-tag map holding one `stem`); no game data.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::path::PathBuf;
 use std::process::Command;
 

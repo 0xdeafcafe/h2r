@@ -8,7 +8,7 @@ autotests = false
 
 [dependencies]
 # The package manifest of a converted map.
-content.workspace = true
+content-hash.workspace = true
 h1-map = { path = "../h1-map" }
 h1-store = { path = "../h1-store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
@@ -29,6 +29,7 @@ collision-build = { path = "../../tools/collision-build" }
 # The structure's Havok MOPP code.
 mopp = { path = "../../formats/mopp" }
 tags.workspace = true
+tags-material.workspace = true
 thiserror.workspace = true
 # Writing placements into the base scenario. Without its egui panel.
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
@@ -37,6 +38,7 @@ scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 shaders = { path = "../../formats/shaders" }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
 assets.workspace = true
 xiso.workspace = true

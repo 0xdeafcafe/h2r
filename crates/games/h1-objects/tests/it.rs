@@ -7,6 +7,9 @@
 //! a `[[test]]` of its own in Cargo.toml when it must have a process to
 //! itself (the last test here fails until it has one or the other).
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 #[path = "animation_codec_disc.rs"]
 mod animation_codec_disc;
 #[path = "biped_physics_disc.rs"]

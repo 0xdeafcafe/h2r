@@ -73,6 +73,7 @@ workspace_test(
         "//crates/engine/hud-kit-core:hud-kit-core",
         "//crates/formats/font:font",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/platform/assets:assets",

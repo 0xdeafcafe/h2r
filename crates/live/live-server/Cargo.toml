@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 live-proto.workspace = true
 # MapId, manifests and hashing for the content store (docs/formats/content/maps.md §5).
+content-hash.workspace = true
 content.workspace = true
 # Game-type scripts: the workbench's check and run, and saving
 # (docs/formats/rules/rules-engine.md, "Workbench"). Pure Rust, no I/O.

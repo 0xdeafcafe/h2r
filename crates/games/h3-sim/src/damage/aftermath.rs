@@ -24,7 +24,7 @@ use crate::stun::{self, HitNumbers};
 use crate::{H3Store, store};
 
 /// `matg` extension offsets of `player_information`'s stun numbers
-/// (`crates/formats/tags/src/defs/matg.txt`).
+/// (`crates/formats/tag-defs-data/defs/matg.txt`).
 pub const MATG_STUN_PENALTY: u32 = 0x2b0;
 pub const MATG_MINIMUM_STUN_TIME: u32 = 0x2bc;
 pub const MATG_MAXIMUM_STUN_TIME: u32 = 0x2c0;

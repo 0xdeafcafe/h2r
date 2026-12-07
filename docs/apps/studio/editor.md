@@ -425,7 +425,7 @@ test-engine hooks.
 The developer's page is [hud-editor.md](../../tools/hud-edit/hud-editor.md): the placement
 rules and their proof, the checks, the save, and how the widget fields
 use the generic field panel (`fields.rs`, named by
-`tags/src/defs/nhdt.txt`) with the HUD tool's own history. `app/hud.rs` (`HudTool`) holds the tool's state
+`tag-defs-data/defs/nhdt.txt`) with the HUD tool's own history. `app/hud.rs` (`HudTool`) holds the tool's state
 and its `Hud*` actions. `ui/hud.rs` draws it and uses the shared map
 sections for the source and package picker. The logic lives in
 `crates/tools/hud-edit`.

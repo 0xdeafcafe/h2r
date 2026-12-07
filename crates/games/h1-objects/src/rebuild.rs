@@ -1849,7 +1849,7 @@ pub const FIXTURE_MACHINE_TYPE: u32 = 1;
 pub const INSTANT_RATE: f32 = 900.0;
 
 /// Halo 1 holds device timings as seconds, Halo 2 as rates per second
-/// (`devi` in `crates/formats/tags/src/defs/devi.txt`). A zero transition time is
+/// (`devi` in `crates/formats/tag-defs-data/defs/devi.txt`). A zero transition time is
 /// a zero rate, as retail holds for devices that never move; a zero
 /// acceleration time is [`INSTANT_RATE`].
 pub fn device_rates(times: &[f32; 6]) -> [f32; 6] {

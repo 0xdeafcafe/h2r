@@ -4,7 +4,8 @@
 //! (docs/extensions/forge/forge-map-variants.md, "Game types").
 use std::io::Cursor;
 
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use forge_build::{Built, Error, VERSIONS, base_print, build, build_for, map_id};
 use forge_doc::{
     BlockKind, Edit, Endpoint, EntryOp, F32, FieldWrite, ForgeDoc, MapRef, Op, OpId, Placement,

@@ -20,6 +20,10 @@
 //! the owner's discs at run time.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod cutscenes;
 mod actor_control;
 mod ai_control_characters;

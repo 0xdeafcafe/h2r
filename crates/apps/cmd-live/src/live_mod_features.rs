@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
 
 use anyhow::{Context, Result};
-use content::Sha256;
+use content_hash::Sha256;
 use map::{FourCC, Map, TagId};
 use tags::geometry::TagView;
 
@@ -140,7 +140,7 @@ fn group_name(g: FourCC) -> String {
 const BITMAP_IMAGES: usize = 0x44;
 const BITMAP_ROOT: usize = 0x4c;
 const IMAGE_STRIDE: usize = 0x74;
-/// An image's LOD 0 raw pointer and size (docs: `tags/src/defs/bitm.txt`).
+/// An image's LOD 0 raw pointer and size (docs: `tag-defs-data/defs/bitm.txt`).
 const IMAGE_LOD0: usize = 0x1c;
 const IMAGE_LOD0_SIZE: usize = 0x34;
 /// The most pixel bytes one image is read for.

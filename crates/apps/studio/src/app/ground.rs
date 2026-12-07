@@ -26,7 +26,7 @@
 use std::io::Cursor;
 use std::sync::mpsc;
 
-use content::Sha256;
+use content_hash::Sha256;
 use firefight_kit::{
     Bases, Costs, Mode, Team,
     ground::{

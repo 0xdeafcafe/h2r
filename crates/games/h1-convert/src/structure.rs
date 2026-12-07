@@ -20,7 +20,7 @@ use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
 use crate::{Error, Result};
 
 /// Bytes of the `sbsp` root written: the definition's size
-/// (`tags/src/defs/sbsp.txt`), so the store reads it back.
+/// (`tag-defs-data/defs/sbsp.txt`), so the store reads it back.
 pub const SBSP_ROOT: usize = 0x23c;
 /// Bytes of the `ltmp` root written: the definition's (`defs/ltmp.txt`).
 pub const LTMP_ROOT: usize = 0x104;
@@ -66,7 +66,7 @@ pub fn base_part_kind<R: std::io::Read + std::io::Seek>(
     if !template.is_empty() {
         return Ok(part_kind(template));
     }
-    let lib = tags::material::ShaderLibrary::read(base)
+    let lib = tags_material::ShaderLibrary::read(base)
         .map_err(|e| Error::Textures(format!("base shader library: {e}")))?;
     let shader = lib
         .shader(id)

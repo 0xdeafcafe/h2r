@@ -4,7 +4,7 @@
 //! luminance back from what the family wrote, and the GPU reduction of a
 //! frame to the grid. Invented values only.
 
-use content::lightmap_bundle::{Exposure, Feedback};
+use level_packs::lightmap_bundle::{Exposure, Feedback};
 use h3_render::exposure::{EPSILON, GRID, Law, Reducer, luminance, measure};
 use h3_render::reference::to_screen;
 

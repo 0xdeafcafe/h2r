@@ -1620,7 +1620,7 @@ its body socket and no arm vertex comes within `near_eye`), and
 ### Editing the grip live
 
 The stock grip is a `vr-grip` item of the `content/vr` package, one YAML a
-weapon (`agent_proto::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`),
+weapon (`vr_grip::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`),
 the muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies.
 Optional `grip.support` holds the measured left `retail_palm`, its artist-adjustable `offset`, the aim filter time constant
 `settle_s` in seconds and an optional `shoulder` contact. Points are root-local

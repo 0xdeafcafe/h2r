@@ -26,7 +26,8 @@ pub mod waves;
 mod wire;
 
 pub use area::{Area, MarkerArea};
-pub use content::{MapId, Sha256};
+pub use content::{MapId};
+pub use content_hash::Sha256;
 pub use document::*;
 pub use entry::{
     EntryOp, OBJECT_BLOCKS, PROPERTY_TEAMS, Print, Property, SPARE_CLIPS_MAX, SpawnWeight,

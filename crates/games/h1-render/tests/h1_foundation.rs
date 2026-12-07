@@ -8,7 +8,7 @@ use map::{FourCC, TagId};
 use h1_render::blend::{self, Blend, FadeMode};
 use h1_render::look::{self, Family, Origin, SortClass};
 use h1_render::pipeline::{PipelineCache, PipelineKey};
-use tags::material::{Drawn, H1Group, ShaderLibrary};
+use tags_material::{Drawn, H1Group, ShaderLibrary};
 use tags::shader::Metadata;
 
 /// An invented map: one material slot per group, in the table's order, then

@@ -192,7 +192,7 @@ fn temp(name: &str) -> PathBuf {
 fn test_maps_on_disk_are_the_test_packages() {
     let d = temp("disk");
     let maps = d.join("maps");
-    let m = content::Manifest::retail("lockout", content::Sha256::of(b"invented"));
+    let m = content::Manifest::retail("lockout", content_hash::Sha256::of(b"invented"));
     for dir in ["test-spawn-grid", "lockout-edit"] {
         std::fs::create_dir_all(maps.join(dir)).unwrap();
         std::fs::write(

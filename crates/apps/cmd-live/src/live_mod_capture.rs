@@ -10,7 +10,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agent_proto::{CaptureReply, Client as Agent, method};
 use anyhow::{Context, Result, bail, ensure};
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use live_hle::maps::{Fetch, Got, HttpFetch};
 use live_proto::maps::{MapAnswer, MapSummary, ModPackSummary, pack_id_ok};
 use live_proto::screenshots::{CameraPose, CapturePermit, CaptureProof, PROOF_HEADER};

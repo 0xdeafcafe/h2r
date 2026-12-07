@@ -792,7 +792,7 @@ async fn receive(
     map: u64,
 ) -> ApiResult<(Sha256, u64, bool)> {
     let mut body = body;
-    let mut hasher = ::content::Hasher::default();
+    let mut hasher = ::content_hash::Hasher::default();
     let mut head = Vec::new();
     let mut size = 0u64;
     let over = |whole: bool| {

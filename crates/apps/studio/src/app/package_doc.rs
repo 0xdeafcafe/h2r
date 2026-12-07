@@ -523,7 +523,7 @@ pub(super) fn put_sound(
         Some(t) => format!(
             "sounds/{}-{}.wav",
             super::sound_import::file_stem(t, "sound"),
-            &content::Sha256::of(t.to_ascii_lowercase().as_bytes()).to_string()[..16],
+            &content_hash::Sha256::of(t.to_ascii_lowercase().as_bytes()).to_string()[..16],
         ),
         None => format!("sounds/{clip}.wav"),
     };

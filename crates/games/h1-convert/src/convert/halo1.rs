@@ -635,7 +635,7 @@ fn write_spawn(
 /// object conversion names its source tag and map.
 pub fn prepare_halo1<R: Read + Seek>(
     h1: &H1Map,
-    source_sha256: content::Sha256,
+    source_sha256: content_hash::Sha256,
     base: &mut Map<R>,
     objects: &mut dyn Halo1Objects,
 ) -> Result<Prepared> {

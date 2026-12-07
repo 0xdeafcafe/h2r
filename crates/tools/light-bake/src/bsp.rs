@@ -47,8 +47,8 @@ use crate::sun::{self, SunParams};
 use crate::transport::Transport;
 use crate::{Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
-use content::Sha256;
-use content::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
+use content_hash::Sha256;
+use level_packs::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
 use content::lightmap_recipe::{self as recipe, Recipe};
 use std::time::{Duration, Instant};
 
@@ -181,7 +181,7 @@ pub struct BspInput<'a> {
     pub pages: &'a [PageSpec],
     pub suns: &'a [SunBake],
     /// The transfer the manifest names: how the light, in page units,
-    /// stands to the retail page's value (`content::lightmap_bundle::Transfer`).
+    /// stands to the retail page's value (`level_packs::lightmap_bundle::Transfer`).
     pub transfer: Transfer,
     /// Radiance of the sky along a direction that leaves the level from
     /// `origin`: `sky(origin, direction)`.

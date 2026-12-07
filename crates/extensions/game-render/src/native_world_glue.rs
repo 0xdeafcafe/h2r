@@ -816,11 +816,11 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
 
 /// Whether shader `shader` is built from one of the `edited` tags (matched
 /// by index): it is one, or its material uses one
-/// (`tags::material::Material::uses`). A shader that no longer resolves
+/// (`tags_material::Material::uses`). A shader that no longer resolves
 /// counts as built from them: the edit may be what broke it. Each answer
 /// is kept in `known`.
 pub(crate) fn shader_edited(
-    lib: &mut tags::material::ShaderLibrary,
+    lib: &mut tags_material::ShaderLibrary,
     known: &mut HashMap<TagId, bool>,
     edited: &[TagId],
     shader: TagId,
@@ -860,7 +860,7 @@ fn edited_materials(shaders: &[TagId], edited: &mut dyn FnMut(TagId) -> bool) ->
 fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), String> {
     let Some((device, queue)) = ready.upload_device.as_ref() else { return Ok(()) };
     let (mut map, mut files) = crate::native_map::open(&key.map).map_err(|e| format!("the map does not open: {e}"))?;
-    let mut lib = tags::material::ShaderLibrary::read(&mut map).map_err(|e| format!("the shader tags do not read ({e})"))?;
+    let mut lib = tags_material::ShaderLibrary::read(&mut map).map_err(|e| format!("the shader tags do not read ({e})"))?;
     let edited: Vec<TagId> = tags.iter().map(|&t| TagId(t)).collect();
     let mut known = HashMap::new();
     let affected = edited_materials(&ready.layer3.shaders, &mut |s| shader_edited(&mut lib, &mut known, &edited, s));
@@ -1742,12 +1742,12 @@ fn load_ready(
         // "The live sun's bounce"): Dynamic moves the sun's bounce with the
         // live sun where it is there, and keeps it baked where it is not.
         let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
-            let at = content::live_bounce::LiveBounce::path_beside(path);
+            let at = level_packs::live_bounce::LiveBounce::path_beside(path);
             if !at.is_file() {
                 logging::info!(target: "native_world", "{} BSP {}: no live bounce beside the bundle; under Dynamic the sun's bounce stays baked (bake the BSP again for one)", key.map, key.index);
                 return None;
             }
-            match content::live_bounce::LiveBounce::read(&at) {
+            match level_packs::live_bounce::LiveBounce::read(&at) {
                 Ok(lb) => Some(Arc::new(lb)),
                 Err(e) => {
                     logging::warn!(target: "native_world", "{} BSP {}: the live bounce is refused ({e}); the sun's bounce stays baked", key.map, key.index);
@@ -2212,7 +2212,7 @@ fn sun_cutouts<R: std::io::Read + std::io::Seek>(
     world: &World,
 ) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
     let mut out = HashMap::new();
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
             logging::gap!((), "sun cascades: the shader tags do not read ({e}); the structure casts solid");
@@ -2326,8 +2326,8 @@ struct Programs {
 /// `<data>/lightmaps/*-bsp<index>/` whose manifest names it (the import
 /// writes it and removes the ones it supersedes, docs/games/h3/lighting.md,
 /// "The bundle"). `None`, logged, when there is none.
-fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle::Bundle> {
-    use content::lightmap_bundle::{self as lm, Basis};
+fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bundle::Bundle> {
+    use level_packs::lightmap_bundle::{self as lm, Basis};
     let root = crate::native_map::data_root()?.join(lm::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found = Vec::new();
@@ -2370,8 +2370,8 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
 /// as the import writes them (docs/games/h3/materials.md, "The texture
 /// pack"). `None`, logged, when there is none: the materials draw their
 /// family's default maps.
-fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::Pack> {
-    use content::texture_pack::{self as tp, Pack};
+fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
+    use level_packs::texture_pack::{self as tp, Pack};
     let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
@@ -2402,9 +2402,9 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
 /// import writes them (docs/engine/native-render/water.md, "The water
 /// pack"). `None` when there is none (a BSP with no water); one that
 /// does not read is logged.
-fn halo3_water(key: &BspKey, checksum: u32) -> Option<content::water_pack::Pack> {
-    use content::water_pack::{FILE, Pack};
-    let root = crate::native_map::data_root()?.join(content::texture_pack::DIRECTORY);
+fn halo3_water(key: &BspKey, checksum: u32) -> Option<level_packs::water_pack::Pack> {
+    use level_packs::water_pack::{FILE, Pack};
+    let root = crate::native_map::data_root()?.join(level_packs::texture_pack::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
         .into_iter()
@@ -2475,15 +2475,15 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     if let Some(only) = only {
         materials.retain(|m| only.contains(m));
     }
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
             refused.insert(format!("the shader tags do not read ({e})"), materials);
             return out;
         }
     };
-    let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
-    let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
+    let normalization = lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION);
+    let default_texture = lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
     let mut dimensions = HashMap::new();
     // Each material at level 0, then at each later shader level whose
     // layer mask draws layer 3 (queued from level 0's template read): a
@@ -2503,7 +2503,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // draws through the look in the world pass (`h1_render::world::install`);
         // a placement of it and a part the look cannot read stay on the
         // guest, said by name.
-        if let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
+        if let Ok(tags_material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
             let look = h1_render::look::placeholder(group, tag, h1_render::look::Origin::World, false);
             let mut any = false;
             let mut reasons = BTreeMap::<String, usize>::new();
@@ -2609,7 +2609,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         let slot = native_render::world::level_material(m, level).unwrap_or(m);
         let properties = native_render::layer_pass::instance_properties(&lib, shader);
         let implementation = layer3.implementations[usize::from(m)];
-        let selection = tags::material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
+        let selection = tags_material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
         let pass = lib.shader(shader).map_err(|e| format!("material: {e}"))
             .and_then(|s| {
                 // The flagged draw skips the bucket bind and runs the sorted
@@ -2617,7 +2617,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 if implementation == 1 && s.raw[0x16] & 1 != 0 {
                     return Err("vertex-lit shader requires sorted BSP parameter setup".to_owned());
                 }
-                let inputs = tags::material::EngineInputs::for_shader(&s);
+                let inputs = tags_material::EngineInputs::for_shader(&s);
                 let pass = lib.selected_implementation(shader, selection, Some(&inputs), None)
                     .map_err(|e| format!("material: {e}"))?;
                 look::selected_bsp_pass_sampled(&pass, &inputs, normalization, default_texture, &properties, true)

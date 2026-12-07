@@ -30,7 +30,7 @@ What was found:
    cutoff bytes, an anchor, the bitmap, the shader, a sequence and an
    offset per screen mode, an effects block and a special type (Assembly
    `Halo2/nhdt.xml`; there is no `Halo2Xbox/nhdt.xml`, the `Halo2` plugin
-   is the one that covers it). This matches `crates/formats/tags/src/defs/nhdt.txt`.
+   is the one that covers it). This matches `crates/formats/tag-defs-data/defs/nhdt.txt`.
 2. **Inputs are a fixed list.** Assembly names them: basic (zero, one,
    time, global HUD fade), unit (shield, body, autoaimed, no grenades,
    frag and plasma counts, time on depleted shield, zoom fraction, camo

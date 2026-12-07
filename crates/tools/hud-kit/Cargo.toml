@@ -26,6 +26,7 @@ hud-edit = { path = "../hud-edit" }
 scenario-edit = { path = "../scenario-edit", default-features = false }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The HUD editor's invented test map, for the template lookup.
 hud-edit = { path = "../hud-edit", features = ["fixture"] }
 

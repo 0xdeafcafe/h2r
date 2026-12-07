@@ -8,7 +8,7 @@ enum values and flag bits that our Xbox-cache definitions
 ([tag-definitions.md](../tag-definitions.md)) leave as `unknown` spans or
 as empty lists. The script reads them for names only. Nothing of the MCC
 files is copied into the repo except the names the script writes into
-`crates/formats/tags/src/defs/*.txt`.
+`crates/formats/tag-defs-data/defs/*.txt`.
 
 ## Offsets stay Xbox
 

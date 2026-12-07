@@ -19,7 +19,7 @@ use std::io::{Read, Seek};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::lightmap_recipe::{self as recipe, Recipe};
 use serde_json::{Value, json};
 
@@ -121,9 +121,9 @@ impl Ledger {
                 "reference": if s.live { "solved" } else { "solving" },
                 "settled": s.settled,
                 "mode": match s.mode {
-                    content::live_bounce::Mode::Drawn => "drawn",
-                    content::live_bounce::Mode::Alone => "alone",
-                    content::live_bounce::Mode::Off => "off",
+                    level_packs::live_bounce::Mode::Drawn => "drawn",
+                    level_packs::live_bounce::Mode::Alone => "alone",
+                    level_packs::live_bounce::Mode::Off => "off",
                 },
                 "sun_maps": s.maps,
             })

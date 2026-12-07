@@ -7,7 +7,7 @@ The director omits it.
 
 ## Where it sits
 
-The `formats` domain. The crate uses `content` for SHA-256 and integer-only
+The `formats` domain. The crate uses `content-hash` for SHA-256 and `content` for integer-only
 canonical JSON. A payload implements `serde::Serialize` to be hashed.
 Schemas encode fractional values as strings or integer bit patterns.
 Each caller owns command validation, authorisation and input limits.

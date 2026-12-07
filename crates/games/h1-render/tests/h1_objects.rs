@@ -15,7 +15,7 @@ use h1_render::plasma;
 use h1_render::reference::plasma as reference;
 use native_render::light_gpu::LayeredImage;
 use native_render::stage_images::StageSource;
-use tags::material::H1Group;
+use tags_material::H1Group;
 
 const SIZE: u32 = 8;
 const MODEL: u32 = 0xe400_0000;

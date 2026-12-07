@@ -9,7 +9,7 @@ Switch: none.
  senv soso schi scex sotr  ─ import ─► halo1\<path>.<h1 group>  ─ build ─► material names an H1 group
  swat sgla smet spla         as-is     (Halo 1's bytes, refs keyed)        │
                                                                            ▼
-                             tags::material::drawn_shader ── H1 group ──► h1::look ─► hand-written
+                             tags_material::drawn_shader ── H1 group ──► h1::look ─► hand-written
                                              │                                        Rust + WGSL
                                              └──── shad / prtm / prt3 ──► translated NV2A (unchanged)
 ```
@@ -41,7 +41,7 @@ renderer as Halo 1 wrote it; no Halo 2 `shad` stands in for it.
 
 ```text
  mesh part ─► material ─► shader tag
-                             │ tags::material::ShaderLibrary::drawn
+                             │ tags_material::ShaderLibrary::drawn
               ┌──────────────┴───────────────┐
   Drawn::Translated(DrawnShader)       Drawn::Halo1 { group, tag }
               │                               │ h1_contract::shaders::<Group>::read
@@ -51,7 +51,7 @@ renderer as Halo 1 wrote it; no Halo 2 `shad` stands in for it.
                  one batch list per slot, one sort, one frame graph
 ```
 
-One typed reader per group (`crates/games/h1-contract/src/shaders/`) feeds `h1::look` (`H1Look`: family, pass state, slot, sort class, bitmaps by role, uniform block), the reference maths in `h1/reference/<family>.rs` and one WGSL pair per family. The only place a group is tested is `ShaderLibrary::drawn` (`crates/formats/tags/src/material.rs`). `native_world_glue.rs` builds an `H1Look` where it would build a `MaterialProgram`; `ProgramSet::install_h1` installs it; the fragment stage stores the W-buffer depth so H1 and H2 parts depth-test each other. Objects go through `object_program.rs` (`h1_look`) and `h1/object.rs`; Studio answers `shader.preview` with the look. Every piece with its file and role: [reference](notes/2026-12-05-h1-shaders-reference.md#where-the-family-plugs-in).
+One typed reader per group (`crates/games/h1-contract/src/shaders/`) feeds `h1::look` (`H1Look`: family, pass state, slot, sort class, bitmaps by role, uniform block), the reference maths in `h1/reference/<family>.rs` and one WGSL pair per family. The only place a group is tested is `ShaderLibrary::drawn` (`crates/formats/tags-material/src/lib.rs`). `native_world_glue.rs` builds an `H1Look` where it would build a `MaterialProgram`; `ProgramSet::install_h1` installs it; the fragment stage stores the W-buffer depth so H1 and H2 parts depth-test each other. Objects go through `object_program.rs` (`h1_look`) and `h1/object.rs`; Studio answers `shader.preview` with the look. Every piece with its file and role: [reference](notes/2026-12-05-h1-shaders-reference.md#where-the-family-plugs-in).
 
 The world pass's batch and pipeline hooks (`ProgramSet::family_batch`, `family_pipelines`) are shared with Halo 3's family ([materials.md](../../games/h3/materials.md)).
 
@@ -248,7 +248,7 @@ also need 3.
 
 | # | Slice | State | Files | Accept |
 |---|---|---|---|---|
-| 1 | Foundation | built | `tags::material` (`Drawn::Halo1`, `H1Group`), `h1-render/src/{lib,look,blend,pipeline,world}.rs`, `common.wgsl`, `placeholder.wgsl`, `material_programs`, `h1_render::look::object_look`, Studio `shader.preview`, `view.stats`, `check.run` `shaders` | `cargo xtask test -p tags -p h1-render h1_foundation`: every part of an invented map's nine groups gets a look, a Halo 2 material is byte-equal. Also `h1-render/tests/h1_world.rs`, `scenario-edit` `h1_look`, `studio` `the_shaders_area_and_view_stats_answer_for_the_nine_groups` |
+| 1 | Foundation | built | `tags_material` (`Drawn::Halo1`, `H1Group`), `h1-render/src/{lib,look,blend,pipeline,world}.rs`, `common.wgsl`, `placeholder.wgsl`, `material_programs`, `h1_render::look::object_look`, Studio `shader.preview`, `view.stats`, `check.run` `shaders` | `cargo xtask test -p tags-material -p h1-render h1_foundation`: every part of an invented map's nine groups gets a look, a Halo 2 material is byte-equal. Also `h1-render/tests/h1_world.rs`, `scenario-edit` `h1_look`, `studio` `the_shaders_area_and_view_stats_answer_for_the_nine_groups` |
 | 2 | Layouts and store | built | `h1-contract/src/shaders/*.rs`, `tests/disc.rs`, `h1-convert` `h1_shaders.rs`, `store.rs`, `textures.rs`, `h1-assets` `store.rs` | `cargo xtask test -p h1-contract -E 'test(shaders)'`, `-p h1-convert -E 'test(h1_shaders)'`: a round trip keeps every byte but the two changes; disc tests (`--disc`, `H1_CE_DIR`) read every tag |
 | 3 | Spec tool and oracle | not built | `h2 h1 xbe-shaders <xbe> [--vertex N] [--pixel <from> <to>]` | prints all 67 vertex programs and an address range's scratch stores; an ignored oracle passes for `0x6f340` |
 | 4 | `schi`, `scex` | not built | `h1/chicago.{wgsl,rs}`, `reference/chicago.rs`, `tests/h1_chicago.rs` | every function, blend, fade and first-map type tested; renders of a teleporter cone, light shaft, sky layer; a CE `scex` draws |

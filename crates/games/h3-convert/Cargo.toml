@@ -19,7 +19,8 @@ mopp = { path = "../../formats/mopp" }
 tags.workspace = true
 thiserror.workspace = true
 # The lightmap bundle a BSP's lighting is written into (lighting.rs).
-content.workspace = true
+content-hash.workspace = true
+level-packs.workspace = true
 # The scenario's atmosphere element and its fog (scenario.rs).
 h1-assets = { path = "../h1-assets" }
 # The Halo 1 model types the Halo 2 model writer takes (model.rs).
@@ -29,6 +30,7 @@ h1-map = { path = "../h1-map" }
 h1-objects = { path = "../h1-objects" }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The disc tier's offline picture of Guardian through the Halo 3 family
 # (render_tests.rs).
 native-render = { path = "../../engine/native-render" }

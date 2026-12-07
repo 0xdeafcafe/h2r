@@ -494,7 +494,7 @@ distributions. Both write nothing.
 | +0x40 | `reflections`, stride 0x30 (`flags` u16 +0, `index` u32 +4; rest raw) | V stride (size = 0x64 + n*0x30 + function data) |
 | +0x4c, +0x54, +0x5c | function blocks, stride 8 | V |
 
-Typed definition: `crates/formats/tags/src/defs/lens.txt` (all 160 distinct
+Typed definition: `crates/formats/tag-defs-data/defs/lens.txt` (all 160 distinct
 records round-trip). **E**: four paths submit a flare through
 `0x0002dba0`: sky lights (`0x0003f1e9`), lights (`0x000c34ac`, the
 `ligh` datum at `+0x94`), object attachments (`0x00041b23`) and effect
@@ -511,7 +511,7 @@ The engine's object type 4 (no scenario placement block). The disc has
 one `garb` (30 instances), the item layer and `0xa8` zero bytes; no
 effect part names it. Retail effects throw objects through `obje`
 parts (`bloc` 1,156, `proj` 4) and debris meshes as `PRTM` particle
-models. Definition: `crates/formats/tags/src/defs/garb.txt`.
+models. Definition: `crates/formats/tag-defs-data/defs/garb.txt`.
 
 ### cont (contrail), root 0xf0
 

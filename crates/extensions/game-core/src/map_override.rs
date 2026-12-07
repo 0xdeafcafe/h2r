@@ -1018,10 +1018,10 @@ pub mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let patch = b"PATCH\0\0\0\0\x04DISCEOF";
         std::fs::write(dir.join("a.ips"), patch).unwrap();
-        let mut m = content::Manifest::retail("level", content::Sha256::of(b"disc map"));
+        let mut m = content::Manifest::retail("level", content_hash::Sha256::of(b"disc map"));
         m.patches.push(content::manifest::Layer {
             file: "a.ips".into(),
-            sha256: content::Sha256::of(patch),
+            sha256: content_hash::Sha256::of(patch),
         });
         std::fs::write(dir.join("manifest.toml"), m.to_toml()).unwrap();
         root

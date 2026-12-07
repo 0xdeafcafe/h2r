@@ -11,7 +11,7 @@ use assets::{Region, ResourceFiles};
 use h1_assets::bitmaps::BitmapExt;
 use h1_map::H1Map;
 use map::{FourCC, Map, ResourceFile, TagId};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use tags::shader::SHAD;
 use tags::{DecodedTag, TagData};
 
