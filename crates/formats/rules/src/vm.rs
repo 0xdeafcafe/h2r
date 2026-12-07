@@ -1568,10 +1568,20 @@ impl Vm {
     }
 
     /// Makes the queued calls in program order. The host calls it from its
-    /// `before` on the next `GAME_TICK`.
+    /// `before` on the next `GAME_TICK`. A `delete` made here takes the
+    /// object's variables with it: the object is gone from this boundary
+    /// on, and its record no longer counts toward [`MAX_OBJECT_RECORDS`],
+    /// so a script that makes and deletes objects all match (Headhunter's
+    /// skulls) never runs out. Until the boundary the variables stay, so a
+    /// handler that marks an object and deletes it still reads the mark.
     pub fn flush_queue(&mut self, game: &mut dyn Game) {
         let queue = std::mem::take(&mut self.ext.queue);
         for q in queue {
+            if matches!(q.entry, caps::id::DELETE | caps::id::FORGE_DELETE)
+                && let Some(id) = q.args.first().and_then(|&v| object_id(v))
+            {
+                self.ext.objects.remove(&id);
+            }
             if let Some(entry) = caps::entry(q.entry, self.ir.header.api_version) {
                 let args = entry
                     .args
@@ -2885,6 +2895,34 @@ mod tests {
         assert_eq!(run(Some(3), 2), Some(2));
         // With no stated limit the set visits the first 256.
         assert_eq!(run(None, 300), Some(MAX_LABELLED as i32));
+    }
+
+    /// A made `delete` frees the object's variables, so a match that marks
+    /// and deletes more objects than [`MAX_OBJECT_RECORDS`] runs on; until
+    /// the boundary the mark still reads.
+    #[test]
+    fn a_made_delete_frees_the_objects_variables() {
+        let src = "rules \"Free\" 1\ntype slayer\nrequires objects.delete\n\
+                   object var seen: int = 0\nglobal var marked: int = 0\n\
+                   on tick { for each objectives o where o.seen == 0 { o.seen = 1; delete(o) }\n\
+                   marked = count(objectives o where o.seen == 1) }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(0);
+        let total = MAX_OBJECT_RECORDS as u32 + 44;
+        for t in 0..total {
+            vm.begin_tick(t);
+            vm.flush_queue(&mut g);
+            g.objectives.clear();
+            g.objectives.insert(5000 + t, None);
+            vm.update(&mut g);
+            assert_eq!(vm.ext().stopped, None, "tick {t}");
+            assert_eq!(vm.global("marked"), Some(1), "tick {t}");
+            assert_eq!(vm.ext().objects.len(), 1, "tick {t}");
+        }
+        vm.begin_tick(total);
+        vm.flush_queue(&mut g);
+        assert!(vm.ext().objects.is_empty());
     }
 
     #[test]

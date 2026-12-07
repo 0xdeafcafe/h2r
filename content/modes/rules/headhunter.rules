@@ -1,0 +1,241 @@
+// Headhunter: a death drops the victim's skulls and one more where the
+// body fell. Walk over a pile to carry its skulls, up to `skull_cap`, and
+// bank them in the skull drop zone for a point each. The zone is one of
+// the map's King of the Hill hills and moves to the next on a timer, or
+// stays on the first. The first to the score limit wins.
+// docs/formats/rules/rules-engine.md, "Payoff".
+//
+// A pile is one Oddball skull (`spawn_objective`) worth the skulls dropped
+// with it (`o.worth`), made at the victim's body (`p.unit`). The objective
+// registry holds eight (`E+0xc18`), so a ninth pile takes the place of the
+// oldest. A pickup takes what fits under the cap and deletes the pile, or
+// returns what is left to where the pile was made (`reset_objective`).
+// A made pile is not an object the script can name until the next tick,
+// so one is made a tick (`pending` is its worth) and the next tick gives
+// it its worth; the dead's skulls wait in `owed` until their turn.
+//
+// Entries a host cannot make yet (`verify::unhostable`): none.
+// Not covered: the count is shown as a message at each pickup, not over
+// the carrier's head (no HUD shows a per-player count yet); a carrier at
+// the cap who walks over a pile picks it up, holds it until the boundary
+// returns it, and picks it up again while standing on it.
+rules "Headhunter" 1
+type party
+points "Skulls"
+requires objects.delete, hud.message, hud.widgets, hud.waypoints
+about "A death drops your skulls and one more. Walk over skulls to carry them, then bank them in the skull drop zone. First to the score limit wins."
+quick skull_cap, moving_zones, zone_time, score_limit, time_limit
+
+// The script scores and ends the round, so the engine's limit never gets
+// there first; `variant.score_limit` is the target.
+settings {
+    score_limit = 25
+}
+
+// What the map supplies: its hills, by their corners (three at least make
+// one hill; 64 bound the round start's work).
+label drop_zone: zones numbered at least 3 at most 64 = "hill_corner"
+
+// The King of the Hill HUD's navpoint over the zone and its banner.
+hud moved_row: banner at koth.banner
+waypoint zone_mark at koth.mark
+
+option skull_cap: int 1..20 = 10 "Skull cap" "The most skulls a player carries"
+option moving_zones: bool = true "Moving zones" "The drop zone moves to the next hill on a timer; off keeps the first hill"
+option zone_time: time 10s..300s = 60s "Zone time" "How long a drop zone stays before it moves"
+
+// No hill has this number: `after` found none.
+const past = 1000
+// The objective registry's size (`E+0xc18`): the piles lying at once.
+const most_piles = 8
+
+// Skulls carried.
+player var skulls: int = 0
+// Skulls dropped at a death and not yet a pile, and the body they lie at.
+player var owed: int = 0
+player var fell: object? = none
+// Skulls banked; a score lands a tick late on a host, so the limit is
+// checked against this.
+player var banked: int = 0
+team var total: int = 0
+
+// A pile's skulls, whether it is on its way out, and when it was made.
+object var worth: int = 0
+object var gone: bool = false
+object var born: time = 0t
+
+global var zone: int = -1
+global var found: int = 0
+global var moves: timer
+global var pending: int = 0
+global var pending_ticks: int = 0
+global var oldest: time = 0t
+global var over: bool = false
+global var banner_left: int = 0
+
+// The lowest hill number above n, or `past`.
+fn after(n: int) {
+    found = past
+    for each drop_zone c {
+        if c.number > n and c.number < found { found = c.number }
+    }
+}
+
+// The drop zone shows its boundary and a navpoint, one at a time.
+fn start_zone(n: int) {
+    if let old = drop_zone[zone] { hide_area(old) }
+    zone = n
+    if let z = drop_zone[zone] {
+        show_area(z, none)
+        mark(zone_mark, z)
+    } else {
+        unmark(zone_mark)
+    }
+    if moving_zones { moves = zone_time }
+}
+
+// The pile made last tick takes the worth waiting for it.
+fn claim() {
+    if pending > 0 {
+        if let b = first(objectives o where o.worth == 0 and not o.gone) {
+            b.worth = pending
+            b.born = now()
+            pending = 0
+        }
+    }
+}
+
+// With the registry full the oldest pile goes, before the next is made.
+fn make_room() {
+    if count(objectives o where not o.gone) >= most_piles {
+        oldest = now()
+        for each objectives o where not o.gone {
+            if o.born < oldest { oldest = o.born }
+        }
+        if let pile = first(objectives q where not q.gone and q.born == oldest) {
+            pile.gone = true
+            delete(pile)
+        }
+    }
+}
+
+fn award(p: player, n: int) {
+    score(p, n)
+    p.banked = p.banked + n
+    if variant.team_play {
+        let side = p.team
+        side.total = side.total + n
+        if variant.score_limit > 0 and side.total >= variant.score_limit {
+            over = true
+            message(all, "{side} won")
+            end_round(side)
+        }
+    } else if variant.score_limit > 0 and p.banked >= variant.score_limit {
+        over = true
+        message(all, "{p} won")
+        end_round(p.team)
+    }
+}
+
+fn bank(p: player) {
+    let n = p.skulls
+    p.skulls = 0
+    message(all, "{p} banked {n}")
+    award(p, n)
+}
+
+on round_start {
+    over = false
+    pending = 0
+    for each players p {
+        p.skulls = 0
+        p.owed = 0
+        p.fell = none
+        p.banked = 0
+    }
+    for each teams t { t.total = 0 }
+    // A pile left from the last round goes.
+    for each objectives b where not b.gone {
+        b.gone = true
+        delete(b)
+    }
+    zone = -1
+    after(-1)
+    start_zone(found)
+    message(all, "Headhunter: bank skulls at hill {found}")
+}
+
+on timer(moves) {
+    after(zone)
+    if found == past { after(-1) }
+    if found != zone {
+        start_zone(found)
+        hud_text(moved_row, "ZONE MOVED")
+        hud_show(moved_row, true)
+        banner_left = 2
+        message(all, "The skull drop zone moved to hill {found}")
+    } else {
+        moves = zone_time
+    }
+}
+
+// Any death drops: the victim's skulls and one more.
+on kill(victim, killer) {
+    if not over {
+        victim.owed = victim.owed + 1 + victim.skulls
+        victim.skulls = 0
+        victim.fell = victim.unit
+    }
+}
+
+on pickup(p, o) {
+    claim()
+    if is_objective(o) and not o.gone {
+        if not over and o.worth > 0 {
+            let got = min(o.worth, skull_cap - p.skulls)
+            if got > 0 {
+                p.skulls = p.skulls + got
+                o.worth = o.worth - got
+                let held = p.skulls
+                message(p, "Skulls: {held} of {skull_cap}")
+            }
+        }
+        if o.worth > 0 {
+            reset_objective(o)
+        } else {
+            o.gone = true
+            delete(o)
+        }
+    }
+}
+
+on tick {
+    // The banner shows for two ticks; the kit times it from there.
+    if banner_left > 0 {
+        banner_left = banner_left - 1
+        if banner_left == 0 { hud_show(moved_row, false) }
+    }
+    claim()
+    if pending > 0 {
+        // A pile not seen two ticks on was refused: its skulls are lost.
+        pending_ticks = pending_ticks + 1
+        if pending_ticks > 2 { pending = 0 }
+    }
+    if pending == 0 {
+        if let p = first(players q where q.owed > 0) {
+            if let at = p.fell {
+                make_room()
+                spawn_objective("objects/weapons/multiplayer/ball/ball", at, none)
+                pending = p.owed
+                pending_ticks = 0
+            }
+            p.owed = 0
+        }
+    }
+    // Standing in the zone banks every skull carried.
+    if let z = drop_zone[zone] {
+        for each players p where p.alive and p.skulls > 0 {
+            if not over and inside(p, z) { bank(p) }
+        }
+    }
+}

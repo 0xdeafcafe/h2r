@@ -883,12 +883,13 @@ fn expected() -> Vec<Expected> {
         e("Gun Game", 2, Party, None, &[(89, 1), (94, 1), (83, 1), (2, 0)]),
         e("Race", 2, Party, None, &[(2, 0)]),
         e("VIP", 2, Party, None, &[(91, 1), (2, 25)]),
+        e("Headhunter", 2, Party, None, &[(2, 25)]),
     ]
 }
 
 #[test]
 fn every_listed_script_compiles_and_verifies() {
-    assert_eq!(builtin::LISTED.len(), 18);
+    assert_eq!(builtin::LISTED.len(), 19);
     for b in builtin::LISTED {
         let ir = compile(b.source).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
         assert_eq!(ir.header.name, b.name);

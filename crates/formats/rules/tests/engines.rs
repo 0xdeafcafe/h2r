@@ -121,7 +121,7 @@ fn every_script_compiles_verifies_and_fits_a_tick() {
         let again = compile(src).unwrap();
         assert_eq!(ir.id(), again.id(), "{name}");
     }
-    assert_eq!(examples().len(), 7);
+    assert_eq!(examples().len(), 8);
 }
 
 #[test]

@@ -50,7 +50,7 @@ pub struct Script {
 }
 
 /// The keys `examples()` names.
-pub const EXAMPLE_KEYS: [&str; 7] = [
+pub const EXAMPLE_KEYS: [&str; 8] = [
     "infection",
     "gun_game",
     "vip",
@@ -58,6 +58,7 @@ pub const EXAMPLE_KEYS: [&str; 7] = [
     "race",
     "bounce_hunt",
     "superbounce",
+    "headhunter",
 ];
 
 /// The scripts of a set of packages, in the set's order.
@@ -313,6 +314,7 @@ pub const LISTED_FILES: &[(&str, &str)] = &[
     ("gun_game", GUN_GAME),
     ("race", RACE),
     ("vip", VIP),
+    ("headhunter", HEADHUNTER),
 ];
 
 #[cfg(test)]

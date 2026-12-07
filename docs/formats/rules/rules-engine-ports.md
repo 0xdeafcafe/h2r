@@ -175,7 +175,8 @@ double; `monster` is whether the award holds Monster Bounce
 in 31 bits so it is never `none`. The scan is a function of the map's
 geometry, so a strip has one id in every game on its map, on every
 machine and in a film, and a script keeps per-strip state in object
-variables keyed by it (at most `vm::MAX_OBJECT_RECORDS`, 256, at once).
+variables keyed by it (at most `vm::MAX_OBJECT_RECORDS`, 256, at once;
+a `delete` made at the boundary frees its object's).
 The chain runs only while the superbounce mode is on, so a script hears
 bounces only in a game where the mode is on; and the mode is
 presentation-only (a film's hook digest leaves it out), so a script that
@@ -236,13 +237,13 @@ gets the defaults.
 The modes below that have a script are examples in
 `content/modes/rules/`, listed by `builtin::examples()`
 rather than by engine: `infection.rules`, `gun_game.rules`,
-`vip.rules`, `siege.rules`, `race.rules`, `bounce_hunt.rules` and
-`superbounce.rules`. Each compiles, verifies and fits a tick
+`vip.rules`, `siege.rules`, `race.rules`, `bounce_hunt.rules`,
+`superbounce.rules` and `headhunter.rules`. Each compiles, verifies and fits a tick
 (`tests/engines.rs`), and each header names the entries a host cannot
-make yet. VIP, Bounce Hunt, Superbounce, Siege, Gun Game and Race call
-none. Bounce Practice waits on the host runtime's `round_start` and
-`set_gravity`. Superbounce, Siege, Gun Game, Race and VIP run, and are
-listed (`builtin::LISTED`, [rules-variants.md](../variants/rules-variants.md#built-in-list-entries)).
+make yet. VIP, Bounce Hunt, Superbounce, Siege, Gun Game, Race and
+Headhunter call none. Bounce Practice waits on the host runtime's `round_start` and
+`set_gravity`. Superbounce, Siege, Gun Game, Race, VIP and Headhunter
+run, and are listed (`builtin::LISTED`, [rules-variants.md](../variants/rules-variants.md#built-in-list-entries)).
 The examples are compiled into the game, so a record names one by its
 hash prefix with no store or fetch; a record with no mode never runs
 one. `tests/modes.rs` plays the listed modes over scenarios on the fake
