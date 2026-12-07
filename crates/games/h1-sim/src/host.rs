@@ -105,17 +105,41 @@ pub fn motion(f: &Frame, state: &BipedState, m: &Motion) -> Motion {
 ///
 /// | Stage | Answer |
 /// |---|---|
-/// | `animation` (`0x41b40`) | 1 on a tick the jump is requested: the host plays the converted animation, so the jump launches when Halo 1's jump state is asked (`0x41d75` answers 1 when the jump animation's key frame passes; the converted jump starts at it) |
+/// | `animation` (`0x41b40`) | 1 on a tick the jump is requested. Halo 1's update answers 1 (`0x41d75`) when the unit's animation byte `+0x253` is `0x27` (the byte table at `0x420a0`, case 4 of the jumps at `0x42088`) and the base animation's advance (`0xa3130`) answers 2, its key frame passed; the host plays the converted animation and keeps no Halo 1 animation frame, so the launch is taken on the request's tick (the key frame's delay is not kept) |
 /// | `jump_effect` | kept for the host's effects (the converted animation's own effect plays) |
 /// | `actor_jump` | no actor: a live Halo 1 biped has none (the AI is the host's) |
 #[derive(Clone, Debug, Default)]
 pub struct Live {
     /// The contact points a jump launched from this tick.
     pub effects: Vec<u16>,
+    /// What the after stages and the seat branch asked of the host's own
+    /// systems this tick, in order, for the host to carry out.
+    pub actions: Vec<Action>,
+}
+
+/// A host system the biped step asks for ([`crate::biped::Stages`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// `0x4af60`: `effect` at contact point `contact`.
+    Effect { effect: u16, contact: u16 },
+    /// `0x4dec0`: the ragdoll pass.
+    Ragdoll,
+    /// `0x43af0`: the melee strike.
+    MeleeStrike,
+    /// `0x49321` on: the AI's fall probe for the actor.
+    ActorFall(u32),
+    /// `0x8dc60`: remove the biped.
+    Remove,
+    /// `0x4b620` on: the actor's call-out about its vehicle.
+    VehicleCallout(u32),
+    /// `0x428f0`: leave the seat.
+    ExitSeat,
+    /// `0x425d0`: thrown out of the seat.
+    Eject,
 }
 
 impl Stages for Live {
-    fn seated(&mut self, _: &mut Biped, _: &Definition) -> Result<(), &'static str> {
+    fn seated(&mut self, _: &mut Biped, _: &Definition, _: &mut Requests) -> Result<(), &'static str> {
         Ok(())
     }
     fn physics(&mut self, _: &mut Biped, _: &Definition, _: &mut Requests, _: &mut dyn World) -> Result<(), &'static str> {
@@ -130,6 +154,34 @@ impl Stages for Live {
     fn actor_jump(&mut self, _: u32, _: f32, _: bool, _: &mut [f32; 3]) {}
     fn jump_effect(&mut self, contact: u16) {
         self.effects.push(contact);
+    }
+    fn contact_effect(&mut self, effect: u16, contact: u16) {
+        self.actions.push(Action::Effect { effect, contact });
+    }
+    fn ragdoll(&mut self, _: &Biped) {
+        self.actions.push(Action::Ragdoll);
+    }
+    fn melee_start(&mut self, _: &Biped) -> Option<[u8; 2]> {
+        // The host's melee runs on Halo 2's weapon: no Halo 1 timer starts.
+        None
+    }
+    fn melee_strike(&mut self, _: &Biped) {
+        self.actions.push(Action::MeleeStrike);
+    }
+    fn actor_fall(&mut self, _: &Biped, actor: u32) {
+        self.actions.push(Action::ActorFall(actor));
+    }
+    fn remove(&mut self, _: &Biped) {
+        self.actions.push(Action::Remove);
+    }
+    fn vehicle_callout(&mut self, _: &Biped, actor: u32) {
+        self.actions.push(Action::VehicleCallout(actor));
+    }
+    fn exit_seat(&mut self, _: &Biped) {
+        self.actions.push(Action::ExitSeat);
+    }
+    fn eject(&mut self, _: &Biped) {
+        self.actions.push(Action::Eject);
     }
 }
 
