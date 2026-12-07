@@ -14,7 +14,7 @@
 use sim_tags::formats::TagFormat;
 
 use crate::movement::MovementModel;
-use crate::weapon_steps::{Blow, MeleeIn, Route, WeaponStepHost, WeaponSteps, ran};
+use crate::weapon_steps::{Blow, LungeIn, MeleeIn, Route, WeaponStepHost, WeaponSteps, ran};
 
 /// What Halo 2's melee hit does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +162,23 @@ pub fn decide(
     }
 }
 
+/// The velocity `weapon`'s step gives the striker toward its target, or
+/// `None` when the weapon is not one a step runs, the step has no dash or
+/// the weapon does not dash (Halo 2's lunge then runs as it is).
+pub fn lunge(
+    steps: &WeaponSteps,
+    model: MovementModel,
+    format: TagFormat,
+    weapon: u32,
+    definition: u32,
+    strike: &LungeIn,
+    host: &mut dyn WeaponStepHost,
+) -> Option<[f32; 3]> {
+    let Route::Registered(model) = steps.route(model, format) else { return None };
+    let step = steps.for_model(model)?;
+    ran(step.lunge(weapon, strike, host), model, definition).flatten()
+}
+
 /// The two datums to write over the hit's damage and response for `blow`,
 /// or `None` when they already hold it (Halo 2's code then reads them as
 /// they are).
@@ -284,6 +301,49 @@ mod tests {
     fn an_unported_step_leaves_halo_2s_code_to_run() {
         let steps = registry(Err("no melee data"));
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Halo2);
+    }
+
+    struct Dasher(Option<[f32; 3]>);
+
+    impl WeaponStep for Dasher {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo3
+        }
+        fn triggers(&self, _: u32, _: &TriggerTick, _: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported> {
+            Ok(TriggerOut::default())
+        }
+        fn heat(&self, _: u32, _: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
+            Ok(HeatRule::default())
+        }
+        fn lunge(&self, _: u32, _: &LungeIn, _: &mut dyn WeaponStepHost) -> Result<Option<[f32; 3]>, Unported> {
+            Ok(self.0)
+        }
+    }
+
+    fn dash(steps: &WeaponSteps, model: MovementModel, format: TagFormat) -> Option<[f32; 3]> {
+        lunge(steps, model, format, 7, 0x2000_0001, &LungeIn::default(), &mut NoHost)
+    }
+
+    #[test]
+    fn a_claimed_weapon_under_its_model_takes_the_steps_dash() {
+        let mut steps = WeaponSteps::default();
+        steps.register(Arc::new(Dasher(Some([1.0, 0.0, 0.0]))));
+        assert_eq!(dash(&steps, MovementModel::Halo3, TagFormat::Halo3), Some([1.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn other_weapons_and_models_and_a_step_without_a_dash_keep_halo_2s_lunge() {
+        let mut steps = WeaponSteps::default();
+        steps.register(Arc::new(Dasher(Some([1.0, 0.0, 0.0]))));
+        assert_eq!(dash(&steps, MovementModel::Halo2, TagFormat::Halo3), None);
+        assert_eq!(dash(&steps, MovementModel::Halo3, TagFormat::Halo2), None);
+        assert_eq!(dash(&WeaponSteps::default(), MovementModel::Halo3, TagFormat::Halo3), None);
+        // The default answer of a step with no dash rule.
+        let plain = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
+        assert_eq!(dash(&plain, MovementModel::Halo3, TagFormat::Halo3), None);
     }
 
     #[test]

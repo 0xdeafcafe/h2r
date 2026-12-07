@@ -50,7 +50,7 @@ use guest_layout::points;
 use guest_layout::unit::MODE_MELEE;
 use hooks::{Builder, Flow};
 use sim_objects::melee_hook::{self, Hook, PendingArea, PendingEffect};
-use sim_objects::weapon_steps::{self, MeleeIn, WeaponStepHost};
+use sim_objects::weapon_steps::{self, LungeIn, MeleeIn, WeaponStepHost};
 use sim_tags::generated::{Jpt, Weap};
 use sim_world::Store;
 
@@ -68,6 +68,8 @@ const UNIT_WEAPONS: u32 = 0x218;
 const OBJECT_TYPE: u32 = 0xaa;
 /// Object body: the position (three `f32`, `guest_layout::object`).
 const OBJECT_POSITION: u32 = 0x64;
+/// Object body: the velocity (three `f32`, `guest_layout::object`).
+const OBJECT_VELOCITY: u32 = 0x88;
 /// Biped body: the physics mode (`u8`).
 const BIPED_MODE: u32 = 0x3dc;
 /// Weapon body: magazine 0's rounds (`i16`, magazines `0x10` apart).
@@ -175,6 +177,51 @@ fn ask(m: &dyn GuestMemory, held: &Held, strike: &MeleeIn) -> Option<Hook> {
         strike,
         &mut View(weap),
     ))
+}
+
+/// The dash for a unit's strike that lands (`unit` of `kind` on `target`): the
+/// velocity the weapon's step gives the striker toward the target, `None`
+/// when the strike has no target or striker, the striker is not a biped, or
+/// the step does not dash (Halo 2's lunge runs as it is). `ask` answers the
+/// weapon's step ([`ask_lunge`] in the game).
+pub(crate) fn dash_at(
+    m: &dyn GuestMemory,
+    (unit, kind, target): (u32, u32, u32),
+    ask: &mut dyn FnMut(&Held, &LungeIn) -> Option<[f32; 3]>,
+) -> Option<[f32; 3]> {
+    if target == u32::MAX || unit == target {
+        return None;
+    }
+    let (body, foe) = (object_at(m, unit)?, object_at(m, target)?);
+    if m.u8(body.wrapping_add(OBJECT_TYPE)).ok()? != 0 {
+        return None;
+    }
+    let read = |at: u32| -> Option<[f32; 3]> {
+        let mut v = [0.0f32; 3];
+        for (i, c) in v.iter_mut().enumerate() {
+            *c = f32::from_bits(m.u32(at.wrapping_add(4 * i as u32)).ok()?);
+        }
+        Some(v)
+    };
+    let (mine, theirs) = (read(body.wrapping_add(OBJECT_POSITION))?, read(foe.wrapping_add(OBJECT_POSITION))?);
+    let strike = LungeIn {
+        lunging: kind_of(kind).lunging,
+        offset: [theirs[0] - mine[0], theirs[1] - mine[1], theirs[2] - mine[2]],
+        velocity: read(body.wrapping_add(OBJECT_VELOCITY))?,
+    };
+    ask(&held(m, unit)?, &strike)
+}
+
+/// The dash for a unit's `held` weapon, `None` when no registered step runs
+/// it or the step does not dash.
+fn ask_lunge(m: &dyn GuestMemory, held: &Held, strike: &LungeIn) -> Option<[f32; 3]> {
+    let steps = weapon_steps::registered();
+    let format = crate::tag_store::format_of(held.definition);
+    if !steps.claims_any(format) {
+        return None;
+    }
+    let weap = crate::tag_store::record_in::<Weap>(m, Datum(held.definition))?;
+    melee_hook::lunge(&steps, sim_objects::movement::resolve(), format, held.weapon, held.definition, strike, &mut View(weap))
 }
 
 /// One remembered hit or clang: `from` struck `to` at `tick`.
@@ -399,6 +446,20 @@ pub(crate) fn install(b: &mut Builder) {
                 }
             }
         }
+        // A strike that lands dashes its striker at the target when the
+        // weapon's step has a dash (Halo 3's lunge): the striker's velocity
+        // is set, which the biped step reads next tick.
+        if !matches!(edit, Edit::Cancel { .. }) {
+            let dash = {
+                let m: &dyn GuestMemory = &*mem;
+                dash_at(m, (unit, kind, target), &mut |h, s| ask_lunge(m, h, s)).zip(object_at(m, unit))
+            };
+            if let Some((v, body)) = dash {
+                for (i, c) in v.iter().enumerate() {
+                    let _ = mem.write(body.wrapping_add(OBJECT_VELOCITY + 4 * i as u32), c.to_bits().to_le_bytes());
+                }
+            }
+        }
         match edit {
             Edit::None => {}
             Edit::Blow { damage, response } => {
@@ -528,6 +589,33 @@ mod tests {
     fn a_unit_with_no_held_weapon_asks_nothing() {
         assert_eq!(held(&world(-1, 3), A), None);
         assert_eq!(held(&world(0, 3), u32::MAX), None);
+    }
+
+    #[test]
+    fn a_landed_strike_asks_the_step_for_a_dash_with_the_offset_and_the_kind() {
+        let mut m = world(0, 3);
+        for (body, p) in [(UNIT, [0.0f32, 0.0, 1.0]), (FOE, [4.0, 1.0, 1.0])] {
+            for (i, c) in p.iter().enumerate() {
+                put(&mut m, body + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+            }
+        }
+        m.write(UNIT + OBJECT_TYPE, &[0]).unwrap();
+        let mut seen = None;
+        let v = dash_at(&m, (A, 0x0b00_05b2, B), &mut |h, s| {
+            seen = Some((h.weapon, *s));
+            Some([9.0, 0.0, 0.0])
+        });
+        assert_eq!(v, Some([9.0, 0.0, 0.0]));
+        let (weapon, s) = seen.unwrap();
+        assert_eq!(weapon, 0xe1e1_0002);
+        assert!(s.lunging);
+        assert_eq!(s.offset, [4.0, 1.0, 0.0]);
+        // No target, itself, a vehicle striker or a step with no dash: none.
+        assert_eq!(dash_at(&m, (A, 0, u32::MAX), &mut |_, _| Some([1.0; 3])), None);
+        assert_eq!(dash_at(&m, (A, 0, A), &mut |_, _| Some([1.0; 3])), None);
+        assert_eq!(dash_at(&m, (A, 0, B), &mut |_, _| None), None);
+        m.write(UNIT + OBJECT_TYPE, &[1]).unwrap();
+        assert_eq!(dash_at(&m, (A, 0, B), &mut |_, _| Some([1.0; 3])), None);
     }
 
     #[test]
