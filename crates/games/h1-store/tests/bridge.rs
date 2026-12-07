@@ -166,9 +166,13 @@ fn put_built_follows_the_dedup_rows() {
         store.put_built(&other, 1, &b2).unwrap(),
         Outcome::Variant(_)
     ));
-    // A Custom Edition map met after the disc: the disc's tag stands.
+    // A Custom Edition map met after the disc: the disc's tag stands, read
+    // as the key's latest disc line (a30's variant; `Store::disc_copy`).
     let ce = source(SourceKind::CustomEdition, "dangercanyon");
-    assert_eq!(store.put_built(&ce, 1, &b2).unwrap(), Outcome::DiscWins);
+    assert!(matches!(
+        store.put_built(&ce, 1, &b2).unwrap(),
+        Outcome::Reused { variant: Some(_) }
+    ));
 }
 
 #[test]

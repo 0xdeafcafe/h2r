@@ -405,7 +405,8 @@ fn a_halo_pc_level_reads_the_variant_disc_levels_reuse_not_a_stale_main_file() {
     };
     let mp = src(SourceKind::Disc, "bloodgulch");
     let pc = src(SourceKind::Pc, "gephyrophobia");
-    let key = key::key(g(b"jpt!"), "weapons\\plasma grenade\\explosion").unwrap();
+    // `proj` stands in for the grenade's `jpt!`, whose root needs its extension.
+    let key = key::key(g(b"proj"), "weapons\\plasma grenade\\explosion").unwrap();
     // Converter 1: both maps give the same tag, the main file.
     assert_eq!(s.put(&campaign, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
     assert_eq!(s.put(&mp, 1, &tag(&key, 1, &[]), h(2)).unwrap(), Outcome::Reused { variant: None });
