@@ -141,9 +141,18 @@ impl Point {
 pub const SHELL_ROOT_REQUEST: Point =
     Point::new("SHELL_ROOT_REQUEST", 0x0014_84df, Sig::Site, "docs/apps/app/level-boot.md");
 
+/// The melee hit test (`0xcf3d0`, a unit's `kind` strike) has found its
+/// target and chosen the damage effect: `ebp` is the effect, `[esp+0x1c]` its
+/// response, `ecx` the target object (`-1` none), `[esp+0x190]` the unit and
+/// `[esp+0x194]` the kind. A hook swaps in a registered step's blow or
+/// cancels the hit (docs/games/h3/weapon-sim.md, "Melee").
+pub const UNIT_MELEE_TARGET: Point =
+    Point::new("UNIT_MELEE_TARGET", 0x000c_f954, Sig::Site, "docs/games/h3/weapon-sim.md");
+
 /// Every hooked interior site the lift exposes as an instruction entry, in
 /// order: the render sites, the scene effects, the script index's, the
-/// skulls' and the AI's gates, the cache wait and the shell's root request.
+/// skulls' and the AI's gates, the cache wait, the shell's root request and
+/// the melee hit test's target point.
 /// What `boot::register_image_entries` hands the image builder
 /// (`recomp::register_retail_entries`) and the browser's lifter passes as
 /// `wasmgen::LiftOptions::expose`.
@@ -155,7 +164,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(ai_gates::instruction_entries())
         .chain(cache_wait::instruction_entries())
         .chain(lobby_sites::instruction_entries())
-        .chain([SHELL_ROOT_REQUEST.base])
+        .chain([SHELL_ROOT_REQUEST.base, UNIT_MELEE_TARGET.base])
 }
 
 /// Beginning and end of the index build within the sorted dispatcher.
@@ -2748,8 +2757,6 @@ points! { ALL;
     SCENERY_UPDATE @ 0x0010_a2f0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Device update: slot `+40` of `devi` (machines, controls and light fixtures inherit it).
     DEVICE_UPDATE @ 0x0010_6790: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
-    /// A unit's melee hit test: casts the held weapon's reach, finds the target and applies the weapon's `player_melee_damage` (`+0x190`) and response (`+0x198`). A before hook swaps in a registered step's blow or cancels the hit (docs/games/h3/weapon-sim.md, "Melee").
-    UNIT_MELEE_HIT @ 0x000c_f3d0: [fn(unit: stack 0, kind: stack 1, a: stack 2, b: stack 3) ret 16]; "docs/games/h3/weapon-sim.md";
     /// Machine update: slot `+40` of `mach`.
     MACHINE_UPDATE @ 0x0011_52e0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Machine slot `+48`: whether any of the machine's entries has its bit set in `bits`; 1 to `[out]` on a hit.

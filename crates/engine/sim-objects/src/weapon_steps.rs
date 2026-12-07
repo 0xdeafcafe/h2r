@@ -241,6 +241,9 @@ pub struct MeleeIn {
     /// The struck target is a unit meleeing with a weapon of the same
     /// kind, its strike in progress (two swords meeting).
     pub struck_in_melee: bool,
+    /// Which hit of the chain the strike is, 1 to 3; 0 when it is none of
+    /// them (a plain or unknown kind).
+    pub combo: u8,
 }
 
 /// What a melee strike does.

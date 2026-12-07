@@ -163,7 +163,7 @@ The beam barrel fires the projectile `spartan_laser_beam`: flags `travels_instan
 
 ### Melee
 
-Close enough, not Halo 3 exact (owner, 2026-12-07). Halo 2's melee path keeps the strike, the lunge (the bipeds' dash is Halo 2's, [bipeds.md](bipeds.md) choice 6) and the hit test; Halo 3's numbers reach it through the converted tag: the player blow and the lunge blow in Halo 2's fields, the empty and clang blows and the clang effect in the weapon extension. `WeaponStep::melee` (`weapon_steps.rs`: `MeleeIn`, `MeleeOut`, `Blow`; the default answers a gap) is the seam; `h3_sim::weapon::melee::MeleeDef::strike` picks in this order (**D**, the XEX's hit selection is not located):
+Close enough, not Halo 3 exact (owner, 2026-12-07). Halo 2's melee path keeps the strike, the lunge (the bipeds' dash is Halo 2's, [bipeds.md](bipeds.md) choice 6) and the hit test; Halo 3's numbers reach it through the converted tag: the player blow, the three combo hits (`n1st_hit_melee_damage` .. `n3rd_hit_melee_response`, Halo 2's `+0x1bc`..`+0x1e4`) and the lunge blow in Halo 2's fields, the empty and clang blows and the clang effect in the weapon extension. `WeaponStep::melee` (`weapon_steps.rs`: `MeleeIn`, `MeleeOut`, `Blow`; the default answers a gap) is the seam; `h3_sim::weapon::melee::MeleeDef::strike` picks in this order (**D**, the XEX's hit selection is not located):
 
 | Order | When | Lands |
 |---|---|---|
@@ -171,9 +171,10 @@ Close enough, not Halo 3 exact (owner, 2026-12-07). Halo 2's melee path keeps th
 | 2 | the struck unit is meleeing with a weapon of the same kind and this weapon has a clang blow | the clang: neither blow lands, the clang effect plays |
 | 3 | a lunge, and a lunge blow | the lunge blow |
 | 4 | no rounds, `use_empty_melee_on_empty`, an empty blow | the empty blow |
-| 5 | otherwise | `player_melee_damage` |
+| 5 | hit 1, 2 or 3 of the combo, and the weapon names that hit | the combo blow |
+| 6 | otherwise | `player_melee_damage` |
 
-`melee::clangs` is the pair's rule: two weapons meeting clang when each has a clang blow and neither prevents melee. The caller is `sim_bridge::sim_melee`: a before hook on Halo 2's hit test (`UNIT_MELEE_HIT`, `0xcf3d0`, the unit and three more stack arguments) reads the unit's held weapon (slot `+0x212`, handles from `+0x218`), asks `sim_objects::melee_hook::decide` and, for a weapon the match's step runs, writes the blow's two datums over the definition's `player_melee_damage`/`_response` (`+0x190`/`+0x198`) for the call (an after hook puts them back) or returns at once to cancel the hit. Every other weapon runs Halo 2's code unchanged. Open: the hit test finds its target after the hook, so `struck_in_melee` and `lunging` are asked as false (a clang is never chosen, and a named clang effect is a gap when asked); the three combo hits (`ref_1bc..ref_1e4`) are not named in the generated `Weap` reader, so no combo is picked. Source: [the note](notes/2026-12-07-h3-weapons-melee.md).
+`melee::clangs` is the pair's rule: two weapons meeting clang when each has a clang blow and neither prevents melee. The caller is `sim_bridge::sim_melee`: one hook at `UNIT_MELEE_TARGET` (`0xcf954`, an instruction entry of the lift, inside the hit test `0xcf3d0`), after the test has found its target and chosen the damage effect (`ebp`, response `[esp+0x1c]`, target `ecx`, unit `[esp+0x190]`, kind `[esp+0x194]`). It reads the unit's held weapon (slot `+0x212`, handles from `+0x218`) and the facts: `lunging` and `combo` from the kind (the table at `0xcf808` picks the `+0x1bc`/`+0x1cc`/`+0x1dc` block or the lunge's `+0x1ec`), `struck_in_melee` from the target (a biped in the melee physics mode, or one that struck this unit within three ticks), then asks `sim_objects::melee_hook::decide`. For a weapon the match's step runs it writes the blow's datums to `ebp` and `[esp+0x1c]`; a prevented melee or a clang sets the target to none so no hit lands. A clang is remembered for three ticks, so the struck unit's own hit test on this unit is cancelled too. Every other weapon runs Halo 2's code unchanged. Open: the clang effect is not played (a gap is logged), and when neither unit is known to be meleeing at the first of two hit tests, that first blow lands. Source: [the note](notes/2026-12-07-h3-weapons-melee.md).
 
 ## HUD
 
@@ -196,7 +197,7 @@ Halo 3's HUD lays four grenade anchors (`grenade_human`, `_plasma`, `_brute`, `_
 | Halo 3 damage effects (`jpt!`) | the `jpt!` extension of [h3-bipeds.md](bipeds.md) (choice 3) |
 | Effects and sounds of each slot | the converter's effect and sound conversion ([weapons.md](weapons.md)) |
 | First person, the weapon's animation graph | the converted `jmad` through Halo 2's unit animation |
-| The melee strike, hit test and lunge | Halo 2's (guest code, hooked at `0xcf3d0`); only the blow chosen is Halo 3's ([Melee](#melee)) |
+| The melee strike, hit test and lunge | Halo 2's (guest code, hooked at `0xcf954` inside `0xcf3d0`); only the blow chosen is Halo 3's ([Melee](#melee)) |
 
 ## Saves, networking and determinism
 

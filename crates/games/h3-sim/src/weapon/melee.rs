@@ -14,12 +14,13 @@
 //! | 2 | the struck unit is meleeing with a weapon of the same kind and the weapon has a clang blow | the clang: neither blow lands, the clang effect plays |
 //! | 3 | the strike is a lunge and the weapon has a lunge blow | the lunge blow |
 //! | 4 | no rounds, `use_empty_melee_on_empty` (flag bit 20) and an empty blow | the empty blow |
-//! | 5 | otherwise | the player blow (`player_melee_damage`) |
+//! | 5 | the strike is hit 1, 2 or 3 of the combo and the weapon names that hit | the combo blow |
+//! | 6 | otherwise | the player blow (`player_melee_damage`) |
 //!
-//! Not here: the three combo hits (`ref_1bc..ref_1e4` of the tag, which the
-//! generated `Weap` reader does not name), and the facts that start a strike
-//! and say a struck unit is in melee, which Halo 2's melee start keeps in
-//! the guest.
+//! Not here: the combo's timing window (slice 1), and the facts that start a
+//! strike, which Halo 2's melee start keeps in the guest. The caller
+//! (`sim_bridge::sim_melee`) reads `lunging`, `combo` and `struck_in_melee`
+//! at the hit test's target point.
 
 use sim_objects::weapon_steps::{Blow, MeleeIn, MeleeOut};
 use sim_tags::generated::Weap;
@@ -40,6 +41,9 @@ pub struct MeleeDef {
     /// `player_melee_damage` and `_response`.
     pub player: Blow,
     pub lunge: Blow,
+    /// The first, second and third hits of the combo
+    /// (`n1st_hit_melee_damage` .. `n3rd_hit_melee_response`).
+    pub combo: [Blow; 3],
     pub empty: Blow,
     pub clang: Blow,
     /// The clang effect's datum, `0xffffffff` for none.
@@ -57,6 +61,11 @@ impl MeleeDef {
             flags: weap.h3_weapon_flags,
             player: Blow { damage: weap.player_melee_damage.datum, response: weap.player_melee_response.datum },
             lunge: Blow { damage: weap.lunge_melee_damage.datum, response: weap.lunge_melee_response.datum },
+            combo: [
+                Blow { damage: weap.n1st_hit_melee_damage.datum, response: weap.n1st_hit_melee_response.datum },
+                Blow { damage: weap.n2nd_hit_melee_damage.datum, response: weap.n2nd_hit_melee_response.datum },
+                Blow { damage: weap.n3rd_hit_melee_damage.datum, response: weap.n3rd_hit_melee_response.datum },
+            ],
             empty: Blow { damage: weap.empty_melee_damage.datum, response: weap.empty_melee_response.datum },
             clang: Blow { damage: weap.clang_melee_damage.datum, response: weap.clang_melee_response.datum },
             clang_effect: weap.clang_effect.datum,
@@ -76,6 +85,8 @@ impl MeleeDef {
             self.lunge
         } else if s.empty && self.flags & USE_EMPTY_MELEE != 0 && self.empty.is_set() {
             self.empty
+        } else if let Some(hit) = (s.combo as usize).checked_sub(1).and_then(|i| self.combo.get(i)).filter(|b| b.is_set()) {
+            *hit
         } else {
             self.player
         };
