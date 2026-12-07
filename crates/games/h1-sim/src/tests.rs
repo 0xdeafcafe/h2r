@@ -175,6 +175,7 @@ fn a_vehicle(handle: u32) -> H1Object {
             flip_kind: 3,
             flip_ticks: 29,
             spare: 7,
+            hover: 0.375,
             points: vec![
                 PointState::REST,
                 PointState { flags: 0x8001, depth: 0.03125, material: 31, spin: 6.5 },

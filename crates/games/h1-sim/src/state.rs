@@ -83,8 +83,15 @@ pub struct VehicleState {
     /// ticks it has been (at most 30).
     pub flip_kind: u8,
     pub flip_ticks: u8,
-    /// Object `+0x42b`: no reader in `0x39450`.
+    /// Object `+0x42b`: no reader in `0x39450`; the hover control
+    /// (`0x38160`) cuts its acceleration by 0.05 a count, to 0.98, while
+    /// the driver faces more than 45 degrees off its forward (**S**).
     pub spare: u8,
+    /// Object `+0x444`: how much the hover control holds the vehicle up,
+    /// 0 to 1: the share of its powered mass points whose antigravity ray
+    /// hit, times its up's z (at least 0.4), moved toward by at most 0.1 a
+    /// tick (`0x389a3..0x38aa3`). Only the hover type writes it.
+    pub hover: f32,
     /// One per `phys` mass point, in the tag's order.
     pub points: Vec<PointState>,
 }
@@ -103,6 +110,7 @@ impl VehicleState {
             flip_kind: 0,
             flip_ticks: 0,
             spare: 0,
+            hover: 0.0,
             points: vec![PointState::REST; points],
         }
     }
@@ -221,6 +229,7 @@ impl H1Object {
                 w.u16(v.flags);
                 w.u16(v.rest_ticks as u16);
                 w.bytes(&[v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+                w.u32(v.hover.to_bits());
                 w.u16(v.points.len() as u16);
                 for p in &v.points {
                     w.u32(p.flags);
@@ -273,6 +282,7 @@ impl H1Object {
                 let rest_ticks = r.u16()? as i16;
                 let b = r.take(4)?;
                 let (tail_ticks, flip_kind, flip_ticks, spare) = (b[0], b[1], b[2], b[3]);
+                let hover = f32::from_bits(r.u32()?);
                 let n = r.u16()?;
                 let points = (0..n)
                     .map(|_| {
@@ -294,6 +304,7 @@ impl H1Object {
                     flip_kind,
                     flip_ticks,
                     spare,
+                    hover,
                     points,
                 })
             }

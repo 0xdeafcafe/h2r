@@ -81,6 +81,26 @@ disc census of type word against vehicle confirms it).
 | 5 | flying (fighter) | `0x37f80`, with `0x37760` and `0x37ab0` | 12 |
 | 6 | turret | none: `0x84d40` with no powered points | 8 |
 
+The hover control `0x37ff0` (**E**; port `h1_sim::vehicle::hover`), called
+as (handle, the head's turn angle, the powered inputs, the records), `ret
+0x10`. Object words: `+0x228`, `+0x22c` the throttle, `+0x2e8` the
+driver's power, `+0x424` bit 3 the brake, `+0x428` the tail's count,
+`+0x42b` a count (**S**), `+0x444` the hover word; `F`, `L`, `U` forward,
+`up x forward`, up; `h` the hover word.
+
+| Step | What | Where, cells |
+|---|---|---|
+| Inputs | per powered point (`phys +0x68`): the antigravity scale (`+0x18`) the power, the quaternion `(0, 0, 0, 1)`; the other scales stay the update's stack (an antigravity-only point, every disc hover's, reads none) | `0x38097..0x380c8` |
+| Give up | water depth at the object's location (`0x58020`) 0.5 or more, or `U.z` at most -0.2: the force and torque stay 0 and unscaled | `0x380ca..0x380e9`; `0x1f0aa0`, `0x1f0ef0` |
+| Drive (`h > 0`) | the velocity in the frame (`0xb68b0`, `0xb5cf0`); `d = (top * throttle - v)` in x and y, 0 in z, `top` the top speed (`vehi +0x2f8`, times 0.8 braking); its length limited to the acceleration (`vehi +0x300`, times `1 - min(0.05 * +0x42b, 0.98)` when `+0x42b` is set and the angle is past pi/4; `0x119f0`); force `+= frame(d) * mass * h` | `0x38130..0x3823e`; `0x1f0bcc`, `0x1f0e88`, `0x1f0b0c`, `0x1f0da0` |
+| Yaw (`h > 0`) | target `sqrt(abs(a) * 0.00698) * sign(a)`, or `a / 2` when `a` over it is under 2; the change from the spin about `U` clamped to 0.0035 (0.2 degrees); torque `+= U * change * phys +0x58 * h` | `0x38242..0x38357`; `0x1f11e0`, `0x1f0b04`, `0x1f11d4`, `0x1f11d8` |
+| Air (`h < 1`) | level `F` and `L` flattened (`0x110d0`-shaped); upright: a levelling pitch and roll from their rise along `U` and their spin (times 15), the throttle's tilt `clamp(1 + abs(level) * sign(level * throttle), 0.3, 2.5) * throttle * 0.00155`, plus `(1 - U.z) * 0.00388` of the levelling; upside: `throttle * 0.00155`; torque `+= (L * pitch * phys +0x54 - F * roll * phys +0x50) * (1 - h)` | `0x3835b..0x38707`; `0x1f0b6c`, `0x1f0bc0`, `0x1f0be0`, `0x1f11d0`, `0x1f11cc` |
+| Brake | `r = clamp(F . v / top, 0, 1)`; torque `+= L * phys +0x54 * h * r * -0.00582` (the nose up), force `+= up * mass * h * r * 0.004`; while `+0x428` is set, `n = L x up` normalised (`0x11120`) and `k = clamp(1 - +0x428 / 30, 0, 1)`: force `+= n * 0.002 k (1 - h) mass + up * 0.001 k (1 - h) mass` | `0x3870b..0x38930`; `0x1f11c8`, `0x1f11c4`, `0x1f0aac`, `0x1f11c0`, `0x1f0b10` |
+| Power | force and torque times `+0x2e8` | `0x38932..0x3897f` |
+| Physics | `0x84d40 (handle, inputs, records, force, torque)` | `0x3899e` |
+| Hover word | target `clamp(max(U.z, 0.4) * held / powered, 0, 1)`, `held` the powered mass points whose record has the antigravity hit (bit 4); `h` moves to it, by at most 0.1 | `0x389a3..0x38aa3`; `0x1f0bdc`, `0x1f0ac4`, `0x1f0eb4` |
+| Thrusters | `0x36d20 (handle)`: with a power and `vehi +0x3ec` set, effects at each `hover thrusters` marker (`0x8d650`, `0x112070`); no physics word | `0x38aaa` |
+
 Stage 3d, `0x81b90` (**E**; port `h1_sim::physics::integrate`):
 
 | Step | What | Routines, cells |
@@ -216,7 +236,7 @@ per operation.
 |---|---|---|
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
 | 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
-| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; a driven vehicle of each type as its slice lands |
+| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; the ghost (`tests/h1_oracle_vehicle_hover.rs`) hovering at rest, at full throttle and braking, turning, strafing and dropped upside down, against `h1_sim::vehicle::step` with the hover word; a driven vehicle of each other type as its slice lands |
 | 4 | `0x478d0`, `0x48090`, `0x4b170` | a biped turning, jumping and falling with the move stubbed to a free plane, a limp, a climbing and a flying biped (`tests/h1_oracle_biped.rs`); `0x4b9d0` joins with slice 14 |
 
 ## Parity cases

@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | parent | `0x39492..0x394b9`: an attached vehicle's velocities zeroed | [`step`] |
 //! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
-//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs; the others are named gaps (slices 9 to 12) |
+//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 4 (hover) is [`hover`]; the others are named gaps (slices 9, 10, 12) |
 //! | physics entry | `0x84d40` | [`crate::physics::entry`] |
 //! | common tail | `0x37330`, `0x369f0`, `0x37520`, `0x35630` | named gaps ([`Tail`]) |
 //! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
@@ -14,6 +14,7 @@
 //!
 //! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
 
+pub mod hover;
 pub mod ramp;
 
 #[cfg(test)]
@@ -43,7 +44,6 @@ pub const TREAD: &str = "the Halo 1 tread control (0x392e0) is not ported (docs/
 pub const WHEELED: &str = "the Halo 1 wheeled control (0x391c0) is not ported (docs/games/h1/physics.md, slice 9)";
 pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
 pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
-pub const HOVER: &str = "the Halo 1 hover control (0x37ff0) is not ported (docs/games/h1/physics.md, slice 11)";
 pub const FLYING: &str = "the Halo 1 flying control (0x37f80) is not ported (docs/games/h1/physics.md, slice 12)";
 
 /// The common tail and end callees not ported yet: the step runs without
@@ -344,15 +344,16 @@ pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
         Type::Wheeled => Err(WHEELED),
         Type::Boat => Err(BOAT),
         Type::Plane => Err(PLANE),
-        Type::Hover => Err(HOVER),
+        Type::Hover => Ok(hover::hover),
         Type::Flying => Err(FLYING),
     }
 }
 
 /// What a type control routine is handed (`0x399aa..0x39b97`): the
 /// vehicle's handle and state, its definition's words, the turn angle the
-/// head worked out, and the tick's mass point records, which the routine
-/// passes to the physics entry.
+/// head worked out, the driver's control (the hover control reads the
+/// throttle and power words itself), and the tick's mass point records,
+/// which the routine passes to the physics entry.
 pub struct Pieces<'a> {
     pub handle: u32,
     pub pose: &'a mut Pose,
@@ -362,6 +363,7 @@ pub struct Pieces<'a> {
     pub phys: &'a Phys,
     pub materials: &'a [Terrain],
     pub angle: f32,
+    pub control: &'a Control,
     pub records: &'a mut [Record],
     pub world: &'a mut dyn World,
 }
@@ -436,6 +438,7 @@ pub fn step(
                 phys,
                 materials,
                 angle,
+                control: &input.control,
                 records: &mut records,
                 world: &mut *world,
             };
@@ -447,6 +450,9 @@ pub fn step(
             *torque = queued.torque;
             *flags = (*flags & !object_flag::MASK) | owned;
             tail.physics = true;
+            if words.kind == Type::Hover {
+                tail.gaps.push(hover::THRUSTERS);
+            }
             for (p, r) in state.points.iter_mut().zip(&records) {
                 p.take(r);
             }

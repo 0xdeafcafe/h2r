@@ -273,7 +273,6 @@ fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
         (Type::Wheeled, WHEELED),
         (Type::Boat, BOAT),
         (Type::Plane, PLANE),
-        (Type::Hover, HOVER),
         (Type::Flying, FLYING),
     ] {
         let mut o = object(0, 1.0);
