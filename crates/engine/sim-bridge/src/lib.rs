@@ -42,6 +42,7 @@ pub mod sim_weapon;
 pub mod sim_weapon_leaves;
 pub mod sim_weapon_writers;
 pub mod sim_weapon_fire;
+pub mod sim_melee;
 pub mod sim_scenery;
 pub mod sim_walks;
 pub mod sim_device;
