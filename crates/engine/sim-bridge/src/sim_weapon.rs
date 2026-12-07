@@ -87,6 +87,10 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 const EFFECT_SPAWN: u32 = 0x0017_5fa0;
 const CHAIN_POINT: u32 = 0x0017_63a0;
 const ONE_BITS: u32 = 0x3f80_0000;
+/// The damage data init and the area damage a melee blow's area lands through
+/// ([`WeaponHost::step_area_damage`]; the calls the projectile's burst makes).
+const DAMAGE_INIT: u32 = 0x000d_6660;
+const DAMAGE_AREA: u32 = 0x000d_6c80;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
 /// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS`, `C102100`, `C102FB0` and `OVERHEAT_EFFECT` are typed entries
@@ -98,6 +102,8 @@ pub const GUEST_CALLS: &[u32] = &[
     OVERHEAT_TICKS,
     EFFECT_SPAWN,
     CHAIN_POINT,
+    DAMAGE_INIT,
+    DAMAGE_AREA,
 ];
 
 /// The live host.
@@ -346,6 +352,25 @@ impl WeaponHost for WeaponCalls {
         d[0x16] = 0xff80_8080;
         self.0.put(descriptor, &d);
         self.0.on(body, "weapon clang effect 175fa0", GuestCall::new(EFFECT_SPAWN).args([descriptor])).await;
+    }
+
+    async fn step_area_damage(&mut self, body: &mut ObjectRecord, area: sim_objects::melee_hook::PendingArea) {
+        // The projectile burst's order (`projectile_detonate`, the area
+        // damage of the attachment's effect): `d6660(edx: record; effect)`
+        // clears and fills the record, the owner, positions and directions
+        // go over it (the layout of `sim_effects::damage::record`), then
+        // `d6c80(record, except)`.
+        let record = self.s(0x700);
+        let call = GuestCall::new(DAMAGE_INIT).edx(record).args([area.damage]);
+        self.0.on(body, "weapon area damage init d6660", call).await;
+        let bits = |v: [f32; 3]| v.map(f32::to_bits);
+        self.0.put(record + 0x08, &[area.owner[0], area.owner[1], area.owner[2] & 0xffff]);
+        self.0.put(record + 0x24, &bits(area.position));
+        self.0.put(record + 0x30, &bits(area.position));
+        self.0.put(record + 0x3c, &bits(area.direction));
+        self.0.put(record + 0x6c, &bits(area.direction));
+        let call = GuestCall::new(DAMAGE_AREA).args([record, area.except]);
+        self.0.on(body, "weapon area damage d6c80", call).await;
     }
 
     async fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) {
