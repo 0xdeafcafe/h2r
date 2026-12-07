@@ -71,12 +71,16 @@ pub struct Edge {
     /// Both sides draw the edge at the same retail coordinates.
     pub continuous: bool,
     /// Mean over the points of |difference|: the bundle's ambient
-    /// luminance in the page's encoded units (0 to 255), the first sun's
-    /// `V` (0 to 255), and the retail page's luminance (0 to 255). NaN
+    /// luminance in the page's encoded units (0 to 255), the first sun's drawn shade (its shade layer, else
+    /// its baked `V`; 0 to 255), and the retail page's luminance (0 to 255). NaN
     /// where no point could be read.
     pub ambient: f32,
     pub sun: f32,
     pub retail: f32,
+    /// Each side's mean: the bundle's ambient luminance `[a, b]`, the
+    /// retail page's `[a, b]`, the drawn sun shade `[a, b]` and the baked
+    /// sun `V` `[a, b]`, in the same units.
+    pub sides: [f32; 8],
 }
 
 impl Edge {
@@ -91,7 +95,7 @@ struct Sampler<'a> {
     retail: &'a BTreeMap<u32, RetailPage>,
 }
 
-type Values = (f32, f32, f32);
+type Values = (f32, f32, f32, f32);
 
 impl Sampler<'_> {
     fn scale(&self) -> u32 {
@@ -121,11 +125,15 @@ impl Sampler<'_> {
     fn read(&self, page: u32, uv: [f32; 2]) -> Values {
         let nan = f32::NAN;
         let (Some(p), Some(retail_size)) = (self.bundle.pages.iter().find(|p| p.index == page), self.retail_size(page)) else {
-            return (nan, nan, nan);
+            return (nan, nan, nan, nan);
         };
         let bundle_size = [p.width, p.height];
         let buv = packed::page_uv(&self.bundle.manifest.packed, page, uv, retail_size, bundle_size);
         let texels = (p.width * p.height) as usize;
+        let baked_v = match p.mips.first().and_then(|l| l.suns.first()) {
+            Some(v) if v.len() == texels => bilinear(bundle_size, buv, &|i| snorm8_unpack(v[i][3])) * 255.0,
+            _ => nan,
+        };
         let (ambient, sun) = match p.mips.first() {
             Some(level) => {
                 let transfer = self.bundle.manifest.transfer.unwrap_or(Transfer::Linear);
@@ -135,8 +143,25 @@ impl Sampler<'_> {
                 } else {
                     nan
                 };
-                let s = match level.suns.first() {
-                    Some(v) if v.len() == texels => bilinear(bundle_size, buv, &|i| snorm8_unpack(v[i][3])) * 255.0,
+                // The sun's shade as the arm draws it: the page's shade
+                // layer where it has one (`xps_lm_shade_of`, edge 1, half
+                // a shade texel's floor), else the baked `V`.
+                let layer = p.shade.as_ref().and_then(|sh| {
+                    let v = sh.mips.first()?.first()?;
+                    let size = [sh.width, sh.height];
+                    if v.len() != (sh.width * sh.height) as usize {
+                        return None;
+                    }
+                    let [x, y, w, h] = sh.crop.map(|c| c.max(0) as f32);
+                    let (w, h) = (w.max(1.0), h.max(1.0));
+                    let cuv = [buv[0] * p.width as f32 / w - x / w, buv[1] * p.height as f32 / h - y / h];
+                    let d = bilinear(size, cuv, &|i| f32::from(v[i][0]) / 255.0);
+                    let q = bilinear(size, cuv, &|i| f32::from(v[i][1]) / 255.0);
+                    Some(level_packs::lightmap_bundle::irradiance::shade_of([d, q], 1.0, 0.5) * 255.0)
+                });
+                let s = match (layer, level.suns.first()) {
+                    (Some(s), _) => s,
+                    (None, Some(v)) if v.len() == texels => bilinear(bundle_size, buv, &|i| snorm8_unpack(v[i][3])) * 255.0,
                     _ => nan,
                 };
                 (a, s)
@@ -147,7 +172,7 @@ impl Sampler<'_> {
             Some(r) if r.luma.len() == (r.size[0] * r.size[1]) as usize => bilinear(r.size, uv, &|i| r.luma[i]),
             _ => nan,
         };
-        (ambient, sun, retail)
+        (ambient, sun, retail, baked_v)
     }
 }
 
@@ -193,6 +218,12 @@ fn weld(p: V3) -> [i64; 3] {
 
 fn lerp3(a: V3, b: V3, s: f32) -> V3 {
     std::array::from_fn(|i| a[i] + s * (b[i] - a[i]))
+}
+
+/// The finite mean of one side of `pairs` (0: a, 1: b); NaN with none.
+fn side(pairs: &[(f32, f32)], k: usize) -> f32 {
+    let v: Vec<f32> = pairs.iter().map(|p| if k == 0 { p.0 } else { p.1 }).filter(|v| v.is_finite()).collect();
+    if v.is_empty() { f32::NAN } else { v.iter().sum::<f32>() / v.len() as f32 }
 }
 
 fn mean_abs(pairs: &[(f32, f32)]) -> f32 {
@@ -250,7 +281,7 @@ fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<E
     }
     let (ca, cb) = (ta.v[(e + 2) % 3].uv, tb.v[(f + 2) % 3].uv);
     let sizes = [s.retail_size(ta.page).unwrap_or([1, 1]), s.retail_size(tb.page).unwrap_or([1, 1])];
-    let (mut amb, mut sun, mut ret) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut amb, mut sun, mut ret, mut bv) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for k in 0..POINTS {
         let t = (k as f32 + 0.5) / POINTS as f32;
         let va = s.read(ta.page, inward(a[0].uv, a[1].uv, ca, t, sizes[0]));
@@ -258,6 +289,7 @@ fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<E
         amb.push((va.0, vb.0));
         sun.push((va.1, vb.1));
         ret.push((va.2, vb.2));
+        bv.push((va.3, vb.3));
     }
     let centre = |t: &MeshTri| lerp2(lerp2(t.v[0].uv, t.v[1].uv, 0.5), t.v[2].uv, 1.0 / 3.0);
     let link = if ta.page != tb.page {
@@ -280,6 +312,7 @@ fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<E
         ambient: mean_abs(&amb),
         sun: mean_abs(&sun),
         retail: mean_abs(&ret),
+        sides: [side(&amb, 0), side(&amb, 1), side(&ret, 0), side(&ret, 1), side(&sun, 0), side(&sun, 1), side(&bv, 0), side(&bv, 1)],
     })
 }
 
@@ -312,7 +345,7 @@ pub fn table(edges: &[Edge]) -> String {
     let cell = |s: Stat| format!("{:>6.2} {:>6.2} {:>6.2}", s.median, s.p95, s.max);
     let mut out = format!(
         "{:<36} {:>7} | {:^20} | {:^20} | {:^20}\n{:<36} {:>7} | {:^20} | {:^20} | {:^20}\n",
-        "class", "edges", "ambient |d|", "sun V |d|", "retail |d|", "", "", "med    p95    max", "med    p95    max", "med    p95    max"
+        "class", "edges", "ambient |d|", "sun shade |d|", "retail |d|", "", "", "med    p95    max", "med    p95    max", "med    p95    max"
     );
     for list in classes.values() {
         out += &format!(
@@ -346,16 +379,16 @@ pub fn worst_report(edges: &[Edge], n: usize) -> String {
     out
 }
 
-pub const TSV_HEADER: &str = "x\ty\tz\tpage_a\tpage_b\tchart_a\tchart_b\tscale_a\tscale_b\tlink\trepacked\tcontinuous\tambient\tsun\tretail";
+pub const TSV_HEADER: &str = "x\ty\tz\tpage_a\tpage_b\tchart_a\tchart_b\tscale_a\tscale_b\tlink\trepacked\tcontinuous\tambient\tsun\tretail\tambient_a\tambient_b\tretail_a\tretail_b\tshade_a\tshade_b\tv_a\tv_b";
 
 pub fn tsv(edges: &[Edge]) -> String {
     let mut out = String::from(TSV_HEADER);
     out.push('\n');
     for e in edges {
         out += &format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             e.pos[0], e.pos[1], e.pos[2], e.pages[0], e.pages[1], e.charts[0], e.charts[1], e.scales[0], e.scales[1],
-            e.link.name(), e.repacked, e.continuous, e.ambient, e.sun, e.retail
+            e.link.name(), e.repacked, e.continuous, e.ambient, e.sun, e.retail, e.sides[0], e.sides[1], e.sides[2], e.sides[3], e.sides[4], e.sides[5], e.sides[6], e.sides[7]
         );
     }
     out

@@ -27,7 +27,9 @@
 //!    that edge point, in shade texels.
 //! 5. **Soft texels**: where `p` passes `SPREAD`, `p` is `SPREAD` and `d`
 //!    the one the arm turns into `V` (bilinear over the page's texels of
-//!    the chart).
+//!    the chart). So is a texel with no edge point of its chart in reach
+//!    whose `V` parts from its answer by over [`LONE_BAR`]: an edge that
+//!    crosses into another chart, which the chart's own pairs never see.
 //! 6. **Thin casters**: a page texel whose rebuilt shade, averaged over its
 //!    16 footprint points, parts from its `V` by over [`THIN_BAR`], and from
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
@@ -76,6 +78,10 @@ pub const TEXEL_TARGET: f32 = 0.02;
 /// How far a page texel's rebuilt shade may part from its `V` before the
 /// texel is soft.
 pub const THIN_BAR: f32 = 0.1;
+/// How far a texel's `V` may part from its hard answer, with no edge point
+/// of its chart in reach, before the texel is soft: `V`'s 64 rays err by
+/// up to 0.2 at an edge.
+pub const LONE_BAR: f32 = 0.25;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -864,9 +870,15 @@ fn sun_strip(
                 }
                 _ => (SPREAD, 0.0),
             };
-            *out = if p > SPREAD || hard[i] == Hard::Soft {
-                let base = base_coords(f, c);
-                soft_texel(v_at(page, v, tri.chart, base))
+            let base = base_coords(f, c);
+            let vb = v_at(page, v, tri.chart, base);
+            // An edge across a chart's border has no point in the chart:
+            // a texel with none in reach whose `V` parts from its hard
+            // answer reads `V`, which runs on across the border
+            // ([`LONE_BAR`]).
+            let lone = dist >= SPREAD && (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs() > LONE_BAR;
+            *out = if p > SPREAD || hard[i] == Hard::Soft || lone {
+                soft_texel(vb)
             } else {
                 let sd = if hard[i].lit() { dist } else { -dist };
                 [0.5 + sd / (2.0 * SPREAD), (p / SPREAD).min(HARD_P)]

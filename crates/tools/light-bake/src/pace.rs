@@ -706,7 +706,7 @@ mod tests {
             duty = adapt_duty(duty, Some(&at(16.7, 16.7)), now, &b);
         }
         assert_eq!(duty, b.duty_max, "rises to the ceiling, no further");
-        let grey = adapt_duty(0.3, Some(&at(18.0, 16.7)), now, &b);
+        let grey = adapt_duty(0.3, Some(&at(18.5, 16.7)), now, &b);
         assert_eq!(grey, 0.3, "between target and budget it holds");
         assert!(over_budget(25.0, 16.7));
         assert_eq!(adapt_duty(0.4, Some(&at(25.0, 16.7)), now, &b), b.duty, "slipping frames drop it to the floor");

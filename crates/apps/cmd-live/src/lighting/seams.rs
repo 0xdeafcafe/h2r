@@ -25,7 +25,7 @@ static HELP: Help = Help {
     sections: &[("NOTES", &[
         ("edges", "positions weld within 1e-4, a hard crease (vertex normals under 0.95) is left out, edges are taken across all pages"),
         ("points", "4 along each edge, 0.25 retail texel into each triangle, read at mip 0 as the arm reads"),
-        ("units", "0 to 255: the bundle's ambient luminance through its transfer, sun V times 255, the retail page's palette luminance"),
+        ("units", "0 to 255: the bundle's ambient luminance through its transfer, the sun's drawn shade (the page's shade layer, else its baked V) times 255, the retail page's palette luminance"),
     ])],
     examples: &["h2 lighting seams coagulation --bsp 0", "h2 lighting seams coagulation --tsv /tmp/seams.tsv"],
     see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],

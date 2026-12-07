@@ -448,8 +448,8 @@ timed.
 | Step | Does |
 |---|---|
 | Edges | every world edge two triangles share, across all pages: positions welded by `receivers::SEAM_WELD`, a hard crease (vertex normals under `SEAM_NORMAL`) left out |
-| Points | 4 along each edge, stepped 0.25 retail texel into each triangle, the coordinate mapped to the bundle page by `packed::page_uv` and read bilinearly at mip 0: `ambient` luminance through the manifest's transfer, the first sun's `V`, and the retail page's luminance, each in 0 to 255 |
-| Rows | an edge's value is the mean over its points of the difference between its two sides |
+| Points | 4 along each edge, stepped 0.25 retail texel into each triangle, the coordinate mapped to the bundle page by `packed::page_uv` and read bilinearly at mip 0: `ambient` luminance through the manifest's transfer, the first sun's shade as the arm draws it (the page's `shade` layer through `irradiance::shade_of`, edge 1 and a half shade texel's floor, else the baked `V`), and the retail page's luminance, each in 0 to 255 |
+| Rows | an edge's value is the mean over its points of the difference between its two sides; the TSV adds each side's mean `ambient`, retail luminance, drawn shade and baked `V` |
 | Classes | same chart, chart to chart on one page, page to page; each kept (the page lists no charts in `Manifest::packed`) or repacked; each side's chart scale (`ChartRemap::scale`) is listed |
 
 It prints a table of edge count and the median, 95th percentile and maximum of each difference per class, then the 20 edges with the largest `ambient` step with their position, pages, charts and scales; `--tsv` writes every edge. The retail column is the floor: a bundle step well above it on the same class is the seam the bake adds.
