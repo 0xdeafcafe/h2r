@@ -951,6 +951,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-objects",
  "sim-state",
  "snapshot",
  "tag-defs-data",

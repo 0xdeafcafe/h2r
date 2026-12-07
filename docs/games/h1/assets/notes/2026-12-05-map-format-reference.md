@@ -109,6 +109,7 @@ Strides come from block spacing; V means both maps agree.
 | Offset | Field | Element | Evidence |
 |---|---|---|---|
 | `000` | lightmap bitmap (`bitm`) | | V |
+| `010`, `014` | vehicle floor and ceiling (`f32`, 0 none); the converter writes them to Halo 2's `sbsp+0x1c`, `+0x20` | | E: the vehicle update `0x39a7a..0x39b1b` reads them through `0x39be58` ([physics.md](../../physics.md)) |
 | `0a4` | collision materials | `0x14`: shader reference + 4 | V |
 | `0b0` | collision BSP | `0x60` | V |
 | `0bc` | render BSP nodes | 6 | V |

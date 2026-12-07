@@ -349,6 +349,143 @@ pub trait VehicleHost {
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         crate::movement::resolve()
     }
+
+    /// Runs `f` over the loaded map's tags for a registered step
+    /// ([`crate::steps::StepHost::with_tags`]); `false` for a host with
+    /// none.
+    fn step_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// Runs `f` over the level's structure for a registered step
+    /// ([`crate::steps::StepHost::with_structure`]); `false` for a host
+    /// with none.
+    fn step_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// Hands `object`'s physics root the velocities a registered step
+    /// moves it at, world units and radians a second (`b77d0` with both
+    /// vectors). The default does nothing.
+    fn step_velocity(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _linear: [f32; 3],
+        _angular: [f32; 3],
+    ) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
+}
+
+/// The body's angular velocity (`+94`, after the velocity at `+88`; world
+/// radians a second).
+const ANGULAR_VELOCITY: Off<[f32; 3]> = Off::new(0x94);
+
+/// A registered step's view of the vehicle for one tick
+/// ([`crate::steps::StepHost`]): the body's pose, the unit's control and
+/// the game stores, read from the working copy; the tags and the
+/// structure through the host. The body the step leaves is kept for
+/// [`registered`] to place.
+struct StepView<'a, H: VehicleHost> {
+    host: &'a mut H,
+    body: &'a mut ObjectRecord,
+    model: crate::movement::MovementModel,
+    datum: u32,
+    stores: Option<crate::steps::HeldStores>,
+    placed: Option<crate::steps::Body>,
+}
+
+impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(crate::steps::take_stores).get(kind)
+    }
+    fn motion(&mut self, _: u32) -> Option<crate::steps::Motion> {
+        None
+    }
+    fn set_motion(&mut self, _: u32, _: &crate::steps::Motion) {}
+    fn biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        None
+    }
+    fn definition(&mut self, _: u32) -> Option<u32> {
+        Some(self.datum)
+    }
+    fn with_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        self.host.step_tags(f)
+    }
+    fn body(&mut self, _: u32) -> Option<crate::steps::Body> {
+        let b = &*self.body;
+        Some(crate::steps::Body {
+            position: b.field(ObjectCore::POSITION),
+            forward: b.field(ObjectCore::FORWARD),
+            up: b.field(ObjectCore::UP),
+            velocity: b.field(ObjectCore::VELOCITY),
+            angular: b.field(ANGULAR_VELOCITY),
+            attached: !b.field(ObjectCore::PARENT).is_none(),
+        })
+    }
+    fn set_body(&mut self, _: u32, body: &crate::steps::Body) {
+        self.placed = Some(*body);
+    }
+    fn control(&mut self, _: u32) -> Option<crate::steps::Control> {
+        // A vehicle's body carries the unit part: its driver's control.
+        let b = &*self.body;
+        if b.body.len() < crate::unit_part::BODY_OFFSET + crate::UnitPart::SIZE {
+            return None;
+        }
+        Some(crate::steps::Control {
+            throttle: b.unit_field(crate::UnitPart::THROTTLE),
+            facing: b.unit_field(crate::UnitPart::DESIRED_FACING),
+            aim: b.unit_field(crate::UnitPart::DESIRED_AIM),
+            crouch: b.unit_field(crate::UnitPart::FLAGS) & CROUCH_REQUEST != 0,
+            jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
+        })
+    }
+    fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
+        self.host.step_structure(f)
+    }
+    fn note_gap(&mut self, why: &'static str) {
+        crate::steps::note_unported(self.model, "vehicle", why);
+        let (model, datum) = (self.model, self.datum);
+        logging::gap!((), "{model} vehicle (definition {datum:#010x}): {why}")
+    }
+}
+
+/// The unit's crouch request (unit flags bit 23) and jump request (control
+/// flags bit 1), as the biped's registered step reads them.
+const CROUCH_REQUEST: u32 = 1 << 23;
+const JUMP_REQUEST: u32 = 1 << 1;
+
+/// One tick of `object` through the registered step of `model`; `true` when
+/// it ran (the update answers 1 and Halo 2's does not run). The body the
+/// step leaves is written to the working copy and its velocities handed to
+/// the physics root ([`VehicleHost::step_velocity`]).
+async fn registered<H: VehicleHost>(
+    host: &mut H,
+    body: &mut ObjectRecord,
+    steps: &crate::steps::MovementSteps,
+    model: crate::movement::MovementModel,
+    object: u32,
+    datum: u32,
+) -> bool {
+    let (answer, placed) = {
+        let mut view = StepView { host: &mut *host, body: &mut *body, model, datum, stores: None, placed: None };
+        let answer = steps.step(model, crate::movement::Kind::Vehicle, object, &mut view);
+        if let Some(held) = view.stores.take() {
+            crate::steps::put_stores(held);
+        }
+        (answer, view.placed.take())
+    };
+    let ran = crate::steps::ran(answer, model, "vehicle", datum);
+    if let (true, Some(b)) = (ran, placed) {
+        body.set_field(ObjectCore::POSITION, b.position);
+        body.set_field(ObjectCore::FORWARD, b.forward);
+        body.set_field(ObjectCore::UP, b.up);
+        host.step_velocity(body, object, b.velocity, b.angular).await;
+    }
+    ran
 }
 
 /// `f1320 (object: eax) -> al`: whether the damage flags' bit 2 is set and
@@ -420,7 +557,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
-            if crate::steps::ran(steps.step(model, crate::movement::Kind::Vehicle, object, &mut crate::steps::NoHost), model, "vehicle", datum) {
+            if registered(host, body, &steps, model, object, datum).await {
                 return 1;
             }
         }

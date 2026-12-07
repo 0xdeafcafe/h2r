@@ -57,7 +57,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 21;
+pub const LEVEL_CONVERTER: u32 = 22;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";

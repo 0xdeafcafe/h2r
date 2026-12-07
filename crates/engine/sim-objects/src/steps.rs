@@ -31,11 +31,19 @@ pub enum Step {
 /// (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md, "Ground step").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
+    /// The object's position (in).
+    pub position: [f32; 3],
     /// The object's velocity (in and out).
     pub velocity: [f32; 3],
     /// The object's forward unit vector (its xy turns the animation's
-    /// forward and left motion into the world).
+    /// forward and left motion into the world). In and out: the host
+    /// writes back a forward the step changed.
     pub forward: [f32; 3],
+    /// The unit's throttle (forward, left, up), desired facing and desired
+    /// aim, as the control record holds them.
+    pub throttle: [f32; 3],
+    pub desired_facing: [f32; 3],
+    pub desired_aim: [f32; 3],
     /// The unit normal of the ground under the feet (the input's `+0x90`);
     /// `None` when nothing is under the feet. With contacts from the host
     /// ([`StepHost::contacts`]) a contact the ground rule picks replaces
@@ -92,7 +100,8 @@ pub struct Motion {
     /// for an object without a player (`+0x17c`). The step sets it to the
     /// cooldown when a jump launches.
     pub jump_cooldown: Option<i8>,
-    /// The object's up vector (`+0x6c`), which the jump lifts along.
+    /// The object's up vector (`+0x6c`), which the jump lifts along. In
+    /// and out, as `forward`.
     pub up: [f32; 3],
     /// A player's jump penalty (the globals' `player_information +0x38`),
     /// scaled by `stun`; `None` for an object without a player.
@@ -148,8 +157,12 @@ pub struct GroundCarry {
 impl Default for Motion {
     fn default() -> Self {
         Motion {
+            position: [0.0; 3],
             velocity: [0.0; 3],
             forward: [1.0, 0.0, 0.0],
+            throttle: [0.0; 3],
+            desired_facing: [1.0, 0.0, 0.0],
+            desired_aim: [1.0, 0.0, 0.0],
             ground_normal: None,
             ground_velocity: [0.0; 3],
             root_motion: [0.0; 3],
@@ -214,6 +227,66 @@ pub struct Contacts {
     pub points: Vec<Contact>,
 }
 
+/// A rigid object's pose and velocities as the host holds them, world
+/// axes: what a step that moves the whole body reads at the start of its
+/// tick and hands back as its target ([`StepHost::set_body`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Body {
+    /// The object's origin (its model's).
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// World units a second.
+    pub velocity: [f32; 3],
+    /// Radians a second about the vector's axis.
+    pub angular: [f32; 3],
+    /// The object rides a parent: its pose is the parent's to set.
+    pub attached: bool,
+}
+
+/// The control a unit's driver gives it, as the host reads it from the
+/// unit (game-neutral: a step maps it to its own control words).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Control {
+    /// Forward, left and up throttle.
+    pub throttle: [f32; 3],
+    /// The desired facing and aim, world axes.
+    pub facing: [f32; 3],
+    pub aim: [f32; 3],
+    /// The crouch and jump requests.
+    pub crouch: bool,
+    pub jump: bool,
+}
+
+/// The level's structure as a step may query it: the active structure's
+/// collision BSP, decoded once, the memory the structure's words are read
+/// from, and the tables a game's own queries need, all borrowed from the
+/// host for the call. The game builds its queries on it
+/// (`h1_sim::structure::Structure`).
+pub struct StructureView<'a> {
+    pub bsp: &'a sim_collision::Bsp,
+    pub memory: &'a dyn sim_collision::GuestRead,
+    /// Moves whenever the tables below (all but the breakable mask) may
+    /// have changed: a step may keep what it derives from them under it.
+    /// 0 is no promise (derive again every call).
+    pub generation: u64,
+    /// The structure tag's address (its clusters and water rows).
+    pub structure: u32,
+    /// Each BSP leaf's cluster, `-1` none.
+    pub leaf_clusters: &'a [i16],
+    /// Each structure material index's global material name; `None` when
+    /// the host cannot name it (no material, or no map strings
+    /// registered: [`register_map_strings`]).
+    pub materials: &'a [Option<String>],
+    /// The breakable mask (bit set: the surface stands), `None` for a
+    /// structure with no broken surfaces.
+    pub intact: Option<&'a [u32]>,
+    /// The world bounds, lower then upper corner.
+    pub world_bounds: ([f32; 3], [f32; 3]),
+    /// The structure's vehicle floor and ceiling, 0 for none.
+    pub vehicle_limits: (f32, f32),
+}
+
 /// What a step may reach beyond its object handle; the host owns all of
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.
@@ -233,6 +306,46 @@ pub trait StepHost {
     fn contacts(&mut self, object: u32) -> Option<Contacts> {
         let _ = object;
         None
+    }
+    /// The full datum of `object`'s definition tag.
+    fn definition(&mut self, object: u32) -> Option<u32> {
+        let _ = object;
+        None
+    }
+    /// Runs `f` over the loaded map's tags; `false` when the host has none
+    /// to give (`f` is not run).
+    fn with_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        let _ = f;
+        false
+    }
+    /// `object`'s pose and velocities.
+    fn body(&mut self, object: u32) -> Option<Body> {
+        let _ = object;
+        None
+    }
+    /// The body the step leaves `object` at: the host places the object
+    /// there and hands its physics body the velocities that carry it there
+    /// in the physics step (docs/games/h1/physics.md, "Havok interplay").
+    fn set_body(&mut self, object: u32, body: &Body) {
+        let _ = (object, body);
+    }
+    /// The control `object`'s driver gives it (a unit's own control
+    /// record).
+    fn control(&mut self, object: u32) -> Option<Control> {
+        let _ = object;
+        None
+    }
+    /// Runs `f` over the level's structure; `false` when the host has none
+    /// to give (`f` is not run).
+    fn with_structure(&mut self, f: &mut dyn FnMut(&StructureView<'_>)) -> bool {
+        let _ = f;
+        false
+    }
+    /// A part of the step that did not run although the step did: a named
+    /// gap the host logs once and lists with the step's own
+    /// ([`unported`]).
+    fn note_gap(&mut self, why: &'static str) {
+        let _ = why;
     }
 }
 
@@ -566,6 +679,35 @@ pub fn store_reports(handle: u32) -> Vec<(&'static str, Vec<(&'static str, Field
         .collect()
 }
 
+/// The loaded map's string table by the map's name (the cache header's,
+/// `guest_layout::global::CACHE_MAP_NAME`): each string ID's text at its
+/// index (the ID's low 24 bits), `None` when the map does not open. The
+/// map file is the host's, so the composition root registers the reader
+/// ([`register_map_strings`]); a host with none names no string.
+pub type MapStrings = fn(&str) -> Option<Arc<[Option<String>]>>;
+
+static MAP_STRINGS: Mutex<Option<MapStrings>> = Mutex::new(None);
+
+/// Registers how the loaded map's strings are read ([`MapStrings`]); a
+/// second registration replaces the first.
+pub fn register_map_strings(read: MapStrings) {
+    *MAP_STRINGS.lock().unwrap_or_else(|e| e.into_inner()) = Some(read);
+}
+
+/// The strings of the map `name`, through the registered reader. Opens
+/// the map: a caller keeps what it needs.
+pub fn map_strings(name: &str) -> Option<Arc<[Option<String>]>> {
+    let read = (*MAP_STRINGS.lock().unwrap_or_else(|e| e.into_inner()))?;
+    read(name)
+}
+
+/// The text of string ID `id` in `strings` ([`map_strings`]): the entry at
+/// its index whose length is the ID's high byte.
+pub fn string_text(strings: &[Option<String>], id: u32) -> Option<&str> {
+    let text = strings.get((id & 0x00ff_ffff) as usize)?.as_deref()?;
+    (usize::from((id >> 24) as u8) == text.len()).then_some(text)
+}
+
 /// The step's answer: whether it ran. An unported step logs its gap and
 /// answers `false`, and the caller runs Halo 2's update.
 pub(crate) fn ran(step: Step, model: MovementModel, kind: &str, definition: u32) -> bool {
@@ -609,6 +751,18 @@ mod tests {
         assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
         assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
         assert_eq!(steps.claim(MovementModel::Halo1, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    }
+
+    #[test]
+    fn a_string_id_names_the_entry_at_its_index_of_its_length() {
+        let strings = [None, Some("dirt".to_owned()), Some("hard_terrain_stone".to_owned())];
+        assert_eq!(string_text(&strings, 0x0400_0001), Some("dirt"));
+        assert_eq!(string_text(&strings, 0x1200_0002), Some("hard_terrain_stone"));
+        // A length that is not the entry's, an index past the table, and
+        // an entry with no string name nothing.
+        assert_eq!(string_text(&strings, 0x0500_0001), None);
+        assert_eq!(string_text(&strings, 0x0400_0009), None);
+        assert_eq!(string_text(&strings, 0x0000_0000), None);
     }
 
     /// A store of one counter, which the held-store tests share.

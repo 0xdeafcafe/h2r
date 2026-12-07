@@ -3,7 +3,8 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`seam`] | the `MovementStep` this crate gives `sim-objects` |
+//! | [`seam`] | the `MovementStep` this crate gives `sim-objects`, and the `H1` store it registers |
+//! | [`reconcile`] | the hand-off between the Halo 1 pose and the host's rigid body |
 //! | [`functions`] | Halo 1's object functions the converter carries, evaluated with Halo 1's formulas through `sim-objects`' native function seam |
 //! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
 //! | [`state`] | the per-object state and its saved layout |
@@ -11,8 +12,9 @@
 //! | [`world`] | [`world::World`], the structure queries the step asks, and an analytic world |
 //! | [`features`], [`structure`] | Halo 1's collision features and their tests, and the game's `World` over `sim-collision` |
 //! | [`physics`] | the staged physics path of `0x84d40`: frame, mass point forces, ground probe |
-//! | [`vehicle`] | the vehicle step (empty: slices 8 to 12 fill it) |
-//! | [`biped`] | the biped step: orientation, facing and jump (`0x478d0`, `0x48090`, `0x4b170`); the move, ground fit and seat branch are named gaps (slices 14, 15) |
+//! | [`vehicle`] | the vehicle step `0x39450`: its head and tail, and the type controls (the turret ported, the others named gaps) |
+//! | [`biped`] | the biped step: orientation, facing and jump (`0x478d0`, `0x48090`, `0x4b170`), the move block and target (`0x4b9d0`, `0x49600`'s head); the move's collide part, ground fit and seat branch are named gaps (slices 14, 15) |
+//! | [`host`] | the biped step on a live host: the frame from the host's motion and back |
 //!
 //! The oracle rig (`tests/oracle`, ignored, disc-only) produces reference
 //! trajectories from Halo 1's own routines for the port to match.
@@ -23,8 +25,10 @@
 pub mod biped;
 pub mod features;
 pub mod functions;
+pub mod host;
 pub mod lookup;
 pub mod physics;
+pub mod reconcile;
 pub mod seam;
 pub mod state;
 pub mod store;
@@ -35,7 +39,7 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
-/// Registers Halo 1's movement step ([`seam::register`]) and its object
+/// Registers Halo 1's movement step and its `H1` store ([`seam::register`]) and its object
 /// functions ([`functions::register`]) in the process's registries: the
 /// composition root, once at startup.
 pub fn register() {

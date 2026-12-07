@@ -42,9 +42,19 @@ base map.
 **Drive.** Each vehicle takes the drive tuning of a Halo 2 counterpart
 (`rebuild::DRIVE_COUNTERPARTS`): warthog and rocket warthog on the warthog,
 ghost on the ghost, scorpion on the scorpion, banshee on the banshee, wraith
-on the wraith. Gears, engine, steering, ground and hover laws and point
-tuning are copied from the base map; the powered mass points name and place the points. A vehicle with
-no counterpart is a named error, except a prop a cutscene or recording
+on the wraith, matched by words in its path. A vehicle no path row names
+(a protected map's made-up path, a custom vehicle) is matched by what it is
+(`rebuild::drive_counterpart_by_data`): its type and flags against Halo 1's
+retail vehicles (`rebuild::RETAIL_DRIVES`: scorpion type 0 `0x8d1`, warthog
+type 1 `0xcd1`, ghost type 4 `0x29c5`, wraith type 4 `0x28c5`, banshee type
+5 `0x1984`). Other flags fit by type when one retail vehicle has it (jeep,
+tank, fighter); a type 4 with other flags names the ghost and the wraith in
+its error. The report says which match it took.
+
+Gears, engine, steering,
+ground and hover laws and point tuning are copied from the base map; the
+powered mass points name and place the points. A vehicle with no
+counterpart is a named error, except a prop a cutscene or recording
 moves, a scripted set piece, a dropship and a turret, which keep Halo 1's
 speeds and turn limits ([role-audit.md](role-audit.md#native-engine-fields)).
 
