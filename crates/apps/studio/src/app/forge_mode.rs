@@ -624,6 +624,10 @@ impl App {
     /// scenario.
     fn forge_show_added(&mut self, doc: &ForgeDoc, id: OpId, mark: usize) {
         let Some(thing) = things(doc).into_iter().find(|t| t.target == Endpoint::Added(id)) else { return };
+        // An entry is shown once.
+        if self.forge_slots(thing.block).contains(&Endpoint::Added(id)) {
+            return;
+        }
         let Some(s) = self.session.scenario() else { return };
         let mut at = [0.0; 3];
         let mut fields: Vec<(&'static str, scenario_edit::Value)> = Vec::new();

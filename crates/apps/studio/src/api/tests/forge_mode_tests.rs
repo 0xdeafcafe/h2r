@@ -176,6 +176,12 @@ fn an_added_entry_is_drawn_in_the_world_and_moved_with_the_gizmo_like_a_base_ent
     let t = Temp::new("forge-mode-added");
     let mut app = app(&t);
     let mut api = Api::new();
+    // The invented map's blocks are full and the test app turns growing
+    // off; showing an added entry needs the room, as a map the editor opens
+    // has it (a block with no room is left out of the World, the variant
+    // keeps it).
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
     let spawns = app.session.scenario().unwrap().block(BlockKind::StartingLocations).len();
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
     // A spawn joins the scenario's own list the World draws and picks from,
@@ -209,6 +215,11 @@ fn an_added_entry_is_drawn_in_the_world_and_moved_with_the_gizmo_like_a_base_ent
     assert!(!app.session.is_dirty());
     assert_eq!(ops(&app).len(), 1);
     // On again, the variant's entry is drawn again.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1, "the replay shows it once");
+    // And again: off takes the replayed entry back, on shows it once.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
     assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1);
 }
