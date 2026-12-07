@@ -217,19 +217,28 @@ fn the_light_lens_has_exactly_the_games_parameters_and_a_move_is_one_set() {
     assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "glow.nope", "value": 1.0}))), code::INVALID_PARAMS);
 }
 
-/// The cloud layer is the map's `clds` tag: `clouds.save` is refused with
-/// or without a game, and the refusal names the tag.
+/// `clouds.save` saves the map's `clds` tag into its source: with no item
+/// for the map it is refused and names Add clouds; `add` plans the map's
+/// own item and writes nothing until `write`.
 #[test]
-fn clouds_save_is_refused_pointing_at_the_tag() {
+fn clouds_save_plans_the_maps_clds_source() {
     let t = Temp::new("world-clouds-save");
     let (mut app, mut api) = ready(&t);
-    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "no game");
-    game_on(&mut app, "05a_deltaapproach");
-    app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
-    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
+    let sky = t.0.join("sky");
+    std::fs::create_dir_all(&sky).unwrap();
+    std::fs::write(sky.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
+    app.pairing.engine.sky_package = Some(sky.clone());
     let refused = api.call(&mut app, m::CLOUDS_SAVE, json!({"write": true}));
-    assert_eq!(code_of(refused), code::REFUSED);
-    assert!(crate::play::look::clouds_off(&app.pairing.engine).is_some_and(|why| why.contains("clds")));
+    assert_eq!(code_of(refused), code::REFUSED, "no clds tag");
+    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true}));
+    assert_eq!((plan["written"].as_bool(), plan["new_item"].as_bool()), (Some(false), Some(true)), "{plan}");
+    assert_eq!(plan["file"].as_str(), sky.join("tags/example.clds.yaml").to_str());
+    assert!(!sky.join("tags/example.clds.yaml").exists(), "a plan writes nothing");
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    assert!(manifest.ends_with("[[item]]\nkind = \"tag\"\nsource = \"tags/example.clds.yaml\"\ntag = 'sky\\clouds'\nmaps = [\"example\"]\n"), "{manifest}");
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"add": true}))), code::REFUSED, "an item already");
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "nothing changed");
 }
 
 /// Save to map for the sky light: the plan names the map's `sky-light`

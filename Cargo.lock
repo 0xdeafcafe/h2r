@@ -10392,6 +10392,7 @@ dependencies = [
  "forge",
  "forge-doc",
  "forge-shapes",
+ "frame-types",
  "game-core",
  "geometry-edit",
  "gfx",

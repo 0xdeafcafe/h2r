@@ -15,6 +15,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
+use crate::app::{clouds, sky_tags};
 use crate::app::world::{self, Source};
 use crate::play::engine::{Ask, CLOUDS_PREFIX, Engine, Lighting, PROJECTIONS, projection_of};
 use crate::play::look;
@@ -78,7 +79,7 @@ const INSPECT_MODE: MethodDef = def(
 
 const CLOUDS_PARAMS: MethodDef = def(
     m::CLOUDS_PARAMS,
-    "The volumetric clouds panel (docs/apps/studio/benches.md, G5; docs/engine/native-render/post/clouds.md, \"Tuning live\"): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each with its value in the layer in force (`set`: set this session, else the map's item's) and what it does; the map, the layer's source and the layer in force as an item's YAML (`render.clouds`), to paste into the package once tuned. Read about every two seconds while the panel is read; the first read after pairing is empty until the game answers. With no game paired the list is empty and `paired` is false",
+    "The volumetric clouds panel (docs/apps/studio/benches.md, G5; docs/engine/native-render/post/clouds.md, \"Tuning live\"): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each with its value in the layer in force (`set`: an override set this session, else the map's `clds` tag's) and what it does; the map, the layer's source and the layer in force as YAML (`render.clouds`). The layer itself is the map's `clds` tag, edited and saved through `env.set`, `edit.set` and `clouds.save`. Read about every two seconds while the panel is read; the first read after pairing is empty until the game answers. With no game paired the list is empty and `paired` is false",
     "{}",
     r#"{"paired":"boolean","offered":"boolean","params":"[{name,field,value,set,about}]","map":"string|null","source":"package|level|none|null","yaml":"string|null","note":"string|null"}"#,
     "{}",
@@ -86,7 +87,7 @@ const CLOUDS_PARAMS: MethodDef = def(
 
 const CLOUDS_SET: MethodDef = def(
     m::CLOUDS_SET,
-    "Set one of the paired game's cloud parameters live (`render.param` on `clouds.<field>`): `name` is a field (`coverage`, `wind.x`, `sun_tint.r`) or its `clouds.` name, `value` a number, or null for the map's item's. The game puts it over the loaded layer at its next frame and keeps it across map loads until reset; a value the layer cannot run on is left out and the game's log says why. Answers at once; `clouds.params` reads the result. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list. A private render override: no package, tag or sim state changes",
+    "Set one of the paired game's cloud parameters live (`render.param` on `clouds.<field>`): `name` is a field (`coverage`, `wind.x`, `sun_tint.r`) or its `clouds.` name, `value` a number, or null for the map's `clds` tag's. The game puts it over the tag's layer at its next frame and keeps it across map loads until reset; a value the layer cannot run on is left out and the game's log says why. Answers at once; `clouds.params` reads the result. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list. A private render override: no package, tag or sim state changes (the tag is edited with `env.set {cloud_cover}`, `edit.set` or the Clouds panel)",
     r#"{"name":"string","value":"number|null"}"#,
     r#"{"requested":"boolean","name":"string","value":"number|null"}"#,
     r#"{"name":"coverage","value":0.7}"#,
@@ -94,10 +95,26 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save the cloud layer to the map: always REFUSED, naming why. The layer is the map's `clds` tag (`sky\\clouds`; docs/engine/native-render/post/clouds.md, \"The cloud tag\"), which a tag edit saves (`edit.set`/`edit.batch`, the Clouds panel), not a `content/sky` item",
-    r#"{"write?":"boolean"}"#,
-    r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]"}"#,
+    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build. Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`), with an item already (with `add`), with nothing changed, or when the source would not read back as the layer",
+    r#"{"write?":"boolean","add?":"boolean"}"#,
+    r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]","shared_with":"string|null"}"#,
     r#"{"write":true}"#,
+);
+
+const CLOUDS_STYLE: MethodDef = def(
+    m::CLOUDS_STYLE,
+    "Put a cloud style on the map's `clds` tag, as a Clouds editor tile does (docs/apps/studio/clouds-editor.md, \"Styles\"): `name` one of cumulus, cumulonimbus (the tile Nimbus), stratus, stratocumulus, altocumulus, cirrus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, its noise tiles and the cirrus); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
+    r#"{"name?":"string"}"#,
+    r#"{"style":"string|null","wrote":"tag|draft|null","layer":"{field:number}|null","styles":"[{name,label,about}]"}"#,
+    r#"{"name":"cumulus"}"#,
+);
+
+const CLOUDS_RENDER: MethodDef = def(
+    m::CLOUDS_RENDER,
+    "Write the Clouds editor's 3D picture of the map's cloud layer as a PNG (docs/apps/studio/clouds-editor.md, \"The picture\"): the game's own cloud march over a plain sky, lit by the map's sun at the hour (else the layer's own), from the editor's camera orbiting the slab's middle above the origin (`yaw` and `pitch` in degrees, `zoom` a share of the framing; default the editor's), still after its settling frames. `style` draws a style over the layer without putting it on the tag. `path` the PNG (never into a Git checkout); `size` [w,h] (default [960,540]). `cloud_share` is the share of pixels the clouds changed from the plain sky. NO_GPU with no renderer: nothing else stands in. REFUSED with no level open and no game paired, or on a map with no `clds` tag",
+    r#"{"path":"string","size?":"[w,h]","yaw?":"number","pitch?":"number","zoom?":"number","style?":"string"}"#,
+    r#"{"path":"string","width":"integer","height":"integer","sun":"[x,y,z]","camera":"{position,forward,fov_deg}","style":"string|null","cloud_share":"number"}"#,
+    r#"{"path":"$OUT/clouds.png","size":[96,54]}"#,
 );
 
 const LIGHT_PARAMS: MethodDef = def(
@@ -110,7 +127,7 @@ const LIGHT_PARAMS: MethodDef = def(
 
 const LIGHT_SET: MethodDef = def(
     m::LIGHT_SET,
-    "Set one of the paired game's parameters live, as a Environment tool dial does: `render.param {name, value}` at the next frame, `value` a number or null (its default; a `clouds.*` one's is the map's item's). A second set before the frame replaces the first, so a dial dragged is one set a frame. The game keeps it across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list (`light.params` lists them). A private render override: no package, tag or sim state changes until `clouds.save`",
+    "Set one of the paired game's parameters live, as a Environment tool dial does: `render.param {name, value}` at the next frame, `value` a number or null (its default; a `clouds.*` one's is the map's `clds` tag's). A second set before the frame replaces the first, so a dial dragged is one set a frame. The game keeps it across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list (`light.params` lists them). A private render override: no package, tag or sim state changes (`sky_light.save` saves the atmosphere dials)",
     r#"{"name":"string","value":"number|null"}"#,
     r#"{"requested":"boolean","name":"string","value":"number|null"}"#,
     r#"{"name":"lightmap.scale","value":1.4}"#,
@@ -131,6 +148,8 @@ impl Provider for WorldApi {
             CLOUDS_PARAMS,
             CLOUDS_SET,
             CLOUDS_SAVE,
+            CLOUDS_STYLE,
+            CLOUDS_RENDER,
             SKY_LIGHT_SAVE,
             LIGHT_PARAMS,
             LIGHT_SET,
@@ -150,6 +169,8 @@ impl Provider for WorldApi {
             m::CLOUDS_PARAMS => Some(clouds_params(app)),
             m::CLOUDS_SET => Some(clouds_set(app, &p)),
             m::CLOUDS_SAVE => Some(clouds_save(app, &p)),
+            m::CLOUDS_STYLE => Some(clouds_style(app, &p)),
+            // `clouds.render` needs the API's GPU: `Api::clouds_render`.
             m::SKY_LIGHT_SAVE => Some(sky_light_save(app, &p)),
             m::LIGHT_PARAMS => Some(light_params(app)),
             m::LIGHT_SET => Some(light_set(app, &p)),
@@ -296,7 +317,7 @@ fn clouds_set(app: &mut App, p: &P) -> Reply {
 
 const SKY_LIGHT_SAVE: MethodDef = def(
     m::SKY_LIGHT_SAVE,
-    "Save to map for the sky light (docs/apps/studio/light-lens.md): the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force on the paired game (`render.clouds`' `sky_light`), written into the map's `sky-light` item of `content/sky` (the package the game read, else the checkout's). Same rules as `clouds.save`: an item naming this map alone has its file edited in place, only the set fields' lines changing; a map sharing an item, or with none, gets a file `<map>.light.yaml` of its own (from the one in force, else the defaults) and an item naming it alone added last to `package.toml`. Without `write` it answers the plan; with `write: true` it writes it, refused when a file changed since. REFUSED with no game paired, before the game's item has every set in it, with no dial set, or with no package",
+    "Save to map for the sky light (docs/apps/studio/light-lens.md): the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force on the paired game (`render.clouds`' `sky_light`), written into the map's `sky-light` item of `content/sky` (the package the game read, else the checkout's). An item naming this map alone has its file edited in place, only the set fields' lines changing; a map sharing an item, or with none, gets a file `<map>.light.yaml` of its own (from the one in force, else the defaults) and an item naming it alone added last to `package.toml`. Without `write` it answers the plan; with `write: true` it writes it, refused when a file changed since. REFUSED with no game paired, before the game's item has every set in it, with no dial set, or with no package",
     r#"{"write?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]"}"#,
     r#"{"write":true}"#,
@@ -318,9 +339,110 @@ fn light_set(app: &mut App, p: &P) -> Reply {
     set_listed(app, &name, value, "light.params")
 }
 
-/// `clouds.save`: the plan of Save to map, written with `write`.
+/// `clouds.save`: the plan of the `clds` tag's save into its source (or,
+/// with `add`, of a source and item of the map's own), written with
+/// `write`.
 fn clouds_save(app: &mut App, p: &P) -> Reply {
-    save(app, p, look::clouds_off, look::plan_save)
+    let add = p.bool("add")?;
+    let plan = if add { clouds::plan_add(app) } else { clouds::plan_save(app) }.map_err(|why| err(code::REFUSED, why))?;
+    let write = p.bool("write")?;
+    if write {
+        sky_tags::write(&plan).map_err(|why| err(code::REFUSED, why))?;
+    }
+    let shared = clouds::find(app).ok().and_then(|t| t.item.and_then(|i| i.shared(&t.map)));
+    if write {
+        clouds::wrote(app);
+    }
+    let mut v = plan.json();
+    v["written"] = json!(write);
+    v["shared_with"] = json!(shared);
+    Ok(v)
+}
+
+/// The styles, for `clouds.style`'s answer.
+fn styles_json() -> Value {
+    Value::Array(
+        crate::app::clouds_style::STYLES
+            .iter()
+            .map(|s| json!({"name": s.name, "label": s.label, "about": s.about}))
+            .collect(),
+    )
+}
+
+/// The shape fields of `layer`, by name.
+fn shape_json(layer: &sky_clouds::SkyClouds) -> Value {
+    let mut out = serde_json::Map::new();
+    for f in crate::app::clouds_style::SHAPE {
+        out.insert(f.to_owned(), json!(layer.field(f)));
+    }
+    Value::Object(out)
+}
+
+/// `clouds.style`: a style put on the map's layer.
+fn clouds_style(app: &mut App, p: &P) -> Reply {
+    use crate::app::clouds_style;
+    let Some(name) = p.opt_str("name")? else {
+        return Ok(json!({"style": null, "wrote": null, "layer": null, "styles": styles_json()}));
+    };
+    if clouds_style::style(name).is_none() {
+        return Err(err(code::INVALID_PARAMS, format!("no cloud style {name:?}: one of {}", clouds_style::names().join(", "))));
+    }
+    let wrote = clouds_style::apply(app, name).map_err(|why| err(code::REFUSED, why))?;
+    let layer = clouds::find(app).ok().and_then(|t| clouds::now(app, &t));
+    Ok(json!({
+        "style": name,
+        "wrote": if wrote == clouds::Wrote::Tag { "tag" } else { "draft" },
+        "layer": layer.as_ref().map(shape_json),
+        "styles": styles_json(),
+    }))
+}
+
+/// `clouds.render`: the Clouds editor's picture as a PNG.
+pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Reply {
+    use crate::app::{clouds_render, clouds_style, clouds_view};
+    let out = std::path::PathBuf::from(p.str("path")?);
+    super::docs::outside_git(&out)?;
+    let size = super::view::size_param(p, [960, 540])?;
+    let style = p.opt_str("style")?;
+    let styled = match style {
+        Some(name) => Some(clouds_style::style(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("no cloud style {name:?}: one of {}", clouds_style::names().join(", ")))
+        })?),
+        None => None,
+    };
+    let t = clouds::find(app).map_err(|why| err(code::REFUSED, why))?;
+    let base = clouds::now(app, &t)
+        .filter(|_| t.found())
+        .ok_or_else(|| err(code::REFUSED, format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map)))?;
+    let layer = styled.map_or(base, |s| clouds_style::styled(&base, s));
+    let mut orbit = clouds_view::Orbit::default();
+    if let Some(y) = p.opt_f32("yaw")? {
+        orbit.yaw = y.to_radians();
+    }
+    if let Some(pt) = p.opt_f32("pitch")? {
+        orbit.pitch = pt.to_radians().clamp(-1.45, 1.45);
+    }
+    if let Some(z) = p.opt_f32("zoom")? {
+        orbit.zoom = z.clamp(0.15, 4.0);
+    }
+    let sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun);
+    let camera = clouds_view::camera(&layer, &orbit, size);
+    let rgba = clouds_render::render_png(&gpu.device, &gpu.queue, &layer, sun, &camera, size, &out).map_err(|why| err(code::FAILED, why))?;
+    let sky = clouds_render::sky_colour(sun[2]).map(|c| (c * 255.0).round());
+    let changed = rgba
+        .chunks(4)
+        .filter(|px| (0..3).any(|i| (f64::from(px[i]) - sky[i]).abs() > 6.0))
+        .count();
+    let share = changed as f64 / (rgba.len() / 4).max(1) as f64;
+    Ok(json!({
+        "path": out,
+        "width": size[0],
+        "height": size[1],
+        "sun": sun,
+        "camera": {"position": camera.position, "forward": camera.forward, "fov_deg": clouds_view::FOV_DEG},
+        "style": style,
+        "cloud_share": share,
+    }))
 }
 
 /// `sky_light.save`: the same for the sky light's item.

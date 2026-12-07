@@ -570,6 +570,9 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             "sky" | "clouds" => {
                 app.dispatch(Action::Select(None));
                 app.pairing.environment.picked = Some(sky_pick::open_sky_pick(ray.dir, sky_pick::has_clouds(app)));
+                if app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Clouds) {
+                    crate::app::clouds::open_editor(app);
+                }
             }
             "none" => {
                 app.dispatch(Action::Select(None));
