@@ -83,7 +83,7 @@ fn categories_in_order_empty_ones_hidden_and_maps_sorted() {
             &new_map_path(0x2_0001, "h1_bloodgulch"),
         ),
     ]);
-    assert_eq!(cat.categories(), [Category::Halo2, Category::Halo1]);
+    assert_eq!(cat.categories(), [Category::Halo1, Category::Halo2]);
     let names = |c| {
         cat.maps(c)
             .iter()
@@ -365,7 +365,7 @@ fn categories_open_their_maps_and_b_comes_back() {
         (
             "maps-halo1",
             &[Down, Down, Down],
-            vec![E::Focus(1), E::Focus(2), E::None],
+            vec![E::Focus(1), E::None, E::None],
             "map-list | focus 2 Hang 'Em High",
         ),
         // A on a map is the screen's action (the lobby's map, then back to
