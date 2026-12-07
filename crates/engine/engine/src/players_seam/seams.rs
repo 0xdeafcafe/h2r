@@ -33,6 +33,10 @@ const REPLY_AT: u32 = 0x90;
 const NETWORK_AT: u32 = 0x120;
 const EVENT_CHANNEL: u32 = 0x004c_edf0;
 const SPECTATE_CHANNEL: u32 = 0x004c_ef58;
+/// The entry's action byte (`+0x1c`) and the bits `14f820` reads as the
+/// unit's exit request (`& 6`).
+const ACTION_BITS_AT: usize = 0x1c;
+const EXIT_BITS: u8 = 6;
 /// `[0x510c54]`, the game's time record.
 const TIME: u32 = 0x0051_0c54;
 
@@ -253,6 +257,15 @@ impl BeforeSeams for Seams<'_, '_, '_> {
         entry: &mut Entry,
     ) -> Result<(), EntryError> {
         let h = player.raw();
+        // `14f820` takes the entry's action bits 1 and 2 (`+0x1c`, X) as the
+        // unit's exit from its seat, on the press. A seat a game's detach
+        // rule serves waits for the release instead
+        // (`sim_objects::unit_update::detach`).
+        if entry.u8_at(ACTION_BITS_AT) & EXIT_BITS != 0
+            && sim_objects::unit_update::detach::suppress_exit(st.objects, guest_layout::Datum(unit))
+        {
+            entry.set_u8(ACTION_BITS_AT, entry.u8_at(ACTION_BITS_AT) & !EXIT_BITS);
+        }
         self.call_entry(st, entry, &c::REPLY_C, move |call, e| call.args([h, unit, e])).await
     }
 

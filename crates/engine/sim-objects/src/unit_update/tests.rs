@@ -70,6 +70,7 @@ pub(super) struct Host {
     path: Option<String>,
     ammo: crate::detach_rules::Ammo,
     applied: Vec<(Datum, Datum, crate::detach_rules::Detach)>,
+    exits: Vec<Datum>,
 }
 
 impl UnitHost for Host {
@@ -87,6 +88,9 @@ impl UnitHost for Host {
     }
     fn turret_ammo(&self, _: Datum) -> crate::detach_rules::Ammo {
         self.ammo
+    }
+    async fn exit_request(&mut self, unit: Datum) {
+        self.exits.push(unit);
     }
     async fn detach_apply(&mut self, unit: Datum, vehicle: Datum, d: &crate::detach_rules::Detach) {
         self.applied.push((unit, vehicle, d.clone()));
@@ -1555,5 +1559,57 @@ mod detach_tests {
             tick(&mut h, unit, TagFormat::Halo3);
         }
         assert_eq!(h.rec(unit).body, before.body);
+    }
+
+    #[test]
+    fn a_tap_released_before_the_hold_leaves_the_seat_and_a_hold_does_not() {
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        tick(&mut h, unit, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert!(h.exits.is_empty(), "held: the seat's exit waits");
+        press(&mut h, unit, false);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.exits, [unit], "released at 2 of 3 ticks: the held-back exit runs");
+        assert!(h.applied.is_empty());
+        // Held for the whole time: the detach, and no exit.
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        for _ in 0..3 {
+            tick(&mut h, unit, TagFormat::Halo3);
+        }
+        press(&mut h, unit, false);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.applied.len(), 1);
+        assert!(h.exits.is_empty(), "a release after the detach is not a tap");
+    }
+
+    #[test]
+    fn a_press_the_players_tick_held_back_leaves_on_the_next_tick_if_no_action_is_seen() {
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        press(&mut h, unit, false);
+        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| TagFormat::Halo3, |_| Some("turret".into())));
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 1);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.exits, [unit]);
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
+    }
+
+    #[test]
+    fn only_a_detachable_turret_seat_holds_the_exit_back() {
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        let hold = |h: &mut Host, f: TagFormat, path: &'static str| {
+            detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| f, |_| Some(path.into()))
+        };
+        assert!(!hold(&mut h, TagFormat::Halo2, "turret"), "Halo 2 has no rule");
+        assert!(!hold(&mut h, TagFormat::Halo3, "warthog"), "a vehicle the rule does not name");
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
+        h.rec(unit).set_unit_field(UnitPart::SEAT, -1);
+        assert!(!hold(&mut h, TagFormat::Halo3, "turret"), "not seated");
+        h.rec(unit).set_unit_field(UnitPart::SEAT, 0);
+        h.rec(unit).set_unit_field(UnitPart::PLAYER, Datum::NONE);
+        assert!(!hold(&mut h, TagFormat::Halo3, "turret"), "not a player's");
     }
 }

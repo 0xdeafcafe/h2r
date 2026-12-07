@@ -84,6 +84,25 @@ pub fn register(rule: Arc<dyn DetachRule>) {
     *g = Some(Arc::new(all));
 }
 
+/// The loaded map's tag path of a definition's full salted datum, given by
+/// the host that holds the map's tag index.
+pub type PathOf = fn(u32) -> Option<String>;
+
+static PATHS: Mutex<Option<PathOf>> = Mutex::new(None);
+
+/// Sets where the seams that run outside a unit host (the players' seam
+/// holding a seated exit back, [`crate::unit_update::detach::suppress_exit`])
+/// read a definition's path.
+pub fn set_paths(f: PathOf) {
+    *PATHS.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+}
+
+/// The path of the definition `datum`, if a source is set and the map names it.
+pub fn path_of(datum: u32) -> Option<String> {
+    let f = (*PATHS.lock().unwrap_or_else(|e| e.into_inner()))?;
+    f(datum)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

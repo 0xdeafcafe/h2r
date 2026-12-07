@@ -221,6 +221,10 @@ pub trait UnitHost {
     fn turret_ammo(&self, _vehicle: Datum) -> crate::detach_rules::Ammo {
         crate::detach_rules::Ammo::default()
     }
+    /// The unit's own exit from its vehicle, as a press of the action would
+    /// make it (`e68c0`, action `0x1e`): what a short press of a detachable
+    /// seat's action does once it is released ([`detach`]).
+    async fn exit_request(&mut self, _unit: Datum) {}
     /// The detach of the turret `vehicle` torn off by `unit`: exits the
     /// seat, deletes the turret and gives the unit the weapon `detach`
     /// names with its rounds ([`detach`]).

@@ -191,6 +191,8 @@ const MARKER_MATRIX: u32 = 0x000b_8d30;
 /// The players' datum array (`16bae0`'s `esi`).
 const PLAYER_ARRAY: u32 = 0x004e_8c24;
 const STATE_SET: u32 = 0x000e_68c0;
+/// `e68c0`'s action that takes a unit out of its vehicle.
+const EXIT_VEHICLE: u32 = 0x1e;
 const VIEW_TEST: u32 = 0x0013_8880;
 const SEAT_FACING: u32 = 0x000d_0080;
 const VECTOR_A4: u32 = 0x0046_87a4;
@@ -586,6 +588,9 @@ impl UnitHost for UnitCalls {
             loaded: r.weapon_at::<u16>(0x100),
             reserve: r.weapon_at::<u16>(0xfe),
         })
+    }
+    async fn exit_request(&mut self, unit: Datum) {
+        self.callout("unit exit request e68c0", GuestCall::new(STATE_SET).ecx(EXIT_VEHICLE).args([unit.raw()])).await;
     }
     async fn detach_apply(&mut self, unit: Datum, vehicle: Datum, detach: &sim_objects::detach_rules::Detach) {
         // The same calls `sim.give` and `world.object.delete` make

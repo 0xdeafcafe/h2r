@@ -28,7 +28,7 @@ Every weapon below converts with Halo 3's tuning, model, projectiles, damage, ef
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
 | Missile pod | `missile_pod` | `weapon.missile.pod` | |
-| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the trigger is wired (`unit_update::detach`, action bit 21 read from the XBE's control update, button identity unconfirmed); a tap exits the seat on the press, so the hold does not yet run in a game |
+| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the trigger is wired (`unit_update::detach`, action bit 21 read from the XBE's control update, button identity unconfirmed); the seat exit is held back to the release for a detachable turret and a tap still exits ([vehicles.md](vehicles.md)); not yet played |
 | Flag, ball, bomb | `flag`, `ball`, `assault_bomb` | no | Halo 2's game engine places its own objective items |
 
 Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.md)).
