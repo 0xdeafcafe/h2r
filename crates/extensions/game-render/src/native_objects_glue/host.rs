@@ -353,6 +353,11 @@ impl HostObjects {
         let coverage = self.models.coverage.read().unwrap_or_else(|e| e.into_inner());
         let mut slot = 0;
         for p in placements {
+            if self.drawless.contains(&p.definition.0) {
+                // No render model: the game draws nothing of it either
+                // (a sound scenery, an item collection's empty entry).
+                continue;
+            }
             let Some((mode, rest)) = self.rest.get(&p.definition.0) else {
                 placed.left_out.push(format!("definition {:#010x}: not loaded", p.definition.0));
                 continue;
@@ -517,6 +522,10 @@ pub struct HostObjects {
     shadow: HashMap<u32, ShadowTags>,
     /// The view's object-shadow history across frames.
     ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
+    /// Per definition datum, the definitions with no render model to
+    /// draw ([`load_definition`]'s `None`): placed, they draw nothing, as
+    /// in the game.
+    drawless: HashSet<u32>,
     /// What of the objects does not draw here, each named.
     gaps: Vec<String>,
 }
@@ -538,6 +547,7 @@ impl HostObjects {
         let mut gaps = Vec::new();
         let mut seen = HashSet::new();
         let mut shadow = HashMap::new();
+        let mut drawless = HashSet::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
             match load_definition(&mut o, &mut loaded, (device, queue), definition, &mut |_| None) {
                 Ok(Some((mode, _))) => {
@@ -549,7 +559,9 @@ impl HostObjects {
                         Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
                     }
                 }
-                Ok(None) => {}
+                Ok(None) => {
+                    drawless.insert(definition.0);
+                }
                 Err(why) => {
                     let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
                     gaps.push(format!("object {name}: {why}"));
@@ -569,7 +581,7 @@ impl HostObjects {
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = o.decoder.used().clone();
         models.sun_models = Some(Arc::new(casters.finish()));
-        Ok(Self { models: Arc::new(models), rest, shadow, ranking: Mutex::default(), gaps })
+        Ok(Self { models: Arc::new(models), rest, shadow, ranking: Mutex::default(), drawless, gaps })
     }
 
     /// How many definitions loaded, each with a rest model to place.
