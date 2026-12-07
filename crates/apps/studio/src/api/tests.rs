@@ -25,7 +25,6 @@ mod concepts_tests;
 mod look_tests;
 mod blockout_tests;
 mod game_tests;
-mod live_start_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
@@ -2088,8 +2087,14 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume"}));
+    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true}));
     assert!(app.pairing.pause_while_editing);
+    // Play's own game is kept after Stop unless this is turned off.
+    let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
+    assert_eq!(kept["keep_game_loaded"], false);
+    assert!(!app.pairing.keep_game_loaded);
+    let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 

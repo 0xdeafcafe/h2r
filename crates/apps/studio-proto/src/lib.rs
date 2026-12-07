@@ -568,6 +568,7 @@ pub mod method {
     pub const VR_BENCH_VERDICT: &str = "vr.bench.verdict";
     pub const VR_BENCH_VERDICTS: &str = "vr.bench.verdicts";
     pub const GAME_SETTINGS: &str = "game.settings";
+    pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";

@@ -60,7 +60,6 @@ fn opening_a_map_starts_no_game() {
     assert!(app.session.is_open());
     assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft);
     assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
-    assert_eq!(app.pairing.auto_live, None);
     let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
     assert_eq!(s["launched"]["state"], "none");
 }

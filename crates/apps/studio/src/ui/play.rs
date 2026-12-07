@@ -250,14 +250,18 @@ impl PlayUi {
         }
     }
 
+    /// F5 and Play: the World shows the game's picture (a first Play boots the
+    /// game into the open level at the editor camera; a warm game is
+    /// unpaused), and the game decides what Play does with it (`Play::playtest`).
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
         let walkthrough = self.campaign_walkthrough && Play::walkthrough_available(app);
-        if held || (walkthrough && !view.paired && view.own.is_none()) {
-            self.start_scenario_test(app, walkthrough, held);
+        if walkthrough && !view.paired && view.own.is_none() {
+            self.start_scenario_test(app, walkthrough, false);
         } else {
-            app.pairing.hold_next = false;
+            self.focus_level_game(app);
+            app.pairing.start_failure = None;
+            app.pairing.view.choose(camera::Mode::Player, None);
             self.play.request(Request::Play);
         }
     }
@@ -317,13 +321,6 @@ impl PlayUi {
         if asked != self.world_seen {
             self.world_seen = asked;
             self.level_game = asked == Source::Game;
-            // The live view is switched on: the one place the World starts a game.
-            if self.level_game && crate::play::pair::isolated().is_none() {
-                app.world_live_wanted();
-                if app.pairing.hold_next {
-                    app.pairing.view.choose(camera::Mode::Editor, None);
-                }
-            }
             // Popped out, the Game window holds the input, not the dock.
             if !self.level_game && !app.game_window.popped() {
                 app.pairing.input.request_release();
@@ -344,6 +341,7 @@ impl PlayUi {
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
+            && app.pairing.play_state != crate::play::warm::PlayState::Warm
             && view.own.as_ref().is_some_and(|own| own.running);
         // A start that failed, in the editor's words (`Play::follow_open_map`
         // names a level that never opened); never retried on its own.
@@ -363,7 +361,8 @@ impl PlayUi {
             super::controls::readout(ui, why, None);
             super::controls::same_line_if_fits(ui, "Start again");
             if super::controls::primary_action_off(ui, "Start again", "live-view-start-again", None) {
-                app.world_live_restart();
+                app.pairing.start_failure = None;
+                self.play_shortcut(app);
             }
         } else {
             let label = if walkthrough {
@@ -377,16 +376,11 @@ impl PlayUi {
             };
             let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
             if super::controls::primary_action_off(ui, label, "run-scenario", off) {
-                self.start_scenario_test(app, walkthrough, held);
-            }
-        }
-        if !running {
-            // The one switch that starts a game to look at the level; the
-            // default is Studio's own render.
-            let mut live = app.frame.world.asked == Source::Game;
-            super::controls::same_line_if_fits(ui, "Live view (starts a game)");
-            if super::controls::toggle(ui, "Live view (starts a game)", "world-live-view", &mut live) {
-                app.frame.world.asked = if live { Source::Game } else { Source::Draft };
+                if app.pairing.play_state == crate::play::warm::PlayState::Warm {
+                    self.play_shortcut(app);
+                } else {
+                    self.start_scenario_test(app, walkthrough, held);
+                }
             }
         }
         if campaign && !running {
@@ -435,6 +429,7 @@ impl PlayUi {
                 }
                 self.details(ui, app, &view);
                 super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
+                super::controls::toggle(ui, "Keep the game loaded after Stop", "keep-game-loaded", &mut app.pairing.keep_game_loaded);
             });
         }
         let header = self.picture_header(&view);

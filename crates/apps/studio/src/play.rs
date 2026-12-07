@@ -36,6 +36,7 @@ pub(crate) mod select;
 pub mod stream;
 pub mod sync;
 pub mod tag_sync;
+pub mod warm;
 pub mod world_cut;
 mod capabilities;
 mod edits;
@@ -62,6 +63,8 @@ pub(crate) mod testing;
 #[cfg(all(test, unix))]
 mod reload_tests;
 #[cfg(all(test, unix))]
+mod warm_tests;
+#[cfg(all(test, unix))]
 mod grip_tests;
 #[cfg(all(test, unix))]
 mod vr_tests;
@@ -85,6 +88,7 @@ use agent_proto::discover::MapMatch;
 use edits::Edits;
 use link::{Event, Link, Options, Purpose};
 use pair::{Finder, Notice, Request};
+use warm::{Event as WarmEvent, PlayState};
 use playtest::{Destination, Waiting};
 use sync::Baseline;
 
@@ -350,6 +354,12 @@ pub struct Play {
     methods: Option<HashSet<String>>,
     playtest_consent: bool,
     spawn_after_tick: u64,
+    /// A warm game's player has been put at the editor camera for this Play.
+    warm_placed: bool,
+    /// When a warm game is next asked to stay paused, and when the machine's
+    /// memory is next looked at (`warm::KEEP_PAUSED_EVERY`, `PRESSURE_EVERY`).
+    warm_pause_at: Option<Instant>,
+    warm_pressure_at: Option<Instant>,
     spawn_deadline: Option<Instant>,
     pause_on_return: bool,
     launches: u32,
@@ -438,6 +448,9 @@ impl Play {
             methods: None,
             playtest_consent: false,
             spawn_after_tick: 0,
+            warm_placed: false,
+            warm_pause_at: None,
+            warm_pressure_at: None,
             spawn_deadline: None,
             pause_on_return: false,
             launches: 0,
@@ -963,7 +976,7 @@ impl Play {
             .check(session::Origin::Launched, &Endpoint::Unix(l.socket.clone()), None)
             .map_err(|why| why.to_string())?;
         let document = package.is_none() && !stage::is_stage(&l.level);
-        let spawn = if document { self.destination(app) } else { None };
+        let spawn = if document { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
@@ -1006,6 +1019,7 @@ impl Play {
                         ..Options::default()
                     },
                 );
+                app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Launched);
                 self.edits.own_start = document;
                 self.live_edits = document;
                 self.launch_baseline = if document {
@@ -1052,8 +1066,10 @@ impl Play {
             return;
         }
         if std::mem::take(&mut self.own_reached) {
-            app.log_debug(format!("the live view's engine left {level} for its main menu: starting it again"));
-            app.world_live_restart();
+            // The round ended: the game is over, not kept. The next Play boots fresh.
+            app.log_debug(format!("the live view's engine left {level} for its main menu: ended"));
+            self.release_game(app, WarmEvent::Gone);
+            Self::back_to_map(app);
         } else if !self.own_lobby && app.pairing.start_failure.is_none() {
             let reason = self.log_path.as_deref().and_then(launch::menu_reason);
             app.pairing.start_failure = Some(match reason {
@@ -1070,6 +1086,78 @@ impl Play {
     pub(crate) fn back_to_map(app: &mut App) {
         app.frame.world.asked = crate::app::world::Source::Draft;
         app.pairing.input.request_release();
+    }
+
+    /// Stop: the World returns to the map at once. A game Studio started
+    /// stays loaded and paused for the next Play when "Keep the game loaded
+    /// after Stop" is on; a boot under way, or the setting off, ends it.
+    fn stop_request(&mut self, app: &mut App) {
+        let state = app.pairing.play_state;
+        let keep = app.pairing.keep_game_loaded
+            && self.own_game()
+            && self.is_paired()
+            && (state == PlayState::Warm || self.controls().pause.is_none());
+        let next = state.next(WarmEvent::Stop { keep });
+        if next == PlayState::Warm {
+            if state != PlayState::Warm {
+                app.pairing.play_state = next;
+                self.waiting = Waiting::Idle;
+                self.pending_spawn = None;
+                self.warm_placed = false;
+                self.warm_pause_at = Some(Instant::now() + warm::KEEP_PAUSED_EVERY);
+                self.pause();
+                app.log_debug("the live view's engine is kept, paused, for the next Play");
+            }
+        } else {
+            app.pairing.play_state = next;
+            self.stop_game(app);
+        }
+        Self::back_to_map(app);
+    }
+
+    /// End Studio's own game now, whatever its state, and record why.
+    fn release_game(&mut self, app: &mut App, event: WarmEvent) {
+        app.pairing.play_state = app.pairing.play_state.next(event);
+        self.stop_game(app);
+    }
+
+    /// A warm game's upkeep, once a frame: it goes when the map changes, the
+    /// setting is turned off or the machine is short of memory, and its
+    /// pause is asked for again before it can expire.
+    fn warm_upkeep(&mut self, app: &mut App, now: Instant) {
+        if app.pairing.play_state != PlayState::Warm {
+            return;
+        }
+        let here = app.session.map_name();
+        let on_here = self
+            .own_game
+            .as_ref()
+            .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
+        if !app.pairing.keep_game_loaded {
+            app.log_debug("the kept engine ended: the setting is off");
+            self.release_game(app, WarmEvent::Release);
+        } else if !on_here {
+            app.log_debug("the kept engine ended: the open map changed");
+            self.release_game(app, WarmEvent::MapSwitch);
+        } else if self.warm_pressure_at.is_none_or(|due| now >= due) {
+            self.warm_pressure_at = Some(now + warm::PRESSURE_EVERY);
+            if warm::memory_pressure() {
+                app.log_debug("the kept engine ended: the machine is short of memory");
+                self.release_game(app, WarmEvent::Release);
+            }
+        } else if !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
+            self.warm_pause_at = Some(now + warm::KEEP_PAUSED_EVERY);
+            self.pause();
+        }
+    }
+
+    /// Where Play puts the player: the spawn the owner chose, else the ground
+    /// under the editor camera.
+    fn play_destination(&self, app: &App) -> Option<Destination> {
+        match app.pairing.spawn {
+            None => Some(Destination::Position(ground(app, app.session.camera().target))),
+            Some(_) => self.destination(app),
+        }
     }
 
     /// End the game this editor started.
@@ -1102,6 +1190,8 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
+        self.warm_placed = false;
         self.launched_h2 = None;
         app.pairing.walkthrough = false;
         app.update.set_game_stale(false);
@@ -1188,6 +1278,7 @@ impl Play {
             Self::back_to_map(app);
         }
         self.announce_own_game(app);
+        self.warm_upkeep(app, now);
         self.reconnect(app, now);
         let events = self.link.as_ref().map(Link::drain).unwrap_or_default();
         for e in events {
@@ -1248,7 +1339,13 @@ impl Play {
             // write is in flight: a drag sends at most one batch a frame,
             // each the diff of everything changed since the last answer.
             let changed = self.edits.document_changed(app);
-            if self.next_push.is_none_or(|due| now >= due) || (changed && self.live_edits && !self.edit_in_flight()) {
+            if app.pairing.play_state == PlayState::Warm {
+                // A warm game is not shown: edits wait, and the next Play
+                // sends them (`playtest`: a send, or a reload for geometry).
+                if changed {
+                    self.refresh_pending(app, false);
+                }
+            } else if self.next_push.is_none_or(|due| now >= due) || (changed && self.live_edits && !self.edit_in_flight()) {
                 self.next_push = Some(now + PUSH_EVERY);
                 self.push_edits(app);
             } else if changed {
@@ -1274,14 +1371,13 @@ impl Play {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
         for r in reqs {
-            if matches!(r, Request::StartPreview)
-                && (!app.pairing.hold_next || self.vr_scene.preparing() || self.vr_scene.starting())
-            {
-                app.pairing.hold_next = false;
-                continue;
-            }
             if let Some(why) = r.refusal(&self.link_view(app)) {
-                if matches!(r, Request::StartOwn | Request::StartPreview | Request::StartWalkthrough) {
+                // Stop gives the World back to the map even with no game of
+                // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").
+                if matches!(r, Request::Stop) {
+                    Self::back_to_map(app);
+                }
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 app.error(why);
@@ -1308,8 +1404,9 @@ impl Play {
                         app.error(why);
                     }
                 }
-                Request::Stop => {
-                    self.stop_game(app);
+                Request::Stop => self.stop_request(app),
+                Request::EndGame => {
+                    self.release_game(app, WarmEvent::Release);
                     Self::back_to_map(app);
                 }
                 Request::StartPackage(preview) => {
@@ -1318,10 +1415,8 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
-                Request::StartOwn | Request::StartPreview | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
-                    if !matches!(r, Request::StartPreview) {
-                        app.pairing.hold_next = false;
-                    }
+                Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
+                    app.pairing.hold_next = false;
                     let started = match &r {
                         Request::StartWalkthrough => self.start_walkthrough(app),
                         Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),

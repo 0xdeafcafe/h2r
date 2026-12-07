@@ -71,10 +71,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn and pause on editor focus",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean"}"#,
-        r#"{"pause_while_editing":true}"#,
+        "Read or set the playtest spawn, pause on editor focus and whether Stop keeps the game loaded, paused, for the next Play (default true)",
+        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean"}"#,
+        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean"}"#,
+        r#"{"keep_game_loaded":false}"#,
+    ),
+    def(
+        m::PLAY_STATE,
+        "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
+        "{}",
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean"}"#,
+        "null",
     ),
     def(
         m::GAME_EDIT,
@@ -131,6 +138,10 @@ pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
+        m::PLAY_STATE => Ok(json!({
+            "state": app.pairing.play_state.name(),
+            "keep_game_loaded": app.pairing.keep_game_loaded,
+        })),
         m::GAME_CONNECT => {
             need_window(app)?;
             let socket = p.opt_str("socket")?;
@@ -245,6 +256,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("pause_while_editing").is_some() {
                 app.pairing.pause_while_editing = p.bool("pause_while_editing")?;
             }
+            if p.get("keep_game_loaded").is_some() {
+                app.pairing.keep_game_loaded = p.bool("keep_game_loaded")?;
+            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -253,7 +267,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some(Spawn::Camera) => "camera",
                 Some(Spawn::Selection) => "selection",
             };
-            Ok(json!({"spawn": name, "pause_while_editing": app.pairing.pause_while_editing}))
+            Ok(json!({
+                "spawn": name,
+                "pause_while_editing": app.pairing.pause_while_editing,
+                "keep_game_loaded": app.pairing.keep_game_loaded,
+            }))
         }
         m::GAME_EDIT => {
             let enabled = p.bool("enabled")?;

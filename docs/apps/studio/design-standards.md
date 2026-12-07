@@ -181,6 +181,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 | Moment | What Studio shows |
 |---|---|
 | The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
+| Play booting | The same quiet line, a thin progress line over Studio's own render; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
 | The live view on another level | `Live view of <map>` |
