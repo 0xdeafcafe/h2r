@@ -423,6 +423,31 @@ pub fn footprint_at(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
     }
 }
 
+/// Footprint position `k` of texel `(x, y)` on the texel's facet: the
+/// stored point ([`footprint_at`]), or for one lifted to the smooth
+/// surface ([`Footprints::lifted`]) its foot on the texel's plane.
+///
+/// The smooth surface is the terminator fix's: a ray that faces a light by
+/// the smooth normal but leaves below the facet starts there
+/// (`sun::texel_rays`). A ray that leaves above the facet starts here: the
+/// facet does not block it, and over a large triangle with bent normals
+/// the smooth surface lies tens of centimetres off the ground, where a
+/// ray sees over the stone or crest that shades the texel and out of the
+/// crease beside it (lab audit 04, 05, 07: lit bands in shade and lit
+/// lines along terrain creases).
+pub fn facet_point(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
+    let p = footprint_at(mesh, page, x, y, k);
+    let i = (y * page.size[0] + x) as usize;
+    if !page.footprints.as_ref().is_some_and(|f| f.lifted(i, k)) {
+        return p;
+    }
+    let t = page.at(x, y);
+    match unit(t.flat) {
+        Some(n) => sub(p, scale(n, dot(sub(p, t.position), n))),
+        None => p,
+    }
+}
+
 /// Covered texels of `page` whose footprint [`footprint_scale`] draws in:
 /// texels of triangles with almost no UV area for their size in the world.
 pub fn held_footprints(mesh: &Mesh, page: &Page) -> usize {
@@ -1770,6 +1795,47 @@ mod tests {
             tris: quad_pair(0, 0, 1.0),
         };
         assert_eq!(smooth_point(&flat.tris[0], mid), None);
+    }
+
+    /// A footprint point lifted to the smooth surface has its foot on the
+    /// texel's own plane ([`facet_point`]), where every ray that leaves
+    /// above the facet starts; a point that is not lifted is its own foot.
+    #[test]
+    fn a_lifted_footprint_point_keeps_its_foot_on_the_facet() {
+        use crate::rooms::walls;
+        let mesh = ridge();
+        let tris: Vec<crate::Tri> = mesh
+            .tris
+            .iter()
+            .map(|t| crate::Tri { p: t.v.map(|v| v.position), uv: [[0.0; 2]; 3], material: 0, cluster: 0 })
+            .collect();
+        let scene = walls::scene(&tris);
+        let mut page = reference(&mesh, 0, [32, 32]);
+        resolve(&mesh, &mut page, &|r: &[Ray]| walls::cpu_trace(&scene, r));
+        let (mut lifted, mut flat, mut high) = (0, 0, 0.0f32);
+        for y in 0..32 {
+            for x in 0..32 {
+                let t = *page.at(x, y);
+                if !t.covered() {
+                    continue;
+                }
+                let n = unit(t.flat).unwrap();
+                for k in 0..FOOTPRINT {
+                    let (on, up) = (facet_point(&mesh, &page, x, y, k), footprint_at(&mesh, &page, x, y, k));
+                    let i = (y * 32 + x) as usize;
+                    if page.footprints.as_ref().unwrap().lifted(i, k) {
+                        assert!(dot(sub(on, t.position), n).abs() < 1e-4, "({x}, {y}) {k}: off the facet {on:?}");
+                        high = high.max(dot(sub(up, on), n));
+                        lifted += 1;
+                    } else {
+                        assert_eq!(on, up);
+                        flat += 1;
+                    }
+                }
+            }
+        }
+        assert!(lifted > 100, "{lifted} lifted, {flat} not");
+        assert!(high > 0.1, "the smooth surface rises {high} off the facet");
     }
 
     /// Seams: two charts that meet on one world edge give stitch points

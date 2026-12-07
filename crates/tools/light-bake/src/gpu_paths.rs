@@ -766,14 +766,15 @@ impl<'a> PathTracer<'a> {
     }
 
     /// Covered texel `i` of `page` as `generate` reads it, and its 16
-    /// footprint points (`receivers::footprint_at`).
+    /// footprint points on its facet (`receivers::facet_point`): every
+    /// first ray leaves above the facet.
     fn texel(&self, mesh: &Mesh, page: &Page, i: usize) -> (TexelIn, [f32; POINT_FLOATS]) {
         let w = page.size[0] as usize;
         let (x, y) = ((i % w) as u32, (i / w) as u32);
         let t = &page.texels[i];
         let mut points = [0.0f32; POINT_FLOATS];
         for k in 0..receivers::FOOTPRINT {
-            points[3 * k..3 * k + 3].copy_from_slice(&receivers::footprint_at(mesh, page, x, y, k));
+            points[3 * k..3 * k + 3].copy_from_slice(&receivers::facet_point(mesh, page, x, y, k));
         }
         let (tan, bit, n) = frame_of(t);
         let sky = (self.texel_sky)(texel_sky_point(t))

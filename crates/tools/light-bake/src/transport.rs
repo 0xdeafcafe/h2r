@@ -3,14 +3,22 @@
 //! footprints. Traced once per BSP with no random number: ray sets are
 //! low-discrepancy sequences turned by a hash of the point's index.
 //!
-//! A receiver's and a surfel's rays leave the smooth surface the shading
-//! shows, not the flat facet (Hanika, "Hacking the shadow terminator"):
-//! each origin is the Phong point ([`phong_point`]) over a point of the
-//! facet, lifted by the scale-relative bias (`crate::offset`). A texel
-//! receiver's [`RAYS`] spread over its 16 footprint points; a direction
-//! of the cosine lobe that goes below its origin's facet is dropped and
-//! another drawn in its place ([`Tracer::shoot`]), so the rays that count
-//! are the lobe above the facet, reweighted, never mirrored.
+//! A receiver's and a surfel's rays leave the facet they lie on, lifted by
+//! the scale-relative bias (`crate::offset`). A texel receiver's [`RAYS`]
+//! spread over its 16 footprint points; a direction of the cosine lobe
+//! (about the smooth shading normal) that goes below its origin's facet is
+//! dropped and another drawn in its place ([`Tracer::shoot`]), so the rays
+//! that count are the lobe above the facet, reweighted, never mirrored.
+//!
+//! No ray leaves the smooth (Phong) surface above the facet
+//! ([`phong_point`]). That surface is the terminator fix's (Hanika,
+//! "Hacking the shadow terminator"), for a ray that leaves below the
+//! facet; every ray kept here leaves above it, which the facet itself
+//! never blocks. Over a large triangle with bent vertex normals the Phong
+//! surface rises tens of centimetres off the ground, and rays from there
+//! saw over the crests and stones that shade it and out of the creases
+//! between triangles: lit lines along terrain creases and missing contact
+//! shade in the live bounce and sky (lab audit 02, 07, 11, 05).
 use super::{PointLight, Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
 use crate::flat::{Ray, Record};
 use anyhow::{Result, ensure};
@@ -549,9 +557,10 @@ struct Acc {
 /// as one smooth surface, so its bounce paints no triangles on what it lights.
 /// The facing that keys its cell is the smoothed normal's too, so a cell of
 /// a cliff near 45 degrees is not split into surfels of whole triangles.
-/// Its position is on the surface: the smooth surface ([`phong_point`])
-/// over the sub-centroid of the cell nearest the area-weighted mean (the
-/// mean itself lies under a bump or off a crease). A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
+/// Its position is on the surface: the sub-centroid of the cell nearest
+/// the area-weighted mean, on its facet (the mean itself lies under a bump
+/// or off a crease; the smooth surface over it rises off the ground, and
+/// the surfel's sun and lamps would be traced from above what shades it). A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
 /// the root of the overshoot wider, so the surfels fit; the size is returned
 /// with them.
 fn surfels(world: &World, smooth: &[[V3; 3]]) -> Result<(Vec<Surfel>, Vec<(u32, [f32; 3])>, f32)> {
@@ -631,8 +640,8 @@ fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, 
 }
 
 /// The surfels of `cells`, and each one's anchor: the triangle and
-/// barycentrics of its sub-centroid nearest the cell's mean, which its
-/// position is the smooth surface over. A second walk of the triangles'
+/// barycentrics of its sub-centroid nearest the cell's mean, which is its
+/// position. A second walk of the triangles'
 /// sub-centroids, as [`surfel_cells`] cuts them, on every core, finds it.
 fn finish_surfels(
     world: &World,
@@ -693,7 +702,7 @@ fn finish_surfels(
         .map(|((cell, a), &(tri, w))| {
             let mean = |v: [f64; 3]| v.map(|x| (x / a.area) as f32);
             Surfel {
-                position: phong_point(&world.tris[tri as usize], &smooth[tri as usize], w),
+                position: point(&world.tris[tri as usize], w[1], w[2]),
                 normal: unit(mean(a.n)).unwrap_or([0., 0., 1.]),
                 area: a.area as f32,
                 albedo: mean(a.albedo),
@@ -1118,11 +1127,12 @@ impl Device {
 }
 
 impl Tracer<'_, '_> {
-    /// Where `at`'s rays leave from, each with the facet under it: on its
-    /// anchor's smooth surface ([`phong_point`]) at its centre, or at each
-    /// of its footprint's 16 points (projected onto its own facet, clamped
-    /// into it), lifted by `crate::offset`; with no anchor, `p` lifted
-    /// along its winding normal.
+    /// Where `at`'s rays leave from, each with the facet under it: its
+    /// anchor's point of the facet, or each of its footprint's 16 points
+    /// (projected onto its own facet, clamped into it), lifted by
+    /// `crate::offset`; with no anchor, `p` lifted along its winding
+    /// normal. Never the smooth surface above the facet (the module's
+    /// note).
     fn origins(&self, at: &Point) -> Vec<(V3, V3)> {
         let g = at.geometric.or(at.normal).unwrap_or([0.0, 0.0, 1.0]);
         let Some((tri, w)) = at.anchor else {
@@ -1130,8 +1140,7 @@ impl Tracer<'_, '_> {
         };
         let t = &self.world.tris[tri as usize];
         let facet = t.normal().unwrap_or(g);
-        let corners = &self.smooth[tri as usize];
-        let on = |w: [f32; 3]| (crate::offset(phong_point(t, corners, w), facet, LIFT), facet);
+        let on = |w: [f32; 3]| (crate::offset(point(t, w[1], w[2]), facet, LIFT), facet);
         let Some([ex, ey]) = at.foot else { return vec![on(w)] };
         (0..FOOT_POINTS)
             .map(|k| {

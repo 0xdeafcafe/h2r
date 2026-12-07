@@ -689,6 +689,7 @@ fn bake_one(
         sun_ids: &sun_ids,
         sources: &sources,
         pages: &input.pages,
+        mesh: &input.mesh,
         level: receiver_level,
         state_hash,
     };
@@ -829,6 +830,9 @@ struct LiveInputs<'a> {
     sun_ids: &'a [(usize, usize)],
     sources: &'a light_bake::Sources,
     pages: &'a [PageInfo],
+    /// The receivers' mesh: a page's level 0 when the receivers are coarser
+    /// (`light_bake::live::Fine`).
+    mesh: &'a light_bake::receivers::Mesh,
     /// The texel receivers' page level (`disc::Level::receiver_level`).
     level: u32,
     state_hash: content_hash::Sha256,
@@ -860,6 +864,13 @@ fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         .map(|p| (p.index, [(p.size[0] >> l.level).max(1), (p.size[1] >> l.level).max(1)]))
         .collect();
     let grid = |page: u32| grids.get(&page).copied();
+    // Over the receiver cap the receivers are a page's level 1; the file
+    // lays each page on its level 0 so a texel reads its own chart's
+    // gather (live-bounce.md, "Gathers").
+    let sizes: std::collections::HashMap<u32, [u32; 2]> = l.pages.iter().map(|p| (p.index, p.size)).collect();
+    let fine = |page: u32| -> Option<light_bake::live::Fine> {
+        (l.level > 0).then(|| sizes.get(&page).map(|&size| light_bake::live::Fine::of(l.mesh, page, size))).flatten()
+    };
     let rho = light_bake::solve::reflectance(l.transport, l.gain);
     // Bright Dynamic's sources in page units (gpu-lightmaps.md, "Units"):
     // the solve's sky and glow are exitance, over 255 with no pi; the
@@ -881,6 +892,7 @@ fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
             rho: &rho,
             lit: &lit,
             grid: &grid,
+            fine: Some(&fine),
             dynamic: Some(dynamic),
         },
     )

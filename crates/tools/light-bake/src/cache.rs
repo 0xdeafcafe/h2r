@@ -18,8 +18,9 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// ([`TRACE_SINCE`]); version 14 the fit's tints (`fit::Unknowns`): a
 /// placed light definition's scale is one strength in its `ligh` tag's
 /// colour and a glow's one strength on its emission, so 13's fit runs again
-/// on its transport; version 15 the smooth-surface trace ([`TRACE_SINCE`]).
-pub const VERSION: u32 = 15;
+/// on its transport; version 15 the smooth-surface trace ([`TRACE_SINCE`]);
+/// version 16 the trace from the facets again ([`TRACE_SINCE`]).
+pub const VERSION: u32 = 16;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -41,7 +42,11 @@ pub const VERSION: u32 = 15;
 /// mirrored; a surfel's cell faces by its smoothed normal and its position
 /// is on that surface; a surfel most of whose rays meet back faces takes
 /// its neighbours' links. 13's and 14's traces are refused.
-pub const TRACE_SINCE: u32 = 15;
+/// Version 16 changed it again: receivers' and surfels' rays leave their
+/// facets, not the smooth surface (which rose off large terrain triangles
+/// and saw over what shades them), and a surfel's position is on its
+/// facet. 15's traces are refused.
+pub const TRACE_SINCE: u32 = 16;
 
 pub const FILE: &str = "transport.h2gi";
 

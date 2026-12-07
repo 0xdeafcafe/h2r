@@ -22,7 +22,9 @@ const GROUPS_X: u32 = 32_768;
 const NONE: u32 = u32::MAX;
 /// Floats of a row's sums, its records and its read back.
 const ROW: usize = 16;
-
+/// The records the last filter step writes: the prefilter and
+/// [`denoise::PASSES`] passes ping-pong from `records[0]`.
+const LAST_RECORDS: usize = ((denoise::PASSES + 1) % 2) as usize;
 
 /// The shader's `SumParams`.
 #[repr(C)]
@@ -243,15 +245,17 @@ impl<'t> DeviceSums<'t> {
                 &[(0, &whole_params), (2, &sums), (8, &records[0])],
             ),
         )];
-        for p in 0..denoise::PASSES {
+        // The variance's prefilter (spread 0), then the passes: step `s`
+        // reads records[s % 2] and writes the other.
+        for s in 0..=denoise::PASSES {
             let step_params = params(
                 "light bake sums atrous",
                 SumParams {
-                    spread: 1 << p,
+                    spread: if s == 0 { 0 } else { 1 << (s - 1) },
                     ..whole
                 },
             );
-            let (from, to) = (&records[(p % 2) as usize], &records[((p + 1) % 2) as usize]);
+            let (from, to) = (&records[(s % 2) as usize], &records[((s + 1) % 2) as usize]);
             finish.push((
                 &pipes.atrous,
                 bind(
@@ -271,7 +275,7 @@ impl<'t> DeviceSums<'t> {
             ));
             held.push(step_params);
         }
-        let last = (denoise::PASSES % 2) as usize;
+        let last = LAST_RECORDS;
         finish.push((
             &pipes.output,
             bind(
@@ -325,7 +329,7 @@ impl<'t> DeviceSums<'t> {
         for (pipeline, group) in &self.finish {
             dispatch(&mut encoder, pipeline, group, g);
         }
-        let out = &self.records[1 - (denoise::PASSES % 2) as usize];
+        let out = &self.records[1 - LAST_RECORDS];
         let size = (ROW * 4) as u64 * u64::from(self.rows);
         encoder.copy_buffer_to_buffer(out, 0, &self.read, 0, size);
         let index = queue.submit([encoder.finish()]);

@@ -8,7 +8,10 @@
 //! away from the sun has `V = 0`. A ray between that plane and the
 //! triangle's own is void, unless its footprint point sits on the smooth
 //! surface above the triangle (`receivers::smooth_point`), from where it is
-//! traced. A ray that would start inside a solid is void and left out of
+//! traced. A ray above the triangle's own plane leaves the triangle
+//! (`receivers::facet_point`), never the smooth surface, which over a
+//! large triangle with bent normals lies above the stones that shade it.
+//! A ray that would start inside a solid is void and left out of
 //! `V`; a texel over half of whose rays are void is filled from its
 //! neighbours ([`visibility_pages`]). Origins take the scale-relative
 //! bias ([`crate::offset`]).
@@ -118,7 +121,13 @@ fn texel_rays(
             void += 1;
             continue;
         }
-        let p = receivers::footprint_at(mesh, page, x, y, k);
+        // Above the facet the ray leaves the facet itself; below it, the
+        // smooth surface over it (`receivers::facet_point`).
+        let p = if dot(dir, texel.flat) > 0.0 {
+            receivers::facet_point(mesh, page, x, y, k)
+        } else {
+            receivers::footprint_at(mesh, page, x, y, k)
+        };
         out.push(Ray::new(crate::offset(p, texel.flat, params.lift), dir, flat::FAR));
     }
     void
@@ -647,6 +656,55 @@ mod tests {
         left.sort_by(|a, b| b.0.total_cmp(&a.0));
         let falls = left.windows(2).filter(|w| (w[0].1 >= 0.5) != (w[1].1 >= 0.5)).count();
         assert_eq!(falls, 1, "lit and dark islands down the facet: {left:?}");
+    }
+
+    /// A low stone's shade on a large facet with bent vertex normals (lab
+    /// audit 05, a rock's shade on a berm; 04, a lit band in a crest's
+    /// shade): the ridge's left facet rises 0.5 off its plane on the
+    /// smooth surface, and a wall 0.1 high stands across it at x = -2. The
+    /// sun grazes the facet from the ridge, 10 degrees above its plane, so
+    /// the wall shades the facet from x = -2.38 to -2. A ray
+    /// that faces the sun by the facet leaves the facet, not the smooth
+    /// surface over it, and the shade is there.
+    #[test]
+    fn a_low_stones_shade_on_a_bent_facet_is_kept() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let mesh = receivers::fixtures::ridge();
+        let mut tris: Vec<Tri> = mesh.tris.iter().map(|t| tri(t.v.map(|v| v.position))).collect();
+        // The facet is at z = (x + 4) tan 30 = 1.155 at x = -2; the wall
+        // faces -x, from just under it to 0.1 above.
+        let (lo, hi) = (1.10, 1.255);
+        let (a, b, c, d) = ([-2.0, 0.0, lo], [-2.0, 8.0, lo], [-2.0, 8.0, hi], [-2.0, 0.0, hi]);
+        tris.extend([tri([a, c, b]), tri([a, d, c])]);
+        let bvh = Bvh::new(&tris);
+        let masks = Masks::new(&[Coverage::Solid]);
+        let scene = Scene::new(&tris, &bvh, &masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let mut page = receivers::reference(&mesh, 0, [32, 32]);
+        receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+        let lifted = page.footprints.as_ref().is_some_and(|f| (0..page.texels.len()).any(|i| f.lifted(i, 5)));
+        assert!(lifted, "the left facet's footprints rise to the smooth surface");
+        let e = 40f32.to_radians();
+        let v = visibility(&tracer, &mesh, &page, &SunParams::new([e.cos(), 0.0, e.sin()], FINAL));
+        let (mut shade, mut open) = (0, 0);
+        for (i, t) in page.texels.iter().enumerate() {
+            let [x, y, _] = t.position;
+            if !t.covered() || !(1.0..7.0).contains(&y) {
+                continue;
+            }
+            if (-2.3..-2.08).contains(&x) {
+                assert!(v[i] <= 0.25, "in the stone's shade at ({x}, {y}): {}", v[i]);
+                shade += 1;
+            }
+            if (-3.6..-2.9).contains(&x) {
+                assert!(v[i] >= 0.9, "past the shade at ({x}, {y}): {}", v[i]);
+                open += 1;
+            }
+        }
+        assert!(shade > 0 && open > 0, "{shade} {open}");
     }
 
     #[test]
