@@ -237,6 +237,22 @@ pub fn bank_target(slide: f32, speed: f32, err: f32, ext: &Extension) -> f32 {
     }
 }
 
+/// The share of its friction the leaning side's friction points lose
+/// (`0x82377818` step 4): `bank_fraction * lean^2`, `lean` the sine of the
+/// tilt, within 0..1.
+pub fn bank_friction_loss(lean: f32, fraction: f32) -> f32 {
+    (fraction * lean * lean).clamp(0.0, 1.0)
+}
+
+/// The lateral acceleration the lost friction lets through, along the
+/// body's right (close enough: Halo 2's friction points are the type's, not
+/// run per point here). The leaning side's wheels grip less, so the body
+/// drifts toward the lean at the lost share of its forward speed a second:
+/// `sign(lean) * loss * |speed|`.
+pub fn bank_slip(lean: f32, speed: f32, fraction: f32) -> f32 {
+    lean.signum() * bank_friction_loss(lean, fraction) * speed.abs()
+}
+
 /// The Hornet's vertical correction for a tick: the rise target is the
 /// body's height held within the lag, or reached by the input
 /// ([`rise_target`], stateless: the target a tick ago is the height, so a
@@ -259,9 +275,11 @@ pub fn hover(vz: f32, rise: Rise, ext: &Extension, dt: f32) -> f32 {
 /// forward speed over the wheel). A vtol with a [`Rise`] also holds and
 /// reaches its rise target ([`hover`]). With an [`Aim`] a vtol turns its
 /// yaw toward it ([`hornet_yaw`]) and a chopper turns by magic turning
-/// ([`magic_turning`]) and banks ([`bank_target`]). The drag and lift arms
-/// are left to the type routine (type 3 already flies at the derived speeds
-/// and lifts on its own rate).
+/// ([`magic_turning`]) and banks ([`bank_target`]). A chopper's lean also
+/// costs its leaning side friction ([`bank_slip`]). The Hornet's drag is not
+/// run: the converter writes it as type 3's speed limits (the terminal
+/// speeds, `h3_convert::vehicles::vtol_speeds`), and running it again would
+/// count it twice. Its lift arms drive the model's function values only.
 pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
     let mut out = m;
     if ext.behaviours & VTOL != 0 {
@@ -305,10 +323,15 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
                 m.forward[0] * m.up[1] - m.forward[1] * m.up[0],
             ];
             let target = bank_target(dot(m.linear, right), dot(m.linear, m.forward), aim.yaw_error, ext);
-            let lean = dot(m.up, right);
+            // The lean is the sine of the tilt: the right dips as the body leans
+            // right (the body's up is always across its right).
+            let lean = -right[2];
             let wanted = (target - lean) * ext.bank_rate;
             let roll = dot(out.angular, m.forward);
             out.angular = plus(out.angular, scaled(m.forward, wanted - roll));
+            // The leaning side's friction loss lets the body drift toward it.
+            let slip = bank_slip(lean, dot(m.linear, m.forward), ext.bank_fraction);
+            out.linear = plus(out.linear, scaled(right, slip * t.dt));
         }
     }
     out
