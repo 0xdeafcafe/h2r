@@ -205,8 +205,8 @@ pub struct Baked {
     /// counted in `texels`.
     pub edge_texels: u64,
     /// Covered texels the GPU's paths found no sky for at their lifted
-    /// centre (`gpu_paths::PathTracer::skyless`): their escaping first
-    /// rays bring no light.
+    /// centre (`gpu_paths::PathTracer::skyless`), a face above the play
+    /// space: they take the BSP's main sky (`gpu_paths::main_sky`).
     pub skyless_texels: u64,
     /// The bytes the pages' `shade` layers hold ([`settle_shades`]).
     pub shade_bytes: u64,

@@ -627,7 +627,7 @@ fn bake_one(
     }
     if baked.skyless_texels > 0 {
         line.push_str(&format!(
-            "\n  {} texels lie in no cluster with a sky; their rays that leave the level took no sky light",
+            "\n  {} texels lie in no cluster with a sky; they took the BSP's main sky",
             baked.skyless_texels
         ));
     }

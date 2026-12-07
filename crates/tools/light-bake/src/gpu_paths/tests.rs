@@ -597,3 +597,13 @@ fn an_open_plane_under_a_uniform_sky_bakes_the_sky_everywhere() {
     }
     assert_eq!(gpu.skyless(), 0);
 }
+
+#[test]
+fn the_main_sky_is_the_one_most_clusters_have() {
+    use super::main_sky;
+    assert_eq!(main_sky(&[]), None);
+    assert_eq!(main_sky(&[None, None]), None);
+    assert_eq!(main_sky(&[Some(2), None, Some(1), Some(2)]), Some(2));
+    // A tie goes to the lower sky, whatever the clusters' order.
+    assert_eq!(main_sky(&[Some(3), Some(1)]), Some(1));
+}

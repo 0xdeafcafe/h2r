@@ -27,7 +27,7 @@ use crate::{Hasher, Sha256};
 pub const FORMAT: u32 = 1;
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash (`light_bake::BAKE_VERSION` is this).
-pub const BAKE_VERSION: u32 = 7;
+pub const BAKE_VERSION: u32 = 8;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";
