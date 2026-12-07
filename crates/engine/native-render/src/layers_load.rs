@@ -788,6 +788,28 @@ struct Layer3Engine {
     default_texture: Option<TagId>,
 }
 
+/// Engine texture 3 binds target 1 (0x000195b2 -> 0x00014f60 ->
+/// 0x00015044), written by layer 1 (0x0002bde2, 0x0002be45). The
+/// game-free view can omit that binding only when neither shader needs it.
+fn check_layer3_accumulation(pass: &look::WorldPass, stage: usize) -> Result<(), String> {
+    let def = shaders::PixelShaderDef::from_bytes(&pass.look.pixel_shader)
+        .map_err(|e| format!("pixel shader: {e:?}"))?;
+    use shaders::psh::TexMode;
+    let independent = matches!(
+        def.decode().texture_modes[stage],
+        TexMode::None | TexMode::Passthru | TexMode::ClipPlane | TexMode::DotZw | TexMode::DotProduct
+    );
+    let uses_size = pass.texaccum_dimensions.iter().any(|(binding, _)| {
+        usize::from(binding.stage) == stage + 1
+    });
+    if !independent || uses_size {
+        return Err(format!(
+            "stage {stage} needs engine texture 3 (layer 1 accumulation target 1), unavailable offline"
+        ));
+    }
+    Ok(())
+}
+
 /// One material's layer-3 pass compiled for [`load_layer3`], its stage
 /// images decoded (a cube or volume into `layered`), or why it is not
 /// drawn.
@@ -842,6 +864,10 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
             ),
             Stage::Empty => None,
             Stage::Lightmap => Some(shaders::psh::TextureDim::D2),
+            Stage::Engine(crate::object_program::TEXACCUM_TEXTURE) => {
+                check_layer3_accumulation(&pass, n)?;
+                None
+            }
             Stage::Engine(id) => return Err(format!("stage {n} is engine texture {id}")),
             Stage::Host(h) => return Err(format!("stage {n} is a host stage ({h:?})")),
         };
@@ -1227,6 +1253,27 @@ mod tests {
     fn a_pass_inheriting_cull_takes_the_devices_default() {
         let (cull, _) = device_default_cull();
         assert!(cull.is_some());
+    }
+
+    #[test]
+    fn layer_3_requires_the_accumulation_target_for_a_sample_or_a_size_binding() {
+        let mut pass = look::WorldPass {
+            look: fog_gpu::tests::look(Stage::Engine(3)),
+            state: fog_gpu::tests::state(),
+            inherits_cull: false,
+            texaccum_dimensions: Vec::new(),
+        };
+        let why = "stage 0 needs engine texture 3 (layer 1 accumulation target 1), unavailable offline";
+        let sampled = shaders::PixelShaderDef { texture_modes: 1, ..Default::default() };
+        pass.look.pixel_shader = sampled.to_bytes();
+        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
+        pass.look.pixel_shader = shaders::PixelShaderDef::default().to_bytes();
+        assert!(check_layer3_accumulation(&pass, 0).is_ok(), "an unused binding needs no target");
+        pass.texaccum_dimensions.push((
+            tags::material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 },
+            0b0010,
+        ));
+        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
     }
 
     /// Layer 3's plan draws every compiled material with the parts that

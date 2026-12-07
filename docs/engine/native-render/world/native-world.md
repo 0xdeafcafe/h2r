@@ -371,6 +371,34 @@ and these constants (hardware numbering, D3D register + 96):
 
 The editor's view is built by `native_view::editor_view_inputs` and gives every component of `c[0..17]` (`program::GAME_VIEW_GIVEN`). It loads the layers and layer 3 with that mask (`layers_load::load_with`, `layers_load::load_layer3`). A pass whose vertex program reads a component outside a host's mask is refused, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`); a camera alone gives `program::CAMERA_GIVEN`.
 
+The offline structure load takes two tables from the source's retail
+`default.xbe`.
+
+- The startup call at `0x000125f9..0x00012608` supplies palette kind 3
+  and source `0x00468848`. `0x0001d452..0x0001d465` copies 256 ARGB
+  words into the palette. `0x00015b70` binds it to all four stages.
+  The structure lightmap call at `0x0004d416` can replace stage 3's
+  palette. Studio gives the default to `StageDecoder` at stages 0–2
+  and expands lightmap pages separately through their group palettes.
+- At `0x0017c973` the periodic property sampler addresses
+  `0x00468d48 + wave * 0x400`. Waves 9 and 10 use ordinary interpolation
+  at `0x0017c9e9`. Studio installs the executable's validated function
+  tables before planning passes.
+
+Engine texture 3 follows `0x000195b2` to the target binder at
+`0x00014f60` for render target 1. Layer 1 writes that target
+(`0x0002bde2`, draw at `0x0002be45`).
+
+Its initial stencil mode 1
+(`0x0002be36`) writes 0. The section prologue at `0x0004d6b5`
+can disable stencil for the view flags or switch to mode 2 for a marked
+record (bit 14), writing `0xff`. Both enabled modes use ALWAYS,
+KEEP/KEEP/REPLACE and masks of `0xff` (`0x0001539d..0x00015464`).
+
+Studio has a depth-only viewport attachment, no per-view section marks,
+and no accumulation target. The offline layer-3 compiler identifies
+passes that need target 1's pixels or dimensions.
+
 **What each stage is given.** Every stage that translates a vertex program states the view mask it draws with (`program::PassParts::view`, a `program::ViewGiven`). A program reading a component outside it panics at load, naming the stage and the component (`ViewGiven::check`), never drawing from a zero:
 
 | Stage | Mask |
