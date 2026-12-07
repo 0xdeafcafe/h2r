@@ -320,17 +320,21 @@ keeps a floor of free space on the lab root's volume (20 GiB by default;
 as `disk: {free_bytes, total_bytes}` beside `disk_floor_bytes`, and each
 job's `meta.json` records `disk_free_bytes_at_start`.
 
-Before an uncached image build, if the free space is under the floor, the
-host prunes in this order and stops at the first step that clears it:
+Before an uncached image build or a host update's build, if the free space
+is under the floor, the host prunes in this order and stops at the first
+step that clears it (`reclaim` in `crates/apps/h2-lab/src/build_cache.rs`):
 
 1. finished job runs past the newest 30 (oldest first; a run whose job is
    not final is never removed);
 2. image work directories, least recently used first, never the one being
    built;
 3. the object cache down to half its budget;
-4. the Cargo target.
+4. the Cargo target;
+5. kache's local compile store (`kache clean --cache`), which nothing else
+   trims and which grows with every commit built.
 
-If the space is still under the floor the job fails, before any compile
+If the space is still under the floor the build log names the largest
+folders under the host user's caches and the job fails, before any compile
 starts (so `h2 lab bench` and `h2 lab run` report it up front), with
 `disk below the floor: X GiB free, floor Y GiB` in `job.error` and
 `build.log`. A job stopped by machine memory pressure while the disk is under
@@ -340,8 +344,9 @@ the floor gets the same reason, since the disk is the cause.
 host's socket with the same pairing as `h2 lab stop`. Without `--all` it
 removes everything the floor's order can: runs past the newest 30, every
 image work directory but the one used last, the object cache down to half
-its budget and the Cargo target. `--all` empties them completely and also
-removes the source checkout; recordings, PGO profiles, the data root and
+its budget, the Cargo target and kache's store. `--all` empties them
+completely, also removes the source checkout and names the largest cache
+folders; recordings, PGO profiles, the data root and
 the host's `bin/h2-lab` and `bin/h2` stay. The reply lists the bytes freed per category
 (`freed`, `freed_bytes`), `disk_before` and `disk_after`, and the log lines.
 While a job is active only finished runs are removed, and the reply's
