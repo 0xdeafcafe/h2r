@@ -3040,6 +3040,50 @@ fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
     assert!(px[0] > 180 && px[2] < 60, "the planet: {px:?}");
 }
 
+/// Both the scene world and the sky have solid, cut-out and blended batches.
+#[test]
+#[cfg(feature = "native-preview")]
+fn hiding_scene_transparency_keeps_cutouts() {
+    use crate::scene::{Blend, Image, Look, Mesh, Scene, SceneSky};
+    let Some((device, queue)) = viewport_device() else { return };
+    let mut vp = crate::render::Viewport::new(&device);
+    let camera = Camera { distance: 8.0, ..Camera::default() };
+    for sky in [false, true] {
+        for mask_alpha in [0, 255] {
+            let mut mesh = Mesh::default();
+            for (texture, (half, blend)) in [
+                (50.0, Blend::Opaque), (40.0, Blend::Mask), (30.0, Blend::Alpha),
+            ].into_iter().enumerate() {
+                push_sky_box(&mut mesh, half, [0.5; 2], &Look::plain(Some(texture)), blend);
+            }
+            let mut scene = Scene {
+                textures: [[0, 0, 255, 255], [0, 255, 0, mask_alpha], [255, 0, 0, 255]]
+                    .map(|rgba| Image { width: 1, height: 1, rgba: rgba.to_vec() }).into(),
+                lifts: vec![1.0; 3],
+                ..Scene::default()
+            };
+            if sky {
+                scene.sky = Some(SceneSky { name: "test".into(), mesh, clear: [0.0; 3] });
+            } else {
+                scene.world = mesh;
+            }
+            vp.set_scene(&device, &queue, &scene);
+            let [on, off, again] = [true, false, true].map(|show| {
+                let mut layers = crate::layers::Layers::default();
+                layers.transparent_geometry = show;
+                vp.set_layers(&layers);
+                vp.render(&device, &queue, &camera, [64, 64]);
+                center_pixel(&device, &queue, &vp, [64, 64])
+            });
+            assert_eq!(on, again);
+            assert!(on[0] > on[1] && on[0] > on[2], "the red blended batch: {on:?}");
+            let channel = if mask_alpha == 0 { 2 } else { 1 };
+            assert!(off[channel] > off[0] && off[channel] > off[3 - channel],
+                "sky {sky}, mask alpha {mask_alpha}: {off:?}");
+        }
+    }
+}
+
 /// Coagulation's cloud layer (`two_alpha_clouds`) is a cloud tile with no
 /// alpha of its own (`Y8`) times a cover mask: drawn by the tile alone it
 /// was an opaque white dome over the blue sky. A see-through layer with

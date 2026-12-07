@@ -941,6 +941,51 @@ fn the_viewport_draws_the_level_through_the_native_world() {
     assert_eq!(draw(&mut vp), empty);
 }
 
+/// Layer 15 can carry both blended and alpha-tested replacement passes.
+#[test]
+fn hiding_native_transparency_keeps_cutouts() {
+    use gfx::state::{BlendFactor, CompareFunc, CullMode, RenderStateType as R};
+    let Some((device, queue)) = device() else { return };
+    let half = crate::fixture::TEX_FLOOR / 2.0;
+    let camera = Camera {
+        target: [half, half, 0.0], yaw: 0.0, pitch: 1.3, distance: 6.0,
+        ..Camera::default()
+    };
+    let mut vp = crate::render::Viewport::new(&device);
+    let mut pixels = |blended: bool, reference: u32| {
+        let bytes = crate::fixture::fixture_with_floor_pass(layers_load::TRANSPARENT_LAYER, &[
+            (R::CullMode, CullMode::None.xbox_value()),
+            (R::ZWriteEnable, u32::from(!blended)),
+            (R::AlphaBlendEnable, u32::from(blended)),
+            (R::SrcBlend, BlendFactor::One.xbox_value()),
+            (R::DestBlend, BlendFactor::One.xbox_value()),
+            (R::AlphaTestEnable, 1),
+            (R::AlphaFunc, CompareFunc::Greater.xbox_value()),
+            (R::AlphaRef, reference),
+        ]);
+        let mut files = ResourceFiles::new();
+        files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
+        let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+        assert_eq!(load.layers().unwrap().plans()[&layers_load::TRANSPARENT_LAYER].parts.len(), 1);
+        vp.set_native(&device, &queue, &[load]);
+        [true, false, true].map(|show| {
+            let mut layers = crate::layers::Layers::default();
+            layers.transparent_geometry = show;
+            vp.set_layers(&layers);
+            vp.render(&device, &queue, &camera, [64, 64]);
+            read_centre(&device, &queue, vp.color_texture().unwrap())
+        })
+    };
+    let [on, floor, restored] = pixels(true, 0);
+    assert!(on[1] > floor[1], "the added green pass: {on:?} over {floor:?}");
+    assert_eq!(on, restored);
+    let mask = pixels(false, 0);
+    assert_eq!(mask, [mask[0]; 3]);
+    assert!(mask[0][1] > floor[1], "the passing cutout: {mask:?}");
+    assert_eq!(pixels(false, 255), [floor; 3], "the rejected cutout reveals the floor");
+}
+
 /// The viewport keeps the native world's colours as the game writes
 /// them: the base look is the game's `t0 · t3` in gamma space on the
 /// stored bytes, so in Flat (white for the page) the floor is the base
