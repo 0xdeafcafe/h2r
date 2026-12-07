@@ -96,7 +96,7 @@ crates = [
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools", "games"]
 crates = [
-    "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
+    "app", "app-icon", "ark-install", "boot", "cli", "cli-common", "cmd", "cmd-ark", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 
