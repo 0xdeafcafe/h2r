@@ -430,9 +430,8 @@ fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
     match tool {
         Tool::Geometry => Some(fm::GEOMETRY),
         Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Some(fm::NO_BLOCKOUT),
-        Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop | Tool::Place | Tool::Delete | Tool::Duplicate => {
-            Some(fm::USE_PANEL)
-        }
+        Tool::Scale => Some("A map variant has no scale"),
+        Tool::Drop | Tool::Place | Tool::Delete | Tool::Duplicate => Some(fm::USE_PANEL),
         Tool::Volume => Some(fm::VOLUMES),
         Tool::Ground => Some(fm::AI),
         _ => None,

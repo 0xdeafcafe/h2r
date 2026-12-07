@@ -60,8 +60,8 @@ const SAVE: MethodDef = def(
 
 const PLACE: MethodDef = def(
     m::FORGE_VARIANT_PLACE,
-    "Place a palette item in the open Forge map variant: an add op of `block` with tag `item` and position `at`. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
-    r#"{"block":"string (a scenario block, weapons)","item":"string (<group>:<path>)","at":"[x, y, z]"}"#,
+    "Place a palette item in the open Forge map variant: an add op of `block` with tag `item` and position `at`. With `marker` instead of `block` and `item`, a player spawn or a goal (the palette's spawns and goals): an add op of the starting points or the netgame flags, the goal with its flag type. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
+    r#"{"block?":"string (a scenario block, weapons)","item?":"string (<group>:<path>)","marker?":"string (spawn, flag-spawn, flag-return, bomb-spawn, bomb-return, oddball-spawn, territory, hill)","at":"[x, y, z]"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
     r#"{"block":"weapons","item":"weap:objects\\weapons\\rifle","at":[1,2,3]}"#,
 );
@@ -237,6 +237,10 @@ fn edit(app: &mut App, action: ForgeAction) -> Reply {
 }
 
 fn place(app: &mut App, p: &P) -> Reply {
+    if let Some(marker) = p.opt_str("marker")? {
+        let at = p.vec3("at")?;
+        return edit(app, ForgeAction::PlaceMarker { marker: marker.to_owned(), at });
+    }
     let block = p.str("block")?;
     let block = BlockKind::from_name(block)
         .ok_or_else(|| err(code::INVALID_PARAMS, format!("{block:?} is not a scenario block")))?;

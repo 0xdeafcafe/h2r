@@ -285,17 +285,47 @@ strip's More list and in the strip while the mode is on, and `forge.mode
 
 | | In Forge mode |
 |---|---|
-| Offered | the palette's items placed, moved, turned and deleted; the fields the variant writes; spawns and goals as the variant's own things; the budget readout (ops, adds, spawns, goals) |
-| Not offered | BSP and geometry, block-out, lighting, tag fields, scripts, AI and encounters, trigger volumes, the map's own placements. Each tool is disabled with a one-line reason (its hover and the Forge panel's list), each action and API call is refused with `Forge mode: <reason>` |
-| Edits go to | the map variant document (`Doc::Forge`, "Forge variants and items"): the open variant of this map, else a new one named `Forge <map>` over the map file's hash. The scenario and its undo are never touched |
+| Offered | the palette's items, spawns and goals placed; the map's own placements moved and turned with the gizmo; the fields and properties the variant writes; the budget readout |
+| Not offered | BSP and geometry, block-out, lighting, tag fields, scripts, AI and encounters, trigger volumes, scale, and adding or deleting the map's own placements. Each tool is disabled with a one-line reason (its hover and the Forge panel's list), each action and API call is refused with `Forge mode: <reason>` |
+| Edits go to | the map variant document (`Doc::Forge`, "Forge variants and items"): the open variant of this map, else a new one named `Forge <map>` over the map file's hash |
 | Undo, Redo, Save | act on the variant: `Action::Undo` and `Redo` run `UndoDoc(Doc::Forge)` and `RedoDoc(Doc::Forge)`, `Action::Save` runs `Forge(ForgeAction::Save)` (the `map-variant` item of the edit target, FL18) |
 | Export | `ForgeAction::Export(path)`, the Forge panel's **Export...**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
 | Off | the scenario is as it was; the variant stays open as a document, with its unsaved edits |
 
 The mode refuses to start with Block-out on, with no scenario open, or
-while another map's variant has unsaved edits. Turn and move are entry
-ops (`ForgeAction::Rotate`, `ForgeAction::Move`): the World's gizmo is
-off, since it moves the map's own placements.
+while another map's variant has unsaved edits.
+
+**The gizmo.** Select a placement in the World and drag it with Move (W) or
+Rotate (E). The placement moves on screen as it does outside the mode; the
+finished drag is one entry op of the variant, a move or a turn of the base
+entry `base:<block>:<index>` (`ForgeAction::Move`, `ForgeAction::Rotate`).
+The entry's print comes from the map's own data
+(`forge_build::base_print` over the base file and the scenario's source
+rows, `App::base_print`), so no running game is needed. The drags are a
+display of the variant over the map: they are taken back when the mode ends
+and with the variant's Undo, and given back with its Redo, so the scenario
+is never changed. Entries the variant adds are not drawn in the World: select
+them in the Forge panel, which moves them with their fields and turns them
+with **Turn left** and **Turn right**.
+
+**The budget.** The readout lists each block the engine limits with what is
+left, from `forge::budget_of`, the function the game's `Session::budget_for`
+is, over the open map's own block counts. A placement into a full block is
+refused with the game's sentence. The object pool is the running game's, so
+it binds only in the game: Studio's numbers are the blocks' own counts.
+
+**Properties.** The Forge panel shows an entry's properties as chips and
+switches, for the focused thing and for the placement selected in the World
+(`ForgeAction::SetProperty`, one `EntryOp::Property`, `forge_doc` checks the
+block): an item spawner's team (1 to 8), spare clips (0 to 10) and whether it
+is placed at a round's start; a starting point's weight (Low, High); an
+object's game types.
+
+**Spawns and goals.** The palette's **spawns** and **goals** categories add a
+player spawn and a goal of each kind as entries of the variant
+(`ForgeAction::PlaceMarker`, `forge_variants::MARKERS`): flag spawn and
+return, bomb spawn and return, oddball spawn, territory and hill corner, each
+a netgame flag with its type, and the spawn a starting point.
 
 ### The package document
 
