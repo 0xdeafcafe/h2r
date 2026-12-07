@@ -198,6 +198,15 @@ impl Picture {
         picture
     }
 
+    /// A picture holding `frame` and nothing behind it (the frame shots).
+    #[cfg(test)]
+    pub fn still(frame: Frame) -> Picture {
+        let mut picture = Picture::empty(Shared::default());
+        picture.frame = Some(frame);
+        picture.taken = 1;
+        picture
+    }
+
     /// Whether this picture is over and a new one should be opened (the
     /// game closed it, or its connection broke).
     pub fn dead(&self) -> bool {

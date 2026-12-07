@@ -62,6 +62,8 @@ mod patches;
 mod perf_overlay;
 mod pixels;
 mod play;
+#[cfg(test)]
+pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
 pub mod cinematic_timeline;

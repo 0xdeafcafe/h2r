@@ -17,6 +17,8 @@ mod menu_bar;
 pub use menu_bar::Bar;
 mod visual;
 pub use visual::*;
+mod pane;
+pub use pane::*;
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need

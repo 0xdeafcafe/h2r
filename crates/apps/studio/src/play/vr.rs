@@ -324,7 +324,11 @@ impl Play {
         };
         if let Some(why) = self.vr_blocked(name) {
             self.vr.say(format!("VR: {why}"), true);
-            app.error(format!("VR: {why}"));
+            // The stream's own frames and polls say it on the workspace's
+            // state line only, not in the status bar too.
+            if !matches!(what, "frame" | "poll") {
+                app.error(format!("VR: {why}"));
+            }
             return;
         }
         self.vr.pending = Some(what);
@@ -380,7 +384,7 @@ impl Play {
             Ok(v) => v,
             Err(e) => {
                 let why = format!("VR {what}: {}", e.message);
-                if what != "poll" {
+                if !matches!(what, "frame" | "poll") {
                     app.error(why.clone());
                 }
                 self.vr.say(why, true);
@@ -506,6 +510,10 @@ impl Play {
                         let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
                         if what == "frame" {
                             self.editor.stream.frames += 1;
+                            // A frame that comes answers the last one's failure.
+                            if self.vr.error {
+                                self.vr.say("", false);
+                            }
                         } else {
                             self.vr.say(
                                 format!(

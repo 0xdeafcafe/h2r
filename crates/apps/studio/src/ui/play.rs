@@ -4,7 +4,15 @@ mod toasts;
 mod vr_bench;
 mod vr_perf;
 mod vr_editor;
+mod vr_inspector;
 mod vr_scene;
+
+/// What the frame shots set on the VR workspace.
+#[cfg(test)]
+pub(crate) mod vr_shots {
+    pub(crate) use super::vr_editor::{Tab, View, show};
+    pub(crate) use super::vr_inspector::open_test_pose;
+}
 
 use std::path::PathBuf;
 
@@ -277,12 +285,8 @@ impl PlayUi {
     }
 
     /// The VR editor owns its test scene and uses the same game link as the scenario.
-    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        self.vr_scene(ui, app);
-        self.vr_editor(ui, app, gpu);
-        if self.play.displayed_link(app).paired && theme::fold(ui, "Session and rig###vr-session", false) {
-            self.vr(ui, app, gpu);
-        }
+    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts) {
+        self.vr_workspace(ui, app, gpu, fonts);
     }
 
     #[cfg(test)]
@@ -653,143 +657,6 @@ impl PlayUi {
             Outcome::Sent => ui.text_disabled("Sent"),
             Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
             Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
-        }
-    }
-
-    /// Enable VR on the one game, the synthetic rig and the eyes it draws
-    /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let on = self.play.vr.on();
-        let busy = self.play.vr.busy();
-        {
-            let _off = ui.begin_disabled_with_cond(busy);
-            if on {
-                if ui.button("Disable VR##vr") {
-                    self.play.request(R::Vr(VrOp::Disable));
-                }
-            } else if ui.button("Enable VR##vr") {
-                self.play.request(R::Vr(VrOp::Enable { lan: false }));
-            }
-        }
-        if let Some(s) = &self.play.vr.status {
-            let held = if s.pose_held { "pose held" } else { "no pose" };
-            ui.text_disabled(format!(
-                "{} · port {} · {} · process {}",
-                if s.on { "On" } else { "Off" },
-                s.port.map_or("-".into(), |p| p.to_string()),
-                held,
-                s.pid
-            ));
-        }
-        if !self.play.vr.usb.is_empty() {
-            ui.text_disabled(&self.play.vr.usb);
-        }
-        if !self.play.vr.line.is_empty() {
-            if self.play.vr.error {
-                ui.text_colored(theme::WARN, &self.play.vr.line);
-            } else {
-                ui.text(&self.play.vr.line);
-            }
-        }
-        if !on {
-            return;
-        }
-        let mut pose = self.play.vr.pose;
-        let mut changed = false;
-        for (label, v, lo, hi) in [
-            ("Head yaw (deg)##vr-yaw", &mut pose.yaw_deg, -180.0, 180.0),
-            ("Head pitch (deg)##vr-pitch", &mut pose.pitch_deg, -80.0, 80.0),
-            ("Head height (m)##vr-h", &mut pose.head[1], 0.2, 2.2),
-        ] {
-            ui.set_next_item_width(220.0);
-            changed |= ui.slider_config(label, lo, hi).build(v);
-        }
-        changed |= theme::checkbox(ui, "Hands##vr-hands", &mut pose.hands);
-        if changed {
-            self.play.vr.pose = pose;
-        }
-        if ui.button("Send pose##vr") {
-            self.play.request(R::Vr(VrOp::Pose {
-                yaw_deg: pose.yaw_deg,
-                pitch_deg: pose.pitch_deg,
-                head: pose.head,
-                hands: pose.hands,
-            }));
-        }
-        for view in ["eyes", "left", "right"] {
-            ui.same_line();
-            if ui.button(format!("Capture {view}##vr-{view}")) {
-                self.play.request(R::Vr(VrOp::Capture(view.into())));
-            }
-        }
-        self.vr_replay(ui);
-        // The Performance view polls at 2 Hz only while this fold is drawn.
-        if theme::fold(ui, "Performance##vr-perf-fold", false) {
-            self.vr_perf(ui, app);
-        }
-        if let Some(shot) = self.play.vr.shot.as_ref()
-            && let Some(tex) = self.game_view.vr_shot(shot, gpu)
-        {
-            let wide = ui.content_region_avail()[0].max(64.0);
-            let [w, h] = shot.size;
-            ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
-            ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
-        }
-    }
-
-    /// The owner's headset motion replayed through the game's pose path
-    /// (docs/apps/studio/game-view.md, "Enable VR"): a recordings picker
-    /// and a Replay action on Studio's own game.
-    fn vr_replay(&mut self, ui: &Ui) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let picked = self.play.vr.picked.clone();
-        let label = picked.as_deref().unwrap_or("Recordings");
-        if super::controls::picker(ui, label, "vr-recordings") {
-            self.play.request(R::Vr(VrOp::Recordings));
-            ui.open_popup("vr-recordings-list");
-        }
-        if let Some(_popup) = ui.begin_popup("vr-recordings-list") {
-            if self.play.vr.recordings.is_empty() {
-                super::controls::readout(ui, "No recordings yet", None);
-            }
-            for f in self.play.vr.recordings.clone() {
-                let line = format!("{}  {:.0} s  {} samples", f.name, f.span_s, f.samples);
-                if ui
-                    .selectable_config(format!("{line}##{}", f.name))
-                    .selected(picked.as_deref() == Some(f.name.as_str()))
-                    .build()
-                {
-                    self.play.vr.picked = Some(f.name);
-                }
-            }
-        }
-        ui.same_line();
-        let off = match &picked {
-            None => Some("Pick a recording first"),
-            Some(_) if self.play.vr.busy() => Some("Waiting for the game"),
-            _ => None,
-        };
-        if super::controls::action_off(ui, "Replay", "vr-replay", off)
-            && let Some(file) = picked
-        {
-            self.play.request(R::Vr(VrOp::Replay(file)));
-        }
-        ui.same_line();
-        if super::controls::action(ui, "Stop replay", "vr-replay-stop") {
-            self.play.request(R::Vr(VrOp::ReplayStop));
-        }
-        if let Some(r) = &self.play.vr.replay {
-            super::controls::readout(
-                ui,
-                &format!(
-                    "Aim error: mean {:.2} deg, max {:.2} deg over {} ticks",
-                    r.aim.mean_deg, r.aim.max_deg, r.aim.n
-                ),
-                None,
-            );
         }
     }
 

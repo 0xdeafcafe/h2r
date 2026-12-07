@@ -1279,11 +1279,11 @@ impl Studio {
             }
             (Address::Tag { .. }, "vr") => {
                 let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
                 let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
