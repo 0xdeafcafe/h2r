@@ -140,9 +140,15 @@ pub fn approval_reason(method: &str) -> Option<&'static str> {
     if method.starts_with("chat.") {
         return None;
     }
-    // game.edit and game.control act on a game already paired.
-    let game = GAME.contains(&last) || (method.starts_with("pair.") && last == "spawn");
-    if game {
+    // game.edit and game.control act on a game already paired. A
+    // `preview` outside game and pair draws a picture (shader.preview,
+    // bitmap.preview) and may write it.
+    let paired = method.starts_with("game.") || method.starts_with("pair.");
+    let picture = last == "preview" && !paired;
+    let game = (GAME.contains(&last) && !picture) || (method.starts_with("pair.") && last == "spawn");
+    if picture {
+        Some("writes files")
+    } else if game {
         Some("starts or pairs a game")
     } else if FILES.contains(&last) {
         Some("writes files")

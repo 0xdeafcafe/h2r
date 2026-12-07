@@ -256,6 +256,8 @@ pub struct Studio {
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
+    /// The Pixels bench's pictures (`ui::pixels`).
+    pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
@@ -433,6 +435,7 @@ impl Studio {
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
+            pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),

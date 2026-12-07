@@ -1,7 +1,9 @@
 //! `pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`
 //! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
 //! document over `app::pixels` and `workspace::pixels`, the same calls the
-//! bench's pointer makes. docs/apps/studio/agent-api/agent-api.md,
+//! bench's pointer makes. `bitmap.preview` draws the document on an object
+//! that uses it, or on a shape (`app::bitmap_preview`), the bench's 3D
+//! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
 
 use std::path::Path;
@@ -11,6 +13,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
+use crate::app::bitmap_preview::{Shape, Subject};
 use crate::app::pixels::{Pen, tag_text};
 
 /// Most texels a `level` read returns.
@@ -49,9 +52,17 @@ const SAVE: MethodDef = def(
     r#"{"package":"mine"}"#,
 );
 
+const PREVIEW: MethodDef = def(
+    m::BITMAP_PREVIEW,
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, or `first` (the first user, else the sphere: the default). The pick is the bench's too. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles showing the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"first|sphere|cube|plane|<user tag>","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","users":"[{tag,group,name,materials,shaders}]","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    r#"{"subject":"cube","yaw":0.6,"out":"$OUT/preview.png"}"#,
+);
+
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, MIPS, SAVE]
+        vec![IMPORT, STROKE, MIPS, SAVE, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -61,6 +72,7 @@ impl Provider for Pixels {
             m::PIXELS_STROKE => stroke(app, &p),
             m::PIXELS_MIPS => mips(app, &p),
             m::PIXELS_SAVE => save(app, &p),
+            m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
     }
@@ -347,4 +359,81 @@ fn save(app: &mut App, p: &P) -> Reply {
         "effect": if live { "live" } else { "reload" },
         "sha": fnv(&png),
     }))
+}
+
+fn preview(app: &mut App, p: &P) -> Reply {
+    open(app, p)?;
+    let tag = app.pixels.tag.clone().unwrap_or_default();
+    app.pixels_doc().map_err(no_doc)?;
+    let users = app.bitmap_users(&tag).unwrap_or_default();
+    if let Some(s) = p.opt_str("subject")? {
+        app.bitmap_preview.chosen = match s {
+            "first" => None,
+            _ => match Shape::parse(s) {
+                Some(shape) => Some(Subject::Shape(shape)),
+                None => {
+                    let key = tag_text_any(s);
+                    if !users.iter().any(|u| u.key() == key) {
+                        let known: Vec<String> = users.iter().map(|u| u.key()).collect();
+                        return Err(bad(format!(
+                            "subject {s:?}: first, sphere, cube, plane or a user of the bitmap ({})",
+                            if known.is_empty() { "it has none in the shown map".to_owned() } else { known.join(", ") }
+                        )));
+                    }
+                    Some(Subject::User(key))
+                }
+            },
+        };
+    }
+    let orbit = &mut app.bitmap_preview.orbit;
+    if let Some(v) = p.opt_f32("yaw")? {
+        orbit.yaw = v;
+    }
+    if let Some(v) = p.opt_f32("pitch")? {
+        orbit.pitch = v.clamp(-1.5, 1.5);
+    }
+    if let Some(v) = p.opt_f32("zoom")? {
+        orbit.zoom = v.clamp(0.05, 20.0);
+    }
+    let size = match p.get("size") {
+        None => [480, 360],
+        Some(v) => {
+            let a = v.as_array().filter(|a| a.len() == 2);
+            match a.map(|a| (a[0].as_u64(), a[1].as_u64())) {
+                Some((Some(w), Some(h))) if (16..=2048).contains(&w) && (16..=2048).contains(&h) => [w as u32, h as u32],
+                _ => return Err(bad("size: [w, h], each 16 to 2048")),
+            }
+        }
+    };
+    let shown = app.bitmap_preview(size).map_err(bad)?;
+    let pic = &shown.picture;
+    let png = crate::app::plan_draft::encode_png(&pic.rgba, [pic.width, pic.height]).map_err(bad)?;
+    let mut out = json!({
+        "tag": tag,
+        "subject": shown.subject.json(),
+        "users": users.iter().map(|u| u.json()).collect::<Vec<_>>(),
+        "shapes": Shape::ALL.iter().map(|s| s.id()).collect::<Vec<_>>(),
+        "width": pic.width,
+        "height": pic.height,
+        "triangles": shown.triangles,
+        "painted": shown.painted,
+        "covered": shown.covered,
+        "notes": shown.notes,
+        "sha": fnv(&pic.rgba),
+    });
+    if let Some(file) = p.opt_str("out")? {
+        let path = Path::new(file);
+        super::docs::outside_git(path)?;
+        if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).map_err(|e| err(code::FAILED, format!("{}: {e}", parent.display())))?;
+        }
+        std::fs::write(path, &png).map_err(|e| err(code::FAILED, format!("{file}: {e}")))?;
+        out["file"] = json!(file);
+    }
+    Ok(out)
+}
+
+/// A user's tag as `group:path` with backslashes, as [`crate::app::bitmap_preview::User::key`] has it.
+fn tag_text_any(s: &str) -> String {
+    s.replace('/', "\\")
 }

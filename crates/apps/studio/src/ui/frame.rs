@@ -1058,7 +1058,7 @@ impl Studio {
             (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
                 let tag = ::workspace::edits::key_text(key);
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
-                window.build(|| super::pixels::draw(ui, app, &tag));
+                window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
             (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
                 next(r);

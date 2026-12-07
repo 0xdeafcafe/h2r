@@ -433,7 +433,7 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 ### Pixels
 
-`pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
+`pixels.import`, `pixels.stroke`, `pixels.mips`, `pixels.save` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
 
 ### Pictures into a package
 

@@ -103,6 +103,7 @@ pub mod edit_target;
 pub mod package_stack;
 pub mod patch_store;
 pub mod pixels;
+pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
 pub mod package_set;
@@ -943,6 +944,9 @@ pub struct App {
     pub textures: textures::Textures,
     /// The Pixels bench's document (`app::pixels`).
     pub pixels: pixels::Pixels,
+    /// The Pixels bench's 3D preview: the bitmap on an object that uses it
+    /// (`app::bitmap_preview`).
+    pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1119,6 +1123,7 @@ impl App {
             look: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
+            bitmap_preview: Default::default(),
             imagegen: Default::default(),
             ai: Default::default(),
             image_panel: Default::default(),

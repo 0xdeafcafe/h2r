@@ -386,6 +386,9 @@ pub mod method {
     pub const PIXELS_STROKE: &str = "pixels.stroke";
     pub const PIXELS_MIPS: &str = "pixels.mips";
     pub const PIXELS_SAVE: &str = "pixels.save";
+    // The Pixels bench's 3D preview: the bitmap on an object that uses
+    // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
+    pub const BITMAP_PREVIEW: &str = "bitmap.preview";
     pub const SOUND_RENDER: &str = "sound.render";
     pub const SOUND_PERMUTATION: &str = "sound.permutation";
     // A WAV imported into a package as a `sound` item (api/import.rs).
