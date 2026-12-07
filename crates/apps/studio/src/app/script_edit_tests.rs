@@ -133,6 +133,8 @@ fn a_compile_that_fits_is_in_place_one_undo_step_and_saves() {
 fn a_new_script_grows_a_table_and_needs_growth_on() {
     let t = Temp::new("compile-grow");
     let mut app = open(&t, true);
+    // Growing is on by default: the refusal is the owner's switch.
+    app.session.set_allow_growth(false);
     let mut api = Api::new();
     let new = "(script static void extra\n  (invented_select door))";
     // The check reports the growth; applying is refused while it is off.

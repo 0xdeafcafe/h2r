@@ -463,7 +463,7 @@ impl Apply<'_> {
                         }) => {
                             let &(id, g) = self.by_name.get(name).ok_or_else(|| {
                                 format!(
-                                    "{}: this map has no {name} (import it first: the map writer \
+                                    "{}: this scenario has no {name} (import it first: the map writer \
                                      does not add tags)",
                                     f.name
                                 )
@@ -624,7 +624,7 @@ pub fn import(
     }
     if !missing.is_empty() && !opts.skip_missing {
         return Err(format!(
-            "this map has no {}: the map writer replaces tags and does not add them (skip_missing \
+            "this scenario has no {}: the map writer replaces tags and does not add them (skip_missing \
              imports the rest)",
             missing.join(", ")
         ));

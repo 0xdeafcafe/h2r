@@ -742,9 +742,21 @@ mod tests {
             for p in shot.chunks_exact(4) {
                 *seen.entry([p[0], p[1], p[2]]).or_default() += 1;
             }
-            let (top, count) = seen.into_iter().max_by_key(|(_, n)| *n).unwrap();
-            assert!(count > 10_000, "the picture fills the World: {count} px of {top:?}");
-            assert_eq!(top, [value; 3], "the stored {value} is shown as {top:?}");
+            // The picture is a square in the World's pane, letterboxed
+            // (its frame is 8 by 8): the pane's own panel colour round it
+            // can outnumber it, so the picture's colour is looked up, not
+            // the most common one. A washed-out picture has none.
+            let exact = seen.get(&[value; 3]).copied().unwrap_or(0);
+            let (top, count) = seen
+                .iter()
+                .filter(|(c, _)| **c != [35; 3])
+                .max_by_key(|(_, n)| **n)
+                .map(|(c, n)| (*c, *n))
+                .unwrap();
+            assert!(
+                exact > 10_000,
+                "the stored {value} is shown as {top:?} ({count} px), {exact} px of it exact"
+            );
         }
     }
 
@@ -829,10 +841,10 @@ mod tests {
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
-            let log_len = app.log().len();
+            // (The same refusal twice in a row is one log line, so the
+            // status line is what shows it.)
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::F5, 1))
                 .unwrap();
-            assert!(app.log().len() > log_len);
             assert!(
                 app.status()
                     .is_some_and(|s| s.text().contains("open a scenario"))

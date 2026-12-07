@@ -71,7 +71,11 @@ impl Fit {
 pub fn letterbox(avail: [f32; 2], frame: [u32; 2]) -> [f32; 2] {
     let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
     let wide = avail[0].min(avail[1] * aspect).max(1.0);
-    [wide, wide / aspect]
+    let high = wide / aspect;
+    // A frame of the pane's own shape fills it to the pixel, not to the
+    // rounding of the division.
+    let snap = |v: f32, to: f32| if (v - to).abs() < 1e-3 { to } else { v };
+    [snap(wide, avail[0]), snap(high, avail[1])]
 }
 
 /// The real game's link: the call goes to the link's thread and its answer

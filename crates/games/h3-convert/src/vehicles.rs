@@ -343,10 +343,10 @@ pub const DRIVE_FIELDS: &[(&str, &[Pair])] = &[
             // right slide (`unit +0x22c`, `+0x230`), and its tread update
             // reads the slide acceleration and deceleration; Halo 3's
             // forward differentials are the same four numbers.
-            ("maximum_left_differential", "maximum_left_slide", Same),
-            ("maximum_right_differential", "maximum_right_slide", Same),
-            ("differential_acceleration", "slide_acceleration", Same),
-            ("differential_deceleration", "slide_deceleration", Same),
+            ("maximum_left_slide", "maximum_left_differential", Same),
+            ("maximum_right_slide", "maximum_right_differential", Same),
+            ("slide_acceleration", "differential_acceleration", Same),
+            ("slide_deceleration", "differential_deceleration", Same),
         ],
     ),
     (

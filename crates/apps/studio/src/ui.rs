@@ -1112,7 +1112,7 @@ impl Studio {
             );
             if ui.is_item_hovered() {
                 ui.tooltip_text(
-                    "Let a full block grow past what the map had, out of the map's tag memory. On by default.",
+                    "Let a full block grow past what the map had, out of the map's tag memory (on by default)",
                 );
             }
             menu_action(

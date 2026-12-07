@@ -1394,10 +1394,13 @@ impl App {
         }
     }
     /// An error line. The same text twice in a row (a background step that
-    /// retries and meets the same refusal) is one line, not many.
+    /// retries and meets the same refusal) is one line, not many. The
+    /// repeat still counts as logged, so [`Self::perform`] sees the
+    /// refusal of an action that meets the same one twice.
     pub fn error(&mut self, msg: impl Into<String>) {
         let status = Status::Error(msg.into());
         if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
+            self.logged += 1;
             return;
         }
         self.push(status, false);
