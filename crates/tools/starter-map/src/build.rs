@@ -17,7 +17,8 @@ use content_kit::stage::map::{
     Base, Over, Project, Report as StageReport, edit_scenario, empty_block, git_checkout,
     keys_free, lost_block,
 };
-use tags::repo::{Body, MapSource, SharedFiles, TagKey, TagSource};
+use tags::repo::{Body, TagKey, TagSource};
+use tag_repo_build::{MapSource, SharedFiles};
 use tags::schema::Schema;
 
 use crate::ai;

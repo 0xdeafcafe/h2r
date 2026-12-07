@@ -46,7 +46,7 @@ arrays get a hint from their name and note: colours (`colour`/`color`,
 "radians" in the note; shown in degrees), bounds (`bounds`, `_range`, 2
 floats).
 
-The opt-in test in `crates/formats/tags/tests/tag_defs.rs` decodes disc
+The opt-in test in `crates/formats/tag-repo-build/tests/tag_defs.rs` decodes disc
 tags and reports byte coverage. `coverage_counts_every_byte_once` in
 `crates/formats/tags/src/registry/tests.rs` reports named, typed,
 padding and unknown bytes for the built-in layouts. The editor reads

@@ -30,6 +30,7 @@ license = "WTFPL"
 mem-watch = { path = "crates/runtime/mem-watch" }
 hs = { path = "crates/formats/hs" }
 tags = { path = "crates/formats/tags" }
+tag-repo-build = { path = "crates/formats/tag-repo-build" }
 tags-material = { path = "crates/formats/tags-material" }
 tag-defs-data = { path = "crates/formats/tag-defs-data" }
 anim-edit = { path = "crates/tools/anim-edit" }

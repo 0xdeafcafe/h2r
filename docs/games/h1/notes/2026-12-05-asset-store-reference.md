@@ -187,7 +187,7 @@ After the closure the build makes the per-build parts from the stored
 payloads: the `ugh!` gestalt over the reached sounds, the locale rows and
 each sky's model scale from its nearest payload and the level's size.
 A bitmap's blocks are placed inside its own tag, as in a retail map
-(`tags::repo::build::OWN_BLOCKS`): Halo 1's single-image bitmaps all hold the
+(`tag_repo_build::build::OWN_BLOCKS`): Halo 1's single-image bitmaps all hold the
 same sequence block, and shared it would sit outside every other bitmap's
 bytes, where `tags::DecodedTag` refuses it.
 

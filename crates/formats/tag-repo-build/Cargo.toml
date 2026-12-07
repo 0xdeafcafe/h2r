@@ -1,0 +1,22 @@
+[package]
+name = "tag-repo-build"
+edition.workspace = true
+autotests = false
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+map.workspace = true
+tags.workspace = true
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tag-defs-data.workspace = true
+xiso.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[lints]
+workspace = true

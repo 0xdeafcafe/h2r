@@ -830,7 +830,7 @@ changes it. After an error the set is partly changed and is dropped.
   `<data>/maps/`. An item that cannot build is a line on stderr.
 
 `was`, and a `replaces`, name the asset hash of the tag as the build first
-found it: `tags::repo::normal::hash` over its normal form, read for the
+found it: `tag_repo_build::normal::hash` over its normal form, read for the
 level, when the build is given the base's assets (`workspace::assets`:
 `build_map_settled` is, from the store's catalogue or the map's bytes);
 `workspace::tag_hash` (group, bytes and fixups, references by name, raw

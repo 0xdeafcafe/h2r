@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use content::{MapId};
+use content::MapId;
 use content_hash::Sha256;
 use map::CacheType;
 use map::build::TagSet;
@@ -166,7 +166,7 @@ fn a_reextraction_of_the_disc_empties_the_converted_levels() {
     let bytes = output(&[A]);
     let got = store_converted(&store, "h1_one", &bytes, &NoDisc, "halo1").unwrap();
     let mut repo = TagRepo::open(&store).unwrap();
-    repo.reset(tags::repo::EXTRACT_VERSION, tags::repo::format::VERSION)
+    repo.reset(tag_repo_build::EXTRACT_VERSION, tags::repo::format::VERSION)
         .unwrap();
     assert!(!is_stored(&store, "h1_one", &got.file));
     assert!(levels(&store).is_empty());

@@ -144,9 +144,9 @@ pub fn write_elite_tree(root: &std::path::Path) {
     use tags::repo::{TagKey, TagRepo, TagSource};
     let bytes = court();
     let map = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
-    let mut shared = tags::repo::SharedFiles::default();
+    let mut shared = tag_repo_build::SharedFiles::default();
     shared.unread_ok = true;
-    let mut source = tags::repo::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
+    let mut source = tag_repo_build::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
     let mut repo = TagRepo::create(root).unwrap();
     for path in [crate::ai::character::ELITE_TAG, ELITE_PARENT] {
         let tag = source
@@ -386,7 +386,8 @@ impl Tree {
 /// [`Tree::add_map`] into the tag tree at `root`, which others share.
 pub fn store_donor(root: &std::path::Path, name: &str, bytes: &[u8]) {
     {
-        use tags::repo::{MapSource, SharedFiles, TagRepo, TagSource, store::Manifest};
+        use tags::repo::{TagRepo, TagSource, store::Manifest};
+        use tag_repo_build::{MapSource, SharedFiles};
         let schema = donor_schema();
         let map = Map::from_reader(Cursor::new(bytes)).expect("an invented donor map");
         let mut shared = SharedFiles::default();

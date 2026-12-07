@@ -2,7 +2,7 @@
 //! taken from the tag repository into the kit map.
 //!
 //! A class is a `char` tag, by its path, and everything it references that
-//! the base lacks, added by `tags::repo::build::add_closure`, with its
+//! the base lacks, added by `tag_repo_build::build::add_closure`, with its
 //! sounds' entries merged into the base's `ugh!` gestalt
 //! (`h1_assets::sounds::repo::RepoSounds`). A tag the base already has
 //! (same group and path) is reused, so a class costs only what the base and
@@ -33,7 +33,8 @@ use map::{
     build::{TagPayload, TagSet},
 };
 use serde::Serialize;
-use tags::repo::{TagKey, TagRepo, build::add_closure};
+use tags::repo::{TagKey, TagRepo};
+use tag_repo_build::build::add_closure;
 
 const VEHI: FourCC = FourCC(*b"vehi");
 /// A tag index entry.

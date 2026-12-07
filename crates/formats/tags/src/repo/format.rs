@@ -99,7 +99,7 @@ impl Strings {
     }
 }
 
-pub(super) fn file_code(f: map::ResourceFile) -> u8 {
+pub fn file_code(f: map::ResourceFile) -> u8 {
     match f {
         map::ResourceFile::Local => 0,
         map::ResourceFile::MainMenu => 1,
@@ -108,7 +108,7 @@ pub(super) fn file_code(f: map::ResourceFile) -> u8 {
     }
 }
 
-pub(super) fn file_of(c: u8) -> Option<map::ResourceFile> {
+pub fn file_of(c: u8) -> Option<map::ResourceFile> {
     Some(match c {
         0 => map::ResourceFile::Local,
         1 => map::ResourceFile::MainMenu,

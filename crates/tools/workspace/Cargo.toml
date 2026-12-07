@@ -21,6 +21,7 @@ map.workspace = true
 # Tag definitions (`defs`), the loose tag sources (`repo`), the relocator
 # and the bitmap writer.
 tags.workspace = true
+tag-repo-build.workspace = true
 # The animation builder reads authored keys and bakes the jmad stream.
 anim-edit.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
