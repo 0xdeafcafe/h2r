@@ -378,8 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_tuning_default_is_the_reference_scale() {
-        assert_eq!(vr_tuning::Stream::default().render_scale, RENDER_SCALE);
+    fn the_shipped_tuning_default_and_largest_scale_close_the_stock_warp() {
+        let d = vr_tuning::Stream::default().render_scale;
+        assert!(Axis::new(d, CENTRE, EDGE_RATIO).is_some_and(|a| a.ramp > 0.0));
+        assert!(Axis::new(vr_tuning::Stream::MAX_RENDER_SCALE, CENTRE, EDGE_RATIO).is_some());
+        assert!(Axis::new(2.2, CENTRE, EDGE_RATIO).is_none());
     }
 
     #[test]

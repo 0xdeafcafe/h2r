@@ -272,11 +272,11 @@ pub struct Stream {
     /// size and sends it unwarped; above 1 draws larger and squeezes the
     /// edges into the encoded eye (`gfx::foveation`), which raises the
     /// centre's sharpness and the GPU's time by the square of the number
-    /// (1.4 is about twice the pixels). The default is 1.4, the
-    /// reference scale (`gfx::foveation::RENDER_SCALE`): the centre's
-    /// sharpness is worth the draw time at the stream's frame rate
-    /// (`gfx::foveation::scale_for_budget` gives the largest that fits
-    /// a 72 Hz frame).
+    /// (1.4 is about twice the pixels). The default is 1.8, the
+    /// largest the stock warp closes at: the centre's sharpness is worth
+    /// the draw time (docs/extensions/game/notes/2026-12-07-vr-centre-sharpness.md;
+    /// `gfx::foveation::scale_for_budget` gives the largest that fits a
+    /// 72 Hz frame).
     pub render_scale: f32,
     /// The margin drawn around each eye past the headset's field of view,
     /// in degrees on every side: the picture is shown 100 to 150 ms after
@@ -297,19 +297,22 @@ impl Stream {
     /// The smallest scale (the encoded size) and the largest the warp can
     /// close its curve at (`gfx::foveation::Axis::new`).
     pub const MIN_RENDER_SCALE: f32 = 1.0;
-    pub const MAX_RENDER_SCALE: f32 = 2.0;
+    /// The stock warp (`CENTRE` 0.4, `EDGE_RATIO` 4) cannot close its curve
+    /// above 1 / 0.55 = 1.818.
+    pub const MAX_RENDER_SCALE: f32 = 1.8;
     /// The widest margin (`xr_projection::MAX_OVERSCAN_DEGREES`).
     pub const MAX_OVERSCAN_DEG: f32 = 30.0;
     /// The eye cap's bounds, width then height: the smallest a stream is
-    /// worth, and the headset's recommended eye width and the tallest the
-    /// decoder's frame (`codec.c`) takes.
+    /// worth, and the largest at which two eyes at VR Resolution 125 (the
+    /// row's top choice) stay inside the decoder's 8192 width and HEVC
+    /// level 6.2's 35.65 million luma samples (`codec.c`).
     pub const MIN_EYE_CAP: [u32; 2] = [256, 256];
-    pub const MAX_EYE_CAP: [u32; 2] = [2064, 2304];
+    pub const MAX_EYE_CAP: [u32; 2] = [3276, 3440];
 }
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { render_scale: 1.4, overscan_deg: 20.0, eye_cap: [1568, 1840] }
+        Self { render_scale: 1.8, overscan_deg: 20.0, eye_cap: [3276, 3440] }
     }
 }
 
@@ -1135,14 +1138,14 @@ mod tests {
     #[test]
     fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
         let d = Stream::default();
-        assert_eq!((d.overscan_deg, d.eye_cap), (20.0, [1568, 1840]));
+        assert_eq!((d.overscan_deg, d.eye_cap), (20.0, [3276, 3440]));
         let t = VrTuning::parse("stream:\n  overscan_deg: 8\n  eye_cap: [1200, 1400]\n").unwrap();
         assert_eq!((t.stream.overscan_deg, t.stream.eye_cap), (8.0, [1200, 1400]));
         for bad in ["-1", "31", ".nan"] {
             let e = VrTuning::parse(&format!("stream:\n  overscan_deg: {bad}\n")).unwrap_err();
             assert!(e.contains("stream.overscan_deg"), "{bad}: {e}");
         }
-        for bad in ["[100, 1400]", "[2100, 1400]", "[1200, 2400]"] {
+        for bad in ["[100, 1400]", "[3300, 1400]", "[1200, 3500]"] {
             let e = VrTuning::parse(&format!("stream:\n  eye_cap: {bad}\n")).unwrap_err();
             assert!(e.contains("stream.eye_cap"), "{bad}: {e}");
         }
@@ -1190,7 +1193,7 @@ mod tests {
         let h = t.haptics;
         assert_eq!((h.min_freq, h.max_freq, h.gate), (60.0, 1000.0, 0.01));
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
-        assert_eq!(t.stream.render_scale, 1.4);
+        assert_eq!(t.stream.render_scale, 1.8);
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
         assert_eq!((t.eye_height.below_m, t.eye_height.above_m), (0.67, 0.5));

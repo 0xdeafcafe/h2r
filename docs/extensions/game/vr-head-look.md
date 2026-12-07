@@ -115,10 +115,12 @@ gets a picture per tick. The loop stays off in VR:
 | A stereo draw takes 32 to 44 ms of the render thread, over a 72 Hz slot, and a display frame in progress delays the next sealed frame's draw | [the render-thread note](notes/2026-12-05-vr-render-thread.md) |
 | The headset reprojects the last picture to the display's pose, inside the overscan margin, and a blended frame shows the world a tick late | "The HUD layer (Mac side)", "Live projection" |
 
-The app asks the runtime for the 72 Hz display rate by name when its
-session begins (`xr.c`, `request_display_rate`: `XR_FB_display_refresh_rate`
-when the runtime lists it) and logs `xr: display refresh rate` with the rate
-before and after.
+The game draws once per 30 Hz tick, which a 90 Hz display shows three times
+each and a 72 Hz one does not divide. The app asks the runtime for 90 Hz by
+name when its session begins (`xr.c`, `request_display_rate`:
+`XR_FB_display_refresh_rate`, 72 Hz when 90 is not in
+`xrEnumerateDisplayRefreshRatesFB`) and logs `xr: display refresh rate` with
+the rate before and after.
 
 ### The window's edge
 
@@ -401,7 +403,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Eye height | the eye's height over the base camera is the head's height over the recentre origin (`head_pose_server::unorigin`), so the pose server limits it: `eye_lift_for` holds it between `eye_height.below_m` under the camera (0.67 m: the retail standing camera, 0.64 u, less the crouching one, 0.42 u, at 3.048 m a unit, so the eye stops at a crouched unit's eye height) and `eye_height.above_m` over it (0.5 m). A head past a limit moves the head, both eyes and the hands by the same lift, so what the hands do against the head is unchanged. The limit is read from the standing camera, so a unit already crouched may see its eye as low as the crouch height under it. The unit itself is not moved toward the head: the body follows the head's yaw and pitch only (`head_look_glue::overtake`) |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times the tuning's `stream.render_scale` (1.4 by default; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `eye_cap`) times the tuning's `stream.render_scale` (1.8 by default; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -808,7 +810,7 @@ ring in `crates/extensions/game-vr/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
 the stream is the two eye targets side by side at their own size,
-`2 * eye_w` by `eye_h` (3920x2300 by default, from the tuning's `stream.eye_cap`), left
+`2 * eye_w` by `eye_h` (about 8004x4300 by default, from the tuning's `stream.eye_cap`), left
 eye at x = 0 and right at x = `eye_w`, each its target squeezed to the
 stream's eye ("Foveated encoding"); the
 window keeps showing what it shows. Without a pose it is the window's
@@ -1917,7 +1919,7 @@ The Quest app asks for `GET /eyes?profile=immersive`
 (`ship/platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
 (`video/hevc`, `c2.qti.hevc.decoder` by name, `KEY_LOW_LATENCY` set; the
 low-latency decoder variant stops at 70 Mbps) for
-6192x3456 at most (the decoder's `max-width`, `max-height`; the stream is 3920x2300) with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
+6192x3456 at most (the decoder's `max-width`, `max-height`; the stream is about 8004x4300) with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
 the latched picture's render record (`codec_latched_record`) and submits
 by its mode:
 
@@ -1969,8 +1971,8 @@ readback carries the exact sample into the frame's render record.
 
 `overscan_extent` grows the recommended eye extent by the stock ratio of
 widened to recommended tangent spans. Then `eye_extent` fits it inside
-`eye_cap`, the tuning's `stream.eye_cap` (1568x1840 at VR Resolution 100,
-1960x2300 at the default 125), for the stream. Live projection changes keep that stock extent
+`eye_cap`, the tuning's `stream.eye_cap` (3276x3440 at VR Resolution 100,
+4094x4300 at the default 125), for the stream. Live projection changes keep that stock extent
 so iterating on the projection keeps the encoder's dimensions.
 
 The compositor reprojects the view from the pose the picture was
@@ -2061,9 +2063,9 @@ h2 agent head.testcard '{"on":false}'
 The stream's size limit is the decoder's and the encoder's. The Quest 3's
 `c2.qti.hevc.decoder` takes up to 8192x8192, 4096x2304 at 210 fps, 160 Mbps
 and level 6.2 (High tier, profile Main); its low-latency variant stops at
-70 Mbps, so the app asks for the normal one by name. `eye_cap` (1960x2300
-per eye, 3920x2300 side by side by default; the tuning allows up to 2064x2304
-at 100 and the app's decoder frame, `codec.c`, takes 6192x3456) is the encoder's: `hevc_videotoolbox` on an
+70 Mbps, so the app asks for the normal one by name. `eye_cap` (about 4002x4300
+per eye, 8004x4300 side by side by default; HEVC level 6.2 allows 35.65 million
+luma samples and the app's decoder frame, `codec.c`, takes 8192x4608) is the encoder's: `hevc_videotoolbox` on an
 M1 Max encodes about 9.5 million pixels a frame at the rates in the
 [bench note](notes/2026-12-02-immersive-encoder-bench.md) ("HEVC at 150
 Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
@@ -2088,8 +2090,9 @@ the headset reprojects between pictures.
 Pixels per degree at the centre follow from the drawn extent over the
 tangent span of the widened fov. For a 110 degree eye (tangent span 2.86)
 the headset's own recommended 2064 pixels are about 12.6 per degree at the
-centre; widened by 20 degrees a side (span 7.46), the stream's 1960 pixels
-leave about 4.6, and the foveated eye, drawn at 2744, keeps about 6.4 (below).
+centre; widened by 20 degrees a side (span 7.46), the stream's 4002 pixels
+leave about 9.4, and the foveated eye, drawn at 7204, keeps about 16.8 (below;
+[the sweep](notes/2026-12-07-vr-centre-sharpness.md)).
 The headset panel's quoted 25 per degree is its optical centre, which the
 recommended render does not reach either. Past the cap more pixels need a
 faster encode (10-bit Main10 is the other open step), not another decoder.
@@ -2138,7 +2141,7 @@ encoded one, both -1 to 1 across the eye (`crates/platform/gfx/src/foveation.rs`
 
 `scale` is drawn over encoded pixels on that axis (the VR tuning's
 `stream.render_scale`, rounded to even sides by `render_extent_at`; the
-tables below are worked at `gfx::foveation::RENDER_SCALE`, 1.4. At 1 or less
+tables below are worked at `gfx::foveation::RENDER_SCALE`, 1.4, unless a table says otherwise. At 1 or less
 the eye is drawn at the encoded size and sent unwarped), and the ramp's width is what
 makes `F(1) = 1` (0.438 for the stock numbers). The slope is continuous, so
 there is no seam, and the ramp's quadratic inverts in closed form.
@@ -2152,24 +2155,25 @@ there is no seam, and the ramp's quadratic inverts in closed form.
 | Un-warp | `record_fov_axis` and `record_fov_forward` (`record.c`); `gl.c`'s fragment shader samples the rect at `F(t)` (`fovForward`, uniforms `uFovX`, `uFovY`); the floating screen passes the identity |
 
 At the centre of a 110 degree eye widened by the margin (20 degrees a side,
-tangent span 7.46; the stream's eye is 1960 wide at VR Resolution 125),
+tangent span 7.46; the stream's eye is 4002 wide at VR Resolution 125),
 pixels per degree are the drawn extent over the span, and the edge's are the
 centre's times `1 + tan^2` of the edge angle (75 degrees):
 
 | | Drawn eye | Encoded eye | Centre px/degree | Edge (75 degrees) px/degree |
 |---|---|---|---|---|
-| no warp | 1960 | 1960 | 4.6 | 68 |
-| foveated (1.4) | 2744 | 1960 | 6.4 | 24 |
+| no warp | 4002 | 4002 | 9.4 | 140 |
+| foveated (1.8) | 7204 | 4002 | 16.8 | 63 |
 
 The same sums for the previous defaults (12 degrees, span 4.71, 2580 encoded):
 no warp 9.6 centre and 63 edge, foveated (drawn 3612) 13.4 and 22. The wider
-margin and the narrower stream cost the centre about half its density; the
-levers are `stream.render_scale` (GPU time by its square) and
-`stream.overscan_deg`.
+margin costs the centre a third of its density at the same scale, which the larger stream and scale more than repay; the
+levers are `stream.render_scale` (GPU time by its square, at most 1.8:
+the stock warp cannot close above 1/0.55) and `stream.overscan_deg`.
 
 Along the whole span the density stays at or above the centre's. The
-cost is the draw: two eyes of 2744x2934 or so, about twice the pixels of
-the encoded pair. `vr.capture` reads the eyes as drawn, not squeezed; the
+cost is the draw: two eyes of 7204x7740 or so, about 3.2 times the pixels of
+the encoded pair (about 122 ms of GPU time and 78 ms of encode by the model,
+about 8 frames a second, which is the cost of the sharper centre; see [the sweep](notes/2026-12-07-vr-centre-sharpness.md)). `vr.capture` reads the eyes as drawn, not squeezed; the
 test card goes out at the encoded size with no warp.
 
 Tests: `gfx` `foveation::tests` (round trip within half a pixel, monotonic
@@ -2191,11 +2195,11 @@ frames: the GPU draw, the readback, and the encoder.
 | Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
 | Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | one frame inside, so the rate bound is the latency (31 frames a second) |
 
-`stream.render_scale` (`vr_tuning::Stream`, default 1.4, `gfx::foveation::RENDER_SCALE`) sets the
+`stream.render_scale` (`vr_tuning::Stream`, default 1.8, the most the stock warp closes at) sets the
 GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
 budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
 alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
-sharpness (10.7 pixels a degree at 1.4 against 7.6 at 1) at the square of the
+sharpness (see [the sweep](notes/2026-12-07-vr-centre-sharpness.md)) at the square of the
 scale in GPU time. The expected times at 72 Hz are in
 [the frame budget note](notes/2026-12-04-vr-frame-budget.md).
 

@@ -148,9 +148,10 @@ struct au {
 };
 
 // The two eyes side by side at the tuning's largest `stream.eye_cap`
-// (2064x2304 an eye at VR Resolution 100, 150 percent at most).
-#define MAX_W 6192
-#define MAX_H 3456
+// (3276x3600 an eye at VR Resolution 100, 125 percent at most; the
+// c2.qti.hevc.decoder takes up to 8192x8192).
+#define MAX_W 8192
+#define MAX_H 4608
 
 #define START_CODE_AT(b, i) \
     ((b)[(i)] == 0 && (b)[(i) + 1] == 0 && (b)[(i) + 2] == 0 && (b)[(i) + 3] == 1)
