@@ -67,11 +67,25 @@ static void a_bare_ack_keeps_the_panel(void) {
     CHECK(!st.answered && !st.panel_valid && st.panel_at_ms == 0 && st.rumble[1] == 0);
 }
 
+// The panel outlasts its answer by the linger, so the flat frames still in
+// flight when a cutscene ends do not jump to the screen's own place.
+static void panel_lingers_after_its_answer(void) {
+    CHECK(view_panel_stands(true, 1000, 0));
+    CHECK(!view_panel_stands(false, 1000, 0));
+    CHECK(view_panel_stands(false, 1000 + VIEW_PANEL_LINGER_MS, 1000));
+    CHECK(!view_panel_stands(false, 1001 + VIEW_PANEL_LINGER_MS, 1000));
+    CHECK(!view_panel_stands(false, 999, 1000));
+    // A cutscene's end: immersive records show at once whatever the panel.
+    CHECK(choose(true, true, true, false, 9999) == VIEW_IMMERSIVE);
+    CHECK(choose(true, false, true, false, 9999) == VIEW_FLOATING);
+}
+
 int main(void) {
     return_goes_straight_to_immersive();
     flat_screen_shows_for_a_panel_or_an_answer();
     panel_goes_stale();
     a_bare_ack_keeps_the_panel();
+    panel_lingers_after_its_answer();
     puts("view_test: ok");
     return 0;
 }

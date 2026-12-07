@@ -1101,11 +1101,22 @@ int xr_run(void) {
             // The panel the game placed (`x-h2-panel`, a menu or a cutscene):
             // the screen stands there, the size it names, instead of where
             // screen_ahead put it, and the frame is its texture.
-            bool panel_on = view == VIEW_FLOATING && panel_fresh;
-            const float *scr_pos = panel_on ? panel : g_screen_pos;
-            const float *scr_quat = panel_on ? panel + 3 : g_screen_quat;
-            float scr_w = panel_on ? panel[7] : g_screen_width;
-            float scr_h = panel_on ? panel[8] : height;
+            // The last panel is kept for VIEW_PANEL_LINGER_MS so the flat
+            // frames still in flight when a cutscene or menu ends stay put.
+            static float last_panel[12];
+            static uint64_t last_panel_ms;
+            uint64_t now_ms = view_now_ms();
+            if (panel_fresh) {
+                memcpy(last_panel, panel, sizeof last_panel);
+                last_panel_ms = now_ms;
+            }
+            bool panel_on = view == VIEW_FLOATING &&
+                view_panel_stands(panel_fresh, now_ms, last_panel_ms);
+            const float *shown_panel = panel_fresh ? panel : last_panel;
+            const float *scr_pos = panel_on ? shown_panel : g_screen_pos;
+            const float *scr_quat = panel_on ? shown_panel + 3 : g_screen_quat;
+            float scr_w = panel_on ? shown_panel[7] : g_screen_width;
+            float scr_h = panel_on ? shown_panel[8] : height;
             bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
             bool pointer_active = (!immersive || main_menu) && head_ok &&
                 g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;

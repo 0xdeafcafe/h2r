@@ -167,8 +167,9 @@ struct State {
     chase: bool,
     /// The retail main-menu mode is active.
     menu: bool,
-    /// A cinematic is playing (retail's cinematic byte).
+    /// A cinematic is playing (retail's cinematic byte, held by `theatre`).
     cinematic: bool,
+    theatre: Theatre,
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
     zoomed: bool,
     /// The player's HUD text colour ([`set_hud_colour`]).
@@ -368,7 +369,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, theatre: Theatre::OFF, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -475,15 +476,31 @@ pub fn latch() -> Option<ImmersivePose> {
     lock().sample.map(|sample| sample.draw_pose)
 }
 
+/// What a draw shows, from the game's state: `(flat, main_menu)`. Flat is
+/// the stereo pair on the headset's flat screen (a menu's panel, a cutscene's
+/// theatre screen, loading): both eyes ride the retail camera with the IPD
+/// only, and no head-placed HUD, reticle, marker, scope or pickup bracket is
+/// added. `main_menu` is the immersive main menu (the tracked eyes on the
+/// director, `menu.panel` off). The retail menu runs its director with the
+/// cinematic bit set, so a menu is flat through `menu` and the byte is
+/// not read for it. `cinematic` is the held byte ([`note_cinematic`]).
+pub fn presentation(cinematic: bool, menu: bool, menu_up: bool, main_menu_scene: bool, panel: bool) -> (bool, bool) {
+    let main_menu = main_menu_scene && !panel;
+    (!main_menu && (cinematic || menu || menu_up), main_menu)
+}
+
 /// Copy one sample, extent and draw mode for both eyes and their readback.
 pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
     // The main menu is a panel like Pause unless the tuning turns that off
     // (`vr_tuning::Menu::panel`).
-    let main_menu = state.sample.is_some() && main_menu_scene && !vr_tuning::get().menu.panel;
-    // The retail menu runs its director with the cinematic bit set. Its
-    // world view owns immersion, while UI-only menu scenes stay floating.
-    let cinematic = !main_menu && (state.cinematic || state.menu || menu_up);
+    let (cinematic, main_menu) = presentation(
+        state.cinematic,
+        state.menu,
+        menu_up,
+        main_menu_scene && state.sample.is_some(),
+        vr_tuning::get().menu.panel,
+    );
     state.drawn_cinematic = cinematic;
     state.drawn_main_menu = main_menu;
     state.sample.map(|sample| Drawn {
@@ -617,7 +634,59 @@ pub fn chase() -> bool {
 /// cinematic byte each tick): the eyes then ride the game camera
 /// ([`cinematic_eyes`]) and no scope is drawn.
 pub fn set_cinematic(cinematic: bool) {
-    lock().cinematic = cinematic;
+    let mut s = lock();
+    s.cinematic = cinematic;
+    s.theatre = Theatre::forced(cinematic);
+}
+
+/// How long the cutscene byte must stay clear before the theatre screen is
+/// left, seconds. A script that stops one cutscene and starts the next in a
+/// later tick (or fades out through a gap) would otherwise cut between the
+/// screen and the immersive picture for a few frames.
+pub const THEATRE_HOLD_S: f64 = 0.5;
+
+/// The cutscene presentation's switch ([`note_cinematic`]): in at once when
+/// the byte rises, out only after it has been clear for
+/// [`THEATRE_HOLD_S`]. One value decides the draw, the gather's eyes and the
+/// panel the headset is told about, so none of them can disagree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Theatre {
+    on: bool,
+    /// When the byte last read clear while the screen stood, seconds.
+    clear_since: Option<f64>,
+}
+
+impl Theatre {
+    pub const OFF: Theatre = Theatre { on: false, clear_since: None };
+
+    fn forced(on: bool) -> Theatre {
+        Theatre { on, clear_since: None }
+    }
+
+    /// One reading of the cutscene byte at `now` seconds; whether the
+    /// theatre stands after it.
+    pub fn step(&mut self, byte: bool, now: f64) -> bool {
+        if byte {
+            *self = Theatre::forced(true);
+        } else if self.on {
+            let since = *self.clear_since.get_or_insert(now);
+            if now - since >= THEATRE_HOLD_S {
+                *self = Theatre::OFF;
+            }
+        }
+        self.on
+    }
+}
+
+/// Reads retail's cutscene byte (the game side's tick) through the
+/// theatre's hold ([`Theatre::step`]); [`cinematic`] answers the held value.
+pub fn note_cinematic(byte: bool) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    let mut s = lock();
+    let mut theatre = s.theatre;
+    s.cinematic = theatre.step(byte, now);
+    s.theatre = theatre;
 }
 
 /// Records whether the main menu is up (the game side reads retail's game
