@@ -1,5 +1,5 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding the global controls (Go to, where edits go), the chain
+//! holding the global controls (search, where edits go), the chain
 //! breadcrumbs and the game session at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
@@ -17,8 +17,6 @@ use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
-/// The picker that opens the command bar (Cmd+K).
-const GO_TO: &str = "Go to";
 
 pub(super) enum Command {
     /// The command bar: Go to anything.
@@ -95,7 +93,7 @@ pub(super) fn draw(
                 controls::status_menu_width(ui, label)
             };
             let spacing = ui.clone_style().item_spacing()[0];
-            let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
+            let nav_width = theme::search_button_width(ui) + spacing
                 + controls::menu_width(ui, &super::chain_row::level_label_fit(ui, app))
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
@@ -110,10 +108,9 @@ pub(super) fn draw(
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
             ui.set_cursor_pos([EDGE, row]);
-            if controls::picker(ui, GO_TO, "bar-studio") {
+            if controls::search(ui, "bar-studio", "Go to anything: levels, tags, commands (Cmd+K)") {
                 command = Some(Command::Find);
             }
-            ui.set_item_tooltip("Go to anything: levels, tags, commands (Cmd+K)");
             ui.same_line();
             // The level menu: change level, or stand in Content.
             super::chain_row::level_picker(ui, app, level.picker, level.pictures, level.gpu);
