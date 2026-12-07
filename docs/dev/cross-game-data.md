@@ -276,7 +276,7 @@ donor's feel, not a retune for that body.
 - The cost of per-facet extension areas on tag size. No tag was measured.
 - Vehicle and weapon routing under `native` with a filled portable facet on the same object: the table above says home wins; no case was worked through code.
 
-## Decisions for the owner
+## Decisions
 
 ### 1. Where a facet's extra fields live
 
@@ -286,7 +286,7 @@ donor's feel, not a retune for that body.
 | b. A side record per tag in the store, joined by the build | no tag layout change | two records to keep in step; Studio needs a second editor; a package must carry both |
 | c. Keep per-source areas (`h3_`, `h1_`) and add a fill area | least work | engine definitions keep naming games; grows one area per game |
 
-Recommended: **a**. It is the only option where a filled Halo 2 object and a converted one are the same kind of thing.
+Open until the facet survey: how uniform the three games' fields are per facet decides between a and c. Recommended: **a**. It is the only option where a filled Halo 2 object and a converted one are the same kind of thing.
 
 ### 2. A bound facet under another game's Gameplay
 
@@ -298,7 +298,7 @@ A Halo 1 Warthog in a match whose Gameplay is Halo 3.
 | b. Its home game's step, always | Halo 1's driving inside a Halo 3 match | two games' vehicle rules in one match; Gameplay no longer means one thing |
 | c. The role donor's whole object (the match's own Warthog under this one's look) | Halo 3's driving | needs body and look to split; a large slice per kind |
 
-Recommended: **a**, with `native` Gameplay giving b for players who want each object as its own game. Take c later for vehicles only if a mix is played enough to earn it.
+Chosen: **a**, with `native` Gameplay giving b for players who want each object as its own game. c may come later for vehicles only, if a mix is played enough to earn it.
 
 ### 3. A portable gap with no role in the donor sandbox
 
@@ -310,7 +310,7 @@ A Halo 2 Grunt under Halo 3 Gameplay; Halo 3's sandbox has no such role.
 | b. Keep the object's own numbers, run on Halo 2's update | the unit feels like its own game | two feels in one match, chosen by what a sandbox happens to list |
 | c. Refuse the mix | nothing surprising | most mixes with campaign characters fail |
 
-Recommended: **a** for `unit.*`, as the match's table does today, with a `donors` row per sandbox so the choice is data.
+Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row per sandbox so the choice is data.
 
 ### 4. When the gaps are filled
 
@@ -319,7 +319,7 @@ Recommended: **a** for `unit.*`, as the match's table does today, with a `donors
 | a. At the level build, into the image | every peer has the same bytes; a gap fails before play; the running game has no resolver | a rules script that changes the model must say so before the build, as part of the mix |
 | b. At game start, over the loaded tags | a late model change works | the fill runs on every start and every peer; a gap fails in a loaded game; guest tag memory is rewritten, as `hud_swap` does |
 
-Recommended: **a**. Make the script's model a part of the mix the lobby builds for.
+Chosen: **a**. The script's model is a part of the mix the lobby builds for.
 
 ## Evidence
 
