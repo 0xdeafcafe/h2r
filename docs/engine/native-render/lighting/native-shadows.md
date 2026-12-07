@@ -168,12 +168,18 @@ A caster whose material alpha-tests (grates, leaves, fences) casts its holes, in
 
 | Caster | Pass read | Code |
 |---|---|---|
-| Object | layer 10 at its first LOD that has one, the model implementation (1), as retail's mask draw selects it; none: solid | `native_objects_glue::caster_cutout` |
+| Object | layer 10 at its first LOD that has one, the model implementation (1), as retail's mask draw selects it; without a layer 10, the layer-1 base-depth pass (implementation 0); neither: solid | `native_objects_glue::caster_cutout` |
 | Structure part (cascades only) | layer 10, the structure's implementation (2); without a layer 10, the layer-1 base-depth pass (implementation 0) | `native_world_glue::sun_cutouts`, `GpuWorld::attach_sun` |
 
-The pass's render states give the test (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`) on the first stage that samples a bitmap. Without a render-state test, a stage with `ALPHAKILL` kills a texel whose alpha is 0 (`shaders::psh::interp`), which is the test `GREATER` than 0 on that stage. The stage gives the alpha, its transform `c[18 + stage]`, addressing and filter.
+The layer-1 fallback for both is the Live solver's (`scene::mask`).
 
-A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid. A pass with both a render-state test and `ALPHAKILL` takes the render-state test alone.
+The pass's render states give the test (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`).
+
+The tested stage is the one whose texel alpha the pass's combiners carry to the test, found by running the pass (`sun_casters::alpha_source`, through `shaders::psh::interp`, called by `native_objects_glue::tested_stage`): every 2D bitmap stage samples opaque white, then each in turn has its alpha alone at zero, and the first whose zero changes the outcome is the cutout's image. A leaf whose colour is stage 0 and whose cutout is the bump map's alpha on a later stage cuts by the bump map, not by stage 0's opaque alpha (which cast the card as a solid rectangle).
+
+A test no stage changes is uniform: solid when it passes, nothing cast when it fails (`Cutout::empty`). Without a render-state test, a stage with `ALPHAKILL` kills a texel whose alpha is 0 (`shaders::psh::interp`), which is the test `GREATER` than 0 on that stage. The stage gives the alpha, its transform `c[18 + stage]`, addressing and filter.
+
+A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid. A pass with both a render-state test and `ALPHAKILL` takes the render-state test alone. Cutout casters draw with no culling, so a card casts from both sides.
 
 `sun_casters::skin_cut` puts an alpha-tested material's triangles after the solid ones, one `CutoutRange` per cutout, with each vertex's texture coordinate. `SunMesh::with_cutouts` uploads the coordinates and takes each cutout's group (`sun_tiles_gpu::cut_group`, one per cutout and device, shared by every mesh). Each pass draws the solid indices with its depth pipeline and each cutout run with a pipeline whose fragment stage is `CUT_FRAGMENT_WGSL`'s `fs_cut`: it samples the alpha from a storage buffer (nearest or bilinear, the stage's addressing) and discards a fragment that fails the test.
 
@@ -183,7 +189,7 @@ A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read
 | Cascades and local shadow faces, objects | `sun_world::CUT_DEPTH_WGSL` | `0..solid` | `SunDepth::mesh_cut`, the coordinates as a second buffer (`sun_world::caster_meshes`) |
 | Cascades and local shadow faces, structure | `sun_world::CUT_DEPTH_WGSL` | `SunGeometry::ranges` | `SunDepth::world_cut` over `SunGeometry::cutouts`, the coordinate read from `WorldVertex::uv` |
 
-Tests: `an_alpha_tested_materials_triangles_run_after_the_solid_ones` (`sun_casters.rs`), `a_cutouts_block_and_texels_are_laid_out_for_the_program`, `the_sun_program_validates` (`sun_tiles_gpu.rs`), `the_cascade_cutout_program_validates` (`sun_world.rs`), `a_cutout_casters_hole_lets_the_light_through` (`tests/world_layers_gpu/sun_tiles.rs`), `a_cutout_casters_hole_lets_the_light_through_in_the_cascades` (`tests/world_layers_gpu/sun_world.rs`).
+Tests: `an_alpha_tested_materials_triangles_run_after_the_solid_ones`, `the_cutout_is_the_stage_whose_alpha_the_test_reads`, `a_test_no_texture_decides_is_solid_or_empty`, `a_texkill_stage_is_the_cutout` (`sun_casters.rs`), `a_cutouts_block_and_texels_are_laid_out_for_the_program`, `the_sun_program_validates` (`sun_tiles_gpu.rs`), `the_cascade_cutout_program_validates` (`sun_world.rs`), `a_cutout_casters_hole_lets_the_light_through` (`tests/world_layers_gpu/sun_tiles.rs`), `a_cutout_casters_hole_lets_the_light_through_in_the_cascades` (`tests/world_layers_gpu/sun_world.rs`).
 
 ### Shadow entries
 

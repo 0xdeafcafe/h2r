@@ -1051,9 +1051,19 @@ pub(crate) fn run_with_theater(
         );
         config.theater = Some(overlay);
     }
-    // `lighting.rebake` hands its bake here (agent_proto::rebake): after
-    // the window closes, this process bakes with the game gone and starts
-    // again on the level (crate::play_rebake).
+    // `lighting.rebake` bakes beside the running game with this binary and
+    // this start's paths and tier (agent_proto::rebake::BakeEnv,
+    // game_render::rebake_job). With `restart: true` it hands its bake here
+    // instead: after the window closes, this process bakes with the game
+    // gone and starts again on the level (crate::play_rebake).
+    let rebake_tier = match tier_plan.tier {
+        boot::tier::Tier::Clang => Some("clang"),
+        boot::tier::Tier::Fast => Some("fast"),
+        _ => None,
+    };
+    if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(opts.disc.clone(), opts.data_root.clone(), out.clone(), rebake_tier) {
+        agent_proto::rebake::set_env(env);
+    }
     let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
     #[cfg(unix)]
     agent_proto::rebake::offer();
