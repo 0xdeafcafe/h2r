@@ -53,6 +53,7 @@ pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
 pub mod geometry_kind;
+pub mod bsp_surgery;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
@@ -907,6 +908,8 @@ pub struct App {
     pub areas: bsp_areas::BspAreas,
     /// The BSP tab's settings (`app::bsp_edit`).
     pub bsp: bsp_edit::BspEdit,
+    /// BSP surgery's settings (`app::bsp_surgery`).
+    pub surgery: bsp_surgery::Surgery,
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
@@ -1097,6 +1100,7 @@ impl App {
             modeling: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
+            surgery: Default::default(),
             inspect_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),

@@ -1227,7 +1227,15 @@ impl ViewportView {
                 let changed = config.build();
                 (over, using) = (gizmo.is_over(), gizmo.is_using());
                 self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
-                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
+                // Alt held as a drag starts in the Geometry tool: BSP
+                // surgery's copy. The mesh stays; the release places the
+                // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
+                let starts = changed && !self.mesh.dragging && self.mesh.copy_drag.is_none();
+                if starts && ui.io().key_alt() && bsp_area::bsp_tab(app) {
+                    self.mesh.copy_drag = Some((before, model));
+                } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
+                    *to = model;
+                } else if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
                     app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
                         target,
                         ops: vec![crate::app::mesh_tool::transform_op(delta)],
@@ -1246,6 +1254,18 @@ impl ViewportView {
             if !self.holds.any() && self.mesh.dragging {
                 self.mesh.dragging = false;
                 app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
+            }
+            if !self.holds.any()
+                && let Some((from, to)) = self.mesh.copy_drag.take()
+            {
+                let pivot = app.modeling.session.mesh(target).and_then(|m| m.snip_pivot().ok());
+                if let Some(matrix) = pivot.and_then(|c| mesh_tool::about_pivot(&from, &to, c)) {
+                    use crate::app::bsp_surgery::SurgeryAction;
+                    app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
+                        to: geometry_edit::SnipKind::Structure { copy: true },
+                        matrix,
+                    })));
+                }
             }
             return (over, using);
         }

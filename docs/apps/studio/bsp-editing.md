@@ -86,6 +86,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
+| Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
 
 An area picked in the grid but not open shows its kind badge, the
 collision view and **Edit geometry** (`ui::bsp_edit::closed`).
@@ -224,4 +225,5 @@ view; without it the call reads it.
 ## Related
 
 [modeling.md](../../tools/mesh-edit/modeling.md),
-[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md).
+[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md),
+[bsp-surgery.md](bsp-surgery.md).

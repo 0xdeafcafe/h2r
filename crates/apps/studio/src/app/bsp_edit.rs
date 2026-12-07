@@ -64,6 +64,8 @@ pub enum BspAction {
     /// Draw the level's collision over the render mesh, alone, or not at
     /// all (`App::set_collision_view`).
     CollisionView(super::geometry_kind::CollisionView),
+    /// BSP surgery (`app::bsp_surgery`, docs/apps/studio/bsp-surgery.md).
+    Surgery(super::bsp_surgery::SurgeryAction),
 }
 
 /// Where the open area stands, for the tab and `bsp.mesh.state`.
@@ -141,6 +143,7 @@ impl App {
                 self.set_collision_view(view);
                 Ok(())
             }
+            BspAction::Surgery(a) => self.run_surgery(a),
             BspAction::Save { package } => self.save_bsp(package.as_deref()).map(|saved| {
                 let line = match &saved.patch {
                     Some(p) => format!("saved the level geometry in {}: {p} ({} bytes)", saved.to, saved.bytes),

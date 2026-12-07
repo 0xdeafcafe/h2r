@@ -712,6 +712,11 @@ pub mod method {
     pub const BSP_MESH_OP: &str = "bsp.mesh.op";
     pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
     pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
+    // BSP surgery (docs/apps/studio/bsp-surgery.md).
+    pub const BSP_MESH_SELECT_CONNECTED: &str = "bsp.mesh.select_connected";
+    pub const BSP_MESH_SNIP: &str = "bsp.mesh.snip";
+    pub const BSP_MESH_TRANSFORM: &str = "bsp.mesh.transform";
+    pub const BSP_MESH_SEALED: &str = "bsp.mesh.sealed";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
