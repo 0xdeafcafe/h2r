@@ -572,7 +572,7 @@ mod tests {
     fn a_pixel_and_its_plane_point_round_trip() {
         let size = (2560, 1440);
         let [x, y] = pixel_to_plane(size, 0.5, 0.5);
-        assert!(near(x, -1.0 + 1.0 / 1280.0, 1e-6) && near(y, 720.0 / 1280.0 - 0.5 / 1280.0, 1e-6));
+        assert!(near(x, -1.0 + 0.5 / 1280.0, 1e-6) && near(y, 720.0 / 1280.0 - 0.5 / 1280.0, 1e-6));
         let [px, py] = plane_to_pixel(size, x, y);
         assert!(near(px, 0.5, 1e-3) && near(py, 0.5, 1e-3));
         assert_eq!(pixel_to_plane(size, 1280.0, 720.0), [0.0, 0.0]);
