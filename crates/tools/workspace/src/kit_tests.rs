@@ -436,7 +436,7 @@ fn a_mainmenu_holding_the_cards_is_left_as_it_is() {
 }
 
 /// The receipts under the rewrite's cache whose key is `key`.
-fn receipts(data: &Path, key: &content::Sha256) -> Vec<std::path::PathBuf> {
+fn receipts(data: &Path, key: &content_hash::Sha256) -> Vec<std::path::PathBuf> {
     let dir = data
         .join(crate::game::PACKAGES_DIR)
         .join(crate::game::CACHE_DIR);
@@ -471,7 +471,7 @@ fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
     let original = mainmenu();
     let cards = vec![card("a10", 3, 2), card("b30", 5, 5)];
     let expected = campaign_cards::add_cards(&original, &cards).unwrap();
-    let key = kits::cards_key(&content::Sha256::of(&original), &cards);
+    let key = kits::cards_key(&content_hash::Sha256::of(&original), &cards);
     let serve = || {
         let table = Table::default();
         let mut r = PackageRewrite::new(vec![package("halo1")])
@@ -502,7 +502,7 @@ fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
     let mut other = expected.map.clone();
     *other.last_mut().unwrap() ^= 1;
     std::fs::write(&splice, &other).unwrap();
-    v["map"] = serde_json::Value::String(content::Sha256::of(&other).to_string());
+    v["map"] = serde_json::Value::String(content_hash::Sha256::of(&other).to_string());
     std::fs::write(receipt, serde_json::to_vec(&v).unwrap()).unwrap();
     assert_eq!(serve(), (other, expected.table.clone()));
 
@@ -514,11 +514,11 @@ fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
 
 #[test]
 fn every_card_input_changes_the_kit_s_key() {
-    let base = content::Sha256::of(b"menu");
+    let base = content_hash::Sha256::of(b"menu");
     let cards = vec![card("a10", 3, 2), card("b30", 2, 3)];
     let key = kits::cards_key(&base, &cards);
     assert_eq!(key, kits::cards_key(&base, &cards.clone()));
-    assert_ne!(key, kits::cards_key(&content::Sha256::of(b"Menu"), &cards));
+    assert_ne!(key, kits::cards_key(&content_hash::Sha256::of(b"Menu"), &cards));
     assert_ne!(key, kits::cards_key(&base, &cards[..1]));
     let mut changed = cards.clone();
     changed.reverse();

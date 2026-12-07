@@ -9,7 +9,7 @@
 //!   `globals\default_unit_camera_track` (what a seat with no track of its
 //!   own falls back to) holds Halo 1's `globals\default unit camera track`
 //!   point for point, position and orientation: the two games share the
-//!   `trak` layout (`tags/src/defs/trak.txt`), and its first point is 3.9
+//!   `trak` layout (`tag-defs-data/defs/trak.txt`), and its first point is 3.9
 //!   above the camera marker.
 //! - `retail_driver_seats_name_a_track`: the retail warthog's and
 //!   scorpion's driver seats each name one track (`vehi` seat `+0x74`);

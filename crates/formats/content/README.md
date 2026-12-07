@@ -7,7 +7,7 @@ of `maps\<name>.map`.
 
 ## Where it sits
 
-Domain `formats`; it depends on `map`. `vfs` serves resolved maps to the
+Domain `formats`; it depends on `map` and `content-hash` (the SHA-256 type). The lightmap bundle and the texture, water and relight packs are in `level-packs`. `vfs` serves resolved maps to the
 guest, `variants` and the editors read packages, and `boot`, `cli`,
 `studio`, the converters and the Live crates use it.
 

@@ -174,7 +174,7 @@ pub fn stage_vector(
             let mode = usize::from((b.word >> 5) & 0x1f);
             usize::from(b.word & 0xf) == stage
                 && (b.word >> 4) & 1 == 1
-                && tags::material::VECTOR_MODE_MASKS
+                && tags_material::VECTOR_MODE_MASKS
                     .get(mode)
                     .is_some_and(|m| m & 0b11 == 0b11)
         })

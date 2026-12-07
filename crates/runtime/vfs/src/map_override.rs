@@ -650,7 +650,7 @@ fn override_id(map: &str, file: &Path) -> std::io::Result<content::MapId> {
 
 fn opened_override_id(map: &str, file: &mut File, mut len: u64) -> std::io::Result<content::MapId> {
     file.rewind()?;
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     let mut buf = vec![0; 1 << 20];
     while len > 0 {
         let n = len.min(buf.len() as u64) as usize;
@@ -661,7 +661,7 @@ fn opened_override_id(map: &str, file: &mut File, mut len: u64) -> std::io::Resu
     Ok(override_id_from_hash(map, h.finish()))
 }
 
-pub(crate) fn override_id_from_hash(map: &str, sha256: content::Sha256) -> content::MapId {
+pub(crate) fn override_id_from_hash(map: &str, sha256: content_hash::Sha256) -> content::MapId {
     let manifest = content::Manifest {
         package: content::manifest::Package {
             format: content::manifest::FORMAT,
@@ -1360,7 +1360,7 @@ mod tests {
         assert_eq!(b.map_id("maps\\b.map"), None);
         assert_eq!(b.map_id("default.xbe"), None);
         // Derived, so never a retail id for the same bytes' hash.
-        let retail = content::MapId::retail("a", content::Sha256::of(b"edited map bytes"));
+        let retail = content::MapId::retail("a", content_hash::Sha256::of(b"edited map bytes"));
         assert_ne!(id, retail);
     }
 

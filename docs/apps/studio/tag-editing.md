@@ -26,7 +26,7 @@ marked.
 | 1 | A pill reading `Poke, unknown` under almost every field name. The four pill texts (`Poke, unknown`, `Poke, each frame`, `Poke, next use`, `Poke, next creation`) name the transport, not the outcome. | `play/tag_sync.rs` `class`, drawn by `fields.rs` `Cx::label` through `theme::link_badge` |
 | 2 | The pill shows with no game connected. `Cx::label` asks only whether the tag is editable, never whether a game is paired. | `fields.rs` `Cx::label` (`if self.editable`) |
 | 3 | Every editable row is two lines: the name, then the pill with the widget beside it. `ui.text` is followed by the pill's `ui.dummy` with no `same_line`. | `fields.rs` `Cx::label` |
-| 4 | Almost every field reads "unknown" because 3 of about 4,850 definition field lines carry `applies=`, all in `shad.txt`. | `rg -c 'applies=' crates/formats/tags/src/defs/*.txt` |
+| 4 | Almost every field reads "unknown" because 3 of about 4,850 definition field lines carry `applies=`, all in `shad.txt`. | `rg -c 'applies=' crates/formats/tag-defs-data/defs/*.txt` |
 | 5 | Unnamed fields sit between named ones, labelled `+0x14`, `tagref +0x3c`, `f32 +0x1c`, `block +0x98`. About 1,570 definition lines are `unknown` spans and about 750 more have a typed-only name; the 79 schema groups without a definition have no names at all. | `registry.rs` `fill`, `unnamed_label`; `defs.rs` `FieldDef::typed_only` |
 | 6 | A field with a written description but a typed-only name (`scalar_1c`) shows as `f32 +0x1c`; the description is only in the tooltip. | `registry.rs` `merge` (`named = !f.typed_only() && ...`) |
 | 7 | Names are identifiers: `lod_offset`, `base_map`. Section rules read `unit.obje`. Type words in tooltips are `? 4`, `enum16`, `block 0x50`. | `fields.rs` `Cx::element`, `registry.rs` `Kind::label` |
@@ -445,7 +445,7 @@ design use `theme::bounded_list`.
 ### Where names come from
 
 Names, descriptions, units, titles and effects live in
-`crates/formats/tags/src/defs/*.txt`, with any evidence in the line's
+`crates/formats/tag-defs-data/defs/*.txt`, with any evidence in the line's
 meaning text ([tag-definitions.md](../../formats/tags/tag-definitions.md),
 "Where the names come from"). The sources, in order of weight:
 
@@ -574,8 +574,8 @@ or `docs`.
 | T7 | **Search and Changed only.** The filter row, the hit list, the budget message; `tag.find` | M | T2, T5 | `fields.rs`, `fields/find.rs` (new), `ui/tags.rs`, `api/tag_fields.rs` | `tag.find` by label, description, choice name and referenced tag; `changed` after an edit and after its undo; the budget on an invented 6,000-element list gives `truncated` and `why` | choosing a hit focuses the field inside nested lists |
 | T8 | **Details and bytes.** The pane follows the selected row; Reset to file value; Show bytes; `tag.bytes`, `tag.reset` | S | T2 | `ui/tags.rs`, `fields.rs`, `app/tag_api.rs`, `api/tag_fields.rs` | `tag.reset` is one undo step and clears `edited`; `tag.bytes` spans tile the element; headless: the pane keeps its field while the mouse moves | `PanelState::hovered` no longer drives the pane |
 | T9 | **Header and status.** Kind title, name, unsaved count, the link lines, `Sent`, `Waiting`, `Not sent` on rows; developer facts move to details | S | T1, T2 | `ui/tags.rs`, `fields.rs`, `play/issues.rs` | headless with the fake game (`play/testing/fake`): the three link states give the three header lines; a changed `not_known` field reads `Sent · Not known`; `tag.view` `header` equals the drawn lines | no address or datum is on screen until Developer details is opened |
-| T10 | **Names for a group** (repeatable, one group per run). `tag.names` lands with the first run | S each | T4 | `crates/formats/tags/src/defs/<group>.txt`, `docs/tools/workspace/notes/tag-field-names.md`, `api/tag_fields.rs` (first run) | the `defs` and `registry` suites; `tag.names` counts on an invented group | the group's unnamed count falls and the note has its row |
-| T11 | **Effects and units for a group** (repeatable) | S each | T4 | `crates/formats/tags/src/defs/<group>.txt`, `docs/platform/hot-render/hot-iteration.md` | the `defs` suite; each `applies` line cites its reader | the group's `with_effect` count rises |
+| T10 | **Names for a group** (repeatable, one group per run). `tag.names` lands with the first run | S each | T4 | `crates/formats/tag-defs-data/defs/<group>.txt`, `docs/tools/workspace/notes/tag-field-names.md`, `api/tag_fields.rs` (first run) | the `defs` and `registry` suites; `tag.names` counts on an invented group | the group's unnamed count falls and the note has its row |
+| T11 | **Effects and units for a group** (repeatable) | S each | T4 | `crates/formats/tag-defs-data/defs/<group>.txt`, `docs/platform/hot-render/hot-iteration.md` | the `defs` suite; each `applies` line cites its reader | the group's `with_effect` count rises |
 | T13 | **Short windows.** `theme::panel_body`, `theme::bounded_list`; each row of the table in "Panels on short windows" fixed (the UI Screens row is fixed apart from this slice) | M | none; after T2 for `tags::fields` | `theme.rs`, `ui.rs`, `ui/hud.rs`, `ui/layers.rs`, `ui/tags.rs`, `ui/play.rs`, `ui/variants.rs`, `ui/playlists.rs`, `ui/palette.rs`, `probe.rs`, `headless.rs` | `probe` records each child window's id and size; headless `every_panel_scrolls_as_a_whole_on_a_short_window`: each tool drawn at 1000 by 420 has no child but a body or a bounded list, and every filter is above the first list row; a source test fails on `child_window(` in `ui/` outside `theme.rs` | at 1000 by 420 every list of every tool is reachable by scrolling its panel |
 | T12 | **Guide.** Section 9 of the guide rewritten to the panel; scripted screenshots regenerated | S | T3, T5 to T9 | `docs/apps/studio/guide/editor-guide.md`, `docs/images` (Git LFS) | `scripts/docs-check.py docs/editor` | the guide names no control that is gone |
 
@@ -586,7 +586,7 @@ is independent of the tag slices except for `tags::fields`.
 ## Evidence
 
 - **Code**: the counts in "The built panel" are greps over
-  `crates/formats/tags/src/defs/*.txt`: field lines `^\s+0x[0-9a-f]+ `,
+  `crates/formats/tag-defs-data/defs/*.txt`: field lines `^\s+0x[0-9a-f]+ `,
   `unknown` spans, `applies=`. They count definition lines, not registry
   fields; `coverage_counts_every_byte_once` in
   `crates/formats/tags/src/registry/tests.rs` prints the registry's own

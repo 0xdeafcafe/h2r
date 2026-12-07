@@ -8,7 +8,7 @@ use std::sync::Arc;
 use assets::ResourceFiles;
 use map::TagId;
 
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 
 use crate::live_basemap;
 use crate::live_geometry::MapReader;

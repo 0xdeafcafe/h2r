@@ -1,6 +1,6 @@
 //! The HUD globals (`hudg`) the kit reads: the flash records, the message
 //! fields, the training references and the waypoint arrow, each by its
-//! field name in the `hudg` definition (`tags/src/defs/hudg.txt`), so no
+//! field name in the `hudg` definition (`tag-defs-data/defs/hudg.txt`), so no
 //! offset is written twice. The engine reads a tag reference's datum, four
 //! bytes in: the training shader the draw reads at `hudg +0x444` is the
 //! reference `tutorial_material` at `+0x440` (docs/tools/hud-kit/hud-kit.md,

@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bots = { path = "../../live/bots" }
+content-hash.workspace = true
 content.workspace = true
 # The kit version the game and session data share.
 firefight = { path = "../../formats/firefight" }
@@ -32,5 +33,6 @@ testkit = []
 workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The disc-tier tests read the maps off the disc.
 vfs.workspace = true

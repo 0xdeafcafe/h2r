@@ -8,6 +8,10 @@
 //! Nothing derived from the disc is written outside the caller's output
 //! directory, which should be under `$TMPDIR` or `target/`.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub use game::*;
 mod controller_lights;
 mod idle_audio;
@@ -113,6 +117,14 @@ pub fn perf_env_note(
         ),
         _ => None,
     }
+}
+
+/// Hands `tags` the tag definition files (`tags::defs::install`), which the
+/// HUD, the rules and the converters read. Every binary that can read a
+/// definition calls it first (`h2`'s `main`, Studio's); [`run`] and its
+/// variants call it too. Idempotent.
+pub fn install_tag_definitions() {
+    tags::defs::install(tag_defs_data::FILES);
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the
@@ -288,6 +300,7 @@ fn run_configured(
     h3_sim::register();
     h1_tags::register();
     register_image_entries();
+    install_tag_definitions();
     let boot_started = Instant::now();
     let (replay, child_started) = match replay {
         Some((replay, start)) => (Some(replay), Some(start)),

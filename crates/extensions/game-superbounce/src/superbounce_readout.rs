@@ -326,7 +326,7 @@ pub fn guide_poses(
 }
 
 /// `hudg` `waypoint_bottom_inset` (`+0xf0`,
-/// `crates/formats/tags/src/defs/hudg.txt`): how far the waypoint area's
+/// `crates/formats/tag-defs-data/defs/hudg.txt`): how far the waypoint area's
 /// bottom is moved in from the safe bounds.
 pub const HUDG_WAYPOINT_BOTTOM_INSET: u32 = 0xf0;
 /// The bottom inset with the mode on, in the HUD's 480-high frame: the

@@ -233,7 +233,7 @@ pub struct VariantEntry {
     /// The line of a usable one: its author and what it adds.
     pub detail: String,
     /// The variant's document id; `None` when the file does not parse.
-    pub id: Option<content::Sha256>,
+    pub id: Option<content_hash::Sha256>,
     /// The game variant that suggests it ([`crate::map_variant::suggest`]).
     pub suggested_for: Option<String>,
     /// The variant's document has AI ground: a Firefight lobby takes it

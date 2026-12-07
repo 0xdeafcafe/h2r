@@ -787,10 +787,10 @@ mod tests {
         let dir = root.join("forged");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.ppf"), &patch.bytes).unwrap();
-        let mut m = content::Manifest::retail("base", content::Sha256::of(&base));
+        let mut m = content::Manifest::retail("base", content_hash::Sha256::of(&base));
         m.patches.push(content::manifest::Layer {
             file: "a.ppf".into(),
-            sha256: content::Sha256::of(&patch.bytes),
+            sha256: content_hash::Sha256::of(&patch.bytes),
         });
         std::fs::write(dir.join("manifest.toml"), m.to_toml()).unwrap();
         let package = content::Library::open(&root).packages()[0].clone();

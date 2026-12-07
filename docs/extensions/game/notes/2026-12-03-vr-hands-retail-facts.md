@@ -10,7 +10,7 @@ Base: `vr-camera` at 355db7819f. Sources: the retail `default.xbe` through
 `h2 disasm` and `h2 graph` (a private graph built with
 `h2 graph build disc/default.xbe --db /tmp/g.db --no-locations`), the typed
 kernels in `crates/engine/sim-objects`, the tag definitions in
-`crates/formats/tags/src/defs`, and the strings of 05a's tags (`h2 tags
+`crates/formats/tag-defs-data/defs`, and the strings of 05a's tags (`h2 tags
 extract disc/halo2.iso --out /tmp/repo --maps 05a_deltaapproach`). No game
 was run: every statement is **static**, and each open point names the agent
 probe that settles it.

@@ -14,6 +14,7 @@ status = "in progress"
 # The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::patch::Patcher`), and the invented fonts its tests patch.
 font = { path = "../../formats/font" }
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
+content-hash.workspace = true
 content.workspace = true
 # The tag set the build changes.
 map.workspace = true
@@ -84,13 +85,14 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 # The `vr-tuning` builder's document (`frame_types::vr_tuning`).
 frame-types = { path = "../../platform/frame-types" }
 
-# The `vr-grip` builder's document (`agent_proto::VrGripDoc`).
-agent-proto = { path = "../../extensions/agent-proto" }
+# The `vr-grip` builder's document (`vr_grip::VrGripDoc`).
+vr-grip.workspace = true
 
 # Validate the playlist editor's hopper images and download envelopes.
 live-proto.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).

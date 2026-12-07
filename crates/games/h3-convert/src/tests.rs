@@ -1911,7 +1911,7 @@ fn disc_array_readers_and_the_v8u8_bump_pack() {
     let mut pages = h3_map::bitmap::Pages::default();
     let (t, source, loss) = crate::textures::texture(&mut set, &mut pages, r"levels\multi\shrine\bitmaps\human\hev1_bump").unwrap();
     assert_eq!(source, h3_map::bitmap::Format::V8U8);
-    assert_eq!((t.width, t.height, t.format, t.curve, loss), (1024, 1024, content::texture_pack::Format::Rgba8, content::texture_pack::Curve::Linear, None));
+    assert_eq!((t.width, t.height, t.format, t.curve, loss), (1024, 1024, level_packs::texture_pack::Format::Rgba8, level_packs::texture_pack::Curve::Linear, None));
     // Biased: most texels' x and y sit near 128.
     let near = t.levels[0].chunks_exact(4).filter(|p| p[0].abs_diff(128) < 32 && p[1].abs_diff(128) < 32).count();
     assert!(near * 2 > t.levels[0].len() / 4, "{near} of {} texels near (128, 128)", t.levels[0].len() / 4);

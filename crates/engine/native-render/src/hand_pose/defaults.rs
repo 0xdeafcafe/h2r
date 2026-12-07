@@ -109,9 +109,9 @@ fn key(weapon: &str) -> String {
 }
 
 // A load without loose content still has the shipped supports. Parse once.
-fn shipped_support(weapon: &str) -> Option<agent_proto::vr_grip::VrGripSupport> {
+fn shipped_support(weapon: &str) -> Option<vr_grip::VrGripSupport> {
     use std::sync::OnceLock;
-    static SUPPORTS: OnceLock<HashMap<String, agent_proto::vr_grip::VrGripSupport>> = OnceLock::new();
+    static SUPPORTS: OnceLock<HashMap<String, vr_grip::VrGripSupport>> = OnceLock::new();
     SUPPORTS.get_or_init(|| {
         [
             include_str!("../../../../../content/vr/grips/battle_rifle.grip.yaml"),

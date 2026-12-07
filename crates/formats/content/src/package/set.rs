@@ -8,7 +8,7 @@ use super::{
     id::{IdError, Lock, PackageId},
     manifest::{Manifest, ManifestError},
 };
-use crate::Sha256;
+use content_hash::Sha256;
 
 /// A validated manifest with its lock and id.
 #[derive(Debug, Clone, PartialEq, Eq)]

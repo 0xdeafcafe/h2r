@@ -1,5 +1,5 @@
 //! Halo 1 lens flares (`lens`) as Halo 2 `lens` tags, written from the
-//! `lens` definition (`crates/formats/tags/src/defs/lens.txt`) with no retail
+//! `lens` definition (`crates/formats/tag-defs-data/defs/lens.txt`) with no retail
 //! template read. Used by the sky (each sky light's flare) and by
 //! `h1_objects` (lights' flares). Layouts and evidence:
 //! docs/formats/tags/effects.md, "lens (lens flare)".

@@ -21,12 +21,12 @@
 //! shader's first program ([`SCREEN_CLASSIFICATION`]).
 //!
 //! [`screen_look`] takes the egor's shader resolved
-//! (`tags::material::ShaderLibrary::material`) and returns what the native
+//! (`tags_material::ShaderLibrary::material`) and returns what the native
 //! pass draws, or why the effect keeps its D3D draws; [`compile_screen`]
 //! translates it through `program::translate_pass`.
 
 use map::TagId;
-use tags::material::{
+use tags_material::{
     EngineInputs, EngineVertexConstant, INSTANCE_INTS, INSTANCE_SCALARS, InputReads, Material,
     Origin, Register, TextureSource, VectorBinding, VectorTarget, engine_scalar,
     pack_engine_colour,
@@ -78,7 +78,7 @@ pub const FIRST_VALUE_SCALAR: usize = 41;
 /// takes as 1 by 1; a bitmap stage's size).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenConstants {
-    /// Combiner constants from the values (`tags::material::VectorTarget::Pixel`).
+    /// Combiner constants from the values (`tags_material::VectorTarget::Pixel`).
     pub pixel: Vec<VectorBinding>,
     /// Vertex constants from the values or an engine stage's size, in
     /// `0x00019be0`'s order, each with the components no later binding of
@@ -153,7 +153,7 @@ impl ScreenConstants {
 }
 
 /// Of `externals` (an implementation's engine vertex constants in order,
-/// `tags::material::engine_vertex_constants`), the ones a call puts in
+/// `tags_material::engine_vertex_constants`), the ones a call puts in
 /// ([`ScreenConstants::vertex`]) for stages `textures`.
 fn call_vertex_constants(
     externals: &[EngineVertexConstant],
@@ -227,7 +227,7 @@ pub enum EngineTexture {
     /// Chosen at run time from other state (16: a global bitmap
     /// `[0x004e6978]`; 18: `0x00025960`'s target or the rasterizer's
     /// `+0x64`; 26: a bitmap parameter of the drawn shader, which
-    /// `tags::material` resolves to its bitmap (`PROPERTY_BITMAP_TEXTURE`);
+    /// `tags_material` resolves to its bitmap (`PROPERTY_BITMAP_TEXTURE`);
     /// 27: target `0x10` or another by `[0x00485a76]`).
     Dynamic,
     /// Past the table (0, above 27) or a null entry (7, 11, logged once by
@@ -296,7 +296,7 @@ impl EngineWords {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bound {
     /// Image `image` of the rasterizer data's bitmap at `offset`
-    /// (`tags::material::RASTERIZER_*`).
+    /// (`tags_material::RASTERIZER_*`).
     Bitmap { offset: u32, image: u32 },
     /// Render target `n`, as the frame graph's.
     Target(u32),
@@ -311,7 +311,7 @@ pub enum Bound {
     /// The widget's global bitmap `[0x004e6978]`, image `[0x004e697c]`
     /// (16), the HUD's.
     Global,
-    /// The drawn shader's bitmap parameter (26), which `tags::material`
+    /// The drawn shader's bitmap parameter (26), which `tags_material`
     /// resolves to a bitmap before the draw.
     ShaderBitmap,
 }
@@ -322,7 +322,7 @@ pub enum Bound {
 /// entry, is logged once and binds nothing ([`Bound::Cleared`]).
 pub fn bound(id: u8, words: &EngineWords) -> Bound {
     use EngineTexture as E;
-    let default = Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image: 0 };
+    let default = Bound::Bitmap { offset: tags_material::RASTERIZER_DEFAULT, image: 0 };
     match engine_texture(id) {
         E::Rasterizer(offset) => Bound::Bitmap { offset, image: u32::from(id == 15) },
         E::Target(t) => Bound::Target(t),
@@ -331,8 +331,8 @@ pub fn bound(id: u8, words: &EngineWords) -> Bound {
         E::Cleared => Bound::Cleared,
         E::Light if words.light_context => Bound::Light,
         // `0x000196d3` leaves ECX at the 1 `0x00019538` loaded: image 1.
-        E::Light if id == 10 => Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image: 1 },
-        E::Light => Bound::Bitmap { offset: tags::material::RASTERIZER_ATTENUATION, image: 0 },
+        E::Light if id == 10 => Bound::Bitmap { offset: tags_material::RASTERIZER_DEFAULT, image: 1 },
+        E::Light => Bound::Bitmap { offset: tags_material::RASTERIZER_ATTENUATION, image: 0 },
         E::Dynamic => match id {
             16 => Bound::Global,
             26 => Bound::ShaderBitmap,
@@ -420,7 +420,7 @@ pub enum ScreenRefusal {
 /// Implementation `implementation` of the layer-15 pass `layer_pass` of
 /// `material` (first level of detail), `material` the egor's shader
 /// resolved without engine inputs and `externals` the implementation's
-/// engine vertex constants (`tags::material::engine_vertex_constants` of
+/// engine vertex constants (`tags_material::engine_vertex_constants` of
 /// its `spas`).
 pub fn screen_look(
     material: &Material,
@@ -700,7 +700,7 @@ mod tests {
     use super::*;
     use gfx::state::RenderStateType;
     use gfx::xdk::{HALO2_BUILD, RenderStateTable};
-    use tags::material::{
+    use tags_material::{
         EngineInputs, ResolvedImplementation, ResolvedLayer, ResolvedPass, StageTexture,
     };
     use tags::shader::RenderStateValue;
@@ -924,7 +924,7 @@ mod tests {
     /// Every id of the table, in and out of a light's pass.
     #[test]
     fn every_engine_texture_has_a_binding() {
-        use tags::material::{RASTERIZER_ATTENUATION as ATT, RASTERIZER_DEFAULT as DEF};
+        use tags_material::{RASTERIZER_ATTENUATION as ATT, RASTERIZER_DEFAULT as DEF};
         let layer = EngineWords::LAYER;
         let light = EngineWords { light_context: true, ..layer };
         let bitmap = |offset, image| Bound::Bitmap { offset, image };

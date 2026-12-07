@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use map::{FourCC, Map, TagId, TagQuery};
-use tags::material::{Material, Origin, ShaderLibrary, TextureSource};
+use tags_material::{Material, Origin, ShaderLibrary, TextureSource};
 use tags::shader::{self, SHAD, SPAS, STEM, VRTX, render_state_name};
 
 const USAGE: &str = "usage: h2 shader <map> <shad tag name> [--disc disc.iso]

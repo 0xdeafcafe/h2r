@@ -92,6 +92,7 @@ workspace_test(
         "//crates/extensions/game-render:game-render",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/games/h1-contract:h1-contract",
         "//crates/games/h1-tags:h1-tags",

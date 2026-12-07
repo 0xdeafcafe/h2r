@@ -20,7 +20,7 @@ use native_render::look;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_streams::{StreamData, StreamFormats};
 use render_bridge::native_map_work;
-use tags::material::{EngineInputs, ShaderLibrary, TextureSource};
+use tags_material::{EngineInputs, ShaderLibrary, TextureSource};
 use tags::model::RenderModelGeometry;
 
 use crate::native_world_glue::{Raw, StagePalettes, light_image};

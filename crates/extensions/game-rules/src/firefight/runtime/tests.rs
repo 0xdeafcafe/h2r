@@ -1377,7 +1377,7 @@ fn a_film_of_map_waves_replays_from_its_document() {
     use crate::map_variant::{self, Maps, Refusal};
     struct Package(Option<(content::MapId, std::path::PathBuf)>);
     impl Maps for Package {
-        fn installed(&self, _: &str) -> Option<content::Sha256> {
+        fn installed(&self, _: &str) -> Option<content_hash::Sha256> {
             None
         }
         fn cached(&self, id: &content::MapId) -> Option<std::path::PathBuf> {
@@ -1402,7 +1402,7 @@ fn a_film_of_map_waves_replays_from_its_document() {
     let doc = forge_doc::ForgeDoc {
         format: forge_doc::FORMAT_WAVES,
         builder: forge_doc::BuilderVersions::CURRENT,
-        base: forge_doc::MapRef { map: "firefight-probe".into(), sha256: content::Sha256::of(b"base") },
+        base: forge_doc::MapRef { map: "firefight-probe".into(), sha256: content_hash::Sha256::of(b"base") },
         sources: vec![],
         title: "Invented Basin".into(),
         author: "Editor".into(),
@@ -1420,7 +1420,7 @@ fn a_film_of_map_waves_replays_from_its_document() {
         document: doc.id().unwrap(),
         document_file: "document.h2forge".into(),
         file: "materialised.map".into(),
-        sha256: content::Sha256::of(b"map"),
+        sha256: content_hash::Sha256::of(b"map"),
         game: None,
     });
     std::fs::write(dir.join("document.h2forge"), doc.canonical_json().unwrap()).unwrap();

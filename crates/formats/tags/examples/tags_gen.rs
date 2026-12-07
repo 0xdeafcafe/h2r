@@ -5,6 +5,7 @@
 //! `file` differs from what would be written.
 
 fn main() {
+    tags::defs::install(tag_defs_data::FILES);
     let text = tags::rustgen::generate(
         tags::defs::Defs::builtin(),
         tags::rustgen::SIM_GROUPS,

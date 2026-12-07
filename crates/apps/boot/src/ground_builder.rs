@@ -20,7 +20,7 @@
 //! with its hash ([`choose_donors`]).
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 use forge::{
     GroundBuilder, GroundClass, GroundClassCost, GroundProblem, GroundReceipt, GroundRecipe,
     GroundReport,
@@ -239,7 +239,7 @@ pub fn report_of(report: &forge_build::GroundReport) -> GroundReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use content::Sha256;
+    use content_hash::Sha256;
     use firefight_kit::{
         Mode,
         ground::{Labels, Problem, Receipt, Recipe},

@@ -181,7 +181,7 @@ pub const NAV_SKIP: u16 = 15;
 /// `scnr +0x1e0`, its count at `+0` and its address at `+4`, `0x38` bytes
 /// a point, the point at `+0x24`. The draw reads the address at
 /// `scnr +0x1e4` and does not check the index against the count (E
-/// `0x0024db56`..`0x0024db6b`; D `formats/tags/src/defs/scnr.txt`, the
+/// `0x0024db56`..`0x0024db6b`; D `formats/tag-defs-data/defs/scnr.txt`, the
 /// block at `0x1e0` of `0x38`-byte elements).
 pub const SCENARIO: u32 = 0x004e_0350;
 pub const SCENARIO_POINTS: u32 = 0x1e0;

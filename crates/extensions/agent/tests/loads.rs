@@ -1,6 +1,9 @@
 //! `load.timeline` through the executor: ticks with a map change between
 //! them, frame totals from a fake.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

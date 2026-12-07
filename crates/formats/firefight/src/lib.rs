@@ -16,7 +16,7 @@ pub mod script;
 mod validate;
 mod wire;
 
-pub use content::Sha256;
+pub use content_hash::Sha256;
 pub use def::*;
 pub use director::{Command, Outcome, PlayerKill, Settings};
 pub use scoring::ScoreReason;

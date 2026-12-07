@@ -15,6 +15,9 @@
 //! H2_TAGS=<data>/tags cargo xtask test -p workspace --test elite_arms_store -- --ignored --nocapture
 //! ```
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 

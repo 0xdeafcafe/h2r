@@ -6,8 +6,9 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use content::lightmap_bundle::{self, Basis, Bundle};
-use content::{Sha256, relight};
+use level_packs::lightmap_bundle::{self, Basis, Bundle};
+use level_packs::relight;
+use content_hash::Sha256;
 use native_render::{gpu::Image, world::LightmapKey};
 
 type Pages = HashMap<LightmapKey, Image>;

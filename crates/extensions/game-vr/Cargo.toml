@@ -12,6 +12,7 @@ license.workspace = true
 game-core = { path = "../game-core", default-features = false, features = ["rules"] }
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+vr-grip.workspace = true
 anyhow.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }

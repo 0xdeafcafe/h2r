@@ -36,6 +36,7 @@ runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
 # Map packages under <data>/maps (docs/formats/content/maps.md).
+content-hash.workspace = true
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
@@ -151,6 +152,8 @@ test-maps = []
 rules = ["dep:rules"]
 
 [dev-dependencies]
+# hot_glue tests: the live bounce mode.
+level-packs.workspace = true
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 

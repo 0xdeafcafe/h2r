@@ -11,8 +11,8 @@
 //! view, so the window (ImGui's draw list, `ui/vr_grip.rs`) and the PNG
 //! (`bench.stage`, [`Draft::paint`]) carry the same marks, and both redraw
 //! from the document on every edit.
-use agent_proto::VrGripDoc;
-use agent_proto::vr_grip::VrGripArm;
+use vr_grip::VrGripDoc;
+use vr_grip::VrGripArm;
 
 use crate::play::grip::CM_PER_UNIT;
 
@@ -69,7 +69,7 @@ fn arm_colour(arm: VrGripArm) -> [u8; 3] {
 /// muzzle (or the default barrel end) and the hand box's corners.
 pub struct Points {
     pub contact: [f32; 3],
-    pub support: Option<agent_proto::vr_grip::VrGripSupport>,
+    pub support: Option<vr_grip::VrGripSupport>,
     pub muzzle: Option<[f32; 3]>,
     pub end: [f32; 3],
     pub thumb: [f32; 3],

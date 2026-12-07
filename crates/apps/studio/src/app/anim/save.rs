@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anim_edit::{ClipKind, Operation, Source};
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Item, Kind, LOCK_FILE, MANIFEST_FILE, Maps, Package};
 use content::store::write_atomic;
 

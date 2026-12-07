@@ -4,6 +4,10 @@
 //! The shared helpers (`cli-common`) and the lower command crates answer to `crate::x` here
 //! through private globs, so a module names them as it did inside the bin.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 #[allow(unused_imports)]
 #[cfg(feature = "desktop")]
 use cli_common::*;

@@ -5,7 +5,7 @@ use std::io::{Read, Seek};
 use map::build::{TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 use shaders::psh::PixelShaderDef;
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use tags::shader::TemplatePostprocess;
 
 use super::{Bound, Role, program};

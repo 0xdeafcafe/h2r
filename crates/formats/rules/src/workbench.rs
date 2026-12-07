@@ -428,7 +428,7 @@ pub fn check(src: &str) -> Check {
     };
     Check {
         ok: errors.is_empty(),
-        hash: Some(content::Sha256::of(&bytes).to_string()),
+        hash: Some(content_hash::Sha256::of(&bytes).to_string()),
         name: Some(ir.header.name.clone()),
         version: Some(ir.header.version),
         errors,

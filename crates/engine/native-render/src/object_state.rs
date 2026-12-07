@@ -18,7 +18,7 @@
 
 use gfx::state::{CompareFunc, DepthBufferMode, FillMode, RenderState, RenderStateType as R, StencilState};
 use gfx::xdk::{HALO2_BUILD, RenderStateTable};
-use tags::material::{EngineInputs, EngineState, EngineStateSource, InputReads, ResolvedImplementation};
+use tags_material::{EngineInputs, EngineState, EngineStateSource, InputReads, ResolvedImplementation};
 use tags::shader::RenderStateValue;
 
 /// The fields read at the layer-3 call: every one a draw's pipeline, its

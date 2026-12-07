@@ -1,6 +1,10 @@
 //! Opt-in surveys behind the scenario layouts in docs/games/h1/campaign/scripts.md:
 //! which scenario block a script value of each type indexes, found from the
 //! names the scripts keep. Prints only offsets, strides and counts.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::{collections::BTreeMap, fs::File, io::BufReader, path::PathBuf};
 
 fn disc(var: &str, name: &str) -> PathBuf {

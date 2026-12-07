@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use content::manifest::{MANIFEST_FILE, relative};
-use content::{Library, Manifest, MapId, Sha256};
+use content::{Library, Manifest, MapId};
+use content_hash::Sha256;
 use live_proto::maps::{HopperPin, MapAnswer, ranked_flags};
 use live_proto::session::NewSession;
 
@@ -71,7 +72,7 @@ impl Bases for DiscMaps {
 
 fn hash_file(path: &Path) -> std::io::Result<Sha256> {
     let mut f = std::fs::File::open(path)?;
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     let mut buf = vec![0; 1 << 20];
     loop {
         let n = f.read(&mut buf)?;

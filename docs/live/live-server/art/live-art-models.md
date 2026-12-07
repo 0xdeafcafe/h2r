@@ -50,7 +50,7 @@ version check still draws the version 2 files (below).
 
 `seats` (extractor 22) lists, by vehicle stem, the vehicle's seats in the
 order of its tag's seats block (`vehi +0x1c8`, stride `0xb0`;
-crates/formats/tags/src/defs/unit.txt), the block the unit's seat index
+crates/formats/tag-defs-data/defs/unit.txt), the block the unit's seat index
 (`unit +0x1fc`, telemetry's `seat`) indexes: element `i` is seat `i`.
 `label` is the seat's label (string ID at `+4`), the rider's animation
 mode, so `any:seat_<label>` is the biped clip that seats the rider (the

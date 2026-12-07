@@ -5,7 +5,7 @@ use map::TagId;
 use serde::Serialize;
 use shaders::psh::{PixelShaderDef, argb};
 use tags::effects::function::{Function, FunctionType};
-use tags::material::{AnimationKind, ResolvedImplementation, TextureSource};
+use tags_material::{AnimationKind, ResolvedImplementation, TextureSource};
 use tags::shader::{AnimatedProperty, RenderStateValue, render_state_name};
 
 use crate::live_geometry::MapReader;
@@ -150,7 +150,7 @@ fn transform(
 /// uses frame zero for each bitmap.
 pub fn read(
     map: &MapReader,
-    lib: &mut tags::material::ShaderLibrary,
+    lib: &mut tags_material::ShaderLibrary,
     shader: TagId,
 ) -> Option<(PlasmaLook, [TagId; 3])> {
     let material = lib.material(shader, None).ok()?;

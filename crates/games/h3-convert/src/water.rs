@@ -13,8 +13,8 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
-use content::texture_pack::{Curve, Format as PackFormat, Texture};
-use content::water_pack::{self as wp, Layout, Look, MapRef, Options, Surface, Vertex, map, param};
+use level_packs::texture_pack::{Curve, Format as PackFormat, Texture};
+use level_packs::water_pack::{self as wp, Layout, Look, MapRef, Options, Surface, Vertex, map, param};
 use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Level, Pages, read_levels};
 use h3_map::resource::MapSet;

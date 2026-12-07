@@ -182,7 +182,7 @@ pub(crate) struct Opened<R = Box<dyn crate::native_map::MapReader>> {
     pub(crate) bitmaps: HashMap<(u32, i16), Arc<SpriteBitmap>>,
     /// The map's shader library, read the first time a bump-mapped system
     /// needs its matrix.
-    pub(crate) shaders: Option<tags::material::ShaderLibrary>,
+    pub(crate) shaders: Option<tags_material::ShaderLibrary>,
 }
 
 /// The systems refused this map, by definition and bitmap, with the
@@ -320,7 +320,7 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
     if template.bump {
         let tag = prt3.as_ref().map(|(id, _)| *id).ok_or("tag_unread")?;
         if o.shaders.is_none() {
-            o.shaders = Some(tags::material::ShaderLibrary::read(&mut o.map).map_err(|_| "shader_library")?);
+            o.shaders = Some(tags_material::ShaderLibrary::read(&mut o.map).map_err(|_| "shader_library")?);
         }
         let library = o.shaders.as_mut().ok_or("shader_library")?;
         definition.look.bump = native_render::particle_material::bump_matrix(library, tag)?;

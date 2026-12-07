@@ -11,7 +11,7 @@ use std::{
     io::{Read, Seek},
     sync::Arc,
 };
-use tags::material::{PassSelection, ShaderLibrary, TextureSource};
+use tags_material::{PassSelection, ShaderLibrary, TextureSource};
 
 pub(super) enum Coverage {
     Solid,
@@ -262,7 +262,7 @@ impl Materials {
         &mut self,
         map: &mut Map<R>,
         files: &mut ResourceFiles,
-        imp: &tags::material::ResolvedImplementation,
+        imp: &tags_material::ResolvedImplementation,
     ) -> Result<Coverage> {
         let mut state = RenderState::default();
         let table = RenderStateTable::for_build(HALO2_BUILD);

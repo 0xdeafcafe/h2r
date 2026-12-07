@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "content", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tags", "variants", "xbe", "xiso", "xma",
+    "asf", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "level-packs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
 ]
 
 [recompiler]
@@ -260,11 +260,6 @@ to = "blockout-build"
 until = "blockout-build's starter materials (Starter, materials::Resolved) move to a format crate; instance_draw.rs reads the live instances' base maps from them"
 
 [[exception]]
-from = "native-render"
-to = "agent-proto"
-until = "the VR grip document (agent_proto::vr_grip::VrGripSupport) moves to a format crate; hand_pose/defaults.rs and placement.rs read the shipped supports"
-
-[[exception]]
 from = "web-runtime"
 to = "agent"
 until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
@@ -283,11 +278,6 @@ until = "web-runtime, the browser's whole host (its machine, services and draw, 
 from = "web-runtime"
 to = "workspace"
 until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
-
-[[exception]]
-from = "workspace"
-to = "agent-proto"
-until = "the VR grip document (agent_proto::VrGripDoc) moves to a format crate; vr_grip.rs builds it"
 
 [[exception]]
 from = "workspace"

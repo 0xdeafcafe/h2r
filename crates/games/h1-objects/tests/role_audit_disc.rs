@@ -147,7 +147,7 @@ fn h2_map(want: &str) -> Map<Cursor<Vec<u8>>> {
     Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
 }
 
-fn h1_map(name: &str) -> Option<(H1Map, content::Sha256)> {
+fn h1_map(name: &str) -> Option<(H1Map, content_hash::Sha256)> {
     let mut iso = xiso::Xiso::open(BufReader::new(
         File::open(disc("H1_ISO", "halo1.iso")).unwrap(),
     ))
@@ -155,7 +155,7 @@ fn h1_map(name: &str) -> Option<(H1Map, content::Sha256)> {
     let d = h1_map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name)?.clone();
     let file = iso.read(&e).unwrap();
-    let sha = content::Sha256::of(&file);
+    let sha = content_hash::Sha256::of(&file);
     Some((H1Map::from_reader(Cursor::new(file)).unwrap().with_bump_palette(d.bump_palette.clone().ok()), sha))
 }
 

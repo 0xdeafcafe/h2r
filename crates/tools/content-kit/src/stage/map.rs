@@ -1085,7 +1085,7 @@ pub fn manifest(built: &Built, project: &Project, base: &Base) -> Result<content
          [[patch]]\nfile = \"{name}.map\"\nsha256 = \"{sha}\"\n\
          [list]\nbase = \"{base}\"\n",
         name = project.name,
-        sha = content::Sha256::of(&built.bytes),
+        sha = content_hash::Sha256::of(&built.bytes),
         base = base.map,
     );
     content::Manifest::from_toml(&text).map_err(|e| Error::Build(format!("the manifest: {e}")))

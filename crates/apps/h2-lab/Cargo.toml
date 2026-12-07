@@ -29,6 +29,9 @@ cmd-dev = { path = "../cmd-dev" }
 host-dirs.workspace = true
 mem-watch.workspace = true
 content.workspace = true
+# The tag definitions the binary installs at startup.
+tags.workspace = true
+tag-defs-data.workspace = true
 agent-proto = { path = "../../extensions/agent-proto" }
 live-proto.workspace = true
 # Sim runs and their cache (`h2 lab simbench`).

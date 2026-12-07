@@ -509,7 +509,7 @@ pub fn sorted_pool(template: Option<&str>, material: &tags::shader::TemplatePost
 }
 
 /// Edge-blend passes and their per-view engine texture supplies.
-pub fn water_passes(material: &tags::material::Material, rasterizer: Option<map::TagId>) -> Result<Vec<FogPass>, crate::fog_gpu::FogRefusal> {
+pub fn water_passes(material: &tags_material::Material, rasterizer: Option<map::TagId>) -> Result<Vec<FogPass>, crate::fog_gpu::FogRefusal> {
     let passes = supplied_layer_passes(material, WATER_LAYER, rasterizer)?;
     // The water pass draws under the device's stencil only.
     for p in &passes {

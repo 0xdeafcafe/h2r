@@ -14,7 +14,7 @@ use gfx::vertex::OwnedVertexBufferLayout;
 
 use shaders::psh::{self, PixelOptions, PixelShaderDef, PixelUniforms, TextureDim};
 use shaders::vsh::{self, InputFetch, VertexOptions, VertexUniforms};
-use tags::material::Register;
+use tags_material::Register;
 use tags::shader::StageStates;
 
 use crate::gpu::{Image, texture};
@@ -230,7 +230,7 @@ pub struct MaterialProgram {
     /// binds the one `frame_image` picks at the render clock
     /// ([`ProgramSet::animate`], `ProgramSet::frame_group`).
     pub frame_images: [Vec<Stage>; 4],
-    pub(crate) texaccum_dimensions: Vec<(tags::material::EngineVertexConstant, u8)>,
+    pub(crate) texaccum_dimensions: Vec<(tags_material::EngineVertexConstant, u8)>,
 }
 
 /// A world pass linked with its vertex program's rigid classification
@@ -4176,10 +4176,10 @@ impl ProgramSet {
     /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
-        bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
-        live: Option<&content::live_bounce::LiveBounce>,
+        bundle: &level_packs::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
-        use content::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
+        use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
         // The bundle's light is linear in page units; the arm encodes it
         // as the retail page's value (gpu-lightmaps.md, "Units").
@@ -4197,7 +4197,7 @@ impl ProgramSet {
             Some(_) if to_sun.is_none() => None,
             other => other,
         };
-        let live_pages: HashMap<u32, &content::live_bounce::Page> =
+        let live_pages: HashMap<u32, &level_packs::live_bounce::Page> =
             live.map(|lb| lb.pages.iter().map(|p| (p.page, p)).collect()).unwrap_or_default();
         let mut out = BundleBatches {
             batches: [Vec::new(), Vec::new()],
@@ -5037,7 +5037,7 @@ impl ProgramSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::material::Origin;
+    use tags_material::Origin;
 
     /// A water pass's reflection stage (engine texture 19, target `0x15`)
     /// is the planar stage; a bitmap, the refraction (20, `0x16`) and an
@@ -6314,7 +6314,7 @@ mod tests {
 
     #[test]
     fn a_bundle_takes_a_lightmap_pass_that_reads_the_accumulation_target() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6328,7 +6328,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -6338,7 +6338,7 @@ mod tests {
             Some("the bundle names no transfer: it was baked before page units"),
             "a bundle baked before page units would draw 255 times over"
         );
-        bundle.manifest.transfer = Some(content::lightmap_bundle::Transfer::Linear);
+        bundle.manifest.transfer = Some(level_packs::lightmap_bundle::Transfer::Linear);
         set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
@@ -6446,7 +6446,7 @@ mod tests {
     /// level the guest puts it at.
     #[test]
     fn a_level_one_part_takes_the_sun_split_and_the_bundle() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6473,7 +6473,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -6652,7 +6652,7 @@ mod tests {
         let mut program = compile(&look, &plain_program()).unwrap();
         if accumulation {
             program.texaccum_dimensions.push((
-                tags::material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
+                tags_material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
                 0b0011,
             ));
             program.vertex.constants[20] = [0.0, 0.0, -7.0, 11.0];
@@ -7932,7 +7932,7 @@ mod tests {
                 index: 23,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..look
         };
@@ -8066,7 +8066,7 @@ mod tests {
                 index: 20,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..live
         };

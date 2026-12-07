@@ -66,10 +66,10 @@ where that design's checkpoint stops it or its fit refuses a level.
 | Per-vertex colours | bucket streams `2e` and `2f` (**E**, lighting.md) | 1,748,301 vertices (**V**) | Baked light for geometry lit per vertex. The engine reaches these buckets for object records (**E**, native-world.md) |
 | Probes | `ltmp` group `+0x38`: position and nine SH coefficients per channel | 147 in 26 groups (**V**) | Too sparse for an irradiance volume. An input to the guest's object lighting |
 | Object lighting record | `0x78` bytes per drawn object, computed by the guest each frame; `frame_scene::Lighting` | per frame | What the lit object programs read. Retail fills it with fake lights taken from lightmap samples (**P\***, Chen). What each input means is not read ([native-objects.md](../objects/native-objects.md), "Object lighting") |
-| Sky lights | `sky +0x78`: yaw and pitch (**E**); a parameters record with flags, colour, power, falloff distance and cutoff angle (**V**, values only; `crates/formats/tags/src/defs/sky_.txt`) | 71 lights on 91 skies: 67 skies have one, 2 have two, 22 none (**V**, [sky.md](../../../games/h1/assets/sky.md)) | The sun's direction. Its colour and power are on the disc; how the bake scaled them is not known, and slice 1 fits it |
+| Sky lights | `sky +0x78`: yaw and pitch (**E**); a parameters record with flags, colour, power, falloff distance and cutoff angle (**V**, values only; `crates/formats/tag-defs-data/defs/sky_.txt`) | 71 lights on 91 skies: 67 skies have one, 2 have two, 22 none (**V**, [sky.md](../../../games/h1/assets/sky.md)) | The sun's direction. Its colour and power are on the disc; how the bake scaled them is not known, and slice 1 fits it |
 | Light definitions | `ligh`: shape, radius or cone, falloff, cutoff, two colour pairs, brightness, gel, the no-shadow bit ([effects.md](../../../formats/tags/effects.md)) | 1,596 records (**V**) | Local lights, with their scenario placements, attachments and effect parts (`h2 lights`) |
 | Live lights | the light datum array, 350 records, settled at the per-light pass ([vibey-lighting.md](vibey-lighting.md), "The light record") | per frame | Retail already draws these as additive per-light passes over shadow buffers (layers 10 to 13) |
-| Material bake inputs | the `shad +0x0c` parameter block: a self-illumination map, a colour and scalars (`crates/formats/tags/src/defs/shad.txt`) | 239 of 2,288 distinct tags have the colour and the map (**V**) | The draw path never reads the block (**E**). **S**: these are the bake's emitter inputs; the official tools name per-material lightmap power, half-life and diffuse scale (**P**, c20 materials) |
+| Material bake inputs | the `shad +0x0c` parameter block: a self-illumination map, a colour and scalars (`crates/formats/tag-defs-data/defs/shad.txt`) | 239 of 2,288 distinct tags have the colour and the map (**V**) | The draw path never reads the block (**E**). **S**: these are the bake's emitter inputs; the official tools name per-material lightmap power, half-life and diffuse scale (**P**, c20 materials) |
 | Self-illumination, environment maps, transfer lighting | layers 7, 8 and 5 (vibey-lighting.md, "Pass taxonomy") | 3,417, 977 and 126 passes (**V**) | Additive and independent of the lightmap. Unchanged by the mode |
 | Geometry | `tags::structure`, `tags::model`, [collision.md](../../../formats/tags/collision.md) | the whole level and every model | Shadow casters and rays, including what the camera cannot see |
 
@@ -281,7 +281,7 @@ is `<data>/relighting/` (one map, BSP and lamp per installation).
 
 | Manifest field | Holds |
 |---|---|
-| format | `h2-display-lightmaps-v1` (`content::relight::Manifest`) |
+| format | `h2-display-lightmaps-v1` (`level_packs::relight::Manifest`) |
 | identity | internal map name, map header and structure checksums, BSP index, placed-lamp index |
 | per entry | page, palette, mip, width, height, SHA-256 digests of the decoded retail, on and off RGBA8 pixels |
 

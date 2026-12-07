@@ -199,7 +199,7 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   7 is the definition's bit 1 clear; integer 6 (`0x0003409f`) also
   tests bit 13 of an argument not traced, so it is not supplied.
 - **The look and the program** (Code; `native_render::light_look`).
-  `tags::material` reports every input an implementation reads
+  `tags_material` reports every input an implementation reads
   (`ResolvedImplementation::input_reads`: its masks, its engine
   constant bindings' sources and its fragment selectors).
   `engine_inputs` fills the light's inputs over the instance's

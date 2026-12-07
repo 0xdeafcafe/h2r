@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::package::{MANIFEST_FILE, Manifest, SET_FILE, SetFile};
-use crate::{Hasher, Sha256};
+use content_hash::{Hasher, Sha256};
 
 /// The recipe format this build reads.
 pub const FORMAT: u32 = 1;
@@ -29,7 +29,7 @@ pub const FORMAT: u32 = 1;
 /// the state hash (`light_bake::BAKE_VERSION` is this). The bake writes
 /// the live sun's bounce (`<state hash>.h2lb`, `crate::live_bounce`)
 /// beside the bundle.
-pub const BAKE_VERSION: u32 = 10;
+pub const BAKE_VERSION: u32 = 11;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";

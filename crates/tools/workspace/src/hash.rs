@@ -1,6 +1,6 @@
 //! Content hashes: of a tag in a [`TagSet`] (an edit's `was`) and of a build
 //! (the cache key).
-use content::{Hasher, Sha256};
+use content_hash::{Hasher, Sha256};
 use map::TagId;
 use map::build::{Block, FixupKind, RawRef, TagPayload, TagSet};
 

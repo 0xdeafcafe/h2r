@@ -1,7 +1,7 @@
 # The live sun's facing on a lightmap bundle
 
 Status: Built. Under Lighting Dynamic the layer-3 arm lights each texel with the live sun's facing and the cascades' shade.
-Code: `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_live_sun`, `LightmapArmBlock::d`), `crates/engine/native-render/src/program.rs` (`ProgramSet::install_bundle`), `gpu.rs` (`GpuWorld::sun_frame`), `sun_live.rs`. Tests: `content::lightmap_bundle::irradiance::live_sun_tests`, `sun_world::tests` (`the_live_sun_param_turns_the_cascades_and_the_block`, `the_programs_find_the_eye_at_clip_w_zero`), `crates/formats/shaders/tests/lightmap_arm.rs`.
+Code: `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_live_sun`, `LightmapArmBlock::d`), `crates/engine/native-render/src/program.rs` (`ProgramSet::install_bundle`), `gpu.rs` (`GpuWorld::sun_frame`), `sun_live.rs`. Tests: `level_packs::lightmap_bundle::irradiance::live_sun_tests`, `sun_world::tests` (`the_live_sun_param_turns_the_cascades_and_the_block`, `the_programs_find_the_eye_at_clip_w_zero`), `crates/formats/shaders/tests/lightmap_arm.rs`.
 Switch: none (Lighting row Dynamic; `render.sun`, the `sun.yaw` and `sun.pitch` params).
 
 ```text
@@ -31,7 +31,7 @@ rebuilds it:
 | the normal cross that | `z` cross `xy`: the frame is taken as right-handed |
 
 The live sun's dots with the world frame are its tangent coordinates. The
-CPU reference is `content::lightmap_bundle::irradiance::live_sun`. At the
+CPU reference is `level_packs::lightmap_bundle::irradiance::live_sun`. At the
 bake's sun it gives the stored vector back, up to the difference between
 the geometric normal and the stored one. Retail and Vibey keep the stored
 vector and `V`.

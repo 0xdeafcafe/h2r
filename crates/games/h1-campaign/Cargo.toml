@@ -31,6 +31,7 @@ h1-tags.workspace = true
 xiso.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The game's script runtime bodies, for the converted level's runtime check.
 sim-script.workspace = true
 

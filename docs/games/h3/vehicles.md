@@ -69,7 +69,10 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 Each runs on the Halo 2 type nearest its handling, and what that type
 has no field for goes in the engine extension past the retail root
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi").
-The native vehicle update applies part of it on top of the type
+The native vehicle update applies part of it on top of the type (the
+Hornet's self-righting, rotor damping and hover on the lift input; the
+Chopper's boost push and gyroscope; the Chopper's magic turning and bank,
+and the Hornet's drag, lift arms and turn gains are ported or stored, not run)
 ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours").
 

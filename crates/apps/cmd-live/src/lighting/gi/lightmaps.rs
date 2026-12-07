@@ -16,15 +16,15 @@ use light_bake::mask::{Coverage, Masks};
 use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
-use light_bake::{BspInput, PageSpec, SunBake, Tier, World};
+use light_bake::{BspInput, Memory, PageSpec, SunBake, Tier, World};
 use content::lightmap_recipe::{self as recipe, BakeOutput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
 const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|standard|final]
-           [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
-       h2 lighting lightmaps --all [--tier T] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
+           [--memory low|balanced|high] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
+       h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
 Bakes BSP 0 of each map named (--bsp N that BSP, --all every BSP) into its
 lightmap bundle under the data root, lightmaps/<map>-bsp<N>/<state hash>.h2lm,
@@ -37,7 +37,12 @@ The recipe is every `lightmap` item that takes the map, over content/lighting
 and the packages under the data root; the state hash is the recipe, the
 scenario's skies and light fixtures, the checksums and the bake's version.
 The tier sets the page density (1x, 1x, the recipe's), the sun's rays a
-texel and the path samples; the default is the recipe's tier. A bundle of a
+texel and the path samples; the default is the recipe's tier. --memory is
+how much a bake holds at once: low keeps one 384 MiB page group and runs its
+steps in turn, balanced (the default, or the lighting.bake_memory setting)
+and high hold larger groups and run a group's shade and finish beside the
+next group's paths, for a faster bake; every profile writes the same bundle.
+Each BSP's line is followed by one with the time of each step. A bundle of a
 higher tier of the same state is kept; with --resume one of the same tier is
 kept too, so a stopped run carries on where it was. --summary writes a TSV,
 a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
@@ -68,6 +73,9 @@ pub struct LightmapArgs {
     pub bsp: Option<usize>,
     /// `None`: the recipe's tier.
     pub tier: Option<Tier>,
+    /// `None`: [`Memory::default`], or the `lighting.bake_memory` setting
+    /// where `h2` reads it (`apps/cli/src/lightmap_bake.rs`).
+    pub memory: Option<Memory>,
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
@@ -107,6 +115,12 @@ impl LightmapArgs {
                             .with_context(|| format!("--tier {t}: draft, standard or final"))?,
                     );
                 }
+                "--memory" if o.memory.is_none() => {
+                    let m = value("low, balanced or high")?;
+                    o.memory = Some(
+                        Memory::parse(&m).with_context(|| format!("--memory {m}: low, balanced or high"))?,
+                    );
+                }
                 "--summary" if o.summary.is_none() => o.summary = Some(value("FILE")?.into()),
                 "--disc" if o.disc.is_none() => o.disc = Some(value("ISO")?.into()),
                 "--data" if o.data.is_none() => o.data = Some(value("DIR")?.into()),
@@ -123,6 +137,14 @@ impl LightmapArgs {
             "--census bakes nothing: no --resume or --summary\n{USAGE}"
         );
         Ok(Some(o))
+    }
+
+    /// Takes the `lighting.bake_memory` setting's profile, by name, where
+    /// no `--memory` was given; a name no profile has leaves the default.
+    pub fn memory_from_setting(&mut self, name: &str) {
+        if self.memory.is_none() {
+            self.memory = Memory::parse(name);
+        }
     }
 
     /// The maps to bake: those named, else every map on the disc but the
@@ -351,6 +373,7 @@ impl MapBake<'_> {
                 bsp_tag,
                 ltmp,
                 tier: a.tier,
+                memory: a.memory.unwrap_or_default(),
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
@@ -392,6 +415,7 @@ struct Bake<'a> {
     ltmp: map::TagId,
     /// `None`: the recipe's tier.
     tier: Option<Tier>,
+    memory: Memory,
     root: &'a Path,
     /// Where `content/lighting` is: the checkout's top.
     checkout: &'a Path,
@@ -444,10 +468,10 @@ fn bake_one(
         version: light_bake::BAKE_VERSION,
     });
     let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
-    let path = content::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
+    let path = level_packs::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
     // A bundle of this state that stands for the bake is kept, and nothing
     // is read or baked.
-    let held = content::lightmap_bundle::Bundle::read_manifest(&path)
+    let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .map(|m| m.tier)
         .filter(|t| keeps(t, tier.into(), b.resume));
@@ -600,7 +624,7 @@ fn bake_one(
         }),
         fill: Some(&fill),
     };
-    let baked = light_bake::bake_bsp(&bake_input, tier, device, queue, Some((&transport, &solved)))
+    let baked = light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;
     // `Bundle::write` stages the file beside its target and renames it.
     baked
@@ -642,6 +666,7 @@ fn bake_one(
         if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
         path.display()
     );
+    line.push_str(&format!("\n  phases, memory {}: {}", baked.memory, baked.phases));
     if baked.held_footprints > 0 {
         line.push_str(&format!(
             "\n  {} texels' footprints drawn in to their triangle (almost no UV area for their size)",
@@ -749,7 +774,7 @@ struct LiveInputs<'a> {
     pages: &'a [PageInfo],
     /// The texel receivers' page level (`disc::Level::receiver_level`).
     level: u32,
-    state_hash: content::Sha256,
+    state_hash: content_hash::Sha256,
 }
 
 /// Writes `<state hash>.h2lb` beside the bundle
@@ -759,7 +784,7 @@ struct LiveInputs<'a> {
 /// a file of the same name removed, for a bundle with no sun. Gives the
 /// surfels written.
 fn write_live_bounce(l: &LiveInputs) -> Result<Option<usize>> {
-    let path = content::live_bounce::LiveBounce::path_beside(l.bundle);
+    let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
     let Some(sun) = l.sun else {
         let _ = std::fs::remove_file(&path);
         return Ok(None);
@@ -936,15 +961,29 @@ mod tests {
         assert_eq!(a.maps, ["05a_deltaapproach", "03a_oldmombasa"]);
         assert!(a.all && a.resume && !a.census);
         assert_eq!(a.tier, Some(Tier::Standard));
+        assert_eq!(a.memory, None);
         assert_eq!(a.summary.as_deref(), Some(Path::new("s.tsv")));
         assert_eq!(a.out.as_deref(), Some(Path::new("o")));
         assert_eq!(a.data.as_deref(), Some(Path::new("d")));
         assert!(parse("--all").unwrap().unwrap().maps.is_empty());
+        for m in Memory::ALL {
+            let mut a = parse(&format!("a --memory {}", m.name())).unwrap().unwrap();
+            assert_eq!(a.memory, Some(m));
+            // The flag stands over the setting.
+            a.memory_from_setting("low");
+            assert_eq!(a.memory, Some(m));
+        }
+        let mut a = parse("a").unwrap().unwrap();
+        a.memory_from_setting("high");
+        assert_eq!(a.memory, Some(Memory::High));
         assert!(parse("--help").unwrap().is_none());
         for bad in [
             "",
             "a --tier",
             "a --tier best",
+            "a --memory",
+            "a --memory huge",
+            "a --memory low --memory high",
             "a --all --bsp 1",
             "a b --bsp 1",
             "a --census --resume",

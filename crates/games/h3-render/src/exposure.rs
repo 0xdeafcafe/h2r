@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-use content::lightmap_bundle::{Bundle, Exposure, ExposureWeights, Feedback};
+use level_packs::lightmap_bundle::{Bundle, Exposure, ExposureWeights, Feedback};
 
 use crate::world::{Camera, alt_exposure_of_stops, clamp_stops, exposure_of_stops};
 
@@ -240,7 +240,7 @@ pub fn live() -> Option<Arc<Live>> {
 pub struct Driver {
     pub law: Law,
     pub live: Arc<Live>,
-    alt: Option<content::lightmap_bundle::AltExposure>,
+    alt: Option<level_packs::lightmap_bundle::AltExposure>,
     clock: Option<Instant>,
     carry: f32,
 }

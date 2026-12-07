@@ -7,7 +7,7 @@
 use map::{FourCC, TagId};
 use h1_render::look::{self, Origin, SortClass};
 use native_render::family::ShaderFamily;
-use tags::material::{H1Group, ShaderLibrary};
+use tags_material::{H1Group, ShaderLibrary};
 use tags::shader::Metadata;
 
 fn map() -> (ShaderLibrary, Vec<TagId>, TagId, TagId) {

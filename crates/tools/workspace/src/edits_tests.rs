@@ -131,7 +131,7 @@ fn a_stale_was_stops_with_the_file_and_line() {
     changed.set("damage_lower_bound", Val::Float(99.0)).unwrap();
     let other = loose_hash(&encode(jpt(), key(A), &changed, Region::Metadata).unwrap());
     assert_ne!(ok, other);
-    let text = |was: &content::Sha256| {
+    let text = |was: &content_hash::Sha256| {
         format!(
             "- tag: 'jpt!:{A}'\n  was: {was}\n  set:\n    - {{path: damage_lower_bound, value: 1.0}}\n"
         )
@@ -292,7 +292,7 @@ fn set_line_writes_a_file_that_applies_and_replaces_its_own_line() {
         &format!("jpt!:{A}"),
         "stun_time",
         &value,
-        Some(content::Sha256::of(b"other")),
+        Some(content_hash::Sha256::of(b"other")),
     )
     .unwrap_err();
     assert!(e.contains("was made on the tag with hash"), "{e}");

@@ -3,7 +3,7 @@
 //! "When a form shows"): the game reads the record when it loads the map.
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use forge_build::{Built, VERSIONS, build};
 use forge_doc::{
     BlockKind, Edit, Endpoint, EntryOp, F32, FieldWrite, ForgeDoc, MapRef, Op, OpId, Placement,

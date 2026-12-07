@@ -4,7 +4,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Kind, Lock, Package, SetError, SetFile};
 use ::game::ui_kit::{inject, retail_edits};
 use map::{CacheType, Map};

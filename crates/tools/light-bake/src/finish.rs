@@ -24,7 +24,7 @@
 //! texel of one chart never reads the other's.
 use crate::receivers::Page;
 use crate::{dot, length, sub};
-use content::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
+use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
 
 /// A texel with a larger share of its rays on back faces is buried and
 /// filled ("Quality targets": over a quarter).

@@ -293,7 +293,7 @@ fn lightmap_view_is_a_render_param_defaulting_to_zero() {
 #[cfg(feature = "gpu")]
 #[test]
 fn the_live_bounce_params_pick_its_mode() {
-    use content::live_bounce::Mode;
+    use level_packs::live_bounce::Mode;
     use native_render::live_bounce::mode;
     let hub = hot_render::Hub::new();
     declare_lightmap_params(&hub);

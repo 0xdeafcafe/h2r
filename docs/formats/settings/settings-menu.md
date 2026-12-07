@@ -177,7 +177,9 @@ not offered as rows.
 Settings that have no row of ours: `live.visibility` (the title's own party
 privacy screen sets it; [live-custom-games.md](../../live/live-custom-games.md)),
 `coop.max_players`, `coop.join_in_progress` and `coop.look_prediction`
-([live-coop.md](../../live/coop/live-coop.md)).
+([live-coop.md](../../live/coop/live-coop.md)), and `lighting.bake_memory`
+(the memory profile of a lightmap bake, which the game never runs;
+[gpu-paths.md](../../engine/native-render/lighting/gpu-paths.md#memory-profiles)).
 
 ## Placement and naming
 

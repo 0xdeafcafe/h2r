@@ -70,6 +70,7 @@ workspace_test(
         "//build/third-party/rust:thiserror",
         "//crates/formats/forge-shapes:forge-shapes",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",

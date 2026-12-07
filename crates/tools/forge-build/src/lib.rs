@@ -4,6 +4,10 @@
 //! through scenario-edit's writer.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 mod areas;
 pub mod blockout;
 pub mod bodies;
@@ -21,11 +25,8 @@ use std::{
     sync::Arc,
 };
 
-use content::{
-    Manifest, MapId, Sha256,
-    manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo},
-    store,
-};
+use content::{Manifest, MapId, manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo}, store};
+use content_hash::Sha256;
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Forge, ForgeDoc, Limits, MapRef, Recipe, Refusal,
 };

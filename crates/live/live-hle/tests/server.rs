@@ -584,7 +584,8 @@ fn unreachable_server_reports_cannot_access_service_through_the_logon_task() {
 /// first, each entry's author and base map named; before sign-in, said so.
 #[test]
 fn the_mod_list_reads_published_maps_newest_first() {
-    use content::{Manifest, MapId, Sha256, manifest::Layer};
+    use content::{Manifest, MapId, manifest::Layer};
+    use content_hash::Sha256;
     use live_hle::mods::{ModPage, ModsError};
     use live_proto::maps::{MAP_PUBLISHED, MapDocument, package_stream};
     let s = Server::new();

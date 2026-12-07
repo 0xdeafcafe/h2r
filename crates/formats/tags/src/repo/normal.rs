@@ -21,7 +21,7 @@
 //! bytes and its length, a reference by key. Where a resource sat in a
 //! shared cache is not part of a form, and neither are the three bytes at
 //! `snd!` `+0xb..+0xe`, which no read of the executable explains
-//! (`defs/snd_.txt`). A resource with no stored size keeps the length it
+//! (`tag-defs-data/defs/snd_.txt`). A resource with no stored size keeps the length it
 //! was extracted with. The files in the store stay as extracted, so a
 //! retail map reads its own bytes.
 //!
@@ -46,7 +46,7 @@ const SOUND: FourCC = FourCC(*b"snd!");
 const GESTALT: FourCC = FourCC(*b"ugh!");
 const BITMAP: FourCC = FourCC(*b"bitm");
 
-// `snd!` (defs/snd_.txt).
+// `snd!` (tag-defs-data/defs/snd_.txt).
 const SOUND_HEADER: u32 = 0x14;
 /// Index into the gestalt's playbacks.
 const SOUND_PLAYBACK: usize = 0x6;
@@ -55,7 +55,7 @@ const SOUND_RANGE_COUNT: usize = 0xa;
 const SOUND_EXTRA_INFO: usize = 0xe;
 const NO_EXTRA_INFO: u16 = 0xffff;
 
-// `ugh!` (defs/ugh_.txt): the blocks of the 0x58-byte root, and a row of each.
+// `ugh!` (tag-defs-data/defs/ugh_.txt): the blocks of the 0x58-byte root, and a row of each.
 const GESTALT_HEADER: u32 = 0x58;
 const GESTALT_PLAYBACKS: u32 = 0x0;
 const GESTALT_RANGES: u32 = 0x20;
@@ -73,7 +73,7 @@ const EXTRA_INFO_SIZE: usize = 0x2c;
 /// gestalt the rows come from, so a form does not name it.
 const EXTRA_INFO_OWNER: u32 = 0x20;
 
-// `bitm` (defs/bitm.txt).
+// `bitm` (tag-defs-data/defs/bitm.txt).
 const BITMAP_HEADER: u32 = 0x4c;
 const BITMAP_IMAGES: u32 = 0x44;
 const IMAGE_SIZE: usize = 0x74;

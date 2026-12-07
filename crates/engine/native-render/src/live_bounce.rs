@@ -12,7 +12,7 @@
 //!
 //! | Step | Where |
 //! |---|---|
-//! | The order, the same as the CPU reference's | `content::live_bounce::Schedule` |
+//! | The order, the same as the CPU reference's | `level_packs::live_bounce::Schedule` |
 //! | The sun's depth map of the static world, when the sun moved | [`crate::sun_world::SunDepth::record_faces`] |
 //! | Relight, bounce, keep, receive | `live_bounce.wgsl` |
 //! | Each received page's words into its live `ambient` | a buffer-to-texture copy |
@@ -23,7 +23,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use content::live_bounce::{self as file, Mode, Schedule, Work};
+use level_packs::live_bounce::{self as file, Mode, Schedule, Work};
 
 use crate::sun_world::SunGeometry;
 
@@ -117,7 +117,7 @@ pub fn retire() {
 /// A page's live `ambient`: `Rgb9e5Ufloat`, one mip, the bundle page's
 /// size, made holding the bundle's level 0. Bound by the Dynamic group in
 /// place of the baked layer.
-pub fn live_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &content::lightmap_bundle::Page) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+pub fn live_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &level_packs::lightmap_bundle::Page) -> Option<(wgpu::Texture, wgpu::TextureView)> {
     let level = page.mips.first()?;
     let (width, height) = (page.width.max(1), page.height.max(1));
     if level.ambient.len() != (width * height) as usize {

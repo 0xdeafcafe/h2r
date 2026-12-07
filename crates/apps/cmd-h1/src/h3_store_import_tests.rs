@@ -334,7 +334,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // The native materials are stored, and their maps are in the BSP's
     // texture pack beside the map, which names them by key.
     assert!(group(b"rmsh") > 0, "native Halo 3 shaders are stored");
-    let pack = content::texture_pack::Pack::read(&content::texture_pack::path_for(data.path(), "guardian", 0)).expect("the texture pack");
+    let pack = level_packs::texture_pack::Pack::read(&level_packs::texture_pack::path_for(data.path(), "guardian", 0)).expect("the texture pack");
     assert!(!pack.textures.is_empty());
     eprintln!("{} rmsh, texture pack {} maps {:.1} MiB", group(b"rmsh"), pack.textures.len(), pack.bytes() as f64 / f64::from(1 << 20));
     let entry = store.level("guardian").expect("the entry");

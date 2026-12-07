@@ -4,7 +4,7 @@
 //! [`Ir::encode`] writes, so the SHA-256 of the encoding ([`Ir::id`]) names
 //! a script everywhere. See `docs/formats/rules/rules-engine.md`, "The IR and the VM".
 
-use content::Sha256;
+use content_hash::Sha256;
 
 use crate::ty::{Sizes, Ty};
 use crate::types::Type;

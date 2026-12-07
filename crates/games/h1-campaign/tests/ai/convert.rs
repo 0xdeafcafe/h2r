@@ -1,6 +1,9 @@
 //! The converter on invented Halo 1 AI data, built into a map and read back
 //! through the Halo 2 decoders. No disc needed.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 mod common;
 
 use common::build_and_read;

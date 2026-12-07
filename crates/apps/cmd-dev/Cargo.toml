@@ -72,6 +72,8 @@ default = ["desktop"]
 desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-assets", "dep:h1-objects", "dep:workspace", "dep:h1-store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 time = "0.3"
 
 [lints]

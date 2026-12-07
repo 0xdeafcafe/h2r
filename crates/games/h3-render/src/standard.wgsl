@@ -152,7 +152,7 @@ const H3_DECAL_SLOPE: f32 = 2.0;
 const H3_DETAIL_MULTIPLIER: f32 = 4.59479;
 
 // A vertex lit per vertex carries its stream atlas texel in its lightmap
-// coordinates, in units of 1 / 32767 (`content::lightmap_bundle::ATLAS_UNIT`).
+// coordinates, in units of 1 / 32767 (`level_packs::lightmap_bundle::ATLAS_UNIT`).
 const H3_ATLAS_UNIT: f32 = 32767.0;
 
 struct V {

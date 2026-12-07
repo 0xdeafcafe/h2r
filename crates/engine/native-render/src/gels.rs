@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn an_animated_gel_draws() {
         use crate::layer_pass::{LayerRefusal, PassAnimation, tests as lp};
-        use tags::material::InputReads;
+        use tags_material::InputReads;
         let (target, props) = lp::animated_z();
         let imp = lp::implementation(0, InputReads::default(), vec![target]);
         let (base, animation) = PassAnimation::baseline(&imp, &props, false, 0).unwrap();

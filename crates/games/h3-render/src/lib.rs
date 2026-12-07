@@ -1,7 +1,7 @@
 //! Halo 3's side of the engine's render seams (docs/dev/multi-game.md):
 //! its material families, drawn natively (docs/games/h3/materials.md).
 //!
-//! `tags::material::ShaderLibrary::drawn` names a stored Halo 3 shader
+//! `tags_material::ShaderLibrary::drawn` names a stored Halo 3 shader
 //! (group `rmsh`, `h3_tags::shader`); [`world::H3World`] binds the level's
 //! to the world pass (as a `native_render::family::ShaderFamily`) and draws
 //! each through its family's WGSL, lit by the BSP's Halo 3 lightmap bundle.

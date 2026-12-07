@@ -12,7 +12,7 @@
 //!    `PRTM` (`ShaderLibrary::drawn_shader`): with [`RESET`] set the
 //!    device reset first ([`RESET_STATES`]), then `0x00016b90`: the
 //!    implementation's render and stage states, its combiner and its
-//!    bound bitmaps, its animation sampled (`tags::material`,
+//!    bound bitmaps, its animation sampled (`tags_material`,
 //!    docs/formats/tags/shader-instances.md);
 //! 4. program `class + 7` of implementation 0's `vrtx` (`+0x100`,
 //!    `0x0001c590` with BL 1);
@@ -72,7 +72,7 @@ pub const PROGRAM_BASE: u32 = 7;
 pub const STIPPLE_ENABLE: u8 = 0x53;
 /// The hardware slot of the implementation's vertex constant 0
 /// (`lea ecx, [edi + 0x12]` at `0x00018eab`), which
-/// `tags::material::Register::index` already holds (`c[18 + i]`).
+/// `tags_material::Register::index` already holds (`c[18 + i]`).
 pub const VERTEX_CONSTANT_BASE: usize = 0x12;
 
 const SHAD: u32 = u32::from_be_bytes(*b"shad");
@@ -177,7 +177,7 @@ impl Refused {
 }
 
 /// Whether the inputs reach `0x00016b90` as modelled: a `shad` or a
-/// particle tag ([`tags::material::ShaderLibrary::drawn_shader`]).
+/// particle tag ([`tags_material::ShaderLibrary::drawn_shader`]).
 pub fn check(i: &Inputs) -> Result<(), Refused> {
     if !DRAWN.contains(&i.group) {
         return Err(Refused::NotShader);
@@ -248,16 +248,16 @@ fn stage_words(s: &tags::shader::StageStates) -> [(u8, u32); 14] {
 #[cfg(feature = "gpu")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Particle {
-    pub implementation: tags::material::ResolvedImplementation,
+    pub implementation: tags_material::ResolvedImplementation,
     pub properties: Vec<tags::shader::AnimatedProperty>,
-    pub inputs: tags::material::EngineInputs,
+    pub inputs: tags_material::EngineInputs,
     pub pass: usize,
 }
 
 /// [`Particle`] for `i` ([`check`] first).
 #[cfg(feature = "gpu")]
-pub fn resolve(lib: &mut tags::material::ShaderLibrary, i: &Inputs) -> Result<Particle, Refused> {
-    use tags::material::PassSelection;
+pub fn resolve(lib: &mut tags_material::ShaderLibrary, i: &Inputs) -> Result<Particle, Refused> {
+    use tags_material::PassSelection;
     check(i)?;
     let drawn = lib.drawn_shader(map::TagId(i.shader)).map_err(|_| Refused::Tags)?;
     let selection = PassSelection { lod: 0, layer: i.layer as usize, pass: i.pass as usize, implementation: 0 };
@@ -273,7 +273,7 @@ pub fn resolve(lib: &mut tags::material::ShaderLibrary, i: &Inputs) -> Result<Pa
 /// The material `0x0023ea80` sets for `i`, the shader resolved by `lib`,
 /// its animation sampled at `time` (the render clock).
 #[cfg(feature = "gpu")]
-pub fn material(lib: &mut tags::material::ShaderLibrary, i: &Inputs, time: Option<f64>) -> Result<Material, Refused> {
+pub fn material(lib: &mut tags_material::ShaderLibrary, i: &Inputs, time: Option<f64>) -> Result<Material, Refused> {
     resolve(lib, i)?.material(i, time)
 }
 
@@ -285,7 +285,7 @@ impl Particle {
     /// ([`crate::layer_pass::sample_with_frames`]), each animated bitmap
     /// slot's frame bound as `0x0001b0a0` binds it.
     pub fn material(&self, i: &Inputs, time: Option<f64>) -> Result<Material, Refused> {
-        use tags::material::{TextureSource, VectorTarget};
+        use tags_material::{TextureSource, VectorTarget};
         let base = &self.implementation;
         if base.copies_target {
             return Err(Refused::TargetCopy);
@@ -376,7 +376,7 @@ impl Particle {
                 return Err(Refused::VertexConstantDriven);
             }
         }
-        let whole = |r: &tags::material::Register| match r.written {
+        let whole = |r: &tags_material::Register| match r.written {
             0xf => Ok((r.index, r.value)),
             _ => Err(Refused::VertexConstantLanes),
         };
@@ -405,12 +405,12 @@ impl Particle {
 /// The texture `0x0001b0a0` binds at stage `stage`, whose slot holds
 /// `bitmap` and whose frame an animation wrote: the image
 /// [`crate::layer_pass::frame_image`] gives over the slot's image count
-/// (`tags::material::FrameStage::images`), the rasterizer default
+/// (`tags_material::FrameStage::images`), the rasterizer default
 /// (datum -1) where it gives none. A frame that is not finite takes the
 /// CRT's error path (`texture_frame`).
 #[cfg(feature = "gpu")]
 fn frame_texture(
-    imp: &tags::material::ResolvedImplementation,
+    imp: &tags_material::ResolvedImplementation,
     stage: usize,
     bitmap: u32,
     frame: f32,
@@ -477,8 +477,8 @@ const LAYERS: usize = 32;
 /// particle template holds one. A matrix that moves with the clock is
 /// refused `bump_animated` (the draw holds one per system).
 #[cfg(feature = "gpu")]
-pub fn bump_matrix(lib: &mut tags::material::ShaderLibrary, shader: map::TagId) -> Result<[f32; 4], &'static str> {
-    use tags::material::PassSelection;
+pub fn bump_matrix(lib: &mut tags_material::ShaderLibrary, shader: map::TagId) -> Result<[f32; 4], &'static str> {
+    use tags_material::PassSelection;
     let drawn = lib.drawn_shader(shader).map_err(|_| "tags")?;
     let pass = 0;
     let selected = (0..LAYERS)
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn each_particle_shader_kind_makes_its_material_or_names_its_cause() {
         use crate::layer_pass::tests::{animated, animated_z, identity, implementation, timed};
-        use tags::material::{
+        use tags_material::{
             AnimationKind, EngineInputs, EngineVertexConstant, FrameStage, InputReads, Origin, Register, StageTexture,
             TextureSource, VectorBinding, VectorTarget,
         };
@@ -834,7 +834,7 @@ mod tests {
     fn a_shader_that_does_not_resolve_is_refused_by_name() {
         let w = guest();
         let i = Inputs { vertex_override: false, ..read(&|a| w.word(a), 0x100, 0x500).unwrap() };
-        let mut lib = tags::material::ShaderLibrary::new(tags::shader::Metadata::new(0x1000, vec![0; 16]), []);
+        let mut lib = tags_material::ShaderLibrary::new(tags::shader::Metadata::new(0x1000, vec![0; 16]), []);
         assert_eq!(material(&mut lib, &i, None), Err(Refused::Tags));
         assert_eq!(resolve(&mut lib, &Inputs { group: PRT3, ..i }), Err(Refused::Tags));
     }

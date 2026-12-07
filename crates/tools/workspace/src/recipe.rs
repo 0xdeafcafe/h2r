@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Lock, Manifest, Package};
 use map::build::{TagPayload, TagSet};
 use map::{FourCC, Map, TagId};

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
 
-use content::Sha256;
+use content_hash::Sha256;
 use h1_map::H1Map;
 use map::build::TagSet;
 use map::{Map, TagId};

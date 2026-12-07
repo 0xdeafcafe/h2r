@@ -113,7 +113,7 @@ pub fn make(
         }
         tags.push(tag);
     }
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     h.update(&AUTHORED_VERSION.to_le_bytes());
     for t in &tags {
         let bytes = tags::defs::canonical(t);

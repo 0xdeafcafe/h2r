@@ -1,6 +1,6 @@
-//! Synthetic shader tests: every byte below is invented, no game data.
+//! Synthetic shader and material tests: every byte below is invented, no
+//! game data.
 use super::*;
-use crate::material::*;
 
 const BASE: u32 = 0x8000_0000;
 

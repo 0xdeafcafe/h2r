@@ -2,6 +2,9 @@
 //! (`$H1_ISO`): every stream walked as each game's player reads it. Prints
 //! counts and offsets only; nothing is written to disk.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor};

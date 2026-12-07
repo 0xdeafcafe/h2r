@@ -24,7 +24,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use content::Sha256;
+use content_hash::Sha256;
 use serde_json::{Value, json};
 
 use super::VoiceError;

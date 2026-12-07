@@ -1,6 +1,6 @@
 //! Tests on an invented map: tags of invented names, built from the
 //! definitions' defaults. No disc bytes.
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Kind, Lock, Manifest, MapScope, Package};
 use map::build::{TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};

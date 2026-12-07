@@ -6,6 +6,9 @@
 //! H2_DISC=disc/halo2.iso cargo xtask test -p content-kit --test stage_disc -- --ignored --nocapture
 //! ```
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::BufReader;

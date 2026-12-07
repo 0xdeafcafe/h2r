@@ -18,6 +18,7 @@ pub mod game_window;
 mod frame;
 mod inspect;
 mod layout;
+mod light;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
@@ -213,6 +214,8 @@ pub struct Studio {
     pub(crate) map_tags: library::LibraryUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
+    /// The level's Light lens: its save under review (`ui::light`).
+    light: light::LightUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -381,6 +384,7 @@ impl Studio {
             library: library::LibraryUi::default(),
             map_tags: library::LibraryUi::default(),
             level_lens: 0,
+            light: light::LightUi::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),

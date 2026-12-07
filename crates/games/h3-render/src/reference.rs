@@ -2,8 +2,8 @@
 //! `standard.wgsl` is checked against (docs/games/h3/materials.md, "The
 //! standard family", "The terrain family").
 
-use content::lightmap_bundle::Sample;
-use content::texture_pack::Curve;
+use level_packs::lightmap_bundle::Sample;
+use level_packs::texture_pack::Curve;
 
 /// The detail map's multiplier, the albedo entry point's `c255.z`
 /// (materials.md, "The standard family").
@@ -442,7 +442,7 @@ pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32)
 }
 
 /// Rec. 709 luminance, the weights Halo 3 takes the dominant direction
-/// with (`content::lightmap_bundle::irradiance::LUMINANCE`).
+/// with (`level_packs::lightmap_bundle::irradiance::LUMINANCE`).
 const LUMINANCE: [f32; 3] = [0.212656, 0.715158, 0.0721856];
 
 /// The irradiance an object's light probe gives unit normal `n`, as

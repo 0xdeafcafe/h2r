@@ -15,7 +15,8 @@ doc = ["games/h3/materials.md"]
 # families draw with.
 native-render = { path = "../../engine/native-render" }
 # Halo 3's lightmap bundle, texture pack and water pack.
-content.workspace = true
+content-hash.workspace = true
+level-packs.workspace = true
 # The stored Halo 3 shader (`h3_tags::shader`) the looks are read from, and the
 # library that hands over its root.
 h3-tags.workspace = true

@@ -288,7 +288,7 @@ pub fn cache_key(maps: &[MapInfo]) -> String {
         .collect();
     lines.sort();
     let text = format!("forge-looks {VERSION}\n{}\n", lines.join("\n"));
-    content::Sha256::of(text.as_bytes()).to_string()
+    content_hash::Sha256::of(text.as_bytes()).to_string()
 }
 
 impl Census {

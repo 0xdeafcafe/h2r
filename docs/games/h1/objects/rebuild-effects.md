@@ -14,7 +14,7 @@ Halo 1 layouts, addresses, counts and proof lists: [reference](notes/2026-12-05-
 
 ## Effects from definitions (`h1_objects::rebuild::effect`)
 
-`crates/formats/tags/src/defs/effe.txt` is the Halo 2 `effe` of
+`crates/formats/tag-defs-data/defs/effe.txt` is the Halo 2 `effe` of
 [effects.md](../../../formats/tags/effects.md), with `struct property` for the emitters'
 sixteen-byte properties. All 805 distinct retail effects on the disc
 (14,785 instances) round-trip byte-identical, no pinned values.
@@ -72,7 +72,7 @@ cones) rebuild and read back.
 
 ### Decals (`deca`)
 
-`crates/formats/tags/src/defs/deca.txt`: all 157 retail decals round-trip. Halo 1's
+`crates/formats/tag-defs-data/defs/deca.txt`: all 157 retail decals round-trip. Halo 1's
 `deca` (`h1::Decal`, `0x10c`; V on 270 decals of six maps) holds Halo 2's
 fields in the same order: flags (`+0`, the same bits), kind (`+2`, 0 to 3),
 next decal (`+8`), radius bounds (`+0x18`), two colours (`+0x34`, `+0x40`),

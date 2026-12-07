@@ -113,7 +113,7 @@ pub fn report_of(g: &forge_nav::Generated) -> NavReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use content::Sha256;
+    use content_hash::Sha256;
     use forge_doc::{BuilderVersions, FORMAT, MapRef};
 
     fn document() -> ForgeDoc {

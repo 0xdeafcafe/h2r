@@ -2,7 +2,7 @@
 //! images, art appended to it, and what happens when the art is missing.
 use std::collections::BTreeMap;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Kind, Lock, Manifest, Package};
 use map::build::{Fixup, FixupKind, RawId, RawRef, TagPayload, TagSet};
 use map::TagId;

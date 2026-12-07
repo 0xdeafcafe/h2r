@@ -399,7 +399,7 @@ fn build_key(
     manifest: &str,
     header: &[u8],
 ) -> String {
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     let mut part = |bytes: &[u8]| {
         h.update(&(bytes.len() as u64).to_le_bytes());
         h.update(bytes);

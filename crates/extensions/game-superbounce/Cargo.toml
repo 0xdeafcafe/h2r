@@ -51,6 +51,7 @@ desktop-runtime = ["game-core/desktop-runtime"]
 gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # Core's shared test helpers for the Superbounce modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
 

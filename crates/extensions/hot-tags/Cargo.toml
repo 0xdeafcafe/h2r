@@ -17,5 +17,8 @@ guest-layout = { path = "../../hooking/guest-layout" }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

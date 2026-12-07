@@ -106,7 +106,7 @@ fn the_tutorials_exterior_window_panel_is_culled_from_the_armour_room() {
     }
 
     // The pass leaves `CULLMODE` to the device.
-    let mut lib = tags::material::ShaderLibrary::read(&mut map).unwrap();
+    let mut lib = tags_material::ShaderLibrary::read(&mut map).unwrap();
     let material = lib.material(loaded.shaders[usize::from(panel(3).material)], None).unwrap();
     let pass = native_render::look::layer3_pass(&material).unwrap();
     assert!(pass.inherits_cull, "the panel's layer-3 pass sets no CULLMODE");

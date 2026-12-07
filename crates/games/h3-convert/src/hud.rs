@@ -359,7 +359,7 @@ pub enum RetailKind {
 /// One widget of Halo 2's retail scoreboard (`ui\hud\scoreboard`, the
 /// `nhdt` the multiplayer globals name at universal `+0x540`), whose data
 /// a Halo 3 scoreboard piece takes ([`plan_scoreboard`]). V: beavercreek's
-/// copy, read with the `nhdt` layout (`tags/src/defs/nhdt.txt`).
+/// copy, read with the `nhdt` layout (`tag-defs-data/defs/nhdt.txt`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Retail {
     /// The retail widget's name.

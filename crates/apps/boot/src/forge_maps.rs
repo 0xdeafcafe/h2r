@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use content::manifest::{MANIFEST_FILE, Manifest};
-use content::{MapId, Sha256, store};
+use content::{MapId, store};
+use content_hash::Sha256;
 use forge_doc::ForgeDoc;
 use game::map_variant::{Maps, Refusal};
 use scenario_edit::MapSource;

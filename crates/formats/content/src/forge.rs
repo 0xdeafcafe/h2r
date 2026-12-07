@@ -4,7 +4,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{MapId, Sha256, canonicalize};
+use crate::{MapId, canonicalize};
+use content_hash::Sha256;
 
 /// The version of the Forge document that format 2 packages carry.
 pub const DOCUMENT_FORMAT: u32 = 1;

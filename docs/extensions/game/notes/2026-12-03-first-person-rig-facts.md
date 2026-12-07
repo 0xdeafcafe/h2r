@@ -9,7 +9,7 @@ supports [vr-head-look.md](../vr-head-look.md), "The gun at the hand".
 
 Base: `vr-camera` at 1b603297f3. Sources: the retail `default.xbe` and the
 `halo2.iso` maps only (27 disc maps; the Map Pack is not read). Field names
-follow the repo's tag definitions (`crates/formats/tags/src/defs/*.txt`). No
+follow the repo's tag definitions (`crates/formats/tag-defs-data/defs/*.txt`). No
 game was run, so nothing here is a run-time reading. Units: world units (wu);
 cm is `wu x 304.8` at world scale 1.
 

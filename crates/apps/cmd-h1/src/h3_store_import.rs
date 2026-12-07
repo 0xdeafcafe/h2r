@@ -757,7 +757,7 @@ fn water_pack<R: std::io::Read + std::io::Seek>(
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
 ) {
-    let path = content::water_pack::path_for(data, stem, n as u16);
+    let path = level_packs::water_pack::path_for(data, stem, n as u16);
     if c.water.is_empty() {
         if path.is_file() {
             let _ = std::fs::remove_file(&path);
@@ -803,11 +803,11 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let written = catch_unwind(AssertUnwindSafe(|| {
             let l = h3_convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
-            let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
+            let path = level_packs::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
             l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             // The bundles this one replaces go, or the game may find a
             // stale one of the same structure first.
-            let stale = content::lightmap_bundle::Bundle::superseded(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let stale = level_packs::lightmap_bundle::Bundle::superseded(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             for old in stale {
                 std::fs::remove_file(&old).map_err(|e| format!("{}: superseded, not removed: {e}", old.display()))?;
             }
@@ -866,7 +866,7 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let packed = catch_unwind(AssertUnwindSafe(|| {
             let p = h3_convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
-            let path = content::texture_pack::path_for(data, stem, n as u16);
+            let path = level_packs::texture_pack::path_for(data, stem, n as u16);
             p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok::<_, String>((path, p))
         }))

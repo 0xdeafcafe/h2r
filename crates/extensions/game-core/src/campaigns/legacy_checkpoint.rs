@@ -13,7 +13,7 @@ use super::{CampaignProgress, State};
 use crate::skulls::{LOCAL_PLAYERS, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
 
 pub fn filename(key: &str) -> String {
-    let hash = content::Sha256::of(key.as_bytes()).to_string();
+    let hash = content_hash::Sha256::of(key.as_bytes()).to_string();
     format!("cp-{}.bin", &hash[..32])
 }
 

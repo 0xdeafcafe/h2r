@@ -49,7 +49,7 @@ use tags::repo::TagKey;
 
 use crate::{Result, invalid};
 
-/// `scnr` root size (`tags/src/defs/scnr.txt`).
+/// `scnr` root size (`tag-defs-data/defs/scnr.txt`).
 pub const ROOT: usize = 0x3e0;
 /// `scenario_type` (`u16`): 1 is a multiplayer scenario.
 pub const SCENARIO_TYPE: usize = 0x10;
@@ -79,7 +79,7 @@ pub const FRESH_NULL_REFS: [(u32, [u8; 4]); 4] = [
     (0x320, *b"sfx+"),
 ];
 
-/// Starting location fields of the public layout (`tags/src/defs/scnr.txt`,
+/// Starting location fields of the public layout (`tag-defs-data/defs/scnr.txt`,
 /// C): no engine reader of them was found, so they say what the start is
 /// for, not what the game does with it.
 mod start {

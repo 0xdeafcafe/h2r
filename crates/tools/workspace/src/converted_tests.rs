@@ -4,7 +4,8 @@
 use std::io::Read;
 use std::path::Path;
 
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use map::CacheType;
 use map::build::TagSet;
 use tags::repo::{StoreFile, TagRepo};

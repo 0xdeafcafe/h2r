@@ -22,7 +22,7 @@
 //! in order, little-endian.
 use std::path::Path;
 
-use crate::Sha256;
+use content_hash::Sha256;
 
 /// The first four bytes of the file.
 pub const MAGIC: [u8; 4] = *b"H2LB";

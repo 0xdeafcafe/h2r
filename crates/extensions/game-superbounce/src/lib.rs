@@ -6,6 +6,10 @@
 //! module names them as it did inside `game`.
 #![recursion_limit = "256"]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 use game_core::*;
 
 pub mod player_bot;

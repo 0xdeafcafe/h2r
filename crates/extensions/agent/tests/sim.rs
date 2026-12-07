@@ -2,6 +2,9 @@
 //! client-side helpers (`sim::until`, the lobby steps) over a real Client.
 #![cfg(unix)]
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;

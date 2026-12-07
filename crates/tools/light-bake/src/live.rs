@@ -2,10 +2,10 @@
 //! (docs/engine/native-render/lighting/live-bounce.md, "The live sun's bounce"):
 //! the transport's surfels with their bounce colour, their links to other
 //! surfels (a sky sender carries no sun and is dropped), and each lightmap
-//! texel's taps on the surfels around it ([`content::live_bounce`]).
+//! texel's taps on the surfels around it ([`level_packs::live_bounce`]).
 use std::collections::HashMap;
 
-use content::live_bounce::{self, LiveBounce, Page, Surfel, TAPS, tap};
+use level_packs::live_bounce::{self, LiveBounce, Page, Surfel, TAPS, tap};
 
 use super::transport::{At, Cell, Transport, sender};
 use super::{V3, dot, length, sub};
@@ -22,7 +22,7 @@ const FACING: f32 = 0.5;
 
 /// What the file is made from beside the transport.
 pub struct Inputs<'a> {
-    pub state_hash: content::Sha256,
+    pub state_hash: content_hash::Sha256,
     /// The bundle's first sun: its direction towards the sun and `k`.
     pub to_sun: V3,
     pub k: V3,
@@ -133,39 +133,61 @@ fn spread(mut held: HashMap<(u32, u32), [u32; TAPS]>, grid: [u32; 2]) -> HashMap
     held
 }
 
-/// The surfels a texel's light is read from: those in its cluster and
-/// facing, within [`REACH`] cells, whose normal agrees with the texel's,
-/// the nearest [`TAPS`], weighted by `1 - d / reach` and summing to 1.
-/// The texel's own surfel stands alone where no other is near.
+/// The surfels a texel's light is read from: those in its cluster, of
+/// any facing cell, within [`REACH`] cells, whose normal agrees with the
+/// texel's shading normal by more than [`FACING`]. Each weighs
+/// `(1 - d / reach) · ramp`, the ramp going from 0 at [`FACING`] to 1 at
+/// a normal the texel's own; the [`TAPS`] heaviest are kept, each less the
+/// weight of the heaviest left out, and they sum to 1. Every weight is
+/// continuous in the texel's position and shading normal, both continuous
+/// across a triangle's edge, so the bounce is too: no triangle's face
+/// normal picks its taps (live-bounce.md, "Taps"). The texel's own surfel
+/// stands alone where no other is near.
 fn taps(t: &Transport, index: &HashMap<Cell, u32>, cluster: u32, geometric: V3, normal: V3, p: V3) -> [u32; TAPS] {
     let home = Cell::of(cluster, geometric, p, t.cell);
     let reach = REACH * t.cell;
     let mut near: Vec<(f32, u32)> = Vec::new();
-    for dx in -2..=2 {
-        for dy in -2..=2 {
-            for dz in -2..=2 {
-                let at = [home.at[0] + dx, home.at[1] + dy, home.at[2] + dz];
-                let Some(&i) = index.get(&Cell { at, ..home }) else { continue };
-                let s = &t.surfels[i as usize];
-                let d = length(sub(s.position, p));
-                if d < reach && dot(s.normal, normal) >= FACING {
-                    near.push((d, i));
+    for facing in 0..6u8 {
+        for dx in -2..=2 {
+            for dy in -2..=2 {
+                for dz in -2..=2 {
+                    let at = [home.at[0] + dx, home.at[1] + dy, home.at[2] + dz];
+                    let Some(&i) = index.get(&Cell { cluster, facing, at }) else { continue };
+                    let s = &t.surfels[i as usize];
+                    let w = tap_share(length(sub(s.position, p)) / reach, dot(s.normal, normal));
+                    if w > 0.0 {
+                        near.push((w, i));
+                    }
                 }
             }
         }
     }
-    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    near.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let left_out = near.get(TAPS).map_or(0.0, |n| n.0);
     near.truncate(TAPS);
+    let mut weights: Vec<f32> = near.iter().map(|&(w, _)| w - left_out).collect();
+    if weights.iter().sum::<f32>() <= 1e-6 {
+        weights = near.iter().map(|&(w, _)| w).collect();
+    }
     if near.is_empty() {
         if let Some(i) = t.surfel_at(index, cluster, geometric, p) {
-            near.push((0.0, i));
+            near.push((1.0, i));
+            weights.push(1.0);
         }
     }
-    let weights: Vec<f32> = near.iter().map(|&(d, _)| (1.0 - d / reach).max(1e-3)).collect();
     let total: f32 = weights.iter().sum();
     let mut out = [0u32; TAPS];
     for (k, (&(_, i), w)) in near.iter().zip(weights).enumerate() {
         out[k] = tap(i, w / total);
     }
     out
+}
+
+/// A surfel's share of a texel's light before the taps are normalised:
+/// `d` its distance over the reach, `agree` its normal's dot with the
+/// texel's. Zero at the reach and at [`FACING`], so a surfel comes in and
+/// goes out of the taps without a step.
+fn tap_share(d: f32, agree: f32) -> f32 {
+    let ramp = ((agree - FACING) / (1.0 - FACING)).clamp(0.0, 1.0);
+    (1.0 - d).max(0.0) * ramp
 }

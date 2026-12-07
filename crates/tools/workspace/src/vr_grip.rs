@@ -2,10 +2,10 @@
 //! (docs/extensions/game/vr-head-look.md, "Editing the grip live").
 //!
 //! A `vr-grip` item adds no tag and changes no map. The source must read as
-//! an [`agent_proto::VrGripDoc`] (every field known, by YAML path) and pass
+//! an [`vr_grip::VrGripDoc`] (every field known, by YAML path) and pass
 //! its checks. [`grips`] is what Studio reads from a set; [`render`] is what
 //! it writes back, keeping the file's leading comment.
-use agent_proto::VrGripDoc;
+use vr_grip::VrGripDoc;
 use content::package::Kind;
 
 use crate::build::{Cx, Failure, Loaded};
