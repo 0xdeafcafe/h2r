@@ -211,6 +211,52 @@ impl WeaponStepHost for NoHost {
     }
 }
 
+/// A melee blow: the damage effect and the response effect the strike plays,
+/// as the tag datums (`0xffffffff` for none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blow {
+    pub damage: u32,
+    pub response: u32,
+}
+
+impl Blow {
+    /// No blow.
+    pub const NONE: Blow = Blow { damage: u32::MAX, response: u32::MAX };
+
+    /// Whether the blow names a damage effect.
+    pub const fn is_set(&self) -> bool {
+        self.damage != u32::MAX
+    }
+}
+
+/// What a melee strike reads from the world (docs/games/h3/weapon-sim.md,
+/// "Melee"): the facts Halo 2's melee start knows and the weapon's tag does
+/// not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeleeIn {
+    /// The strike began as a dash at a target.
+    pub lunging: bool,
+    /// The weapon has no rounds loaded.
+    pub empty: bool,
+    /// The struck target is a unit meleeing with a weapon of the same
+    /// kind, its strike in progress (two swords meeting).
+    pub struck_in_melee: bool,
+    /// Which hit of the chain the strike is, 1 to 3; 0 when it is none of
+    /// them (a plain or unknown kind).
+    pub combo: u8,
+}
+
+/// What a melee strike does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeleeOut {
+    /// The blow to apply; [`Blow::NONE`] when the weapon prevents melee or
+    /// the strike clanged.
+    pub blow: Blow,
+    /// The two strikes cancel: the clang effect (a tag datum, `0xffffffff`
+    /// for none) plays at the meeting point and neither blow lands.
+    pub clang: Option<u32>,
+}
+
 /// A game's weapon behaviour for the weapons whose definitions it claims.
 pub trait WeaponStep: Send + Sync {
     /// The sandbox key this step runs under ([`MovementModel::word`]).
@@ -221,6 +267,12 @@ pub trait WeaponStep: Send + Sync {
     fn triggers(&self, weapon: u32, tick: &TriggerTick, host: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported>;
     /// The overheat rule for `weapon` this tick.
     fn heat(&self, weapon: u32, barrels: &[BarrelNow], host: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported>;
+    /// The blow `weapon`'s melee strike lands, or the clang that cancels
+    /// it. A step without melee data answers the gap; the caller keeps
+    /// Halo 2's `player_melee_damage`.
+    fn melee(&self, _weapon: u32, _strike: &MeleeIn, _host: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
+        Err("the step has no melee rule")
+    }
 }
 
 /// What a weapon runs this tick.
@@ -363,6 +415,13 @@ mod tests {
         let step = steps.for_model(MovementModel::Halo3).unwrap();
         assert_eq!(step.heat(1, &[], &mut NoHost), Err("fake"));
         assert!(step.triggers(1, &TriggerTick::default(), &mut NoHost).is_ok());
+    }
+
+    #[test]
+    fn a_step_without_a_melee_rule_answers_the_gap() {
+        let step = Fake(MovementModel::Halo3);
+        assert!(step.melee(1, &MeleeIn::default(), &mut NoHost).is_err());
+        assert!(!Blow::NONE.is_set() && Blow { damage: 0, response: 0 }.is_set());
     }
 
     #[test]

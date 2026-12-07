@@ -321,12 +321,12 @@ pub const FIRING_EFFECTS: &[(&str, &str)] =
 pub const MELEE_DAMAGE: &[(&str, &str)] = &[
     ("player_melee_damage", "player_melee_damage"),
     ("player_melee_response", "player_melee_response"),
-    ("ref_1bc", "n1st_hit_melee_damage"),
-    ("ref_1c4", "n1st_hit_melee_response"),
-    ("ref_1cc", "n2nd_hit_melee_damage"),
-    ("ref_1d4", "n2nd_hit_melee_response"),
-    ("ref_1dc", "n3rd_hit_melee_damage"),
-    ("ref_1e4", "n3rd_hit_melee_response"),
+    ("n1st_hit_melee_damage", "n1st_hit_melee_damage"),
+    ("n1st_hit_melee_response", "n1st_hit_melee_response"),
+    ("n2nd_hit_melee_damage", "n2nd_hit_melee_damage"),
+    ("n2nd_hit_melee_response", "n2nd_hit_melee_response"),
+    ("n3rd_hit_melee_damage", "n3rd_hit_melee_damage"),
+    ("n3rd_hit_melee_response", "n3rd_hit_melee_response"),
     ("lunge_melee_damage", "lunge_melee_damage"),
     ("lunge_melee_response", "lunge_melee_response"),
 ];

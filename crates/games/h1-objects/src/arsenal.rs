@@ -167,8 +167,8 @@ pub(crate) fn refs(r: &mut Record, list: &[(String, FourCC, TagId)]) -> Result<(
 /// - `proj +0x138`: `bullet_flyby_*` on 8 bullets; Halo 1's `proj +0x204`
 ///   flyby sound.
 pub const WEAPON_OVERHEATED: &str = "overheated_effect";
-pub const WEAPON_MELEE_DAMAGE: &str = "ref_1bc";
-pub const WEAPON_MELEE_RESPONSE: &str = "ref_1c4";
+pub const WEAPON_MELEE_DAMAGE: &str = "n1st_hit_melee_damage";
+pub const WEAPON_MELEE_RESPONSE: &str = "n1st_hit_melee_response";
 pub const PROJECTILE_DETONATION_STARTED: &str = "detonation_started";
 pub const PROJECTILE_AIRBORNE_DETONATION: &str = "airborne_detonation_effect";
 pub const PROJECTILE_DETONATION: &str = "ground_detonation_effect";
