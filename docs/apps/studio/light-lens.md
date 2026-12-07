@@ -1,7 +1,7 @@
 # The Environment tool: time, weather, sky, lighting and bake
 
 Status: Built. Every value is Studio's own state; tested with no game.
-Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
+Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/ui/light_dialog.rs` (the Generate lightmaps dialog), `crates/apps/studio/src/app/light_queue.rs` (`Queue`, `Plan`, `Dialog`, `App::light_queue_start`, `light_queue_tick`, `light_queue_cancel`), `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::light_queue::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
@@ -412,6 +412,7 @@ The Bake group shows with a level open (or a game paired), game or no game.
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
 | **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
+| **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 | **Reload game** | the paired game rereads its lightmaps now; off with no game paired |
 
 ```text
@@ -433,6 +434,44 @@ which reloads the active BSP's world as a BSP switch does: the game keeps
 running and the world's load takes the BSP's state hash again and the
 newest bundle of it. With no game paired nothing is sent; the game's next
 load of the map reads the bundle.
+
+## Generate lightmaps
+
+A modal that bakes several maps one after another. It opens from the
+Bake group's **Generate lightmaps...** and the Content menu's
+**Generate lightmaps...**; its state is the app's (`light_queue::Dialog`,
+`light_queue::Queue`), shared with `lighting.bake {maps}` and
+`lighting.bake.queue`.
+
+| Control | Does |
+|---|---|
+| Current map, Maps..., All maps | which maps. Current map: **All BSPs** or **One BSP** (a BSP index). Maps...: a searchable multi-select grouped as the level picker groups its levels (Halo 2 campaign and multiplayer, Halo 1, Shared, per source), each group with **Select all** (**Clear** when all of it is ticked); search narrows what Select all takes. All maps: every map of the host game that holds a scenario, as `h2 lighting lightmaps --all` picks them (not `shared` or `single_player_shared`, nor a Shared group's map) |
+| Draft, Standard, Final | the tier, as for **Bake** |
+| Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
+| Low, Balanced, High | the memory profile (`--memory`) |
+| Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
+| **Generate**, **Cancel** | start the queue, or close the dialog |
+
+```text
+Generate ──> Queue [map, map, ...] ──> one console job bake-lightmaps per map, in order
+   frame ──> light_queue_tick: the running map's log ──> state, percent
+                            └─> the next map starts when that job ended (a failed map does not stop the rest)
+```
+
+Once started the dialog shows the queue: a bar per map (`queued`, a
+percent while it runs, `baked`, `up to date` when every BSP was kept,
+`failed` with its error as the tooltip, `cancelled`) and one for the whole
+queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
+those expected, or the verb's own `progress` line when it prints one.
+**Cancel queue** stops the running map's job and drops the maps waiting.
+**Close** leaves the queue running: the Console's jobs list shows each
+`bake-lightmaps` job. **New bake** returns to the form once the queue ended.
+
+One queue and one bake run at a time. Each map that bakes sends the
+paired game `lighting.reload` as **Bake** does. The background bake
+([light-bake-background.md](light-bake-background.md)) takes no scan and
+starts no piece while the queue has work, and a queue waits for a
+background piece that is running.
 
 ## Bake in the background
 

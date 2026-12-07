@@ -33,7 +33,8 @@ pub fn draw(ui: &Ui, app: &mut App) {
 
 /// BSP or all, the tier, and Bake (Cancel while one runs).
 fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
-    let running = status.is_some_and(|s| !s.done);
+    let queued = app.light_bake.queue.active();
+    let running = status.is_some_and(|s| !s.done) || queued;
     let st = &mut app.light_bake;
     if controls::switch(ui, "All BSPs", "light-bake-all", st.pick_all) {
         st.pick_all = !st.pick_all;
@@ -50,7 +51,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         st.pick_tier = i;
     }
     ui.set_item_tooltip("Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
-    let off = running.then_some("A bake is running");
+    let off = running.then_some(if queued { "A bake queue is running" } else { "A bake is running" });
     if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off) {
         let ask = BakeAsk {
             map: map.to_owned(),
@@ -58,6 +59,8 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             tier: TIERS[st.pick_tier.min(TIERS.len() - 1)].to_owned(),
             pages: Vec::new(),
             background: false,
+            memory: None,
+            resume: false,
         };
         app.light_bake.note = app.light_bake_start(ask).err();
     }
@@ -73,6 +76,10 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             app.light_bake.note = app.light_bake_cancel(s.job).err();
         }
     }
+    if controls::ghost(ui, "Generate lightmaps...", "light-bake-dialog") {
+        app.light_bake.dialog.open = true;
+    }
+    ui.set_item_tooltip("Bake several maps, one after another, with a tier and a memory profile");
 }
 
 /// The last bake: its outcome, each BSP's line and steps.

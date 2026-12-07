@@ -199,6 +199,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("fonts").row(),
+            bar_row("lightmaps").row(),
         ]
     });
     match picked {
@@ -214,6 +215,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
+        Some("lightmaps") => app.light_bake.dialog.open = true,
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a

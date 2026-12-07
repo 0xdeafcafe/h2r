@@ -14,11 +14,14 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::light_bake::{BakeAsk, Bsps, DEFAULT_TIER, MAX_WAIT_MS, Reload};
+use crate::app::light_bake::{BakeAsk, Bsps, DEFAULT_TIER, MAX_WAIT_MS, Reload, TIERS};
+use crate::app::light_queue::{self, DEFAULT_MEMORY, MEMORIES, Plan};
 
 pub struct LightBakeApi;
 
 const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,live_bounce,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}"}"#;
+
+const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"boolean","tier":"string","memory":"string","skip_up_to_date":"boolean","percent":"integer 0-100","counts":"{queued,running,done,kept,failed,cancelled}","estimate_seconds":"number","summary":"string|null","items":"[{map,bsp:integer|null,all,state:queued|running|done|kept|failed|cancelled,percent,job:integer|null,bsps_done,bsps_kept,bsps_expected,seconds,error:string|null}]"}"#;
 
 const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain,fill}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
 
@@ -42,9 +45,16 @@ const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_BAKE,
         "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found",
-        r#"{"map?":"string","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final"}"#,
-        r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string"}"#,
+        r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","memory?":"low|balanced|high","skip_up_to_date?":"boolean"}"#,
+        r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string"} | with maps: {"queued":"integer","maps":"[string]","bsp":"integer|null","all":"boolean","tier":"string","queue":"lighting.bake.queue"}"#,
         r#"{"bsp":0,"tier":"standard"}"#,
+    ),
+    def(
+        m::LIGHTING_BAKE_QUEUE,
+        "The \"Generate lightmaps\" queue (docs/apps/studio/light-lens.md, \"Generate lightmaps\"): the maps `lighting.bake {maps}` queued, each `queued`, `running` with its percent, `done`, `kept` (every BSP already up to date), `failed` with `error` or `cancelled`, the queue's overall `percent` and `estimate_seconds` (about 6 s a BSP). A failed map does not stop the rest. `wait_ms` (at most 60000) holds the call until the queue ends; the window does not draw meanwhile. Reads an empty `idle` queue before any was started",
+        r#"{"wait_ms?":"integer"}"#,
+        QUEUE_SHAPE,
+        "{}",
     ),
     def(
         m::LIGHTING_BAKE_RESULT,
@@ -55,9 +65,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE_CANCEL,
-        "Stop a running bake's process (job.stop); its state reads `stopped`. A BSP whose bundle was written stays written. `id` defaults to the last bake",
+        "Stop a running bake's process (job.stop); its state reads `stopped`. A BSP whose bundle was written stays written. `id` defaults to the last bake; with no `id` while a lighting.bake queue runs, it stops the queue: the running map's job and the maps waiting are dropped (`{queue: cancelled, dropped}`)",
         r#"{"id?":"integer"}"#,
-        r#"{"id":"integer","state":"string"}"#,
+        r#"{"id":"integer","state":"string"} | for a queue {"queue":"cancelled","dropped":"integer","state":"string"}"#,
         r#"{"id":1}"#,
     ),
     def(
@@ -94,6 +104,7 @@ impl Provider for LightBakeApi {
             m::LIGHTING_BAKE => bake(app, &p),
             m::LIGHTING_BAKE_RESULT => result(app, &p),
             m::LIGHTING_BAKE_CANCEL => cancel(app, &p),
+            m::LIGHTING_BAKE_QUEUE => queue(app, &p),
             m::LIGHTING_BAKE_RELOAD => reload(app),
             m::LIGHTING_BAKE_STATUS => status(app, &p),
             m::LIGHTING_BAKE_AUTO => auto(app, &p),
@@ -139,6 +150,12 @@ fn map_of(app: &App, p: &P) -> Result<String, RpcError> {
 }
 
 fn bake(app: &mut App, p: &P) -> Reply {
+    if let Some(maps) = p.get("maps") {
+        return bake_maps(app, p, maps);
+    }
+    if app.light_bake.queue.active() {
+        return Err(refused("a bake queue is running: lighting.bake.cancel it or wait for it"));
+    }
     let map = map_of(app, p)?;
     let bsp = p.opt_u64("bsp")?;
     let all = p.bool("all")?;
@@ -151,7 +168,7 @@ fn bake(app: &mut App, p: &P) -> Reply {
         (None, false) => Bsps::One(0),
     };
     let tier = p.opt_str("tier")?.unwrap_or(DEFAULT_TIER).to_owned();
-    let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false };
+    let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false, memory: None, resume: false };
     let id = app.light_bake_start(ask).map_err(refused)?;
     let bsp = match bsps {
         Bsps::One(n) => json!(n),
@@ -164,6 +181,72 @@ fn bake(app: &mut App, p: &P) -> Reply {
         "all": bsps == Bsps::All,
         "tier": tier,
     }))
+}
+
+/// `lighting.bake {maps}`: the maps as a queue, one bake after another.
+fn bake_maps(app: &mut App, p: &P, maps: &Value) -> Reply {
+    let bad = |why: &str| err(code::INVALID_PARAMS, why);
+    if p.has("map") {
+        return Err(bad("give map or maps, not both"));
+    }
+    let all_maps = maps.as_str() == Some("all");
+    let maps: Vec<String> = match maps {
+        Value::String(s) if s.as_str() == "all" => app.light_queue_all_maps(),
+        Value::Array(list) => list
+            .iter()
+            .map(|m| m.as_str().map(str::to_owned).ok_or_else(|| bad("maps is a list of map names")))
+            .collect::<Result<_, _>>()?,
+        _ => return Err(bad("maps is a list of map names, or \"all\"")),
+    };
+    if maps.is_empty() {
+        return Err(if all_maps {
+            refused("no maps found: put a disc in the disc folder")
+        } else {
+            bad("maps lists no map")
+        });
+    }
+    let bsps = match (p.opt_u64("bsp")?, p.bool("all")?) {
+        (Some(_), true) => return Err(bad("give bsp or all, not both")),
+        (Some(_), false) if maps.len() != 1 => return Err(bad("bsp is of one map")),
+        (Some(n), false) => Bsps::One(u16::try_from(n).map_err(|_| bad("bsp is a BSP index"))?),
+        (None, _) => Bsps::All,
+    };
+    let tier = p.opt_str("tier")?.unwrap_or(DEFAULT_TIER).to_owned();
+    if !TIERS.contains(&tier.as_str()) {
+        return Err(bad("tier is draft, standard or final"));
+    }
+    let memory = p.opt_str("memory")?.unwrap_or(DEFAULT_MEMORY).to_owned();
+    if !MEMORIES.contains(&memory.as_str()) {
+        return Err(bad("memory is low, balanced or high"));
+    }
+    let skip_up_to_date = match p.get("skip_up_to_date") {
+        None => true,
+        Some(v) => v.as_bool().ok_or_else(|| bad("skip_up_to_date is true or false"))?,
+    };
+    let plan = Plan { maps, bsps, tier: tier.clone(), memory, skip_up_to_date };
+    let queued = app.light_queue_start(plan).map_err(refused)?;
+    Ok(json!({
+        "queued": queued,
+        "maps": app.light_bake.queue.items.iter().map(|i| i.map.clone()).collect::<Vec<_>>(),
+        "bsp": match bsps { Bsps::One(n) => json!(n), Bsps::All => Value::Null },
+        "all": bsps == Bsps::All,
+        "tier": tier,
+        "queue": app.light_bake.queue.json(),
+    }))
+}
+
+/// `lighting.bake.queue`: the queue as it stands, after the job lines read now.
+fn queue(app: &mut App, p: &P) -> Reply {
+    let wait = Duration::from_millis(p.opt_u64("wait_ms")?.unwrap_or(0).min(light_queue::MAX_WAIT_MS));
+    let until = Instant::now() + wait;
+    loop {
+        app.poll_jobs();
+        app.light_queue_tick();
+        if !app.light_bake.queue.active() || Instant::now() >= until {
+            return Ok(app.light_bake.queue.json());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// `id`, else the last bake's.
@@ -191,6 +274,11 @@ fn result(app: &mut App, p: &P) -> Reply {
 }
 
 fn cancel(app: &mut App, p: &P) -> Reply {
+    // No id while a queue runs: Cancel of the queue.
+    if !p.has("id") && app.light_bake.queue.active() {
+        let dropped = app.light_queue_cancel().map_err(refused)?;
+        return Ok(json!({"queue": "cancelled", "dropped": dropped, "state": app.light_bake.queue.state_name()}));
+    }
     let id = bake_id(app, p)?;
     app.light_bake_cancel(id).map_err(refused)?;
     app.poll_jobs();
