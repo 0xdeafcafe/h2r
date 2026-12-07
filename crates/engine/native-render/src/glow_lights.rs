@@ -22,6 +22,12 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 static SCALE: AtomicU32 = AtomicU32::new(0x4000_0000);
 /// Whether the Lighting the last walk drew emits glow ([`note_lighting`]).
 static LAST_EMITS: AtomicBool = AtomicBool::new(false);
+/// `emitted.lights`: the plasma bolts' and shield flashes' lights
+/// (docs/engine/native-render/lighting/emitted-lights.md), 1 on (the default).
+static EMITTED: AtomicBool = AtomicBool::new(true);
+/// `flashlight.spot`: the first-person flashlight drawn as a spot
+/// (docs/engine/native-render/lighting/flashlight-spot.md), 1 on (the default).
+static SPOT: AtomicBool = AtomicBool::new(true);
 /// The light numbers glow lights drew under.
 static NUMBERS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
@@ -36,6 +42,14 @@ pub fn emits(lighting: Lighting) -> bool {
 /// (`Stage::glow_light`) in a frame that does not emit glow.
 pub fn skips(glow_light: bool, lighting: Lighting) -> bool {
     glow_light && !emits(lighting)
+}
+
+/// Whether a stage drawn under `lighting` is skipped: a retail light pass
+/// that frames emitting glow replace with their own
+/// (`Stage::evolved_replaced`, the flashlight's retail program;
+/// docs/engine/native-render/lighting/flashlight-spot.md).
+pub fn skips_replaced(replaced: bool, lighting: Lighting) -> bool {
+    replaced && emits(lighting)
 }
 
 /// `glow.lights`: 0 or less off, anything else on.
@@ -55,6 +69,31 @@ pub fn set_scale(v: f32) {
 
 pub fn scale() -> f32 {
     f32::from_bits(SCALE.load(Ordering::Relaxed))
+}
+
+/// `emitted.lights`: 0 or less off, anything else on.
+pub fn set_emitted_enabled(v: f32) {
+    EMITTED.store(!(v <= 0.0), Ordering::Relaxed);
+}
+
+pub fn emitted_enabled() -> bool {
+    EMITTED.load(Ordering::Relaxed)
+}
+
+/// Whether the frame step makes the emitted lights: the param is on and
+/// the last walk drew a Lighting that emits glow.
+pub fn emitted_active() -> bool {
+    emitted_enabled() && LAST_EMITS.load(Ordering::Relaxed)
+}
+
+/// `flashlight.spot`: 0 or less off (the flashlight draws retail's program
+/// under every Lighting), anything else on.
+pub fn set_spot_enabled(v: f32) {
+    SPOT.store(!(v <= 0.0), Ordering::Relaxed);
+}
+
+pub fn spot_enabled() -> bool {
+    SPOT.load(Ordering::Relaxed)
 }
 
 /// The frame graph's walk notes the Lighting it draws under.
@@ -93,6 +132,9 @@ mod tests {
         assert!(skips(true, Lighting::Retail), "a glow stage under Retail is skipped");
         assert!(!skips(true, Lighting::Vibey));
         assert!(!skips(false, Lighting::Retail), "every other stage is untouched");
+        assert!(skips_replaced(true, Lighting::Vibey) && skips_replaced(true, Lighting::Dynamic));
+        assert!(!skips_replaced(true, Lighting::Retail), "retail keeps its own program");
+        assert!(!skips_replaced(false, Lighting::Dynamic));
     }
 
     #[test]
@@ -103,6 +145,14 @@ mod tests {
         assert_eq!(scale(), 2.0);
         set_scale(-1.0);
         assert_eq!(scale(), 2.0);
+        set_emitted_enabled(0.0);
+        assert!(!emitted_enabled() && !emitted_active());
+        set_emitted_enabled(1.0);
+        assert!(emitted_enabled());
+        set_spot_enabled(0.0);
+        assert!(!spot_enabled());
+        set_spot_enabled(f32::NAN);
+        assert!(spot_enabled(), "NaN is not 0 or less: on");
         mark(4_000_001);
         assert!(is_glow(4_000_001) && !is_glow(4_000_002));
     }

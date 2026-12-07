@@ -329,6 +329,21 @@ fn the_glow_light_params_switch_and_scale_them() {
     assert_eq!(scale(), 2.0);
 }
 
+#[test]
+fn the_emitted_light_and_spot_params_switch_them() {
+    use native_render::glow_lights::{emitted_enabled, spot_enabled};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert_eq!((default("emitted.lights"), default("flashlight.spot")), (1.0, 1.0));
+    hub.set_param("emitted.lights", Some(0.0)).unwrap();
+    hub.set_param("flashlight.spot", Some(0.0)).unwrap();
+    assert!(!emitted_enabled() && !spot_enabled());
+    hub.set_param("emitted.lights", None).unwrap();
+    hub.set_param("flashlight.spot", None).unwrap();
+    assert!(emitted_enabled() && spot_enabled());
+}
+
 /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") are `render.param`s
 /// at the defaults the solve's `Knobs` start from; `gi.live 0` draws
 /// Evolved's ambient under Dynamic, and a set dial reaches the solve.

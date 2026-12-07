@@ -89,7 +89,9 @@ Tests: `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `r
 
 ## Weapon fire, plasma and explosions
 
-These are effect-part lights (timed spheres) and lights attached to projectiles. They are unshadowed and take their place by score, so a firefight lights the street and the firer (target look, item 7). The fade of a timed light is in its record's intensity.
+These are effect-part lights (timed spheres) and lights attached to projectiles. They are unshadowed and take their place by score, so a firefight lights the street and the firer (target look, item 7). The fade of a timed light is in its record's intensity. The plasma bolts retail gives no light, and shield hits and pops, cast the renderer's own lights ([emitted-lights.md](emitted-lights.md)).
+
+Under Evolved and Dynamic the view's flashlight draws as a gelled spot, its cone the `ligh` tag's ([flashlight-spot.md](flashlight-spot.md)).
 
 ## Not verified
 

@@ -8,6 +8,11 @@
 //! thread, and a model waits (makes no light) until its maps' means are in.
 //! Nothing is made while `glow.lights` is off or the last walk drew a
 //! Lighting that does not emit glow (Retail).
+//!
+//! The same source adds the emitted lights
+//! (docs/engine/native-render/lighting/emitted-lights.md): plasma bolts in
+//! flight and shield flashes, classed by their tags' paths once a map
+//! (`render_bridge::native_lights::emitters`), behind `emitted.lights`.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
@@ -16,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use frame_scene::{FrameScene, Light, View};
 use guest_layout::memory::GuestMemory;
 use render_bridge::native_lights::glow::{self, Glows, History, Mean, ModelGlow, ModelMaterials};
+use render_bridge::native_lights::emitters::{self, Class, Shields};
 
 use crate::native_map::NativeMap;
 
@@ -155,8 +161,76 @@ impl Glows for Known<'_> {
     }
 }
 
-/// The open game view's glow lights.
+/// The open game view's renderer-made lights: its glow lights and its
+/// emitted lights ([`emitted`]).
 fn source(mem: &dyn GuestMemory, scene: &FrameScene, view: &View) -> Vec<Light> {
+    let mut lights = glow_lights(mem, scene, view);
+    lights.extend(emitted(mem, view));
+    lights
+}
+
+/// The emitted lights' state across frames: what each definition is, and
+/// the shields.
+#[derive(Default)]
+struct EmittedState {
+    generation: u64,
+    classes: HashMap<u32, Class>,
+    shields: Shields,
+}
+
+static EMITTED: Mutex<Option<EmittedState>> = Mutex::new(None);
+
+/// What definition `datum` is to the emitted lights, from its tag path
+/// (`sim_bridge::tag_names`); a datum the map does not name is neither.
+fn class_of(datum: u32) -> Class {
+    let Some(path) = sim_bridge::tag_names::path_of(datum) else { return Class::Neither };
+    if let Some(b) = emitters::bolt_of(&path) {
+        Class::Bolt(b)
+    } else if let Some(k) = emitters::shield_of(&path) {
+        Class::Shield(k)
+    } else {
+        Class::Neither
+    }
+}
+
+/// The open game view's emitted lights
+/// (docs/engine/native-render/lighting/emitted-lights.md): its nearest
+/// plasma bolts in flight and shield flashes. None while `emitted.lights`
+/// is off or the last walk drew Retail.
+fn emitted(mem: &dyn GuestMemory, view: &View) -> Vec<Light> {
+    if !native_render::glow_lights::emitted_active() {
+        emitters::clear_published();
+        return Vec::new();
+    }
+    let Some(tick) = mem
+        .u32(guest_layout::global::GAME_TIME.base)
+        .and_then(|t| mem.u32(t.wrapping_add(8)))
+        .ok()
+    else {
+        return Vec::new();
+    };
+    let generation = render_bridge::native_map_work::generation();
+    let mut guard = EMITTED.lock().unwrap_or_else(|e| e.into_inner());
+    let state = guard.get_or_insert_with(EmittedState::default);
+    if state.generation != generation {
+        *state = EmittedState { generation, ..EmittedState::default() };
+    }
+    state.shields.for_generation(generation);
+    let seen = emitters::walk(mem);
+    let classes = &mut state.classes;
+    let mut class = |d: u32| *classes.entry(d).or_insert_with(|| class_of(d));
+    let units = emitters::shielded(&seen, &mut class);
+    let bolts = emitters::bolts(&seen, &mut class, &glow::lit_owners(mem));
+    state.shields.step(tick, &units);
+    let camera = view.camera.position;
+    let mut lit = emitters::nearest(bolts, camera, emitters::BOLT_CAP);
+    lit.extend(emitters::nearest(state.shields.lights(tick), camera, emitters::FLASH_CAP));
+    emitters::publish(view.key.view, &lit);
+    lit.iter().map(emitters::Emitted::light).collect()
+}
+
+/// The open game view's glow lights.
+fn glow_lights(mem: &dyn GuestMemory, scene: &FrameScene, view: &View) -> Vec<Light> {
     if !native_render::glow_lights::active() {
         glow::clear_published();
         return Vec::new();

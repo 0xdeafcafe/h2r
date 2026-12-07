@@ -202,3 +202,30 @@ fn the_uploaded_frame_is_the_block_then_the_words_after_it() {
     assert_eq!(g.colour_b_input(), [28, 29, 30]);
     assert_eq!((FRAME_COLOUR_A, FRAME_COLOUR_B), (24, 28));
 }
+
+/// Evolved and Dynamic draw the first-person flashlight's layer 12 with
+/// the gel implementation (docs/engine/native-render/lighting/flashlight-spot.md);
+/// every other light, layer and shadowed or context-zero case keeps
+/// retail's choice.
+#[test]
+fn a_gelled_first_person_light_takes_the_gel_implementation_as_a_spot() {
+    let fp = DEFINITION_BIT_5;
+    assert_eq!(implementation(12, 0, fp, 0), Some(4), "retail: the first-person program, no gel");
+    assert!(lp::takes_spot(0, fp, true));
+    assert_eq!(lp::spot_implementation(12, 0, fp, 0, true), Some(lp::SPOT_IMPLEMENTATION));
+    assert_eq!(lp::SPOT_IMPLEMENTATION, 3, "lightaccum_frustum_no_specular_gel_tex");
+    // A specular colour does not change it: retail's 4 wins over 0 too.
+    assert_eq!(lp::spot_implementation(12, flag::SPECULAR, fp, 1, true), Some(3));
+    // Layer 13 stays retail's.
+    assert_eq!(lp::spot_implementation(13, 0, fp, 1, true), implementation(13, 0, fp, 1));
+    // No gel bitmap: retail's program.
+    assert!(!lp::takes_spot(0, fp, false));
+    assert_eq!(lp::spot_implementation(12, 0, fp, 0, false), Some(4));
+    // A context-zero (sphere) light and a shadowed one keep retail's.
+    assert_eq!(lp::spot_implementation(12, flag::CONTEXT_ZERO, fp, 0, true), Some(1));
+    assert_eq!(lp::spot_implementation(12, flag::SHADOW, fp, 0, true), Some(4));
+    // A third-person cone is gelled already: unchanged.
+    assert!(!lp::takes_spot(0, 0, true));
+    assert_eq!(lp::spot_implementation(12, 0, 0, 0, true), Some(3));
+    assert_eq!(lp::spot_implementation(12, flag::SHADOW, 0, 0, true), Some(2));
+}
