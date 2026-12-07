@@ -234,7 +234,7 @@ pub fn input_import(inputs: &h1::FunctionInputs, slot: usize) -> Option<&'static
 }
 
 /// One converted function: the `obje +0x64` element's fields.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FunctionSpec {
     /// `+0`: Halo 1's invert (bit 0) and always active (bit 2), which
     /// Halo 2 reads at the same bits (E `0x000ba966` inverts on bit 0;
@@ -243,12 +243,37 @@ pub struct FunctionSpec {
     pub flags: u32,
     /// `+4`, the input.
     pub import: String,
-    /// `+8`, [`OUTPUT_NAMES`].
+    /// `+8`, [`OUTPUT_NAMES`], or a step link's name ([`step_link_name`]).
     pub export: String,
     /// `+0xc`, the export of the function that turns it off, or empty.
     pub turn_off_with: String,
     /// `+0x14`, the function blob.
     pub data: Vec<u8>,
+    /// `+0x1c`, the export whose value this one's is multiplied by
+    /// (`0x000baa37`: `0xbab40` on the name, then `0x000baa4a`), or empty.
+    pub scale_by: String,
+    /// The exports this one's `scale_by` chain names, outermost first
+    /// ([`stepped_wave`]); written after it ([`records`]).
+    pub links: Vec<FunctionSpec>,
+}
+
+/// The name of link `i` (1 on) of output `export`'s step chain
+/// ([`stepped_wave`]). Not an import name of any object type, as
+/// [`OUTPUT_NAMES`] are not.
+pub fn step_link_name(export: &str, i: usize) -> String {
+    format!("{export}_step_{i}")
+}
+
+/// The `obje +0x64` elements of `converted`: each converted output, then
+/// the links of its step chain ([`FunctionSpec::links`]).
+pub fn records(converted: impl IntoIterator<Item = Result<FunctionSpec, String>>) -> Vec<FunctionSpec> {
+    let mut out = Vec::new();
+    for mut s in converted.into_iter().flatten() {
+        let links = std::mem::take(&mut s.links);
+        out.push(s);
+        out.extend(links);
+    }
+    out
 }
 
 /// Halo 1's functions as Halo 2's, by output index: `Err` with the reason
@@ -277,6 +302,7 @@ pub fn convert(
             });
             s.map(|mut s| {
                 s.export = OUTPUT_NAMES[k].into();
+                name_links(&mut s);
                 s
             })
         })
@@ -322,7 +348,10 @@ pub fn convert(
 /// What of Halo 1's function is past what a blob of one import holds, named
 /// with the evaluator's addresses (`0x0008bd9..0x0008c06b`): an added input
 /// or output, a scale by one, a sawtooth wrap, or more steps than a wave's
-/// two.
+/// two on anything but a wave of time alone (that one is a step chain,
+/// [`stepped_wave`]). Scaled by an input, the steps floor the wave times
+/// the input, so their edges move with the input; Halo 2 scales by the
+/// import after the blob (`0x000baa27`).
 fn shape_past_a_wave(f: &h1::Function) -> Option<String> {
     if f.add != 0 {
         Some(format!("adds input or output {} (H1 0x8bf29)", f.add))
@@ -334,7 +363,7 @@ fn shape_past_a_wave(f: &h1::Function) -> Option<String> {
             f.sawtooth_count,
             f.sawtooth_count - 1
         ))
-    } else if f.step_count > 2 {
+    } else if f.step_count > 2 && !(f.scale_function_by == 0 && (2..=11).contains(&f.function)) {
         Some(format!(
             "{} steps floor the value to multiples of {} (H1 0x8bed2), which no Halo 2 blob does",
             f.step_count, f.step_scale
@@ -449,6 +478,7 @@ fn constant(f: &h1::Function, value: f32, k: usize) -> FunctionSpec {
             payload: Vec::new(),
         }
         .to_bytes(),
+        ..Default::default()
     }
 }
 
@@ -470,6 +500,10 @@ fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, St
     };
     if f.step_count > 1 && !(2..=11).contains(&f.function) {
         return Err(format!("{} steps on function {}: only a wave's two steps are converted", f.step_count, f.function));
+    }
+    if f.step_count > 2 {
+        // `shape_past_a_wave` let only a wave of time alone through.
+        return stepped_wave(f);
     }
     let data = match (f.function, f.map_to) {
         (0, 0) => bounded(f)?,
@@ -498,7 +532,190 @@ fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, St
         export: String::new(),
         turn_off_with: String::new(),
         data,
+        ..Default::default()
     })
+}
+
+/// Names `s`'s step links after its export and chains each one's
+/// `scale_by` to the next ([`stepped_wave`]).
+fn name_links(s: &mut FunctionSpec) {
+    let names: Vec<String> = (1..=s.links.len()).map(|i| step_link_name(&s.export, i)).collect();
+    if let Some(first) = names.first() {
+        s.scale_by = first.clone();
+    }
+    for (i, link) in s.links.iter_mut().enumerate() {
+        link.export = names[i].clone();
+        link.scale_by = names.get(i + 1).cloned().unwrap_or_default();
+    }
+}
+
+/// The most exports one step chain holds, the output's own included.
+/// Each link is one nested `0xbab40` call (`0x000baa37`); the native
+/// evaluator declines past 16 (`MAX_DEPTH`, crates/engine/sim-objects/src/functions/evaluator.rs), and
+/// an attachment or colour asking for the output is one more.
+pub const MAX_STEP_CHAIN: usize = 12;
+
+/// Halo 1's wave of time of three or more steps, not scaled by an input
+/// (a10's command display: a slide of period 2 s in eleven steps of 0.1),
+/// as a chain of Halo 2 exports whose product is Halo 1's value.
+///
+/// Halo 1 (`0x8bed2..0x8beff`): `x = floor(steps * w) * step_scale` of
+/// the wave `w` (the floor on the x87, exact for an f32 `w`), then
+/// clipped by the bounds. So the output is a staircase of `w`: level
+/// `V_j` from the first `w` with `steps * w >= j`. Halo 2 (`0x000ba8c0`):
+/// a periodic export's value is its blob on game time, times its import,
+/// times the value of the export its `scale_by` (`+0x1c`) names, clamped
+/// to 0..1. One blob holds one step: a periodic set whose ramp rises
+/// from at most 0 to at least 1 between `w`'s two neighbouring floats
+/// at the edge ([`step_set`]), mapped onto `[a, 1]`. Link `r`, at the
+/// `r`-th level change, is `a_r` below its edge and 1 from it; the chain
+/// multiplies them innermost first, so below the `r`-th edge and from
+/// the `(r-1)`-th it reads `a_r * a_(r+1) * ...`, each `a` picked so the
+/// f32 products are Halo 1's levels exactly ([`chain_factors`]).
+///
+/// Only clip to 0 to 1 with no result scale is converted, and the top
+/// level must be 1 (a link's high end); anything else is a named refusal.
+pub fn stepped_wave(f: &h1::Function) -> Result<FunctionSpec, String> {
+    let n = f.step_count;
+    let gain = if f.result_scale > 0.0 { f.result_scale } else { 1.0 };
+    if f.bounds_mode != 0 || f.bounds != [0.0, 1.0] || gain != 1.0 {
+        return Err(format!(
+            "{n} steps with bounds mode {} {:?} and scale {gain}: only clip to 0 to 1 is converted",
+            f.bounds_mode, f.bounds
+        ));
+    }
+    if !(f.step_scale.is_finite() && f.step_scale > 0.0) {
+        return Err(format!("{n} steps with step scale {}", f.step_scale));
+    }
+    // The levels, clipped as `0x0008bfc8..0x0008c04c` clips to 0 to 1.
+    const EDGE: f32 = 9.999_999_7e-5;
+    let level = |j: i16| {
+        let x = f32::from(j) * f.step_scale;
+        if !(EDGE < x) {
+            0.0
+        } else if !(x <= 1.0) {
+            1.0
+        } else {
+            x
+        }
+    };
+    // Each level change: the first wave value reaching it, and the level.
+    let mut edges = Vec::new();
+    let mut levels = vec![level(0)];
+    for j in 1..=n {
+        let v = level(j);
+        if v != *levels.last().expect("level 0") {
+            edges.push(step_edge(n, j));
+            levels.push(v);
+        }
+    }
+    if levels.windows(2).any(|w| w[1] < w[0]) {
+        return Err(format!("{n} steps of {} fall", f.step_scale));
+    }
+    if levels.last() != Some(&1.0) {
+        return Err(format!("{n} steps of {} top out at {:?}, not 1", f.step_scale, levels.last()));
+    }
+    if edges.is_empty() {
+        return Err(format!("{n} steps of {} never change the value", f.step_scale));
+    }
+    if edges.len() > MAX_STEP_CHAIN {
+        return Err(format!(
+            "{n} steps need a chain of {} exports, past {MAX_STEP_CHAIN}",
+            edges.len()
+        ));
+    }
+    let factors = chain_factors(&levels)?;
+    // The wave as `periodic` writes it, unstepped; each link swaps its set.
+    let plain = h1::Function { step_count: 0, step_scale: 0.0, ..f.clone() };
+    let base = Function::parse(&periodic(&plain, false)?).map_err(|e| e.to_string())?;
+    let mut specs = edges
+        .iter()
+        .zip(&factors)
+        .map(|(&edge, &a)| -> Result<FunctionSpec, String> {
+            let (min, max) = step_set(edge)?;
+            let set = [f.period.recip(), 0.0, min, max];
+            Ok(FunctionSpec {
+                flags: f.flags & 0b100,
+                import: "one".into(),
+                data: Function {
+                    range: [a, 1.0],
+                    payload: set.into_iter().chain(set).flat_map(f32::to_le_bytes).collect(),
+                    ..base.clone()
+                }
+                .to_bytes(),
+                ..Default::default()
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut outer = specs.remove(0);
+    outer.flags = f.flags & 0b101;
+    outer.links = specs;
+    Ok(outer)
+}
+
+/// The first f32 wave value `w` with `steps * w >= j`, as Halo 1's floor
+/// compares it (the product exact in f64).
+pub(crate) fn step_edge(steps: i16, j: i16) -> f32 {
+    let reaches = |w: f32| f64::from(steps) * f64::from(w) >= f64::from(j);
+    let mut w = (f64::from(j) / f64::from(steps)) as f32;
+    while !reaches(w) {
+        w = w.next_up();
+    }
+    while reaches(w.next_down()) {
+        w = w.next_down();
+    }
+    w
+}
+
+/// A periodic set's minimum and maximum whose value,
+/// `(max - min) * w + min` in f32 (`tags::effects::function`, the
+/// periodic arm), is at most 0 for every `w` below `edge` and at least 1
+/// from `edge` up, so the blob's 0..1 clamp reads 0 or 1. `max - min`
+/// is a power of two `d`, so `d * w` is exact; `min` is `-d` times the
+/// float below `edge`.
+pub fn step_set(edge: f32) -> Result<(f32, f32), String> {
+    let below = edge.next_down();
+    for s in 0..=100 {
+        let d = 2f32.powi(s);
+        let min = -(d * below);
+        let max = min + d;
+        if max - min == d && d * below + min <= 0.0 && d * edge + min >= 1.0 {
+            return Ok((min, max));
+        }
+    }
+    Err(format!("no periodic set steps at a wave value of {edge}"))
+}
+
+/// The low end `a_r` of each link's range, outermost first, so the chain's
+/// products, `a_r * (a_(r+1) * (... * a_m))` in f32 innermost first, are
+/// `levels[r-1]` exactly (`levels` rising, the last 1).
+pub(crate) fn chain_factors(levels: &[f32]) -> Result<Vec<f32>, String> {
+    let m = levels.len() - 1;
+    let mut factors = vec![0.0f32; m];
+    // The product of the links inside link r, below all their edges.
+    let mut inner = 1.0f32;
+    for r in (0..m).rev() {
+        let want = levels[r];
+        let mut a = want / inner;
+        for _ in 0..64 {
+            let got = a * inner;
+            if got == want {
+                break;
+            }
+            a = if got < want { a.next_up() } else { a.next_down() };
+        }
+        if a * inner != want || !(0.0..=1.0).contains(&a) {
+            return Err(format!("no factor makes the level {want} from {inner}"));
+        }
+        // Halo 2 maps the blob's 1 onto the range as `(1 - a) * 1 + a`
+        // (`0x0013bb90`): 1 exactly, or the link would not pass the rest.
+        if (1.0 - a) + a != 1.0 {
+            return Err(format!("the range from {a} to 1 does not map 1 to 1"));
+        }
+        factors[r] = a;
+        inner = want;
+    }
+    Ok(factors)
 }
 
 /// Halo 1's periodic functions (kinds 2 to 11: cosine, its variable

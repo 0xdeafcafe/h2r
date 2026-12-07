@@ -354,7 +354,7 @@ fn movement_mark_pair_decodes_and_is_checked() {
     f.poke(f.scen + 0xa4, u32::from_le_bytes(*b"H1MV"));
     f.poke(f.scen + 0xa8, EFFE.0);
     let tag = f.ctx.decode(SCEN).expect("a marked object decodes");
-    assert_eq!(tag.layers[0].get("h1_movement"), Some(&Value::U32(EFFE.0)));
+    assert!(matches!(tag.layers[0].get("h1_movement"), Some(Value::U32(v)) if *v == EFFE.0));
     // A mark naming no tag, and a datum with no mark, are refused.
     let mut f = fixture();
     f.poke(f.scen + 0xa4, u32::from_le_bytes(*b"H1MV"));

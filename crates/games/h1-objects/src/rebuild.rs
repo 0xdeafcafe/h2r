@@ -1715,6 +1715,9 @@ pub const DRIVE_COUNTERPARTS: &[(&[&str], &[&str])] = &[
         &["banshee"],
         &["objects\\vehicles\\banshee\\banshee"],
     ),
+    // V (`vehicle_rebuild_disc`): Halo 1's wraith and Halo 2's are both
+    // type 4 (hover) and share the low half of their vehicle flags.
+    (&["wraith"], &["objects\\vehicles\\wraith\\wraith"]),
 ];
 
 /// Words in a Halo 1 vehicle's path for a prop a recorded or cutscene
@@ -3254,6 +3257,7 @@ pub fn object_functions(
         set(&mut x, "output", Val::text(&f.export))?;
         set(&mut x, "turn_off_with", Val::text(&f.turn_off_with))?;
         set(&mut x, "default_function", Val::Data(f.data.clone()))?;
+        set(&mut x, "scale_by", Val::text(&f.scale_by))?;
         out.push(x);
     }
     set(r, &format!("{path}.functions"), Val::Block(out))
