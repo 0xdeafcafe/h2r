@@ -37,6 +37,15 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
     true
 }
 
+/// A standalone tool can open on its library before it owns any document.
+/// Leave the scenario link so the frame shows that library immediately.
+fn open_tool(ui: &Ui, app: &mut App, tool: ToolKind, id: &str, actions: &mut Vec<Action>) {
+    if controls::action(ui, "Open full editor", id) {
+        app.frame.chain.restore(None);
+        actions.push(Action::SetTool(tool));
+    }
+}
+
 impl Studio {
     pub(super) fn level_cinematics(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if reference_tags(ui, app, "Camera tracks", &[b"trak"]) {
@@ -187,14 +196,10 @@ impl Studio {
                 theme::type_glyph::lead(ui, theme::type_glyph::tag(tag.group));
                 ui.text(&tag.name);
             }
-            if controls::action(ui, "Open full editor", "level-hud-full") {
-                actions.push(Action::SetTool(ToolKind::Hud));
-            }
+            open_tool(ui, app, ToolKind::Hud, "level-hud-full", actions);
             return;
         }
-        if controls::action(ui, "Open full editor", "level-hud-full") {
-            actions.push(Action::SetTool(ToolKind::Hud));
-        }
+        open_tool(ui, app, ToolKind::Hud, "level-hud-full", actions);
         ui.same_line();
         if controls::picker(ui, "New HUD tag", "level-new-hud")
             && let Some(map) = app.session.map_name().map(str::to_owned)
@@ -277,9 +282,7 @@ impl Studio {
             return;
         }
         app.ensure_variants();
-        if controls::action(ui, "Open full editor", "level-variants-full") {
-            actions.push(Action::SetTool(ToolKind::Variants));
-        }
+        open_tool(ui, app, ToolKind::Variants, "level-variants-full", actions);
         ui.same_line();
         let save = app.doc_save_action(Doc::Variant);
         if controls::action_off(
