@@ -53,6 +53,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod external;
 pub mod rules_edit;
+pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod recordings;
@@ -242,7 +243,7 @@ pub enum Action {
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
-    /// Block-out mode's grid, in units (the Show popover's).
+    /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
     /// The viewport's Lighting mode (docs/apps/studio/editor.md).
     SetLighting(scenario_edit::native_view::Lighting),
@@ -906,6 +907,8 @@ pub struct App {
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
+    /// Disposable editor observations served by `rules.view`.
+    pub rules_view: rules_view::RulesView,
     /// The Shader tab's WGSL drafts and pushed overrides (`shader_override`).
     pub shader_overrides: shader_override::Overrides,
     /// The document tabs and the one in front (`shell`).
@@ -1040,6 +1043,7 @@ impl App {
             package_document: Default::default(),
             history: Default::default(),
             rules: Default::default(),
+            rules_view: Default::default(),
             shader_overrides: Default::default(),
             tabs: Default::default(),
             command_panel: None,
@@ -1430,11 +1434,11 @@ impl App {
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_)
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
-            | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_) | Action::FocusDoc(_)
+            | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
-            if self.frame.repository && matches!(&action, Action::SelectMap(_) | Action::FocusDoc(Doc::Map)) {
+            if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
                 self.frame.chain.restore(self.scenario_link());
             }
             self.frame.repository = false;
@@ -1523,7 +1527,7 @@ impl App {
             Action::OpenProblem(index) => self.open_problem(index),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_doc(doc),
-            Action::FocusDoc(doc) => self.focus_doc(doc),
+            Action::FocusDoc(doc) => self.focus_tab(doc),
             Action::ShowHome => {
                 self.frame.home = true;
                 self.show_home();
@@ -2396,6 +2400,18 @@ impl App {
                     path.display(),
                     self.maps.len()
                 ));
+                // Supply the retail data before opening a map compiles its passes.
+                self.session.scene_palette = source.executable()
+                    .map_err(|e| format!("{e:#}"))
+                    .and_then(|(_, bytes)| {
+                        let xbe = xbe::Xbe::parse(&bytes).map_err(|e| e.to_string())?;
+                        if let Err(why) = scenario_edit::native_view::install_wave_tables(&xbe) {
+                            eprintln!("studio: {why}");
+                        }
+                        scenario_edit::native_view::ScenePalette::read(&xbe)
+                    })
+                    .map_err(|why| eprintln!("studio: no scene palette: {why}"))
+                    .ok();
                 self.source = Some(source);
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();

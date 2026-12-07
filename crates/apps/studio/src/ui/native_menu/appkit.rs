@@ -1,7 +1,7 @@
 //! The menus as an NSMenu on the main menu bar (docs/apps/studio/native-menu.md).
 //! The classes are reached by name with `msg_send!`, so no objc2-app-kit
-//! feature is needed beyond what the app already links. Every item of ours
-//! has one target ([`MenuTarget`]) whose `pick:` queues the item's tag; the
+//! feature is needed beyond what the app already links. Studio's target
+//! ([`MenuTarget`]) queues the item's tag and its destination; the
 //! window drains the queue each frame (`Studio::native_menu_frame`) and
 //! sets each item's enabled and check state from the same frame's state.
 //! The system's own items (Hide, Minimize ...) have no target: the
@@ -16,10 +16,21 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSString};
 
-use super::{Entry, Item, Menu, Row, State, Std};
+use super::{Entry, Item, Menu, MenuCommand, Row, State, Std};
+use crate::app::shortcuts::Command as K;
 
 /// Tags picked since the window last looked.
-static PICKS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static PICKS: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
+
+fn pick(sender: &AnyObject, rules: bool) {
+    // Capture the destination on the AppKit event; focus may move before
+    // the event loop next drains the menu.
+    // SAFETY: the sender is the NSMenuItem; tag returns NSInteger.
+    let tag: isize = unsafe { msg_send![sender, tag] };
+    if let (Ok(tag), Ok(mut picks)) = (usize::try_from(tag), PICKS.lock()) {
+        picks.push((tag, rules));
+    }
+}
 
 define_class!(
     #[unsafe(super = NSObject)]
@@ -29,11 +40,12 @@ define_class!(
     impl MenuTarget {
         #[unsafe(method(pick:))]
         fn pick(&self, sender: &AnyObject) {
-            // SAFETY: the sender is the NSMenuItem; tag returns NSInteger.
-            let tag: isize = unsafe { msg_send![sender, tag] };
-            if let (Ok(tag), Ok(mut picks)) = (usize::try_from(tag), PICKS.lock()) {
-                picks.push(tag);
-            }
+            pick(sender, false);
+        }
+
+        #[unsafe(method(pickRules:))]
+        fn pick_rules(&self, sender: &AnyObject) {
+            pick(sender, true);
         }
     }
 );
@@ -41,7 +53,10 @@ define_class!(
 /// What the window keeps of the menu it built: the target (an NSMenuItem
 /// does not retain its target), the items by tag, and the state last set.
 struct Installed {
-    _target: Retained<MenuTarget>,
+    target: Retained<MenuTarget>,
+    entries: Vec<Entry>,
+    rules_focus: bool,
+    rules_front: bool,
     items: Vec<Retained<AnyObject>>,
     shown: Vec<State>,
 }
@@ -185,24 +200,38 @@ fn build(menus: &[Menu]) -> Option<()> {
     // A new NSMenuItem is enabled and unchecked.
     let shown = vec![State { enabled: true, checked: false }; items.len()];
     INSTALLED.with(|cell| {
-        *cell.borrow_mut() = Some(Installed { _target: target, items, shown });
+        *cell.borrow_mut() = Some(Installed {
+            target,
+            items,
+            shown,
+            entries: super::flat(menus),
+            rules_focus: false,
+            rules_front: false,
+        });
     });
     Some(())
 }
 
 /// Set the items that changed since the last call.
-pub(super) fn sync(states: &[State]) {
+pub(super) fn sync(states: &[State], rules_front: bool) {
     INSTALLED.with(|cell| {
         let mut installed = cell.borrow_mut();
         let Some(installed) = installed.as_mut() else {
             return;
         };
-        let Installed { items, shown, .. } = installed;
-        for ((item, shown), want) in items.iter().zip(shown.iter_mut()).zip(states) {
+        if installed.rules_front != rules_front {
+            installed.rules_front = rules_front;
+            installed.update_save();
+        }
+        let Installed { items, entries, shown, rules_focus, .. } = installed;
+        for (((item, entry), shown), want) in
+            items.iter().zip(entries.iter()).zip(shown.iter_mut()).zip(states)
+        {
             if shown.enabled != want.enabled {
                 // SAFETY: setEnabled: takes a BOOL.
                 unsafe {
-                    let _: () = msg_send![&**item, setEnabled: Bool::new(want.enabled)];
+                    let enabled = want.enabled || (*rules_focus && rules_edit(*entry).is_some());
+                    let _: () = msg_send![&**item, setEnabled: Bool::new(enabled)];
                 }
             }
             if shown.checked != want.checked {
@@ -216,8 +245,79 @@ pub(super) fn sync(states: &[State]) {
     });
 }
 
+/// The editor owns these chords only while its AppKit child is first
+/// responder. Clipboard actions go straight down the responder chain.
+fn rules_edit(entry: Entry) -> Option<(&'static str, usize, Option<Sel>)> {
+    let cmd = 1 << 20;
+    let shift = 1 << 17;
+    Some(match entry {
+        Entry::Clip(K::Cut) => ("x", cmd, Some(sel!(cut:))),
+        Entry::Clip(K::Copy) => ("c", cmd, Some(sel!(copy:))),
+        Entry::Clip(K::Paste) => ("v", cmd, Some(sel!(paste:))),
+        Entry::RulesSelectAll => ("a", cmd, Some(sel!(selectAll:))),
+        Entry::Command(MenuCommand::Undo) => ("z", cmd, None),
+        Entry::Command(MenuCommand::Redo) => ("z", cmd | shift, None),
+        Entry::RulesFind => ("f", cmd, None),
+        _ => return None,
+    })
+}
+
+impl Installed {
+    fn update_save(&self) {
+        let tag = self.entries.iter().position(|e| matches!(e, Entry::Command(MenuCommand::Save)));
+        if let Some(tag) = tag {
+            let action = if self.rules_front || self.rules_focus {
+                sel!(pickRules:)
+            } else {
+                sel!(pick:)
+            };
+            // SAFETY: the menu target implements both selectors.
+            let item = &*self.items[tag];
+            unsafe {
+                let _: () = msg_send![item, setAction: action];
+            }
+        }
+    }
+
+    fn set_rules_focus(&mut self, focused: bool) {
+        if self.rules_focus == focused {
+            return;
+        }
+        self.rules_focus = focused;
+        self.update_save();
+        for ((item, entry), state) in self.items.iter().zip(&self.entries).zip(&self.shown) {
+            let Some((key, mods, responder)) = rules_edit(*entry) else {
+                continue;
+            };
+            let (action, target) = match (focused, responder) {
+                (true, Some(action)) => (action, None),
+                (true, None) => (sel!(pickRules:), Some(&*self.target)),
+                (false, _) => (sel!(pick:), Some(&*self.target)),
+            };
+            let equivalent = NSString::from_str(if focused { key } else { "" });
+            // SAFETY: each item is an NSMenuItem. A nil target asks AppKit
+            // to find the responder for cut:/copy:/paste:/selectAll:.
+            unsafe {
+                let _: () = msg_send![&**item, setAction: action];
+                let _: () = msg_send![&**item, setTarget: target];
+                let _: () = msg_send![&**item, setKeyEquivalent: &*equivalent];
+                let _: () = msg_send![&**item, setKeyEquivalentModifierMask: mods];
+                let _: () = msg_send![&**item, setEnabled: Bool::new(focused || state.enabled)];
+            }
+        }
+    }
+}
+
+pub(super) fn set_rules_focus(focused: bool) {
+    INSTALLED.with(|cell| {
+        if let Some(installed) = cell.borrow_mut().as_mut() {
+            installed.set_rules_focus(focused);
+        }
+    });
+}
+
 /// The tags picked since the last call, in order.
-pub(super) fn take_picks() -> Vec<usize> {
+pub(super) fn take_picks() -> Vec<(usize, bool)> {
     PICKS
         .lock()
         .map(|mut picks| std::mem::take(&mut *picks))

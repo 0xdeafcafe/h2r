@@ -1,8 +1,8 @@
 # Rules editor: Monaco in Studio
 
-Status: Design. Studio has a native single-script editor. The Monaco panel, multi-document store and scoped agent edits are proposed.
+Status: Slice 1 is an opt-in macOS window spike awaiting the four owner checks below. Studio ships the native single-script editor by default. The multi-document editor and scoped agent edits are proposed.
 Code: `crates/apps/studio/src/ui/game_script.rs` (Rules), `app/rules_edit.rs` (buffer), `api/game_script.rs` (ordinary socket), `main.rs` (window), `crates/apps/h2-tools/src/rules_lsp.rs` (server). Implementation proofs are in [Slices](#slices).
-Switch: none. Proposed Cargo feature `rules-web` on native macOS Studio, enabled by default.
+Switch: Studio Cargo feature `rules-web` (native macOS, off by default).
 
 ```text
  Slayer+ *   hill.rules                           native document tabs
@@ -148,7 +148,7 @@ Test the bridge with captured wire fixtures and an actual `h2 rules lsp` subproc
 | Scope | The ordinary socket implements the Rules methods. The scoped listener's existing `scope::ADMITTED` excludes them. Admit individually by mode and resolved project/doc, filter list/get, and recheck the grant at dispatch. Resolve paths including aliases, exports, scenario files and module reads. Keep external program launch and captures off the agent allow-list. [Studio agent](studio-agent.md#the-scoped-read) |
 | Agent reload | Ask mode refuses game changes. Edit and Auto allow in-place on the authorised paired target. Both hold a restart. For agent `auto`, send only `in_place` initially. Offer a held restart only for a restart-required incompatibility; if the refusal cannot be classified, show it and require an explicit restart request. Hold explicit restart **before** dispatch. Apply the same gate to save-triggered and watched-file reloads, retaining the initiating actor or requiring an owner action when provenance is unknown. |
 | Owner verdict | **Allow once** binds doc revision, checked blob, target game/session and grant. Recheck all at execution; deny, revocation, target change or stale text spends no game action. Ordinary owner-initiated Auto keeps the game's normal choice. A queued send and the final outcome appear separately in the status and `rules.get`. |
-| Proof API | Proposed `rules.view` reports visibility/reason, slot and child bounds, scale, focus owner, composition, page epoch, model/mirror revisions and LSP state. Proposed `rules.capture` uses the WK snapshot on the main thread, writes to Studio's capture destination under the existing output policy, and returns `NO_WINDOW` without a child. It proves page pixels only. |
+| Proof API | `rules.view {}` reports visibility/reason, slot and measured child bounds in logical window points, scale, focus owner, composition, page epoch, model/mirror versions, Save receipts and a bounded transition history. Proposed `rules.capture` uses the WK snapshot on the main thread, writes to Studio's capture destination under the existing output policy, and returns `NO_WINDOW` without a child. It proves page pixels only. |
 
 Run script scenarios via `rules.run` on the fake game. The paired-game check verifies reload and its reported outcome. [Rules authoring](../../../.claude/skills/h2-rules/SKILL.md)
 
@@ -217,12 +217,26 @@ native macOS Studio              serves immutable bytes from its own executable
 | 8 | Scoped reload and held restart | Test in-place, auto incompatibility, explicit restart, denial, revoked/stale approval and deferred save-triggered reload. Only the approved checked blob reaches the intended game. |
 | 9 | Default and retirement | Check native macOS, feature-off native, Linux and browser feature graphs and node-free builds. Prove outside editing, offscreen captures and recovery after page failure. Retire the old input widget after the owner editing paths pass. |
 
+### Slice 1 on macOS
+
+Run a windowed macOS `h2-editor` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2-editor call rules.open '{}'` in a fresh session. The **Disposable Rules script** pane keeps its Gun Game sample and edits in memory across tab switches.
+
+**Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. Retry reopens WebKit with its last confirmed text.
+
+| Implementation | Location |
+|---|---|
+| Child layout, focus, visibility and host input | `crates/apps/studio/src/rules_web.rs`, `rules_window.rs` and `ui/rules_slot.rs`. The native Rules painter draws in the same slot and clips the visible lines to its bounds. A folded viewport uses the pane background. |
+| Offline model | `crates/apps/studio/web/rules/` contains the pinned 0.58.0 prebuilt standalone modules, CSS, Codicons, notices and page glue. The 11 embedded files total **4,652,407 bytes (4.44 MiB)**. The page uses a fixed local asset table, plain text, minimap, find/replace, multi-cursor and indentation folding. The reproducible ESM build belongs to slice 2. |
+| Observations | `h2-editor call rules.view '{}'` returns the last 64 state changes, including Save count and measured bounds. The ordinary document APIs address the native script. `--serve` and offscreen rendering create no child. |
+
+The owner runs all four checks in the composited Studio window before deciding whether slice 2 can proceed. Keep the two API outputs with the display setup and the failing interaction, if any.
+
 | Slice 1 spike | Go condition |
 |---|---|
 | Layer and motion | With the Metal viewport busy, resize repeatedly, cross 1×/2× displays, move a splitter and minimise/restore. Compare requested and actual child bounds from `WebView::bounds()` within one logical point after settling. No white flash, detached text, stale clickable rectangle or continuous redraw once idle. |
 | Occlusion and hit testing | Open native Go to, tooltip and modal over the editor and drag a dock tab across it. The painter remains behind the overlay, the overlay receives the first click and dismissing it restores the same model/scroll without stealing focus. |
 | Responder | Owner checks keyboard **and** menu Cut/Copy/Paste, Undo/Redo, Select All and Save. Each fires once on the intended target. Try a dead key and a marked-text composition, commit/cancel and switch to Inspector mid-edit. No duplicate character, stuck modifier or viewport movement. The spike's Save records its target/version without writing. |
-| Evidence | Record macOS, scale, wry/Monaco pins, `rules.view` transitions and `studio.perf` at idle and under resize. Owner observes the composited window and IME. A WK snapshot from `rules.capture` proves only editor contents; neither it nor the headless shell capture proves on-screen stacking or flicker. |
+| Evidence | Record the macOS version, display scales, wry 0.58.2 and Monaco 0.58.0. Collect `rules.view {}` transitions and `studio.perf {}` at idle and under resize. Owner observes the composited window and IME. A WK snapshot from `rules.capture` proves only editor contents; neither it nor the headless shell capture proves on-screen stacking or flicker. |
 
 ## Decisions
 

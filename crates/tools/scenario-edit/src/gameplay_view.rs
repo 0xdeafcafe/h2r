@@ -6,9 +6,9 @@
 //! (fills, screen-width wires and glyphs) that `render::Viewport` draws
 //! with one draw call each, and one more each with x-ray.
 //!
-//! A placement no marker draws (a flag of an unread type, say) is not in
-//! the index: it keeps its generic glyph (`render::glyph_vertices_styled`).
-use std::collections::BTreeSet;
+//! Studio includes a generic glyph for unmodelled placements of unknown kinds.
+mod fallback;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
@@ -70,9 +70,15 @@ pub fn family_of_layer(layer: LayerId) -> Family {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     /// A game type marker or a trigger volume ([`marker_view::placed_with`]).
-    Marker(Box<Placed>),
+    Marker {
+        placed: Box<Placed>,
+        /// The actual model extent, shown alongside its marker on hover or selection.
+        model_bounds: Option<(Marker, Bounds)>,
+    },
     /// A placed model's box: its model-space bounds under the placement.
     Bounds { marker: Marker, local: Bounds },
+    /// A placement with neither a known marker kind nor a displayed model.
+    Fallback { marker: Marker, team: Option<u8> },
 }
 
 /// One logical gameplay object, drawn once.
@@ -99,8 +105,11 @@ impl Annotation {
     /// The layer whose visibility decides it.
     pub fn layer(&self) -> LayerId {
         match &self.shape {
-            Shape::Marker(p) => p.layer,
+            Shape::Marker { placed, .. } => placed.layer,
             Shape::Bounds { marker, .. } => LayerId::Placement(marker.block),
+            Shape::Fallback { marker, .. } => {
+                LayerId::gameplay(marker.block).unwrap_or(LayerId::Placement(marker.block))
+            }
         }
     }
 }
@@ -113,6 +122,15 @@ impl Annotation {
 pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) -> Vec<Annotation> {
     let mut out = Vec::new();
     let mut volumes = BTreeSet::<usize>::new();
+    let mut model_bounds = BTreeMap::new();
+    if layers.visible(LayerId::Markers) {
+        for &(m, local) in bounds {
+            let finite = local.min.iter().chain(&local.max).all(|v| v.is_finite());
+            if finite && !local.is_empty() && layers.placement(m.block) {
+                model_bounds.insert((m.block, m.index), (m, local));
+            }
+        }
+    }
     for p in placed {
         if !layers.visible(p.layer) {
             continue;
@@ -134,26 +152,20 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
             members: p.members.clone(),
             volume: p.volume,
             family: family_of_layer(p.layer),
-            shape: Shape::Marker(Box::new(p)),
+            shape: Shape::Marker {
+                model_bounds: p.members.first().and_then(|row| model_bounds.remove(row)),
+                placed: Box::new(p),
+            },
         });
     }
-    if layers.visible(LayerId::Markers) {
-        for (m, local) in bounds {
-            let finite = local.min.iter().chain(&local.max).all(|v| v.is_finite());
-            if local.is_empty() || !finite || !layers.placement(m.block) {
-                continue;
-            }
-            out.push(Annotation {
-                target: Target::Placement(m.block, m.index),
-                members: vec![(m.block, m.index)],
-                volume: None,
-                family: family_of_block(m.block),
-                shape: Shape::Bounds {
-                    marker: *m,
-                    local: *local,
-                },
-            });
-        }
+    for (row, (marker, local)) in model_bounds {
+        out.push(Annotation {
+            target: Target::Placement(row.0, row.1),
+            members: vec![row],
+            volume: None,
+            family: family_of_block(marker.block),
+            shape: Shape::Bounds { marker, local },
+        });
     }
     out
 }
@@ -183,8 +195,7 @@ impl Wire {
     }
 }
 
-/// The three batch classes: translucent fills, wires and opaque glyphs
-/// (fills draw first, so a fill never covers an outline).
+/// The three batch classes in draw order: translucent fills, wires and glyphs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Batches {
     /// Triangle list.
@@ -234,12 +245,18 @@ pub struct GameplayStats {
     pub allocations: u64,
 }
 
-/// Outline width in pixels at rest, and hovered or selected.
+/// Screen widths of the antialiased ground outlines and their focused detail.
 pub const REST_WIDTH: f32 = 1.0;
 pub const HOVER_WIDTH: f32 = 2.0;
-/// The most alpha a resting outline and a resting fill take.
+/// Maximum resting wire opacity. Resting glyph faces use their solid mesh colour.
 pub const REST_LINE: f32 = 0.55;
-pub const REST_FILL: f32 = 0.08;
+/// Glyph opacity when hovered or selected.
+pub const GLYPH_HOVER: f32 = 0.85;
+pub const GLYPH_SELECTED: f32 = 0.95;
+/// How dark a glyph face square to the floor's normal is: a face is lit
+/// by how far it turns up, from this at a side to 1 lying flat, so a cone
+/// or a diamond reads as a shape rather than a flat slab.
+pub const GLYPH_SHADE: f32 = 0.7;
 /// How far a hovered marker's colour goes toward white.
 pub const HOVER_LIFT: f32 = 0.35;
 /// A triangle at or above this alpha is a glyph, else a fill.
@@ -247,9 +264,8 @@ pub const GLYPH_ALPHA: f32 = 0.99;
 /// How far a hovered or selected wire's dark fringe reaches past each of
 /// its sides, in pixels (`game_markers::look::FRINGE_WIDTH`).
 pub const FRINGE_WIDTH: f32 = look::FRINGE_WIDTH;
-/// A resting model box: corner ticks this fraction of each edge, in a
-/// muted grey (decision 1: always drawn, muted and small).
-pub const BOUNDS_TICK: f32 = 0.2;
+/// A resting model box keeps this fraction of its dimensions around its centre.
+pub const BOUNDS_REST_SCALE: f32 = 0.35;
 pub const BOUNDS_REST: [f32; 3] = [0.62, 0.64, 0.66];
 pub const BOUNDS_REST_ALPHA: f32 = 0.45;
 
@@ -266,8 +282,14 @@ pub fn pack(
     for a in annotations {
         let s = state(a);
         match &a.shape {
-            Shape::Marker(p) => push_marker(&mut out, p, palette, eye, s),
+            Shape::Marker { placed, model_bounds } => {
+                push_marker(&mut out, placed, palette, eye, s);
+                if s != State::Rest && let Some((marker, local)) = model_bounds {
+                    push_bounds(&mut out, marker, local, family_of_block(marker.block), s);
+                }
+            }
             Shape::Bounds { marker, local } => push_bounds(&mut out, marker, local, a.family, s),
+            Shape::Fallback { marker, team } => fallback::push(&mut out, marker, *team, palette, s),
         }
     }
     out
@@ -301,34 +323,39 @@ fn lift(c: [f32; 3], by: f32) -> [f32; 3] {
 }
 
 fn push_marker(out: &mut Batches, p: &Placed, palette: &Palette, eye: Option<Vec3>, s: State) {
+    if s == State::Rest {
+        let mesh = p.rest_mesh(palette);
+        out.glyphs.extend(marker_view::face_vertices(&mesh));
+        out.wires.extend(mesh.lines.iter().map(|l| {
+            let [r, g, b, alpha] = l.colour;
+            Wire::new(l.a, l.b, [r, g, b], alpha.min(REST_LINE), REST_WIDTH)
+        }));
+        return;
+    }
     let selected = s == State::Selected;
     let mesh = p.mesh_toward(palette, selected, Form::Edit, eye);
-    let (mut faces, mut lines) = marker_view::vertices(&mesh);
-    marker_view::soften(p, selected, &mut faces, &mut lines);
+    let (mut faces, lines) = marker_view::vertices(&mesh);
+    marker_view::soften(p, &mut faces);
     for tri in faces.chunks_exact(3) {
         let opaque = tri.iter().all(|v| v.alpha >= GLYPH_ALPHA);
         for v in tri {
             let mut v = *v;
-            if s == State::Hover {
+            if !selected {
                 v.color = lift(v.color, HOVER_LIFT);
             }
             if opaque {
+                v.alpha = if selected { GLYPH_SELECTED } else { GLYPH_HOVER };
+                let up = v.normal[2].abs().min(1.0);
+                v.color = v.color.map(|c| c * (GLYPH_SHADE + (1.0 - GLYPH_SHADE) * up));
                 out.glyphs.push(v);
             } else {
-                if s == State::Rest {
-                    v.alpha = v.alpha.min(REST_FILL);
-                }
                 out.fills.push(v);
             }
         }
     }
     let wires = lines.chunks_exact(2).map(|l| {
-        let (color, alpha, width) = match s {
-            State::Rest => (l[0].color, l[0].alpha.min(REST_LINE), REST_WIDTH),
-            State::Hover => (lift(l[0].color, HOVER_LIFT), 1.0, HOVER_WIDTH),
-            State::Selected => (l[0].color, 1.0, HOVER_WIDTH),
-        };
-        Wire::new(l[0].position, l[1].position, color, alpha, width)
+        let color = if selected { l[0].color } else { lift(l[0].color, HOVER_LIFT) };
+        Wire::new(l[0].position, l[1].position, color, 1.0, HOVER_WIDTH)
     });
     push_wires(out, wires.collect(), s);
 }
@@ -374,24 +401,24 @@ pub fn box_edges() -> impl Iterator<Item = (usize, usize)> {
     })
 }
 
-/// A model's box: at rest, short muted corner ticks; hovered, the whole
-/// box in its family colour; selected, the whole box in white.
+/// At rest a model has a compact grey wire box. Hover and selection
+/// show its full extent in family colour or white.
 fn push_bounds(out: &mut Batches, marker: &Marker, local: &Bounds, family: Family, s: State) {
-    let c = box_corners(marker, local);
-    let mut wires = Vec::new();
-    for (i, j) in box_edges() {
-        let (a, b) = (c[i], c[j]);
-        match s {
-            State::Rest => {
-                let tick = scale(sub(b, a), BOUNDS_TICK);
-                for (from, dir) in [(a, tick), (b, scale(tick, -1.0))] {
-                    wires.push(Wire::new(from, add(from, dir), BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH));
-                }
-            }
-            State::Hover => wires.push(Wire::new(a, b, family.colour(), 1.0, HOVER_WIDTH)),
-            State::Selected => wires.push(Wire::new(a, b, marker_view::SELECTED, 1.0, HOVER_WIDTH)),
+    let (color, alpha, width) = match s {
+        State::Rest => (BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH),
+        State::Hover => (family.colour(), 1.0, HOVER_WIDTH),
+        State::Selected => (marker_view::SELECTED, 1.0, HOVER_WIDTH),
+    };
+    let mut c = box_corners(marker, local);
+    if s == State::Rest {
+        let centre = crate::scene::model_to_world(marker, local.center());
+        for point in &mut c {
+            *point = add(centre, scale(sub(*point, centre), BOUNDS_REST_SCALE));
         }
     }
+    let wires = box_edges()
+        .map(|(i, j)| Wire::new(c[i], c[j], color, alpha, width))
+        .collect();
     push_wires(out, wires, s);
 }
 

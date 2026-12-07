@@ -2,9 +2,9 @@
 //! framed line that folds, `Parts  [0  kit]  1 of 2`, where the button is
 //! the element drop-down (a popup of the list's element rows, with a
 //! filter past [`FILTER_AFTER`] elements). Open, the bar has its commands
-//! under it (**Add**, **Insert**, **Duplicate**, move and clipboard controls),
-//! a menu for deletion and byte inspection, and the fields of the
-//! element shown, lists and all, so the page reads top to bottom. An empty
+//! under it (**Add**, **Insert**, **Duplicate**, **Delete**), followed by
+//! reorder, clipboard, byte inspection and bulk deletion on the form.
+//! The selected element's fields share the page's scroll. An empty
 //! list is one line with **Add**.
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
@@ -42,7 +42,7 @@ impl Flow {
             width,
             room: width,
             gap: style.item_spacing()[0],
-            pad: 2.0 * style.frame_padding()[0],
+            pad: 2.0 * theme::space().bar_control_pad,
             first: true,
         }
     }
@@ -119,23 +119,40 @@ impl Cx<'_, '_> {
             .min(n.saturating_sub(1));
         let open = n > 0 && self.st.settings.form.is_open(tag, &r.path);
         let x0 = ui.cursor_pos()[0];
+        let top = ui.cursor_screen_pos();
+        let right = top[0] + ui.content_region_avail()[0];
+        let group = ui.begin_group();
+        ui.get_window_draw_list()
+            .add_rect(top, [right, top[1] + theme::control_h()], theme::RAISED)
+            .filled(true)
+            .build();
         self.dot(r);
-        let node = self.bar_node(r, open, n == 0);
+        let count = if n == 0 { form::position(0, 0) } else if n == 1 { "1 item".into() } else { format!("{n} items") };
+        let count_width = ui.calc_text_size(&count)[0];
+        let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
+            .max(crate::fields::label_col(ui))
+            .min(x0 + right - top[0] - count_width - GAP);
+        let node = {
+            let _clip = theme::tree_label_clip(ui, top[0] + count_x - x0 - GAP);
+            self.bar_node(r, open, n == 0)
+        };
         // A tag dragged from the Browser becomes a new element (a
         // palette's entry), when an element has a reference of its kind.
         let doc = self.doc;
-        self.actions.extend(crate::ui::interact::drop_target(
-            ui,
-            |p| {
-                matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
-                    crate::app::interact::Target::List {
-                        tag,
-                        path: r.path.clone(),
-                    }
-                })
-            },
-            |p, t| crate::app::interact::doc_drop_check(doc, p, t),
-        ));
+        if self.form {
+            self.actions.extend(crate::ui::interact::drop_target(
+                ui,
+                |p| {
+                    matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
+                        crate::app::interact::Target::List {
+                            tag,
+                            path: r.path.clone(),
+                        }
+                    })
+                },
+                |p, t| crate::app::interact::doc_drop_check(doc, p, t),
+            ));
+        }
         self.hover(at, layout, r);
         // An empty list's line does not fold: nothing is under it.
         let node = if n == 0 {
@@ -148,45 +165,34 @@ impl Cx<'_, '_> {
             self.st.settings.form.set_open(tag, &r.path, !open);
             self.st.settings_changed = true;
         }
-        let title = ui.calc_text_size(&r.label)[0];
-        ui.same_line_with_pos(
-            (x0 + DOT + ui.frame_height() + title + 2.0 * GAP).max(crate::fields::label_col(ui)),
-        );
+        ui.same_line_with_pos(count_x.max(x0));
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(&count);
         if n == 0 {
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(form::position(0, 0));
             let b = form::buttons(self.doc, tag, pair, child, 0, r.read_only);
-            // Add and Paste sit at the row's right, as ghost buttons.
-            let add = format!("{} Add##add", icon::PLUS);
-            let paste = "Paste##paste-empty";
-            let (pad, gap) = (ui.clone_style().frame_padding()[0] * 2.0, ui.clone_style().item_spacing()[0]);
-            let total = ui.calc_text_size(&add)[0] + ui.calc_text_size("Paste")[0] + 2.0 * pad + gap;
-            let room = ui.content_region_avail()[0] - self.tail_width(r);
-            if room > total {
-                ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
-            } else {
+            let pad = 2.0 * theme::space().bar_control_pad;
+            let gap = ui.clone_style().item_spacing()[0];
+            let mut total = ui.calc_text_size("Add")[0] + pad + gap;
+            if self.form {
+                total += ui.calc_text_size("Paste")[0] + pad + gap;
+            }
+            if ui.item_rect_max()[0] + total <= right {
                 ui.same_line();
             }
-            if command(ui, &add, b.add, "Add a blank element") {
+            if command(ui, "Add##add", b.add, "Add a blank element") {
                 self.bar_op(r, child, 0, 0, BlockOp::Add);
             }
-            ui.same_line();
-            if command(
-                ui,
-                paste,
-                b.add,
-                "Paste compatible elements into this list",
-            ) {
+            if self.form {
+                ui.same_line();
+            }
+            if self.form && command(ui, "Paste##paste-empty", b.add, "Paste compatible elements into this list") {
                 self.paste(PasteTo::Field {
                     tag,
                     path: r.path.clone(),
                 });
             }
         } else {
-            // The count, FAINT; open with more than one element, a stepper at
-            // the row's right: `<  2 of 5  >`.
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(if n == 1 { "1 item".to_owned() } else { format!("{n} items") });
+            // The current element follows the count: `<  2 of 5  >`.
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
             {
@@ -197,10 +203,8 @@ impl Cx<'_, '_> {
                 let (pad, gap) = (style.frame_padding()[0] * 2.0, style.item_spacing()[0]);
                 let position = form::position(n, shown);
                 let total = 2.0 * (ui.calc_text_size("<")[0] + 16.0) + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
-                let room = ui.content_region_avail()[0] - self.tail_width(r);
-                if room > total {
-                    ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
-                } else {
+                let stepper_left = right - self.tail_width(r) - total;
+                if ui.item_rect_max()[0] + gap <= stepper_left {
                     ui.same_line();
                 }
                 let mut to = None;
@@ -230,11 +234,14 @@ impl Cx<'_, '_> {
         }
         self.scene_button(at, r, shown);
         self.tail(r);
-        let Some(_node) = node else {
-            return;
-        };
-        self.bar_commands(r, &list, child, shown);
-        self.open_element(r, &list, child, shown);
+        if let Some(_node) = node {
+            self.bar_commands(r, &list, child, shown);
+            self.open_element(r, &list, child, shown);
+        }
+        drop(group);
+        ui.get_window_draw_list()
+            .add_rect(top, [right, ui.item_rect_max()[1]], theme::RULE_STRONG)
+            .build();
     }
 
     /// The element drop-down: a button with the shown element's row text
@@ -297,6 +304,9 @@ impl Cx<'_, '_> {
                         {
                             picked = Some(i);
                         }
+                        if !self.form {
+                            continue;
+                        }
                         let element = |k: u32| format!("{}[{k}]", r.path);
                         crate::ui::interact::drag_source(ui, &text_of(i), || {
                             crate::app::interact::Payload::Element {
@@ -341,7 +351,7 @@ impl Cx<'_, '_> {
         let b = form::buttons(self.doc, self.tag, r.address, child, shown, r.read_only);
         let ops = [
             (
-                format!("{} Add##add", icon::PLUS),
+                "Add##add".to_owned(),
                 "Add a blank element at the end",
                 b.add,
                 BlockOp::Add,
@@ -353,18 +363,46 @@ impl Cx<'_, '_> {
                 BlockOp::Insert(shown),
             ),
             (
-                format!("{} Duplicate##dup{shown}", icon::COPY),
+                format!("Duplicate##dup{shown}"),
                 "Copy this element after itself",
                 b.duplicate,
                 BlockOp::Duplicate(shown),
             ),
+            (
+                format!("Delete##delete{shown}"),
+                "Remove this element",
+                b.delete,
+                BlockOp::Remove(shown),
+            ),
         ];
         let mut flow = Flow::new(ui);
+        let remaining = ui.cursor_screen_pos()[0] + flow.width - ui.item_rect_max()[0];
+        let primary_width: f32 = ["Add", "Insert", "Duplicate", "Delete"].iter()
+            .map(|label| ui.calc_text_size(*label)[0] + flow.pad + flow.gap)
+            .sum();
+        if remaining >= primary_width {
+            flow.first = false;
+            flow.room = remaining;
+        }
         for (label, tip, why, op) in ops {
             flow.place(ui, &label);
             if command(ui, &label, why, tip) {
                 self.bar_op(r, child, n, shown, op);
             }
+        }
+        ui.separator();
+        let mut flow = Flow::new(ui);
+        if !self.form {
+            flow.place(ui, "Show bytes");
+            if command(ui, "Show bytes##show-bytes", None, "Show this element in the Bytes lens") {
+                self.st.bytes = Some(Element {
+                    tag: self.tag,
+                    at: list.address + shown * child.size,
+                    layout: child.clone(),
+                });
+                self.st.open_bytes.set(true);
+            }
+            return;
         }
         // Use the same validated operation as dragging an element in the picker.
         let tag = self.tag;
@@ -465,13 +503,8 @@ impl Cx<'_, '_> {
                 self.st.open_bytes.set(true);
             }
             ui.separator();
-            for (label, why, op) in [
-                ("Delete element", b.delete, BlockOp::Remove(shown)),
-                ("Delete all##clear", b.delete_all, BlockOp::Clear),
-            ] {
-                if ui.menu_item_enabled_selected_no_shortcut(label, false, why.is_none()) {
-                    self.bar_op(r, child, n, shown, op);
-                }
+            if ui.menu_item_enabled_selected_no_shortcut("Delete all##clear", false, b.delete_all.is_none()) {
+                self.bar_op(r, child, n, shown, BlockOp::Clear);
             }
         }
     }

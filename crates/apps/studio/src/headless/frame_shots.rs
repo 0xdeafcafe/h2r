@@ -1,8 +1,8 @@
 //! The frame's screens (docs/apps/studio/frame.md, "The window"), drawn
 //! headless over an invented tree and map, one PNG each, in
 //! `<temp>/studio-frame-shots/`. Each screen is also checked for its shape:
-//! the global bar and chain rows, Here and the Bench either side of the one
-//! divider at the share asked, and the drawer's row at the foot.
+//! the global bar and document strip, Here and the Bench either side of
+//! the divider at the share asked, and the drawer row at the foot.
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -65,7 +65,8 @@ fn tag(group: &[u8; 4], path: &str) -> Address {
 fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
-    for id in ["studio-chain", "drawer-row"] {
+    assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
+    for id in ["drawer-row"] {
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
@@ -199,11 +200,23 @@ fn the_frame_screens_render_with_one_shape() {
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
         assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
         let run = h.scene.find("###run-scenario").unwrap().0;
-        let overlays = h.scene.find("###viewport-overlays").unwrap().0;
-        assert!((run[1] - overlays[1]).abs() < 4.0, "the wide viewport uses one tool rail");
+        let more = h.scene.find("###toolbar-more").unwrap().0;
+        let camera = h.scene.find("Camera###Camera mode").unwrap().0;
+        let view = h.scene.find("View###viewport-overlays").unwrap().0;
+        assert!(run[2] <= more[0] && more[2] <= camera[0] && camera[2] <= view[0]);
+        assert!((run[1] - view[1]).abs() < 4.0, "the wide viewport uses one tool rail");
+        for (id, name) in [("Camera mode", "Camera"), ("viewport-overlays", "View")] {
+            assert!(h.controls.iter().any(|c| c.kind == crate::ui::controls::Kind::Menu
+                && c.label == format!("{name}###{id}")), "{name} uses the dropdown control");
+        }
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
+        h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Follow player").is_ok());
+        assert!(h.scene.find("Frame selection (F)").is_ok());
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert!(h.scene.find("Frame selection (F)").is_err(), "Escape closes Camera");
         h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
         assert!(app.layers.blockout_edges);
         for enabled in [false, true] {
@@ -401,11 +414,9 @@ fn the_frame_screens_render_with_one_shape() {
     drop(turn);
 }
 
-/// The chain row's Levels picker (frame.md, "Chain"): grouped under
-/// headers, the title as the text and the file name dimmed, each map keyed
-/// by its game and name (Halo 2's and Halo 1's `beavercreek` share a name),
-/// the chain row's one chip (the open scenario's name) opening it; and the
-/// bar's Writes to menu showing every row. One PNG each in [`out_dir`].
+/// Open level on the document strip opens the grouped picker, keyed by game
+/// and map name (both games have `beavercreek`). The bar's Writes to menu
+/// can still be opened between picker visits. Screenshots go in [`out_dir`].
 #[test]
 fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     use crate::app::map_cards::Kind::{Campaign, Multiplayer};
@@ -443,17 +454,30 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("ui", "", None),
         ],
     );
-    // Opened, the chain's first link is the level's scenario, showing.
+    // The scenario is in front, with the level's name on the map tab.
     shot(&mut h, &mut app, &dir, "9-levels-opened");
-    assert_eq!(app.frame.chain.cursor, Some(0), "the level's own chip shows");
+    assert_eq!(app.frame.chain.cursor, Some(0));
+    let level = app.loaded_map().unwrap();
+    let names: Vec<_> = h.controls.iter()
+        .filter(|d| crate::ui::controls::visible(&d.label) == level)
+        .collect();
+    assert_eq!(names.len(), 1, "level name in {names:?}");
+    assert_eq!(names[0].window, "##document-tabs");
+    assert!(names[0].label.ends_with("###document-Map"));
+    assert!(h.controls.iter().any(|d| d.window == "##bench-head" && d.shown == "Scenario"));
 
-    // The picker, opened from the chip.
+    let opener = "##document-tabs>Open level###chain-here-menu";
+    let (tab, _) = h.scene.find("##document-tabs>###document-Map").unwrap();
+    let (button, _) = h.scene.find(opener).unwrap();
+    assert!(button[0] >= tab[2], "the opener follows the map tab");
+
+    // The grouped list opens below the strip.
     let row_ids = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
         rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
         rows.iter().map(|i| i.label.rsplit("###here-").next().unwrap().to_owned()).collect()
     };
-    h.step(&mut app, &Step::Click("###chain-here-menu".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "10-levels-picker");
     let want = [
         "h2-01a_tutorial", "h2-03b_newmombasa", // Halo 2 campaign, in play order
@@ -467,6 +491,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // ImGui names a popup's window by hash: it is the window the rows sit in.
     let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
     let picker = h.scene.windows.iter().find(|w| w.name == rows_window).expect("the picker").clone();
+    assert!(picker.rect[1] >= button[3], "the list opens under the control");
     assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 400.0, "{:?}", picker.rect);
     for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
         assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);
@@ -508,15 +533,16 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         }
     }
 
-    // A click outside closes the menu; the chip (the open level's name) is the
-    // picker, and no second chip or tab repeats the level's name.
-    for _ in 0..2 {
+    // A click outside closes Writes to before the level menu can reopen.
+    for _ in 0..3 {
         if !row_ids(&h).is_empty() {
             break;
         }
-        h.step(&mut app, &Step::Click("###chain-here-menu".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
     }
-    assert_eq!(row_ids(&h), want, "the chip opens the picker");
+    assert_eq!(row_ids(&h), want, "the strip opens the same picker again");
+    assert!(h.scene.find("##studio-bar>###chain-here-menu").is_err());
     for gone in ["###chain-here", "###chain-link-0"] {
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with(gone)), "{gone} is gone");
     }
@@ -565,10 +591,10 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     );
     app.start_index();
     app.wait_index();
-    // The level is closed: the Repository, with the source still open.
+    // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
-    app.frame.chain.restore(None);
     h.frames(&mut app, 4).unwrap();
+    h.step(&mut app, &Step::Click("Tag Repository###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");

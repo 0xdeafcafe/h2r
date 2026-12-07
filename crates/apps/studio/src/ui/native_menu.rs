@@ -10,6 +10,7 @@ use dear_imgui_rs::Ui;
 use super::{Studio, interact};
 use crate::app::commands::MenuCommand;
 use crate::app::commands::menu_bar::WindowItem;
+use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App};
 
@@ -23,8 +24,9 @@ mod appkit {
     pub(super) fn install(_menus: &[Menu]) -> bool {
         false
     }
-    pub(super) fn sync(_states: &[State]) {}
-    pub(super) fn take_picks() -> Vec<usize> {
+    pub(super) fn sync(_states: &[State], _rules_front: bool) {}
+    pub(super) fn set_rules_focus(_focused: bool) {}
+    pub(super) fn take_picks() -> Vec<(usize, bool)> {
         Vec::new()
     }
     pub(super) fn has_picks() -> bool {
@@ -52,6 +54,10 @@ pub(super) enum Entry {
     Command(MenuCommand),
     /// Cut, copy and paste, for the panel that had the keys.
     Clip(K),
+    #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
+    RulesFind,
+    #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
+    RulesSelectAll,
     Home,
     Review,
     Chat,
@@ -154,7 +160,7 @@ pub(super) struct State {
 /// shortcut handling knows (`Studio::clip_command`, the Scene's list).
 fn keeps_key_in_window(entry: Entry) -> bool {
     match entry {
-        Entry::Clip(_) | Entry::Std(_) => true,
+        Entry::Clip(_) | Entry::Std(_) | Entry::RulesFind | Entry::RulesSelectAll => true,
         // The key reads the shown surface; the menu item is the map's.
         Entry::Window(WindowItem::ExportMap) => true,
         Entry::Command(c) => matches!(
@@ -170,6 +176,8 @@ fn key_text(app: &App, entry: Entry) -> String {
         Entry::Window(item) => item.info().3.to_owned(),
         Entry::Command(c) => c.item(app).shortcut,
         Entry::Clip(c) => shortcuts::text(c),
+        Entry::RulesSelectAll => "Cmd+A".into(),
+        Entry::RulesFind => shortcuts::text(K::Find),
         Entry::Home => shortcuts::text(K::Home),
         Entry::CheatSheet => shortcuts::text(K::CheatSheet),
         Entry::Review | Entry::Chat | Entry::RushChat | Entry::Std(_) => String::new(),
@@ -180,6 +188,8 @@ fn title(app: &App, entry: Entry) -> String {
     match entry {
         Entry::Window(item) => item.info().2.to_owned(),
         Entry::Command(c) => c.item(app).label.to_owned(),
+        Entry::RulesFind => "Find".to_owned(),
+        Entry::RulesSelectAll => "Select All".to_owned(),
         Entry::Clip(K::Cut) => "Cut".to_owned(),
         Entry::Clip(K::Copy) => "Copy".to_owned(),
         Entry::Clip(_) => "Paste".to_owned(),
@@ -256,6 +266,10 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 clip(K::Cut),
                 clip(K::Copy),
                 clip(K::Paste),
+                #[cfg(all(feature = "rules-web", target_os = "macos"))]
+                item(Entry::RulesSelectAll),
+                #[cfg(all(feature = "rules-web", target_os = "macos"))]
+                item(Entry::RulesFind),
                 sep(),
                 cmd(MenuCommand::Duplicate),
                 cmd(MenuCommand::Delete),
@@ -334,6 +348,17 @@ impl Studio {
         }
     }
 
+    /// The window can create the Rules child once AppKit owns its menu actions.
+    pub fn has_native_menu(&self) -> bool {
+        self.native_menu
+    }
+
+    /// The actual AppKit first responder changed. Switch the Edit equivalents
+    /// immediately so native text fields keep their ordinary key handling.
+    pub fn sync_rules_menu_focus(&self, focused: bool) {
+        appkit::set_rules_focus(focused);
+    }
+
     /// A menu pick is waiting for the next frame.
     pub fn native_menu_picked(&self) -> bool {
         self.native_menu && appkit::has_picks()
@@ -351,6 +376,7 @@ impl Studio {
                 };
                 (c.item(app).action.is_some(), checked)
             }
+            Entry::RulesFind | Entry::RulesSelectAll => (false, false),
             Entry::Home => (true, app.frame.chain.cursor.is_none()),
             Entry::Review => (true, self.show_review),
             Entry::Chat => (true, self.show_chat),
@@ -368,10 +394,22 @@ impl Studio {
             .iter()
             .map(|entry| self.native_state(app, *entry))
             .collect();
-        appkit::sync(&states);
-        for tag in appkit::take_picks() {
+        let rules_front = app.rules_view.enabled && app.front_doc() == Some(crate::app::Doc::Rules);
+        appkit::sync(&states, rules_front);
+        for (tag, rules_pick) in appkit::take_picks() {
             if let (Some(entry), Some(state)) = (self.native_entries.get(tag).copied(), states.get(tag)) {
-                if state.enabled {
+                if rules_pick {
+                    let command = match entry {
+                        Entry::Command(MenuCommand::Save) => RulesViewCommand::Save,
+                        Entry::Command(MenuCommand::Undo) => RulesViewCommand::Undo,
+                        Entry::Command(MenuCommand::Redo) => RulesViewCommand::Redo,
+                        Entry::RulesFind => RulesViewCommand::Find,
+                        _ => continue,
+                    };
+                    if !app.rules_view.request(command) {
+                        app.error("Rules spike command unavailable");
+                    }
+                } else if state.enabled {
                     self.run_native(ui, app, entry, actions);
                 }
             }
@@ -393,7 +431,7 @@ impl Studio {
             Entry::RushChat => self.toggle_rush_chat(),
             Entry::CheatSheet => interact::toggle_sheet(),
             // The system runs these itself.
-            Entry::Std(_) => {}
+            Entry::Std(_) | Entry::RulesFind | Entry::RulesSelectAll => {}
         }
     }
 }

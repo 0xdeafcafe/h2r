@@ -1,11 +1,11 @@
 //! The breadcrumb's view model (docs/apps/studio/frame.md, "The chain"):
-//! which links the chain row draws after the chip, and which carry a kind
+//! which links the chain row draws and which carry a kind
 //! word. The row only draws what [`shown`] answers.
 
 use super::frame::{Link, NodeType, Scope, display_name};
 use super::graph::Address;
 
-/// One thing the row draws after the chip.
+/// One thing the row draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Crumb {
     /// The `…` menu: the links it holds, oldest first, by chain index.
@@ -14,7 +14,7 @@ pub enum Crumb {
     Link { index: usize, kind_word: bool },
 }
 
-/// The open level's scenario as the chain's first link: it is the chip.
+/// The open level's scenario, represented by the map tab.
 pub fn is_level_scenario(link: &Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr") && matches!(link.scope, Scope::Level(_))
 }
@@ -42,7 +42,7 @@ pub fn kind_word(address: &Address) -> &'static str {
 }
 
 /// What the row draws: the links from the first to the cursor (links past
-/// it are not drawn), without the level's scenario (the chip). More than
+/// it are not drawn), without the level's scenario (the map tab). More than
 /// `max` collapse: the oldest into one `Hidden`, then the last `max - 1`
 /// links, so the parent and the current one stay. `here` is the open
 /// level's name.
@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(row, [Crumb::Hidden(vec![1, 2, 3]), at(4, false), at(5, false)]);
         // Walked back: the links past the cursor are not drawn.
         assert_eq!(shown(&links, Some(2), Some("ascension"), 3), [at(1, false), at(2, false)]);
-        // At Here nothing follows the chip.
+        // At Here there are no breadcrumbs.
         assert!(shown(&links, None, Some("ascension"), 3).is_empty());
     }
 
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_link_after_the_chip_repeats_its_name_with_a_kind_word() {
+    fn the_first_crumb_matching_the_level_name_adds_a_kind_word() {
         let links = [
             link("tag:scnr:levels\\a\\a", level("a")),
             link("tag:bitm:objects\\a", level("a")),

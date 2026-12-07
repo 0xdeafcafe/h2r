@@ -226,8 +226,7 @@ the viewport's vertical lens widened to the picture's aspect
 camera the picture was drawn from, which editing in the panel needs.
 
 **Overlays.** In editor mode the game draws the editor's marks into
-its own picture, and the toolbar's Overlays menu turns each one off or
-on:
+its own picture. **Controls → Overlays** in the game picture turns each one off or on.
 
 | Overlay | Drawn by | On at start |
 |---|---|---|
@@ -422,7 +421,7 @@ picture's presses through the viewport's own code.
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Select**, **Move**, **Rotate**, **Place** and **Overlays** are labelled. **More** holds Scale, snapping, draw volume, and camera and shading tools. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed and camera modes. **View** holds shading and layer visibility. The game picture has its own **Render mode** for inspecting geometry and lighting. **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |

@@ -1179,19 +1179,19 @@ fn square(centre: geometry::Vec3, normal: geometry::Vec3, half: f32) -> [geometr
     ]
 }
 
-/// A flat level 40 units square with a spawn at each corner and the middle.
+/// A flat level 20 units square with a spawn at each corner and the middle.
 fn open_level() -> (geometry::Bounds, Vec<geometry::Vec3>, Vec<geometry::Tri>) {
     let looks = vec![
-        [-15.0, -15.0, 0.0],
-        [15.0, -15.0, 0.0],
-        [15.0, 15.0, 0.0],
-        [-15.0, 15.0, 0.0],
+        [-7.5, -7.5, 0.0],
+        [7.5, -7.5, 0.0],
+        [7.5, 7.5, 0.0],
+        [-7.5, 7.5, 0.0],
         [0.0, 0.0, 0.0],
     ];
     let mut bounds = geometry::Bounds::EMPTY;
-    bounds.add([-20.0, -20.0, -1.0]);
-    bounds.add([20.0, 20.0, 1.0]);
-    let floor = square([0.0, 0.0, -0.01], [0.0, 0.0, 1.0], 20.0).to_vec();
+    bounds.add([-10.0, -10.0, -1.0]);
+    bounds.add([10.0, 10.0, 1.0]);
+    let floor = square([0.0, 0.0, -0.01], [0.0, 0.0, 1.0], 10.0).to_vec();
     (bounds, looks, floor)
 }
 
@@ -1206,6 +1206,43 @@ fn the_opening_view_keeps_the_low_view_when_nothing_blocks_it() {
     let occluders = geometry::Occluders::new(&floor);
     assert!(low.eye_clear(&occluders));
     assert_eq!(low.sight(&occluders, &looks), 1.0);
+}
+
+#[test]
+fn the_opening_view_lowers_the_eye_to_the_play_bounds_ceiling() {
+    let (bounds, looks, floor) = open_level();
+    let aspect = 0.4;
+    let low = Camera::frame_play(&bounds, aspect);
+    let ceiling = bounds.max[2] + geometry::PLAY_EYE_HEADROOM;
+    assert!(low.eye()[2] > ceiling);
+    let camera = Camera::frame_play_clear(&bounds, aspect, &floor, &looks);
+    assert!(camera.eye()[2] <= ceiling + 1e-4, "{camera:?}");
+    assert_eq!(camera.target, low.target);
+    assert_eq!(camera.yaw, low.yaw);
+}
+
+#[test]
+fn the_opening_view_enters_a_closed_shell_before_accepting_a_view() {
+    let (bounds, _, mut world) = open_level();
+    let looks = [[-1.0, -1.0, 0.0], [1.0, 1.0, 0.0]];
+    for (axis, sign) in [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0), (2, 1.0), (2, -1.0)] {
+        let mut normal = [0.0; 3];
+        normal[axis] = sign;
+        let centre = geometry::scale(normal, 5.0);
+        // Inward normals make the shell a back face from outside.
+        world.extend(square(centre, geometry::scale(normal, -1.0), 5.0));
+    }
+    let occluders = geometry::Occluders::new(&world);
+    let aspect = 16.0 / 9.0;
+    let low = Camera::frame_play(&bounds, aspect);
+    assert!(low.eye_clear(&occluders), "the shell crosses late in the ray");
+    assert_eq!(low.sight(&occluders, &looks), 0.0);
+
+    let camera = Camera::frame_play_clear(&bounds, aspect, &world, &looks);
+    assert!(camera.eye().iter().all(|z| z.abs() < 5.0), "eye outside the shell: {camera:?}");
+    assert!(camera.eye_clear(&occluders), "{camera:?}");
+    assert_eq!(camera.sight(&occluders, &looks), 1.0);
+    assert_eq!(camera.target, bounds.center());
 }
 
 /// A cliff between the low view's eye and the level (Lockout's rock face

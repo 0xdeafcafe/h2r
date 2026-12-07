@@ -4,18 +4,9 @@
 //! and the UI gate ([`check`]) fails a frame whose controls break the
 //! grammar.
 //!
-//! | Kind | Look | Meaning |
-//! |---|---|---|
-//! | [`tab`] | dim text, no frame; the selected one in full with an accent bar under it | navigate |
-//! | [`action`], [`ghost`] | a raised button with a verb; a ghost button for a lesser one | do it now |
-//! | [`menu`] | a ghost button ending in a stroked chevron | open a list |
-//! | [`picker`] | a ghost button ending in … | open a dialog |
-//! | [`readout`] | text, no frame | say a state |
-//! | [`toggle`], [`switch`] | a checkbox or a switch | turn on or off |
-//! | [`tool`] | an icon; the soft accent fill when on; a small chevron when it opens a list | a tool of the World's strip |
-//!
-//! They draw through the primitives of `theme` (`theme::button`,
-//! `theme::checkbox`, `theme::chevron` and the rest), which fix the look.
+//! See `docs/apps/studio/design-standards.md` for the states of each
+//! control. The theme paints the shared chrome. The helpers here attach
+//! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
 use dear_imgui_rs::{PopupToken, Ui};
@@ -252,16 +243,30 @@ pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
     out
 }
 
-/// A navigation tab, or one part of a segmented control: dim text, no
-/// frame; the selected one in full with a 2 pt accent bar under it. `id` is
-/// its stable id.
+/// A navigation tab or segment. The current item has a neutral selected
+/// surface and a 2 pt neutral underline. `id` is its stable ID.
 pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
+}
+
+/// A document in the open-documents strip. Its selected fill identifies the active editor.
+pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::tab_button(ui, &label, selected, true, None);
+    record(Kind::Tab, &label);
+    clicked
 }
 
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)
+}
+
+pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
+    record(Kind::Breadcrumb, &label);
+    clicked
 }
 
 fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
@@ -282,20 +287,36 @@ pub fn crumb_separator(ui: &Ui) {
     ui.same_line_with_spacing(0.0, 4.0);
 }
 
-/// A vertical rule between groups of a strip: 1 by 16 pt, 6 pt each side.
-/// Draw it between two controls on one line.
-#[cfg_attr(not(test), allow(dead_code))]
+const RULE_WIDTH: f32 = 1.0;
+const RULE_HEIGHT: f32 = 16.0;
+const RULE_GAP: f32 = 6.0;
+
+/// The total horizontal space between controls in adjacent toolbar groups.
+pub(super) const fn strip_rule_width() -> f32 {
+    2.0 * RULE_GAP + RULE_WIDTH
+}
+
+/// A vertical hairline centred between two toolbar groups.
 pub fn strip_rule(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, 6.0);
+    ui.same_line_with_spacing(0.0, RULE_GAP);
     let [x, y] = ui.cursor_screen_pos();
-    let h = ui.frame_height();
-    ui.dummy([1.0, h]);
-    let top = y + ((h - 16.0) * 0.5).round();
+    let h = theme::control_h();
+    ui.dummy([RULE_WIDTH, h]);
+    let top = y + ((h - RULE_HEIGHT) * 0.5).round();
     theme::paint()
-        .add_rect([x, top], [x + 1.0, top + 16.0], theme::RULE)
+        .add_rect([x, top], [x + RULE_WIDTH, top + RULE_HEIGHT], theme::RULE)
         .filled(true)
         .build();
-    ui.same_line_with_spacing(0.0, 6.0);
+    ui.same_line_with_spacing(0.0, RULE_GAP);
+}
+
+/// The global bar's bottom edge, independent of its contents.
+pub(super) fn bar_bottom_rule(ui: &Ui) {
+    let [x, y] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    ui.get_window_draw_list()
+        .add_line([x, y + h - 0.5], [x + w, y + h - 0.5], theme::RULE)
+        .build();
 }
 
 /// Tabs side by side as one segmented control; the index clicked.
@@ -320,7 +341,7 @@ pub fn segmented_off(
     let mut picked = None;
     for (i, o) in options.iter().enumerate() {
         if i > 0 {
-            ui.same_line_with_spacing(0.0, 2.0);
+            ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         }
         let why = reason(off, i);
         let clicked = {
@@ -348,38 +369,26 @@ fn has_choice(n: usize) -> bool {
 /// one-line tooltip, a click on it does nothing. Draws as [`action`] when
 /// `off` is `None`.
 pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
-    let Some(why) = off else {
-        return action(ui, text, id);
-    };
-    let label = format!("{text}###{id}");
-    {
-        let _grey = ui.begin_disabled_with_cond(true);
-        theme::button(ui, &label, theme::ButtonKind::Secondary);
-    }
-    record(Kind::Action, &label);
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip(why);
-    }
-    false
+    verb(ui, text, id, theme::ButtonKind::Secondary, off)
 }
 
-/// A primary action with the same disabled state and tooltip as [`action_off`].
+/// The pane's primary verb, including its disabled reason.
 pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
+    verb(ui, text, id, theme::ButtonKind::Primary, off)
+}
+
+fn verb(ui: &Ui, text: &str, id: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
     let label = format!("{text}###{id}");
-    if let Some(why) = off {
-        // Still the primary: its accent fill pre-mixed, dark text.
-        {
-            let _grey = ui.begin_disabled_with_cond(true);
-            theme::button(ui, &label, theme::ButtonKind::Primary);
-        }
-        record(Kind::Action, &label);
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.set_item_tooltip(why);
-        }
-        return false;
-    }
-    let clicked = theme::button(ui, &label, theme::ButtonKind::Primary);
+    let clicked = {
+        let _disabled = ui.begin_disabled_with_cond(off.is_some());
+        theme::button(ui, &label, kind)
+    };
     record(Kind::Action, &label);
+    if let Some(why) = off
+        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+    {
+        ui.set_item_tooltip(why);
+    }
     clicked
 }
 
@@ -395,48 +404,47 @@ fn pickable(clicked: bool, why: Option<&str>) -> bool {
 
 /// A verb on a raised button (a secondary button).
 pub fn action(ui: &Ui, text: &str, id: &str) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::button(ui, &label, theme::ButtonKind::Secondary);
-    record(Kind::Action, &label);
-    clicked
+    verb(ui, text, id, theme::ButtonKind::Secondary, None)
 }
 
-/// A lesser verb as a ghost button: no fill until the pointer is on it.
-#[cfg_attr(not(test), allow(dead_code))]
+/// A toolbar verb. Its neutral surface appears on hover or press.
 pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::button(ui, &label, theme::ButtonKind::Ghost);
-    record(Kind::Action, &label);
-    clicked
+    verb(ui, text, id, theme::ButtonKind::Ghost, None)
+}
+
+/// A toolbar command that can be unavailable, with the reason on hover.
+pub(super) fn ghost_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
+    verb(ui, text, id, theme::ButtonKind::Ghost, off)
 }
 
 /// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None)
+    dropdown(ui, text, id, tip, None, || false)
+}
+
+/// A menu that can also open when a drag crosses its button. The caller
+/// checks the last item's bounds after the button is drawn.
+pub(super) fn drop_menu<'ui>(
+    ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
+) -> Option<PopupToken<'ui>> {
+    dropdown(ui, text, id, tip, None, drag_over)
 }
 
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]))
+    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false)
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
-        None => {
-            let open = ui.is_popup_open(&list);
-            if in_strip() {
-                strip_menu_button(ui, &label, text, open)
-            } else {
-                theme::menu_button(ui, &label, open)
-            }
-        }
+        None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
-    if clicked {
+    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -447,41 +455,34 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
+    if field_width.is_none()
+        && ui.is_popup_open(&list)
+        && matches!(crate::probe::current_window().as_str(), "##studio-bar" | super::document_tabs::WINDOW)
+    {
+        anchor_below(ui);
+    }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
 }
 
-/// Whether the window being built is the viewport's: its strip's menus
-/// rest `DIM` like its pickers and tools, and take `TEXT` on hover.
-fn in_strip() -> bool {
-    crate::probe::current_window().to_ascii_lowercase().contains("viewport")
-}
-
-/// [`theme::menu_button`] with the strip's ink: `DIM` at rest, `TEXT` when
-/// hovered, pressed or open.
-fn strip_menu_button(ui: &Ui, label: &str, text: &str, open: bool) -> bool {
-    let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { theme::control_h() } else { tw + 16.0 + theme::MENU_MARK };
-    let clicked = ui.invisible_button(label, [width, theme::control_h()]);
-    let (hovered, held) = (ui.is_item_hovered(), ui.is_item_active());
-    let [x, y] = ui.item_rect_min();
-    let fill = if open || held {
-        theme::PRESS
-    } else if hovered {
-        theme::HOVER
-    } else {
-        [0.0; 4]
-    };
-    let ink = if open || held || hovered { theme::TEXT } else { theme::DIM };
-    let dl = theme::paint();
-    dl.add_rect([x, y], [x + width, y + theme::control_h()], fill).rounding(theme::CONTROL_R).filled(true).build();
-    let top = y + ((theme::control_h() - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + 8.0, top], ink, text);
-    let cx = if text.is_empty() { x + width * 0.5 } else { x + 8.0 + tw + 6.0 + 3.0 };
-    theme::chevron_on(&dl, [cx, y + theme::control_h() * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
-    clicked
+/// Put the next popup under the last item, left edges level. Dear ImGui
+/// opens a popup at the mouse, where it can cover neighbouring menus in
+/// the bar or strip. Both rows have room below and x is kept clear of
+/// the window's right edge.
+fn anchor_below(ui: &Ui) {
+    let [x, _] = ui.item_rect_min();
+    let [_, y] = ui.item_rect_max();
+    let room = ui.io().display_size()[0] - 420.0;
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
 }
 
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
@@ -500,11 +501,13 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.
 pub fn menu_width(ui: &Ui, text: &str) -> f32 {
-    let spacing = ui.clone_style().item_spacing()[0];
-    if text.is_empty() {
-        return theme::control_h() + spacing;
-    }
-    ui.calc_text_size(text)[0] + 16.0 + theme::MENU_MARK + spacing
+    theme::menu_button_width(ui, text, false) + ui.clone_style().item_spacing()[0]
+}
+
+/// A toolbar button, picker (including its ellipsis) or named tool, with
+/// the current item spacing after it.
+pub(super) fn button_width(ui: &Ui, text: &str) -> f32 {
+    ui.calc_text_size(text)[0] + 2.0 * theme::space().bar_control_pad + ui.clone_style().item_spacing()[0]
 }
 
 pub(super) fn same_line_if_fits(ui: &Ui, label: &str) {
@@ -518,60 +521,45 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
     }
 }
 
-/// A menu drawn as a status pill (the game pill): a rounded button with
-/// a coloured dot, the text and a ▾. Returns the click; the caller opens
-/// its list.
-pub fn menu_pill(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
-    // Room for the drawn ▾ after the text (two spaces and a third).
-    let label = format!("{text}   ###{id}");
-    let clicked = theme::pill_labelled(ui, colour, &label);
-    let [x1, y1] = ui.item_rect_max();
-    let y0 = ui.item_rect_min()[1];
-    theme::chevron_on(&theme::paint(), [x1 - theme::PILL_PADDING[0] - 3.0, (y0 + y1) * 0.5], theme::Chevron::Down, 6.0, theme::DIM);
+/// The game status opens a list. An idle session has a hollow dot.
+pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, open: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }
 
-/// The width of a [`menu_pill`].
-pub fn menu_pill_width(ui: &Ui, text: &str) -> f32 {
-    theme::pill_width(ui, " ", text)
+/// The size of the game status menu, including its dot and chevron.
+pub(super) fn status_menu_width(ui: &Ui, text: &str) -> f32 {
+    theme::menu_button_width(ui, text, true)
 }
 
-/// A picker: a ghost button ending in … that opens a dialog (never
-/// `< x >` arrows).
+pub(super) fn status_menu_height(ui: &Ui, text: &str) -> f32 {
+    theme::menu_button_height(ui, text)
+}
+
+/// A picker opens a dialog and carries a single trailing ellipsis.
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
-    // In the bar a picker rests in the menus' ink, not dim.
-    let name = crate::probe::current_window();
-    let rest = CHROME.iter().any(|c| name.contains(c)).then_some(theme::TEXT);
-    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, rest);
+    let clicked = theme::button(ui, &label, theme::ButtonKind::Ghost);
     record(Kind::Picker, &label);
     clicked
 }
 
-/// A [`picker`] always in the menus' ink (`TEXT`), for a verb beside a
-/// heading rather than a control in the bar.
-pub fn picker_text(ui: &Ui, text: &str, id: &str) -> bool {
-    let label = format!("{text}{ELLIPSIS}###{id}");
-    let clicked = theme::button_inked(ui, &label, theme::ButtonKind::Ghost, Some(theme::TEXT));
-    record(Kind::Picker, &label);
-    clicked
-}
+pub use picker as picker_text;
 
 /// A status read-out: text with no frame. `colour` None is the dim text.
 pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
-    match colour {
-        Some(c) => ui.text_colored(c, text),
-        None => ui.text_disabled(text),
-    }
+    ui.text_colored(colour.unwrap_or(theme::DIM), text);
     record(Kind::Readout, text);
 }
 
-/// A toggle: a checkbox (`theme::checkbox`).
+/// A setting switch that applies its toggle to `on`.
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
-    let label = format!("{text}###{id}");
-    let changed = theme::checkbox(ui, &label, on);
-    record(Kind::Toggle, &label);
+    let changed = switch(ui, text, id, *on);
+    if changed {
+        *on = !*on;
+    }
     changed
 }
 
@@ -584,40 +572,42 @@ pub fn switch_width(ui: &Ui, text: &str) -> f32 {
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
 
-/// A toggle drawn as a switch: the track (the input well with a strong
-/// border; the accent at 35 % when on), the knob (dim at the left; the
-/// accent at the right when on), the text 8 pt after it. For a setting that
-/// applies at once. Returns the click; the caller flips the state.
+/// A setting switch with a neutral track and a thumb indicating the state.
+/// Returns activation so the caller can apply the change.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let h = theme::control_h();
-    let clicked = ui.invisible_button_flags(&label, [switch_width(ui, text), h], dear_imgui_rs::ButtonFlags::ENABLE_NAV);
-    let hovered = ui.is_item_hovered();
+    let (clicked, hovered, held) = theme::press_box(ui, &label, [switch_width(ui, text), h]);
     let [x, y0] = ui.item_rect_min();
     let alpha = ui.clone_style().alpha();
     let ink = |c: [f32; 4]| theme::faded(c, alpha);
     let top = y0 + (h - SWITCH_H) * 0.5;
     let dl = theme::paint();
     let (min, max) = ([x, top], [x + SWITCH_W, top + SWITCH_H]);
-    if on {
-        dl.add_rect(min, max, ink(theme::faded(theme::ACCENT, 0.35))).rounding(8.0).filled(true).build();
-    } else {
-        let border = if hovered { theme::BOX_HOVER } else { theme::RULE_STRONG };
-        dl.add_rect(min, max, ink(theme::INPUT)).rounding(8.0).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + SWITCH_W - 0.5, top + SWITCH_H - 0.5], ink(border))
-            .rounding(8.0)
-            .build();
-    }
+    let track = match (held, on, hovered) {
+        (true, _, _) => theme::RAISED_PRESS,
+        (_, true, true) => theme::SELECT_HOVER,
+        (_, true, _) => theme::SELECT,
+        (_, _, true) => theme::HOVER,
+        _ => theme::INPUT,
+    };
+    let border = if hovered || held { theme::BOX_HOVER } else { theme::RULE_STRONG };
+    dl.add_rect(min, max, ink(track)).rounding(SWITCH_H * 0.5).filled(true).build();
+    dl.add_rect([x + 0.5, top + 0.5], [x + SWITCH_W - 0.5, top + SWITCH_H - 0.5], ink(border))
+        .rounding(SWITCH_H * 0.5)
+        .build();
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
-    dl.add_circle(knob, 5.0, ink(if on { theme::ACCENT } else { theme::DIM })).filled(true).build();
+    dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
+    drop(dl);
+    theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
 }
 
 /// A tool of the World's strip: an icon `glyph` (its name is the tooltip
-/// the caller sets), the soft accent fill when `on`, with a small chevron
+/// the caller sets), a neutral selected fill when `on`, with a small chevron
 /// at its foot when it `opens` a list.
 pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let label = format!("{glyph}##{id}");
@@ -625,13 +615,14 @@ pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     if opens {
         let [x1, y1] = ui.item_rect_max();
         theme::chevron_on(&theme::paint(), [x1 - 5.0, y1 - 4.0], theme::Chevron::Down, 4.0, theme::DIM);
+        record_shown(Kind::Menu, &label, &format!("{glyph} {CHEVRON}"));
+    } else {
+        record(Kind::Tool, &label);
     }
-    record(Kind::Tool, &label);
     clicked
 }
 
-/// A tool with a visible name: dim text, the soft accent fill and the
-/// accent text when on.
+/// A named tool uses bright text on a neutral fill when selected.
 pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let clicked = theme::tool_label(ui, &label, on);
@@ -640,8 +631,14 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 }
 
 /// The windows whose every labelled widget must be one of the kinds: the
-/// global bar, the chain row, the Bench's header and the drawer's row.
-pub const CHROME: [&str; 4] = ["##studio-bar", "##studio-chain", "##bench-head", "##drawer-row"];
+/// global bar and its breadcrumbs, the document strip and its level menu,
+/// the Bench header and the drawer row.
+pub const CHROME: [&str; 4] = [
+    "##studio-bar",
+    super::document_tabs::WINDOW,
+    "##bench-head",
+    "##drawer-row",
+];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -693,9 +690,10 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     let mut seen: Vec<(String, &Drawn)> = Vec::new();
-    // Breadcrumbs name assets from the project. Their position distinguishes
-    // them from fixed controls, even when an asset is named after a view.
-    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)) {
+    // Breadcrumbs and document tabs name assets. Two open tags can share a
+    // leaf name, and a document may be named after a fixed control.
+    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
+        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;
@@ -818,6 +816,11 @@ mod tests {
         let drawn = [
             d(Kind::Picker, "Go to\u{2026}###bar-studio", "##studio-bar"),
             d(Kind::Menu, "Writes to scratch \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Tab, "example###document-Map", "##document-tabs"),
+            Drawn {
+                shown: "Open level \u{25be}".into(),
+                ..d(Kind::Menu, "Open level###chain-here-menu", "##document-tabs")
+            },
             d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
             d(Kind::Tab, "All patches (0)###drawer-patches", "##drawer-row"),
             d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
@@ -837,18 +840,18 @@ mod tests {
             d(Kind::Tab, "Packages###lens", "##bench-head"),
             d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),
         ];
-        let items = [item("New...###new", "##studio-bar"), item("##hidden", "##studio-bar")];
+        let items = [item("New...###new", "##document-tabs"), item("##hidden", "##studio-bar")];
         let found = check(&items, &drawn);
         let has = |s: &str| found.iter().any(|f| f.contains(s));
         assert!(has("Find...###find"), "{found:?}");
         assert!(has("\"Packages \u{25be}###tab\" in ##studio-bar: only a menu"), "{found:?}");
         assert!(has("a menu ends in"), "{found:?}");
         assert!(has("a picker ends in"), "{found:?}");
-        assert!(has("New...###new\" in ##studio-bar is drawn without a kind"), "{found:?}");
+        assert!(has("New...###new\" in ##document-tabs is drawn without a kind"), "{found:?}");
         assert!(has("share the name \"packages\""), "{found:?}");
         // A menu's ▾ is drawn, not in its Dear ImGui label: what shows counts.
-        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-chain") };
-        assert_eq!(check(&[item("Levels###levels", "##studio-chain")], &[drawn_mark]), Vec::<String>::new());
+        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };
+        assert_eq!(check(&[item("Levels###levels", "##studio-bar")], &[drawn_mark]), Vec::<String>::new());
         assert!(!has("##hidden"), "{found:?}");
     }
 }

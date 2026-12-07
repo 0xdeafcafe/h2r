@@ -169,6 +169,60 @@ fn open(map: PathBuf, t: &Temp) -> App {
     app
 }
 
+#[test]
+fn a_multiplayer_level_opens_on_its_first_camera_point() {
+    let temp = Temp::new("opening-camera");
+    let mut app = open(cutscene_source(&temp.0, false), &temp);
+    app.sync_bench();
+    let camera = *app.session.camera();
+    let want = points().remove(0);
+    let [forward, _, up] = geometry::rotation(want.orientation);
+    assert_eq!(camera.eye(), want.position);
+    assert_eq!(camera.forward(), forward);
+    assert_eq!(camera.basis()[2], up);
+
+    app.frame.picture_aspect = Some(2.0);
+    app.sync_bench();
+    assert_eq!(*app.session.camera(), camera);
+
+    let mut free = camera;
+    crate::camera::Controller::new().update(
+        &mut free,
+        &crate::camera::Input { fly: true, ..Default::default() },
+    );
+    assert!(free.exact.is_none());
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_multiplayer_opening_camera_points() {
+    let iso = std::env::var_os("H2_DISC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+    let maps = scenario_edit::MapSource::disc_maps(&iso).unwrap();
+    for name in ["lockout", "ascension"] {
+        let (_, source) = maps.iter().find(|(n, _)| n == name).unwrap();
+        let mut map = source.open().unwrap();
+        assert_eq!(map.header().cache_type, map::CacheType::Multiplayer);
+        let level = read(&mut map).unwrap();
+        eprintln!("{name}: {} authored camera points", level.points.len());
+        if level.points.is_empty() {
+            continue;
+        }
+        let mut raw = geometry::RawFiles::open(source).unwrap();
+        let (world, _) = geometry::world_triangles(&mut map, &mut raw).unwrap();
+        for (index, point) in level.points.iter().enumerate() {
+            let forward = geometry::rotation(point.orientation)[0];
+            let ray = geometry::Ray { origin: point.position, dir: forward };
+            let hit = geometry::surface(&world, &ray);
+            eprintln!(
+                "  [{index}] {:?} eye={:?} yaw/pitch/roll={:?} forward={forward:?} first BSP hit={hit:?}",
+                point.name, point.position, point.orientation,
+            );
+        }
+    }
+}
+
 fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
     api.call(app, method, params.clone())
         .unwrap_or_else(|e| panic!("{method} {params}: {e}"))

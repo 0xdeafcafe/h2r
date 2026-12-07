@@ -194,9 +194,7 @@ impl Visual {
                     Some(height) => {
                         let width = ui.content_region_avail()[0];
                         Self::well_box(ui, ui.cursor_screen_pos(), width, height);
-                        crate::theme::fixed_pane(ui, "##well-empty", [width, height], || {
-                            crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", hint);
-                        });
+                        theme::empty_well(ui, theme::icon::PACKAGE, "No preview", hint, height);
                     }
                     None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", hint),
                 }

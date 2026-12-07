@@ -144,6 +144,9 @@ pub struct Session {
     /// The read-only map shown when no map is open for editing.
     reference: Option<Reference>,
     disc_maps: Vec<(String, MapSource)>,
+    /// The source executable's default device palette for native material passes.
+    #[cfg(feature = "native-preview")]
+    pub scene_palette: Option<crate::native_view::ScenePalette>,
     status: String,
     selected: Option<(BlockKind, usize)>,
     /// The rest of a multi-selection ([`multi`]), beside [`Self::selected`].
@@ -195,6 +198,8 @@ impl Session {
             doc: None,
             reference: None,
             disc_maps: Vec::new(),
+            #[cfg(feature = "native-preview")]
+            scene_palette: None,
             status: "Open a .map file, or a disc image to pick a map from it.".into(),
             selected: None,
             extra: Vec::new(),
@@ -500,7 +505,8 @@ impl Session {
         #[cfg(feature = "native-preview")]
         let (native, native_errors, native_models) = if self.build_scenes {
             let mut files = crate::scene::resource_files(&source);
-            let (native, errors) = crate::native_view::read_all(&mut map, &mut files);
+            let (native, errors) =
+                crate::native_view::read_all_with_palette(&mut map, &mut files, self.scene_palette.as_ref());
             let models = crate::native_view::NativeModels::read(
                 &mut map,
                 &mut files,
@@ -510,7 +516,12 @@ impl Session {
         } else {
             Default::default()
         };
-        self.camera = Camera::frame(&frame_bounds(&world, &markers));
+        self.camera = Camera::frame_play_clear(
+            &opening_bounds(&world, &markers),
+            FRAME_ASPECT,
+            &world,
+            &opening_points(&markers),
+        );
         let art = match &scene {
             Some(s) => format!(
                 ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",

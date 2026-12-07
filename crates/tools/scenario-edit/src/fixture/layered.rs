@@ -200,7 +200,7 @@ pub const RGB_MASK: u8 = 4;
 /// it in the final combiner's first constant, which the pass's pixel
 /// shader outputs: an edit of the colour changes the pass's colour. The
 /// pass draws in `layer` (the layered map's is [`LAYERED_LAYER`]; layer 1
-/// is one the editor refuses, `native_view::LAYER_1_UNCHECKED`).
+/// is one the editor refuses, `native_view::LAYER_1_TARGETS`).
 /// Everything is invented.
 pub fn fixture_with_shader_colour(layer: u8) -> Vec<u8> {
     assert!(layer < 6, "the template lists layers 0 to 5");

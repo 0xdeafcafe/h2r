@@ -118,7 +118,7 @@ in the tag store and the game builds each one's map on load
 **The Halo 1 overlay.** Opening a converted variant looks for its
 `[origin] map` in the open Halo 1 source, then `$H1_MAP_DIR`, and checks
 the stored file's SHA-256 against `source_sha256`. When it matches, View >
-Halo 1 overlay and **Show > Halo 1 overlay** draw the source BSP and
+Halo 1 overlay and **View > Halo 1 overlay** draw the source BSP and
 placement glyphs in translucent orange. Turn on **X-ray** to see the
 parts behind the converted geometry at a quarter of their usual opacity. The inspector says where the map came from, and why there is no
 overlay when there is none.
@@ -410,9 +410,12 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   check, no planar fog), and each frame the translated passes take its
   ramps `c[12..17]` for the camera as a game view's do
   (`0x00025a10`, `ViewInputs::with_view_fog`,
-  `NativeWorld::set_view_fog`). The layers load with those registers
-  given (`program::CAMERA_FOG_GIVEN`), so a pass whose vertex program
-  reads the ramps draws rather than being refused. With the Fog layer
+  `NativeWorld::set_view_fog`), with the view setup's block `c[4..11]`
+  for the camera (`0x00012fa0`, `ViewInputs::with_game_view_block`;
+  `native_view::editor_view_inputs`). The layers load with every view
+  register a game view gives (`program::GAME_VIEW_GIVEN`), so a pass
+  whose vertex program reads the ramps, the view basis or the eye draws
+  rather than being refused. With the Fog layer
   off the block is a fogless view's (`ViewFog::NONE`). The fog unit of
   every translated pass stays off (the game-free plan refuses a
   material whose own fog words enable it), and the base look, the
@@ -524,7 +527,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   is drawn at the placement's position, rotation and scale, instanced per
   model. Clicking a model picks it (ray against its triangles); the
   selection is tinted and keeps its marker.
-- **Layers.** Open **Show** above the viewport, the one place that toggles,
+- **Layers.** Open **View** in the World header
   to switch the structure, sky, object models, fog, markers,
   individual placement blocks, collision, navigation, Halo 1 reference
   and live objects. Each row shows its colour and count. Art, Gameplay,
@@ -537,8 +540,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   the placements over them (`layers::Layers::default`). The
   viewport and `view.snapshot` share these settings.
 - **Lighting.** The level is drawn by the native renderer
-  (`scenario_edit::native_view`), one world per BSP; the toolbar's
-  **Lighting** menu picks Game (base map times lightmap), Flat (no
+  (`scenario_edit::native_view`), one world per BSP; **View → Shading**
+  picks Game (base map times lightmap), Flat (no
   lightmap), Lightmap only (the lightmap on white) or Collision (Flat at a
   third, for the collision layers). The level's base look is a
   translated pass (`native_render::base_look`), so its depth is the one a
@@ -570,8 +573,10 @@ build), and keeps the last four maps' scenes so reopening one is instant.
 - **Layer 3.** In the Game mode each BSP draws its materials' own
   translated layer-3 passes in place of the base look
   (`layers_load::load_layer3`, compiled as the game's world glue
-  compiles them, with the camera's view constants; drawn in the base
-  look's set, `native_view::base_parts`). A material whose layer 3 is
+  compiles them, with the game view's constants, engine texture 1 the
+  rasterizer data's vector normalisation cube and 18 its default
+  texture; drawn in the base look's set, `native_view::base_parts`, a
+  cube or volume stage from the layers' `LayersView::layered`). A material whose layer 3 is
   refused, a part its pass does not take, and a part whose pass does not
   bind on the GPU, draw the base look, and `view.stats` counts each by
   cause (`by_layer`, layer 3: `refused`, `parts_refused`; the BSP's
@@ -583,11 +588,27 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   culls as the D3D device's default (CCW;
   `layers_load::device_default_cull`). Flat, Lightmap only and Collision
   draw the base look alone.
+
+  Studio reads the scene palette from the open source's retail
+  `default.xbe`. The startup call at `0x00012608` supplies 256 ARGB
+  entries from `0x00468848`. Stages 0–2 expand P8 and P8Bump indices
+  through those entries. Stage 3 lightmap pages use the map's own
+  palettes.
+
+  Without the executable the stage decoder reports the missing palette
+  for any bitmap that needs it.
 - **World layers.** In the Game mode layers 5, 8, 20 and 7, then the
   structure's transparents (layer 15, back to front by each part's bounds
   centre, `native_view::back_to_front`), draw over the base look from
   the game-free plan (`layers_load::plan_without_game`,
   `upload_static`), in the game's order (`native_view::LAYERS_AFTER`).
+  Layer 7 can sample property waves 9 and 10 from the executable's
+  tables at `0x0046b148` and `0x0046b548`. The offline level plans at
+  time zero. The Shader tab samples its preview clock.
+  Layer 1 needs accumulation target 1 and per-section stencil writes.
+  The viewport renders into scene colour with a depth-only attachment,
+  so it refuses layer 1 and any layer-3 pass that needs the resulting
+  engine texture 3 or its dimensions.
   The engine textures 16, 18 and 27 bind the rasterizer default texture
   (`layers_load::GAME_FREE_ENGINE_TEXTURES`, `GpuWorld::supply_layer`);
   a pass reading another engine texture is refused by name. A part a
@@ -605,11 +626,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Netgame equipment shows its model when available and a respawn label.
   The Gameplay switches and their corresponding placement blocks both
   control visibility. The **Placement markers** switch controls glyphs and annotations.
-- **Volumes.** Trigger volumes are boxes with 1 px wire edges at half
+- **Volumes.** Trigger volumes are boxes with rest-width wire edges at half
   alpha and no fill, so the structure behind shows; a selected volume keeps
   a faint fill (alpha 0.03; 0.04 for a sphere's walls) and its floor grid
   (`marker_view::soften`). A spawn's icon plate scales with its distance up
-  to 3x and is not drawn past 48 units unless the marker is selected
+  to 2x and is not drawn past 48 units unless the marker is selected
   (`marker_view::PLATE_MAX_SCALE`, `PLATE_HIDE`). Each has
   a caption with the name and what names the volume (`· kill`, `· BSP 0
   to 1`), in three layers: Trigger volumes (all of them), Kill volumes
@@ -706,7 +727,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   pointer's caption, the selected placements' and those of the kinds the
   open variant's game type uses draw (flag and bomb places for CTF and
   Assault, hills for King of the Hill and Juggernaut, territories, the
-  oddball spawn; every kind for a script). **All labels** in the Show
+  oddball spawn; every kind for a script). **All labels** in the View
   popover (`view.layers {all_labels}`) draws every one. A caption draws
   within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
   and not behind level geometry: a ray from the eye to the marker against
@@ -755,7 +776,7 @@ they write the plain `Rgba8Unorm` view (`UI_FORMAT`), and their clear
 colour is the background encoded (`render::encode_srgb`). Through the
 sRGB view they were encoded a second time and every colour came out
 pale. Glyph, overlay and grey-world colours are display values, as the
-Show legend draws them (`studio::theme::layer_color`): the shader
+View legend draws them (`studio::theme::layer_color`): the shader
 decodes them before the sRGB view encodes them. Lightmapped surfaces are
 not lifted; only surfaces the sun lights have dark base maps brightened.
 `tests::each_shading_space_writes_its_own_view_of_the_target` holds

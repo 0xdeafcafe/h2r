@@ -19,7 +19,8 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Chain | your path | one chip, the open scenario's name (**Scenarios** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
+| Documents | open editors | level, tag and tool tabs below the global bar, followed by **Open level**. A filled blue tab marks the active document |
+| Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
 | Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
 | Drawer | global and open map | Library, Map tags, Patches, Problems, Generate, Console |
@@ -28,11 +29,10 @@ The words, one each across the window and the guide:
 
 ```text
 +---------------------------------------------------------------+
-| Go to…  Content ▾  Engine ▾  Writes to scratch ▾       Preview |
-| Courtyard ▾                                                   |
+| Go to…  Content ▾  Engine ▾  Writes to scratch ▾     No game ▾|
+| Courtyard   Open level ▾                                      |
 +-----------------------------------------+---------------------+
-| Start round  Find placements…  BSPs ▾  | Inspector           |
-| Select  Move  Rotate  Add placement…  | Courtyard           |
+| World       More ▾  Camera ▾  View ▾    | Scenario            |
 |                                         |                     |
 |              Scenario viewport          | Spawns and settings |
 |                                         |                     |
@@ -93,19 +93,17 @@ share.
 
 ## Controls
 
-Every control of a bar, a header, a strip or the drawer row is one of
-these kinds, drawn by its helper in `ui/controls.rs`. One kind has one look
-and one meaning; nothing else on those rows is clickable.
+Bar controls use one helper per kind. The standard specifies their colours, states and dimensions. [Studio design standards](design-standards.md)
 
-| Kind | Looks like | Means | Helper |
-|---|---|---|---|
-| Breadcrumb, tab, segmented control | dim text; the selected item in full with a 2 pt accent bar under it. Breadcrumbs are split by a faint stroked chevron | follow the editor path or pick a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
-| Action | a verb on a raised, bordered button; a lesser verb is a ghost button. The scenario run action is the pane's one accent-filled button | do it now | `action`, `ghost`, `primary_action_off` |
-| Menu, dropdown | a ghost button, the text and a stroked chevron. Editor values fill their field column as a raised field button | opens a list | `menu`, `field_menu`, `menu_pill` |
-| Picker | a ghost button ending in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
-| Status read-out | text, no frame; not clickable. One that opens something is a menu | says a state | `readout` |
-| Toggle | a checkbox or a switch | on or off | `toggle`, `switch` |
-| Tool | an icon or a label, dim at rest, the soft accent fill while active. Icon tools also show a tooltip; one that opens a list has a small chevron | select a viewport editing tool | `named_tool`, `tool` |
+| Kind | Meaning | Helper in `ui/controls.rs` |
+|---|---|---|
+| Breadcrumb, tab, segmented control | Follow the editor path, switch documents or choose a view | `breadcrumb`, `crumb_separator`, `document_tab`, `tab`, `segmented` |
+| Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
+| Menu | Open a list | `menu`, `status_menu`, `field_menu` for inspector values |
+| Picker | Open a dialog or placement chooser | `picker` |
+| Status | Read the current state | `readout` |
+| Toggle | Turn a setting on or off | `toggle`, `switch` |
+| Tool | Select a viewport editing tool | `named_tool`, `tool` |
 
 A label cut to fit ends in **…** (`controls::fit_text`), with the whole
 text as its tooltip; the gate reads it as cut, not as a picker.
@@ -114,15 +112,16 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 |---|---|
 | One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
 | Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
-| Say it once | a header names each fact once: the kind after an id only when it differs from it, and a level's own node says `this level` without its origin `level` (`place_facts`) |
+| Say it once | the map tab names the level. The inspector names the selected item or shows **Scenario** for level details. A level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
-| Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
-| Chain row | the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
+| Actions | keep commands out of navigation groups. Menus for **Documents** overflow and **Open level** follow the document tabs |
+| Global bar | **Go to…**, **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
+| Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
+| Document strip | the level, tag and tool tabs, with **Documents** if they overflow. **Open level** stays accessible before any document is open |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
-| Drawer row | its tabs, then the status read-out at the right |
+| Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
 
@@ -138,25 +137,33 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-The scenario picker (`ui/chain_row.rs`) names the open scenario. It reads **Scenarios** when no level is open and lists **Content** followed by the available levels.
+**Open level** (`ui/document_tabs.rs`) opens the grouped level picker
+(`ui/chain_row.rs`) from the end of the document strip. The menu lists
+**Content** followed by the available levels.
 
 It groups the levels under Halo 2
 campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
 multiplayer and Shared / UI, the title as the text and the file name dimmed. It
 is 420 points wide and as tall as its rows need, up to 80 % of the window, then
-scrolls. The level's scenario is the chip itself, so the row does not repeat it as a link; a click on the open level in the menu goes back to its scenario. Picking a level opens it, and the scenario, the root of the level, is the tag the tree selects.
+scrolls. A click on the open level goes back to its scenario. Picking
+another level opens it and selects its scenario, the root of the level,
+in the tag tree.
 
 ## Opening a level
 
 The scenario viewport frames the open map and takes the full height of its pane.
-The initial split gives it 75 percent of the editing width. Select, Move,
-Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tools.
+The initial split gives it 75 percent of the editing width.
+
+Select, Move, Rotate and Add placement share its toolbar. Camera opens the camera controls and View opens the layer list. More holds secondary tools and overflow.
+
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
-The camera opens on the level's play space, framed tight from open air,
-as Sapien's game window does (`Session::opening_bounds`,
-`Camera::frame_play_clear`):
+A multiplayer level with authored [camera points](cinematics.md#camera-points)
+opens on the first point's pose (`cinematics::opening_camera`). The viewport
+keeps the authored pose on resize and switches to free controls on camera input.
+Other levels open on the play space (`Session::opening_bounds`,
+`Camera::frame_play_clear`).
 
 | | Opening a level | **Frame all**, **Frame map** (Home) |
 |---|---|---|
@@ -164,15 +171,29 @@ as Sapien's game window does (`Session::opening_bounds`,
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
 | Angle | 25 degrees down (the top of the picture is 5 degrees above the horizon, so the sky shows), looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
 | Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
-| Open air | the first of 25, 37, 49 and 61 degrees down, each from the four sides (the opposite side first), whose eye has nothing across the first 60 % of its line to the target and sees 3 in 4 of the placements (up to 24, each looked at 0.4 units up); else the one that sees most, its eye brought in to 0.5 units in front of what blocks it (`Camera::sight`, `Camera::clear_eye`, against the structure's triangles) | none |
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
-Both are `Camera::fit_view`, which bisects the distance. The opening view fits again when the
-structure arrives after the placements and when the picture changes
-shape, until the camera is moved. Around the level the backdrop is the
+Both fits use `Camera::fit_view`, which bisects the distance. The automatic
+opening view tries four sides at each of 25, 37, 49 and 61 degrees down. It
+lowers eyes above the play bounds' top plus 10 units.
+
+A candidate needs a clear eye and an unobstructed view of an in-bounds
+placement in the picture.
+A level without in-bounds placements uses the centre of the bounds instead.
+
+Both faces of structure triangles block rays. The view takes the first
+candidate that sees 3 in 4 of up to 24 sampled placements, or the candidate
+with the best coverage.
+
+When the enclosing structure blocks every candidate, the search steps across
+surfaces towards the centre and checks again. If every orbit is blocked, the
+eye starts above the placement nearest the centre of the play bounds.
+
+The automatic opening view fits again when the structure arrives after the
+placements and when the picture changes shape, until the camera is moved. Around the level the backdrop is the
 map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 "The map's sun and fog"). The
-picture runs flush to the pane's left, right and bottom edges under a 32 pt
+picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
 **Find placements** or Cmd/Ctrl+F opens the searchable list of placements and
@@ -188,8 +209,9 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Inspector shows what is under selection. With the selection clear, the
-Scenario view shows level properties, counts, scripts and cinematics.
+The Inspector shows what is selected. With the selection clear, **Scenario**
+heads the Inspector, and **Overview** shows level properties, counts, scripts
+and cinematics.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
 In the selected volume's Inspector, use **Link BSPs** to choose the source
@@ -201,43 +223,17 @@ Adding the link is one undo step. See
 
 ## Surfaces and controls
 
-Studio uses warm dark surfaces (R > G > B in every neutral) and one warm
-accent for the current tool, current tab, focus and the primary action.
-Green, amber, red and blue always have a word beside them.
-
-| Surface, dark to light | `theme::` | rgb | Used for |
-|---|---|---|---|
-| Canvas | `BG` (`CHROME`, `BAR_BG`, `STATUS_BG` alias it) | 27,25,24 | swapchain clear (`theme::clear_colour`), empty dock space, menu bar, bar, chain row, drawer row, the gutter between panes |
-| Well | `INPUT` | 29,27,26 | text input, number field, search, checkbox box, preview, terminal, code; only inside a pane |
-| Pane | `PANEL` | 37,35,33 | every pane, a card on the canvas |
-| Popup | `POPUP` | 46,43,41 | popup, menu list, tooltip, toast, palette |
-| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 52,49,46 / 61,58,54 / 70,66,62 | secondary button, combo, field button, card on a pane |
-
-Lines are `RULE` (section and table lines inside a pane) and
-`RULE_STRONG` (popup borders, scrollbar grab); wells have a 1 pt
-`CONTROL_BORDER`. Text is `TEXT`, `DIM` (labels, unselected tabs, icons
-at rest) or `FAINT` (placeholders, counts, units). Rows lift with opaque
-fills, pre-mixed because the renderer blends in linear light: `HOVER`,
-`PRESS`, `SELECT` (the accent at 10 %) and `SELECT_HOVER`, so hover and
-selection never stack; a selected list row adds a 2 pt accent bar.
-
-`ACCENT_SOFT` fills an active tool. States are `OK`, `WARN`, `ERROR` and
-`INFO`, each with a `*_SOFT` fill for banners and chips; red is only for
-something that failed or will destroy work. `MODAL_DIM` dims behind a
-modal, `SCRIM` sits under text on the viewport and `SHADOW` colours a
-floating thing's shadow. The test `palette_contrast` holds the contrast
-ratios on `PANEL` and `POPUP`, and `ui_colours_come_from_the_theme` keeps
-colour literals in `theme.rs`.
+The global bar shares the canvas colour. The viewport toolbar shares the pane colour. Their controls use the same neutral hover, press and selection surfaces. [Studio design standards](design-standards.md)
 
 | Size | Value |
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
-| Controls and rows | 28 high comfortable, 24 compact (`theme::control_h`, `theme::row_h`); form rows 36 or 28 apart; bar and chain row 40 (`BAR`), viewport strip and bench head rows 36 (`STRIP_H`), drawer row 36 (`DRAWER_ROW`), their ends padded 16 |
-| Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
-| Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |
-| Spacing, compact | item [8, 4], inner [6, 4], window [12, 10], indent 16, section gap 12; button pad x 12 / 10 / 8 |
-| Other spacing | popup [6, 6], cells [6, 3] (every table is compact) |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
+| Radius | square controls, tabs, checkboxes, wells, popups, list highlights, scrollbars and panes |
+| Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
+| Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
+| Other spacing | popup [6, 6], compact table cells [5, 2] |
 
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
@@ -247,11 +243,7 @@ placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
 
-Wells (inputs, combos, number fields, the checkbox box) have a 1 pt
-`CONTROL_BORDER`; buttons of every kind and field buttons have none. A
-focused well's border turns accent, with a 3 pt ring (`FOCUS_RING`, the
-accent at 18 %) outside it; keyboard focus on a button draws the ring
-only.
+Wells have a 1 pt border. Keyboard focus draws a 1 pt accent outline inside the control.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -262,10 +254,10 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` accent fill, `Secondary` raised, `Ghost` no fill until hovered, `Danger` a ghost in red; no border |
-| `icon_button` | `control_h` square, dim glyph; the soft accent fill when on |
+| `button` | `Primary` uses Medium text, `Secondary` is raised, `Ghost` is a toolbar verb, `Danger` names a destructive action |
+| `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
 | `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
-| `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
+| `checkbox` | a 16 pt box, a dark tick on a bright fill when on, the label 8 after |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
 | `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
@@ -291,8 +283,12 @@ The Repository's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
 tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 14 maps hold is one tag. A path splits on `\` and `/` into folders
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
-tags under it, each tag with its type as a dim suffix (not when a Type is
-chosen: every row is of it).
+tags under it.
+
+A leaf has a coloured type glyph and a dim type suffix. A filter that already
+names its type takes the place of the suffix. Writable tags in the open level
+have brighter names. **Edited** marks changes to tag bytes. The Repository
+also marks tags edited or supplied by enabled packages.
 
 Only the open folders' rows are listed, and a list
 clipper draws the ones on view, so 24 000 tags cost a screenful. A click opens
@@ -382,7 +378,7 @@ of the game's host sources (`ui.reload`, `hud.kit.reload`).
 
 ## The chip
 
-One line for any reference: `[B] crate_diffuse > Pixels  23 maps  disc  changed by: none`.
+A reference in the window shows its type glyph and name. The API describes the same link as `[B] crate_diffuse > Pixels  23 maps  disc  changed by: none`.
 Type and name, destination, reach (maps holding it, from the Index), origin
 (`disc`, `map pack`, or both) and the packages that patch it. Reach is
 `reach not read yet` while the Index builds and `not in the tree` for a
@@ -410,19 +406,20 @@ path, destination, reach and variants, whether the open level holds the node
 and the edit strip. A hover on a chain link shows the same card
 (`peek_text`).
 
-The edit strip's scope is unmistakable (`Scope`): a tag reached from an open
-level edits that level only (`This level: lockout  1 of 23`), and the row
-draws it in the warning colour; a tag reached from the repository edits
-every map that has it. A hop from a level-scoped bench stays level-scoped;
-The row draws the chip, then at most three crumbs (`app::crumbs::shown`):
-past three, the oldest collapse into one `…` menu, then the parent and the
-current link. Each crumb leads with its type's glyph; a name equal to the
-one before it, or to the chip's, carries its kind word (`battle_rifle Bitmap`).
-Links past the cursor are not drawn (Back and Forward still walk them), and
-the current one is always drawn and underlined.
+The edit strip marks level-only edits with a leading dot
+(`This level: lockout  1 of 23`). A tag reached from the repository edits
+every map that has it. A hop from a level-scoped bench keeps that scope.
+Use `scope: repository` on `chain.open` to override it.
 
-`scope: repository` on `chain.open` overrides. With no package chosen the
-strip names `scratch`.
+The strip names `scratch` when no package is chosen.
+
+The bar draws up to three breadcrumbs (`app::crumbs::shown`). Older links
+collapse into one `…` menu before the parent and current links. Each crumb
+leads with its type's glyph and adds its kind word when the name matches
+the preceding breadcrumb or level (`battle_rifle Bitmap`).
+
+The drawn path ends at the underlined current link. Back and Forward walk
+the full chain.
 
 ## Keys
 
@@ -471,8 +468,7 @@ Back and Forward only until the next hop.
 The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `N changes  a live, b needs reload`; the chip's `changed by` reads
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
-every map that has the tag; one made from a level, to that level, drawn in
-the warning colour. The Patches window (`ui/patches.rs`) lists the write
+every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches window (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
 chosen, and Revert. The patch model is in

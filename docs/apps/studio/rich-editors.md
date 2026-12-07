@@ -331,10 +331,10 @@ from the same clock that drives the curve readout. The tab keeps the
 geometry, programs and textures on the GPU between samples.
 `preview::material_at` and `shader.preview` take a time for a single
 picture. The preview lists the native view's refusals, including
-layer 1 (`native_view::LAYER_1_UNCHECKED`), bitmap-frame, render-state
+layer 1 (`native_view::LAYER_1_TARGETS`), bitmap-frame, render-state
 and stage-state animations and object-function inputs
-(`native_render::layer_pass::LayerRefusal`), and the registers named in
-`program::CAMERA_GIVEN`. A refused pass is left out and counted, never
+(`native_render::layer_pass::LayerRefusal`), and palettized stage
+bitmaps whose stage palette is unavailable. A refused pass is left out and counted, never
 replaced by a flat colour. With a game connected in Edit, the same
 writes reach it through `edit.batch` and show on its next frame
 ([live-mirror.md](../live-mirror/live-mirror.md), "How an edit applies"). This preview

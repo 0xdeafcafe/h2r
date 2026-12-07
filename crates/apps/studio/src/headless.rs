@@ -1163,7 +1163,7 @@ mod tests {
             app.dispatch(Action::FocusDoc(doc));
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
-            assert!(h.scene.find("##studio-bar>###doc-tab-").is_err(), "no tab strip");
+            assert!(h.scene.find(&format!("##document-tabs>###document-{doc:?}")).is_ok());
             check(&h, &app.doc_id(doc));
         }
         drop(turn);
@@ -1191,9 +1191,8 @@ mod tests {
         assert_eq!(app.nav_location(), selection);
     }
 
-    /// An invented weapon in a fake tags repository: the Edit menu's
-    /// A double-click in the Tags tree and the same `shell.*` calls leave
-    /// the same tabs: the documents open, front and close without a strip.
+    /// Opening a tag in the tree and switching to it in the document strip
+    /// leaves the same open documents and editor as shell.open and shell.focus.
     /// Skipped without a wgpu adapter.
     #[test]
     fn the_tree_click_and_shell_calls_leave_the_same_state() {
@@ -1214,9 +1213,9 @@ mod tests {
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err(), "no strip holds the documents");
+        assert!(h.scene.find("##document-tabs>###document-Map").is_ok());
         let weap_id = window.doc_id(weap);
-        window.dispatch(Action::FocusDoc(weap));
+        h.step(&mut window, &Step::Click(format!("##document-tabs>###document-{weap:?}"), Button::Left)).unwrap();
         assert_eq!(window.front_doc(), Some(weap));
         // Closing the front document shows the one to its left, the map,
         // and the window follows it to Level.
@@ -1728,6 +1727,13 @@ mod tests {
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
+        // The direct Clear button preserves the tag kind and is one undo step.
+        h.step(&mut app, &click("Clear###ref-clear")).unwrap();
+        assert_eq!(bytes_at(&app, tag_tests::PARTS, 8), none);
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
+
         // An unnamed bit, in the folded group.
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
@@ -1879,6 +1885,12 @@ mod tests {
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(values(&app), original);
+        let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
+        h.step(&mut app, &click(&format!("Delete###delete{shown}"))).unwrap();
+        assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
@@ -2066,9 +2078,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // The maps are Here's menu (docs/apps/studio/frame.md): Levels ▾
-        // beside Here, then the map by its stem.
-        for target in ["###chain-here-menu", "###here-h2-02_pier"] {
+        // Open level works from the document strip before there is a map tab.
+        assert!(h.scene.find("##document-tabs>###document-Map").is_err());
+        for target in ["##document-tabs>###chain-here-menu", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2152,12 +2164,10 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
-    /// docs/apps/studio/frame.md: the bar is the global row over the chain
-    /// row. Studio (the palette) is its first item; no strip of document
-    /// tabs, no destinations, no scope button and no breadcrumb are drawn,
-    /// with or without a level open. Skipped without a wgpu adapter.
+    /// The global bar begins with the command picker. Opening a level adds
+    /// its tab beside the level menu in the strip immediately below the bar.
     #[test]
-    fn the_bar_starts_with_studio_and_has_no_tabs_or_destinations() {
+    fn opening_a_level_adds_a_tab_to_the_document_strip() {
         let Some((_turn, mut h)) = headless() else { return };
         let dir = crate::play::testing::Temp::new("home-bar");
         let mut app = App::new();
@@ -2171,15 +2181,26 @@ mod tests {
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );
-            for gone in ["###doc-", "###workbench-", "###scope-", "###crumb-"] {
-                assert!(!h.scene.items.iter().any(|i| i.label.contains(gone)), "{gone} is back");
-            }
         };
         h.frames(&mut app, 4).unwrap();
         check(&h);
+        let map_tab = "##document-tabs>###document-Map";
+        let opener = "##document-tabs>###chain-here-menu";
+        let (bar, _) = h.scene.find("win:studio-bar").unwrap();
+        let (button, _) = h.scene.find(opener).unwrap();
+        assert!(button[1] >= bar[3]);
+        assert!(h.scene.find(map_tab).is_err());
         app.dispatch(Action::OpenSource(dir.map("example")));
         h.frames(&mut app, 4).unwrap();
         check(&h);
+        let (tab, _) = h.scene.find(map_tab).unwrap();
+        let (button, _) = h.scene.find(opener).unwrap();
+        assert!(button[0] >= tab[2]);
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click(map_tab.into(), Button::Left)).unwrap();
+        assert!(!app.frame.home);
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::Map));
     }
 
     /// docs/apps/studio/studio-redesign.md, "States": with nothing open, no

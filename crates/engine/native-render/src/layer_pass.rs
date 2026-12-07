@@ -1247,25 +1247,33 @@ pub(crate) mod tests {
         assert_eq!(property_value(&bad, 2, Some(10.0), false), Err(LayerRefusal::Property { property: 2 }));
     }
 
-    /// A property on a wave the procedural tables lack (the hologram's scan
-    /// noise, wave 9) refuses until a game installs the engine's tables,
-    /// then samples them (`Tables::engine`).
+    /// Waves 9 and 10 take adjacent bytes of their own tables through
+    /// 0x0017c900's ordinary interpolation branch at 0x0017c9e9.
     #[test]
     fn an_engine_wave_samples_once_the_game_installs_its_tables() {
         use tags::effects::function::{TABLE_LEN, Tables};
-        let mut f = vec![3u8, 0, 9, 0];
-        f.extend(0.0f32.to_le_bytes());
-        f.extend(1.0f32.to_le_bytes());
-        f.extend([0u8; 8]);
-        for w in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0] {
-            f.extend(w.to_le_bytes());
+        let property = |wave| {
+            let mut f = vec![3u8, 0, wave, 0];
+            f.extend(0.0f32.to_le_bytes());
+            f.extend(1.0f32.to_le_bytes());
+            f.extend([0u8; 8]);
+            for w in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0] {
+                f.extend(w.to_le_bytes());
+            }
+            timed(1.0, f)
+        };
+        // At period 1, the engine's 1024/28 scale selects index 0,
+        // a quarter of the way to index 1.
+        let time = Some(7.0 / 1024.0);
+        for wave in [9, 10] {
+            assert_eq!(property_value(&property(wave), 1, time, false), Err(LayerRefusal::Wave { property: 1, wave }));
         }
-        let p = timed(4.0, f);
-        assert_eq!(property_value(&p, 1, Some(1.0), true), Err(LayerRefusal::Wave { property: 1, wave: 9 }));
         let mut slab = Tables::procedural_slab();
-        slab[9 * TABLE_LEN..10 * TABLE_LEN].fill(255);
+        slab[9 * TABLE_LEN] = 255;
+        slab[10 * TABLE_LEN + 1] = 255;
         Tables::install_engine_slab(&slab).unwrap();
-        assert_eq!(property_value(&p, 1, Some(1.0), true), Ok(1.0));
+        assert_eq!(property_value(&property(9), 1, time, false), Ok(0.75));
+        assert_eq!(property_value(&property(10), 1, time, false), Ok(0.25));
     }
 
     pub(crate) fn animated(kind: AnimationKind, refs: &[(i16, i16)]) -> AnimatedTarget {

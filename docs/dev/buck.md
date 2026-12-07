@@ -113,6 +113,12 @@ manifests or sources changed (a new `include_str!` of another crate counts).
 `--check` regenerates, lists the files that differ, puts the committed ones
 back and exits 1 when anything is stale.
 
+For a macOS Rules spike, run `python3 scripts/update-buck.py --studio-rules-web`
+in the spike checkout. The generator enables `studio/rules-web` during resolution
+so Reindeer includes wry and Studio's macOS dependency branch can link it. The
+committed graph uses the default feature set. Running the generator without
+this flag restores that graph. [Rules editor](../apps/studio/rules-editor.md#slices)
+
 A third-party crate with a build script needs
 `build/third-party/rust/fixups/<crate>/fixups.toml`; Reindeer warns about each one
 that has none. Prefer `buildscript.run = true`. A script that compiles C

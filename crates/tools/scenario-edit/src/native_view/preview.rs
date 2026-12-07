@@ -906,6 +906,19 @@ pub fn material_rigged<R: Read + Seek>(
     time: f64,
     rig: Option<Rig>,
 ) -> Result<MaterialPreview, String> {
+    material_rigged_with_palette(map, files, shader, shape, time, rig, None)
+}
+
+/// The rigged preview with the same stage palette as the open level.
+pub fn material_rigged_with_palette<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    shader: TagId,
+    shape: Shape,
+    time: f64,
+    rig: Option<Rig>,
+    palette: Option<&super::ScenePalette>,
+) -> Result<MaterialPreview, String> {
     if rig.is_some() && shape != Shape::Quad {
         return Err("the neutral rig draws the quad: shape quad".into());
     }
@@ -941,7 +954,7 @@ pub fn material_rigged<R: Read + Seek>(
         base.insert(0u16, image);
     }
     let pages = HashMap::new();
-    let layers = NativeLayers::read_at(map, files, &[shader], &world, &pages, true, time);
+    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, time, palette);
     let mut load = NativeLoad::new(shader, world, base, pages);
     load.layers = Some(Arc::new(layers));
     let (yaw, pitch) = shape.view();

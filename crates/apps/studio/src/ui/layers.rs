@@ -1,45 +1,71 @@
-//! The viewport's Show popover: the one place that toggles what the viewport draws.
+//! The viewport's View menu: the one place that toggles what the viewport draws.
 
-use dear_imgui_rs::{Key, StyleColor, Ui};
+use dear_imgui_rs::{Key, Ui};
 use scenario_edit::layers::{LayerId, Preset};
 
 use crate::app::{Action, App};
 use crate::theme;
 
-/// The toolbar's Show button and its popover. Returns whether the
-/// button is hovered, for the status bar's hint.
-pub(super) fn show_button(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> bool {
-    if super::controls::picker(ui, "Overlays", "viewport-overlays") {
-        ui.open_popup("viewport-layers");
-    }
-    let hovered = ui.is_item_hovered();
-    ui.set_item_tooltip("Choose what the viewport draws");
-    // Placements dragged over the button open the list, to be let go on
-    // their layer.
-    if super::interact::dragging_over(ui, |p| {
-        matches!(p, crate::app::interact::Payload::Placements(_))
-    }) {
-        ui.open_popup("viewport-layers");
-    }
-    if let Some(_popup) = ui.begin_popup("viewport-layers") {
+pub(super) fn placement_drag_over(ui: &Ui) -> bool {
+    super::interact::dragging_over(ui, |p| matches!(p, crate::app::interact::Payload::Placements(_)))
+}
+
+/// A placement dragged over View opens the list so it can be dropped on its layer.
+pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    if let Some(_popup) = super::controls::drop_menu(
+        ui, "View", "viewport-overlays", "Choose what the viewport draws",
+        || placement_drag_over(ui),
+    ) {
         if ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();
         } else {
             controls(ui, app, actions);
         }
     }
-    hovered
+}
+
+/// Keep the legend in the same ink as the layer drawn in the picture.
+fn layer_glyph(id: LayerId) -> theme::type_glyph::Glyph {
+    use theme::icon;
+    let shape = match id {
+        LayerId::Placement(kind) => theme::type_glyph::placement(kind).0,
+        LayerId::Structure | LayerId::Halo1 => icon::MAP,
+        LayerId::Sky => icon::SPARKLES,
+        LayerId::Fog => icon::LAYERS,
+        LayerId::Objects | LayerId::Blockout | LayerId::Volume(_) => icon::BOX,
+        LayerId::Markers | LayerId::SpawnPoints | LayerId::BotSpots => icon::CROSSHAIR,
+        LayerId::Flags => icon::FLAG,
+        LayerId::NetgameItems => icon::INBOX,
+        LayerId::LevelCollision | LayerId::CollisionOnly
+        | LayerId::InstanceCollision | LayerId::ObjectCollision => icon::FOCUS,
+        LayerId::Pathfinding | LayerId::BotNav => icon::MOVE,
+        LayerId::Playtest(_) => icon::PLAY,
+        LayerId::Live => icon::USERS,
+    };
+    let [r, g, b] = theme::layer_color(id);
+    (shape, [r, g, b, 1.0])
 }
 
 fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut layers = app.layers.clone();
     let mut changed = false;
+    ui.align_text_to_frame_padding();
+    ui.text("Shading");
+    ui.same_line();
+    if let Some(_combo) = theme::combo(ui, "##viewport-shading", app.lighting.name(), 108.0) {
+        for choice in scenario_edit::native_view::Lighting::ALL {
+            if ui.selectable_config(choice.name()).selected(choice == app.lighting).build() {
+                actions.push(Action::SetLighting(choice));
+            }
+        }
+    }
+    ui.separator();
     if app.blockout.on {
-        changed |= super::controls::toggle(ui, "Construction grid", "construction-grid", &mut layers.construction_grid);
-        changed |= super::controls::toggle(ui, "Blockout edges", "blockout-edges", &mut layers.blockout_edges);
-        super::controls::toggle(ui, "Scale guides", "blockout-scale-guides", &mut app.blockout.show_gauges);
+        changed |= theme::checkbox(ui, "Construction grid###construction-grid", &mut layers.construction_grid);
+        changed |= theme::checkbox(ui, "Blockout edges###blockout-edges", &mut layers.blockout_edges);
+        theme::checkbox(ui, "Scale guides###blockout-scale-guides", &mut app.blockout.show_gauges);
         if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
-            super::controls::toggle(ui, "Plan", "blockout-plan", &mut app.plan.show);
+            theme::checkbox(ui, "Plan###blockout-plan", &mut app.plan.show);
         }
         ui.separator();
     }
@@ -78,12 +104,7 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.text_disabled(id.group());
             previous_group = Some(id.group());
         }
-        let [r, g, b] = theme::layer_color(id);
-        let swatch = ui.push_style_color(StyleColor::Text, [r, g, b, 1.0]);
-        ui.align_text_to_frame_padding();
-        ui.bullet();
-        swatch.pop();
-        ui.same_line();
+        theme::type_glyph::lead(ui, layer_glyph(id));
         let mut on = layers.visible(id);
         let label = format!("{} ({})###{}", id.label(), app.layer_count(id), id.id());
         if theme::checkbox(ui, &label, &mut on) {

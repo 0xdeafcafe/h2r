@@ -167,13 +167,17 @@ pub fn layer3_pass(material: &Material) -> Result<WorldPass, Refusal> {
 /// render clock (`properties` the instance's, `shad +0x3c`; the
 /// structure planner's sampler, [`crate::layer_pass::PassAnimation`]).
 /// A target the sampler cannot apply stays on the D3D path
-/// ([`Refusal::AnimationSample`]).
+/// ([`Refusal::AnimationSample`]). `normalization` and `default_texture`
+/// bind engine textures 1 and 18 as the game's world glue binds them
+/// ([`selected_bsp_pass_sampled`]); `None` refuses a stage naming one.
 pub fn layer3_pass_sampled(
-    material: &Material, properties: &[tags::shader::AnimatedProperty],
+    material: &Material, properties: &[tags::shader::AnimatedProperty], normalization: Option<TagId>,
+    default_texture: Option<TagId>,
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     let (pass, imp) = layer3_selected(material)?;
     let (imp, animation) = sampled(imp, properties, false)?;
-    Ok((world_pass(world_implementation_look(pass, &imp, None, None)?, &imp, &material.inputs)?, animation))
+    let look = world_implementation_look(pass, &imp, normalization, default_texture)?;
+    Ok((world_pass(look, &imp, &material.inputs)?, animation))
 }
 
 /// `frames`: the draws bind the image an animated bitmap frame selects
@@ -758,15 +762,15 @@ mod tests {
         imp.animated = vec![target];
         let m = material(3, vec![vec![imp]]);
         assert_eq!(layer3_pass(&m), Err(Refusal::Animated));
-        assert_eq!(layer3_pass_sampled(&m, &[]).unwrap_err(), Refusal::AnimationSample("property"));
-        let (pass, animation) = layer3_pass_sampled(&m, &props).unwrap();
+        assert_eq!(layer3_pass_sampled(&m, &[], None, None).unwrap_err(), Refusal::AnimationSample("property"));
+        let (pass, animation) = layer3_pass_sampled(&m, &props, None, None).unwrap();
         let animation = animation.expect("kept for the frame's clock");
         let c18 = pass.look.vertex_constants.iter().find(|r| r.index == 18).unwrap();
         assert_eq!(c18.value[2], 0.0, "clock 0");
         let v = animation.sample(Some(11.0)).unwrap().vertex(&shaders::vsh::VertexUniforms::default());
         assert_eq!(v.constants[18][2], 1.5);
         let still = material(3, vec![vec![opaque(implementation(0, true), &[])]]);
-        let (pass, none) = layer3_pass_sampled(&still, &props).unwrap();
+        let (pass, none) = layer3_pass_sampled(&still, &props, None, None).unwrap();
         assert!(none.is_none());
         assert_eq!(pass, layer3_pass(&still).unwrap());
     }

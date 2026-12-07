@@ -156,6 +156,28 @@ fn two_tag_tabs_have_two_undo_stacks() {
     assert_eq!(count(&app), first + 5);
 }
 
+#[test]
+fn switching_documents_restores_the_selected_tags_lens_and_the_level_bench() {
+    let dir = Temp::new("tab-bench");
+    let mut app = app(&dir.0);
+    let doc = Doc::Tag(weap_id());
+    app.dispatch(Action::OpenDoc(doc));
+    app.dispatch(Action::FocusDoc(doc));
+    app.sync_bench();
+    let i = app.frame.chain.cursor.unwrap();
+    app.frame.chain.links[i].lens = "bytes".into();
+    let weapon = app.frame.chain.links[i].clone();
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.sync_bench();
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(app.frame.chain.cursor, app.scenario_link());
+    app.dispatch(Action::FocusDoc(doc));
+    app.sync_bench();
+    assert_eq!(app.front_doc(), Some(doc));
+    assert_eq!(app.frame.chain.current(), Some(&weapon));
+}
+
 /// The scenario tag is the map's own document: opening it brings the
 /// map's tab forward in the Scenario tool.
 #[test]
@@ -200,6 +222,9 @@ fn a_tag_tab_closes_keeping_its_edits_and_the_map_asks_first() {
     app.resolve(Answer::Discard);
     assert!(!app.session.is_open());
     assert!(docs(&app).is_empty());
+    app.sync_bench();
+    assert!(app.frame.chain.current().is_none());
+    assert!(app.frame.home);
     assert_eq!(app.front_doc(), None);
     assert!(
         !app.log().iter().any(|l| l.status.is_error()),

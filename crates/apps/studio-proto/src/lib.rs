@@ -704,6 +704,7 @@ pub mod method {
     // type scripts").
     pub const RULES_OPEN: &str = "rules.open";
     pub const RULES_GET: &str = "rules.get";
+    pub const RULES_VIEW: &str = "rules.view";
     pub const RULES_SET: &str = "rules.set";
     pub const RULES_SAVE: &str = "rules.save";
     pub const RULES_FORMAT: &str = "rules.format";
