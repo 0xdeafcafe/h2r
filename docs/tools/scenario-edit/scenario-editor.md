@@ -348,6 +348,8 @@ picture places through the same code as the viewport.
 | Gravity | off | A new or nudged entry rests on the first surface below it |
 | Max nudge slope | 45 | With gravity, a nudge onto a steeper surface (degrees from flat) is refused |
 | Snap to markers | off | A new entry within 1 unit of a placement's marker goes onto it, over gravity |
+| Align to the surface (`ground_align`) | off | Snap to ground and a slide tilt a placement that turns to the surface's normal ([Snap to ground](../../apps/studio/editor-scenario.md#snap-to-ground-and-move-along-the-ground)) |
+| Slide (`slide`) | off | A Move drag follows the surface under the pointer; Shift does it for one drag |
 | Snap to normal | off | A new entry's pitch and roll tilt its up to the surface's normal; walls and ceilings leave it upright |
 | Random yaw, pitch, roll | off | A new entry is turned by chance: yaw a full circle, pitch and roll within 15 degrees; `seed` repeats a run |
 | Transparent geometry | on | Draw blended scene passes, including glass and water. Cut-out surfaces still draw. This view setting is also available through `view.layers`. |

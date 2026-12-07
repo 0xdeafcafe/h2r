@@ -36,6 +36,7 @@ pub(crate) enum MenuCommand {
     Check,
     Duplicate,
     Delete,
+    SnapToGround,
     AllowGrowth,
     AllowUnverifiedGeometry,
     FrameAll,
@@ -51,7 +52,7 @@ pub(crate) struct MenuItem {
 }
 
 impl MenuCommand {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Save,
         Self::SaveVariant,
         Self::SavePlaylist,
@@ -62,6 +63,7 @@ impl MenuCommand {
         Self::Check,
         Self::Duplicate,
         Self::Delete,
+        Self::SnapToGround,
         Self::AllowGrowth,
         Self::AllowUnverifiedGeometry,
         Self::FrameAll,
@@ -119,6 +121,12 @@ impl MenuCommand {
                 "Delete",
                 Some(K::Delete),
                 Action::Delete,
+                app.tool == ToolKind::Scenario && selected,
+            ),
+            Self::SnapToGround => (
+                "Snap to ground",
+                Some(K::SnapToGround),
+                Action::SnapToGround { align: None },
                 app.tool == ToolKind::Scenario && selected,
             ),
             Self::AllowGrowth => (
@@ -812,8 +820,9 @@ impl App {
     }
 
     /// [`Action::SnapToGround`].
-    pub(super) fn snap_to_ground(&mut self) {
-        match self.session.snap_to_ground() {
+    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
+        let align = align.unwrap_or(self.tool_options.ground_align);
+        match self.session.snap_to_ground(align) {
             Ok(moved) => self.info(format!(
                 "snapped {} placement{} to the ground",
                 moved.len(),

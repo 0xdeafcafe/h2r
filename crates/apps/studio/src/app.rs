@@ -328,9 +328,11 @@ pub enum Action {
     /// an area, as one undo step.
     ConvertHill(usize),
     /// Put every selected placement on the level surface straight below
-    /// it, as one undo step (the Properties panel's **Snap to ground**,
-    /// `scenario.ground`).
-    SnapToGround,
+    /// it, as one undo step (**Snap to ground**: the End key, the
+    /// toolbar, the menus, `tool.drop`). With `align`, or the tool
+    /// options' `ground_align` when `None`, a placement that turns also
+    /// tilts to the surface.
+    SnapToGround { align: Option<bool> },
     /// Turn every selected placement to face a point (the camera's eye
     /// when `None`), as one undo step (**Face camera**, `scenario.face`).
     FacePoint(Option<[f32; 3]>),
@@ -349,6 +351,16 @@ pub enum Action {
     GestureSet {
         position: [f32; 3],
         ypr: [f32; 3],
+    },
+    /// The move gizmo's drag in slide mode: the pointer's `ray` slides the
+    /// selection over the surface it meets, each placement keeping its
+    /// height above the ground (`offsets`), the object held where the drag
+    /// took it (`grab`). One undo step until [`Action::EndGesture`].
+    GestureSlide {
+        ray: scenario_edit::geometry::Ray,
+        grab: [f32; 2],
+        offsets: scenario_edit::session::SlideOffsets,
+        opts: scenario_edit::session::SlideOpts,
     },
     /// The scale gizmo's drag: the selection's scale, as
     /// [`Action::GestureSet`].
@@ -1680,11 +1692,16 @@ impl App {
             }
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::ConvertHill(index) => self.convert_hill(index),
-            Action::SnapToGround => self.snap_to_ground(),
+            Action::SnapToGround { align } => self.snap_to_ground(align),
             Action::FacePoint(point) => self.face_point(point),
             Action::SealEdit => self.session.seal(),
             Action::GestureSet { position, ypr } => {
                 if let Err(e) = self.session.gesture_set(position, ypr) {
+                    self.error(e.to_string());
+                }
+            }
+            Action::GestureSlide { ray, grab, offsets, opts } => {
+                if let Err(e) = self.session.slide_selection(&ray, grab, &offsets, opts) {
                     self.error(e.to_string());
                 }
             }

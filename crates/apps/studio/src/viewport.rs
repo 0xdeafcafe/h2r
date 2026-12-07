@@ -225,6 +225,14 @@ struct GizmoAt {
     aspect: f32,
 }
 
+/// A slide drag's start: each selected placement's height above its
+/// ground, and where on the surface the pointer held the primary.
+#[derive(Clone, Debug)]
+struct SlideDrag {
+    offsets: scenario_edit::session::SlideOffsets,
+    grab: [f32; 2],
+}
+
 /// Which surfaces hold a gizmo drag, so one surface's frame does not end
 /// the gesture another is dragging. A surface not drawn since the last
 /// frame holds nothing.
@@ -371,6 +379,9 @@ pub struct ViewportView {
     holds: GizmoHolds,
     /// Each surface's gizmo drag: where it started, for the readout.
     drag: [Option<gizmo_look::Drag>; 2],
+    /// Each surface's slide drag in progress: the heights to keep and
+    /// where the object was held ([`Self::slide_step`]).
+    slide_drag: [Option<SlideDrag>; 2],
     /// Each surface's handle under the pointer last frame (or dragged):
     /// it draws in its axis colour lifted toward white.
     handle: [MoveType; 2],
@@ -446,6 +457,7 @@ impl ViewportView {
             shown: None,
             holds: GizmoHolds::default(),
             drag: [None; 2],
+            slide_drag: [None, None],
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
             selection_chip: None,
@@ -1226,14 +1238,25 @@ impl ViewportView {
             over = gizmo.is_over();
             using = gizmo.is_using();
             self.decorate(ui, &gizmo, at, &start, &model, op, &snap);
-            if changed {
-                // Through the command layer, as the agent API's edits.
-                app.dispatch(gizmo_action(self.op, &t, op, &model));
+            // A move in slide mode (the option, or Shift held) follows the
+            // surface under the pointer, not the handle's axes.
+            let sliding = using
+                && op == Operation::TRANSLATE
+                && (app.tool_options.slide || ui.io().key_shift());
+            if sliding {
+                self.slide_step(ui, app, at, &snap);
+            } else {
+                self.slide_drag[at.surface.index()] = None;
+                if changed {
+                    // Through the command layer, as the agent API's edits.
+                    app.dispatch(gizmo_action(self.op, &t, op, &model));
+                }
             }
         }
         self.holds.set(at.surface, using);
         if !using {
             self.drag[at.surface.index()] = None;
+            self.slide_drag[at.surface.index()] = None;
         }
         if !self.holds.any() && app.session.in_gesture() {
             app.dispatch(Action::EndGesture);
@@ -1250,6 +1273,35 @@ impl ViewportView {
             }
         }
         (over, using)
+    }
+
+    /// One frame of a slide drag: the pointer's ray slides the selection
+    /// over the surface it meets ([`Action::GestureSlide`]), holding the
+    /// object where the drag took it and the toolbar's grid and angle
+    /// snaps, tilting to the surface with the ground-align option.
+    fn slide_step(&mut self, ui: &Ui, app: &mut App, at: &GizmoAt, snap: &Snap) {
+        let m = ui.io().mouse_pos();
+        let uv = [(m[0] - at.origin[0]) / at.size[0].max(1.0), (m[1] - at.origin[1]) / at.size[1].max(1.0)];
+        let ray = at.camera.ray(uv[0], uv[1], at.aspect);
+        let slot = at.surface.index();
+        let drag = match self.slide_drag[slot].take() {
+            Some(d) => d,
+            None => {
+                let grab = app
+                    .session
+                    .slide_hit(&ray, &app.session.selection())
+                    .zip(app.session.selected_transform())
+                    .map_or([0.0; 2], |(h, t)| [h.point[0] - t.position[0], h.point[1] - t.position[1]]);
+                SlideDrag { offsets: app.session.slide_offsets(), grab }
+            }
+        };
+        let opts = scenario_edit::session::SlideOpts {
+            align: app.tool_options.ground_align,
+            grid: snap.grid.then_some(snap.grid_step),
+            angle: snap.angle.then_some(snap.angle_step),
+        };
+        app.dispatch(Action::GestureSlide { ray, grab: drag.grab, offsets: drag.offsets.clone(), opts });
+        self.slide_drag[slot] = Some(drag);
     }
 
     /// The selection's in-view widget (docs/apps/studio/editor-scenario.md,

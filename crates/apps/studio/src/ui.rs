@@ -913,6 +913,11 @@ impl Studio {
                         actions.extend(self.clip_command(ui, app, command, context));
                     }
                 }
+                C::SnapToGround => {
+                    if app.surface() == Surface::Scene && app.session.is_open() {
+                        actions.push(snap_to_ground_action(app));
+                    }
+                }
                 C::Find => {
                     use interact::Panel;
                     interact::find(match (interact::focused(), app.surface()) {
@@ -1089,6 +1094,7 @@ impl Studio {
             ui.separator();
             menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
             menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
+            menu_action(ui, app, MenuCommand::SnapToGround, Some(icon::MOVE), false, actions);
             ui.separator();
             menu_action(
                 ui,
@@ -1117,7 +1123,7 @@ impl Studio {
             menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
             menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
             ui.separator();
-            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles] {
+            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles, SlideGround] {
                 self.window_menu_item(ui, app, item, actions);
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
@@ -2444,3 +2450,18 @@ impl Studio {
     }
 }
 
+
+/// What the End key and the toolbar's To ground button do: the open
+/// Encounters tab's selected spawn or firing position rests on the
+/// ground (the gizmo it draws is the one on screen), else the selected
+/// placements do.
+pub(crate) fn snap_to_ground_action(app: &App) -> Action {
+    use scenario_edit::encounters::Target;
+    if app.encounters_open()
+        && !app.encounters.hide
+        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.encounter_selected()
+    {
+        return Action::Encounter(crate::app::EncounterAction::Ground(target));
+    }
+    Action::SnapToGround { align: None }
+}

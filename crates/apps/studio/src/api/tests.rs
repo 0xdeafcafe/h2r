@@ -255,7 +255,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SIEGE_LAYOUT => siege_tests::line_map(api, app, t),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
-        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE => {
+        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
             app.dispatch(Action::SetAllowGrowth(true));
             let at = |x: f32, y: f32| [x, y, 0.0];
             let n = [0.0, 0.0, 1.0];

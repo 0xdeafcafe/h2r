@@ -49,7 +49,7 @@ impl Studio {
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | PauseEditing => true,
+            | SnapAngles | SlideGround | PauseEditing => true,
         }
     }
 
@@ -61,6 +61,7 @@ impl Studio {
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
+            SlideGround => app.tool_options.slide,
             PauseEditing => app.pairing.pause_while_editing,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
@@ -129,6 +130,7 @@ impl Studio {
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
+            SlideGround => app.tool_options.slide = !app.tool_options.slide,
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,

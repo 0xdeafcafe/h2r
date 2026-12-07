@@ -980,6 +980,38 @@ pub fn surface(tris: &[Tri], ray: &Ray) -> Option<Vec3> {
         .map(|t| add(ray.origin, scale(ray.dir, t)))
 }
 
+/// The nearest BSP surface the ray hits and the way it faces (toward the
+/// ray's origin).
+pub fn surface_with_normal(tris: &[Tri], ray: &Ray) -> Option<(Vec3, Vec3)> {
+    let (t, tri) = tris
+        .iter()
+        .filter_map(|tri| ray.triangle(&tri.p).map(|t| (t, tri)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let n = normalize(tri.n);
+    let n = if dot(n, ray.dir) > 0.0 { scale(n, -1.0) } else { n };
+    Some((add(ray.origin, scale(ray.dir, t)), n))
+}
+
+/// A surface whose normal leans less than this (as the up component) is
+/// not a floor: tilting to its normal leaves an entry upright.
+pub const MIN_FLOOR_UP: f32 = 0.05;
+
+/// The pitch and roll (radians) that turn an entry facing `yaw` so its
+/// up is `normal`; `None` for a wall or ceiling, which leave it upright.
+pub fn tilt_to_normal(yaw: f32, normal: Vec3) -> Option<[f32; 2]> {
+    let n = normalize(normal);
+    if n[2] < MIN_FLOOR_UP {
+        return None;
+    }
+    let (sy, cy) = yaw.sin_cos();
+    let along = n[0] * cy + n[1] * sy;
+    let across = -n[0] * sy + n[1] * cy;
+    Some([
+        (-along).atan2(n[2]),
+        (-across).atan2(along.hypot(n[2])),
+    ])
+}
+
 /// How far frame-all stands back, in bounding radii: at 60° the bounds'
 /// sphere just fills the view's height at 2; the steep pitch and the
 /// level's flatness let it come closer.

@@ -545,6 +545,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "Tab" => Key::Tab,
         "Space" => Key::Space,
         "Home" => Key::Home,
+        "End" => Key::End,
         "Left" => Key::LeftArrow,
         "Right" => Key::RightArrow,
         "Up" => Key::UpArrow,
