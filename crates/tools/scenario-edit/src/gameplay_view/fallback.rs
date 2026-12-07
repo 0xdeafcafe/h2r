@@ -12,13 +12,10 @@ impl Annotation {
     /// An unread flag, unmodelled object or authoring point for a live-linked object.
     pub fn fallback(marker: Marker, team: Option<u8>) -> Self {
         let row = (marker.block, marker.index);
-        Self {
-            target: Target::Placement(row.0, row.1),
-            members: vec![row],
-            volume: None,
-            family: family_of_block(marker.block),
-            shape: Shape::Fallback { marker, team },
-        }
+        Self::new(
+            Target::Placement(row.0, row.1), vec![row], None, family_of_block(marker.block), team,
+            Shape::Fallback { marker, team },
+        )
     }
 }
 

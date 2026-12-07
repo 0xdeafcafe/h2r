@@ -107,6 +107,9 @@ struct ClassBuffer {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
     count: u32,
+    /// Bytes actually resident in this buffer, including the tail of a
+    /// previous, larger draw. Reducing the draw count needs no transfer.
+    resident: Vec<u8>,
 }
 
 impl ClassBuffer {
@@ -133,17 +136,42 @@ impl ClassBuffer {
                 mapped_at_creation: false,
             }));
             self.capacity = capacity;
+            self.resident.clear();
             stats.allocations += 1;
         }
-        if let Some(buffer) = &self.buffer {
-            queue.write_buffer(buffer, 0, bytes);
+        let changed = changed_words(&self.resident, bytes);
+        if changed.is_empty() {
+            return;
         }
+        let offset = changed.start as u64;
+        let data = &bytes[changed.clone()];
+        queue.write_buffer(self.buffer.as_ref().unwrap(), offset, data);
+        if self.resident.len() < bytes.len() {
+            self.resident.resize(bytes.len(), 0);
+        }
+        self.resident[changed].copy_from_slice(data);
         stats.uploads += 1;
-        stats.uploaded_bytes += len;
+        stats.uploaded_bytes += data.len() as u64;
     }
 
     fn drawn(&self) -> Option<(&wgpu::Buffer, u32)> {
         self.buffer.as_ref().filter(|_| self.count > 0).map(|b| (b, self.count))
+    }
+}
+
+/// WGPU buffer writes start and end on four-byte boundaries. Keep one
+/// contiguous write per class, trimming identical vertices at either end.
+fn changed_words(old: &[u8], new: &[u8]) -> std::ops::Range<usize> {
+    let common = old.len().min(new.len());
+    let matching = || old[..common].chunks_exact(4).zip(new[..common].chunks_exact(4));
+    let first = matching().position(|(a, b)| a != b);
+    match first {
+        None => common..new.len(),
+        Some(first) if common < new.len() => first * 4..new.len(),
+        Some(first) => {
+            let last = matching().rposition(|(a, b)| a != b).unwrap();
+            first * 4..(last + 1) * 4
+        }
     }
 }
 

@@ -1396,6 +1396,14 @@ impl GpuWorld {
         self.layers.insert(layer, set);
     }
 
+    /// Include or omit blended passes in direct draws of this layer.
+    /// Opaque and alpha-tested replacement passes in the same set still draw.
+    pub fn set_layer_blending(&mut self, layer: u8, show: bool) {
+        if let Some(set) = self.layers.get_mut(&layer) {
+            set.draw_blended = show;
+        }
+    }
+
     /// `layer`'s materials, when they are uploaded.
     pub fn layer(&self, layer: u8) -> Option<&FogSet> {
         self.layers.get(&layer)

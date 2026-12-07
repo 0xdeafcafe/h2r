@@ -246,6 +246,16 @@ impl LayerId {
         }
     }
 
+    /// Placement and volume rows that Solo can isolate. The gameplay and
+    /// placement rows for one block name the same set of objects.
+    pub fn solo_kind(self) -> Option<Self> {
+        match self {
+            Self::Placement(kind) => Some(Self::gameplay(kind).unwrap_or(self)),
+            Self::SpawnPoints | Self::Flags | Self::NetgameItems | Self::Volume(_) => Some(self),
+            _ => None,
+        }
+    }
+
     pub fn group(self) -> &'static str {
         match self {
             Self::Structure | Self::Sky | Self::Objects | Self::Fog => "World",
@@ -269,6 +279,7 @@ impl LayerId {
 pub enum Preset {
     Art,
     Gameplay,
+    Function,
     Collision,
     Navigation,
     Playtest,
@@ -276,9 +287,10 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Art,
         Self::Gameplay,
+        Self::Function,
         Self::Collision,
         Self::Navigation,
         Self::Playtest,
@@ -289,6 +301,7 @@ impl Preset {
         match self {
             Self::Art => "art",
             Self::Gameplay => "gameplay",
+            Self::Function => "function",
             Self::Collision => "collision",
             Self::Navigation => "navigation",
             Self::Playtest => "playtest",
@@ -300,6 +313,7 @@ impl Preset {
         match self {
             Self::Art => "Art",
             Self::Gameplay => "Gameplay",
+            Self::Function => "Function",
             Self::Collision => "Collision",
             Self::Navigation => "Navigation",
             Self::Playtest => "Playtest",
@@ -320,7 +334,7 @@ impl Preset {
             ),
             // The game-lit scene, sky and fog included, under the
             // gameplay annotations (docs/apps/studio/view-gameplay-objects.md).
-            Self::Gameplay => matches!(
+            Self::Gameplay | Self::Function => matches!(
                 id,
                 Structure
                     | Sky
@@ -363,7 +377,13 @@ impl Preset {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
+    /// A temporary legend filter over the underlying layer switches.
+    solo: Option<LayerId>,
+    /// The Function preset exposes the available details on near objects.
+    pub function: bool,
     pub xray: bool,
+    /// Draw blended scene geometry, including the native transparent passes.
+    pub transparent_geometry: bool,
     /// Show the construction plane while editing a blockout.
     pub construction_grid: bool,
     /// Mark visible borders and creases of blockout geometry.
@@ -382,7 +402,10 @@ impl Default for Layers {
                 .chain(LayerId::NAVIGATION)
                 .chain(LayerId::PLAYTEST)
                 .collect(),
+            solo: None,
+            function: false,
             xray: false,
+            transparent_geometry: true,
             construction_grid: true,
             blockout_edges: true,
             all_labels: false,
@@ -392,7 +415,30 @@ impl Default for Layers {
 
 impl Layers {
     pub fn visible(&self, id: LayerId) -> bool {
+        if let Some(solo) = self.solo {
+            if let Some(kind) = id.solo_kind() {
+                return Some(kind) == solo.solo_kind();
+            }
+            if id == LayerId::Markers {
+                return !matches!(solo, LayerId::Volume(_));
+            }
+        }
         !self.hidden.contains(&id)
+    }
+
+    pub fn solo(&self) -> Option<LayerId> {
+        self.solo
+    }
+
+    pub fn set_solo(&mut self, row: Option<LayerId>) {
+        self.solo = row.filter(|id| id.solo_kind().is_some());
+    }
+
+    /// Solo isolates annotations and pick targets, keeping scene models
+    /// controlled by the original placement switches.
+    pub fn scene_placement(&self, kind: BlockKind) -> bool {
+        !self.hidden.contains(&LayerId::Placement(kind))
+            && LayerId::gameplay(kind).is_none_or(|id| !self.hidden.contains(&id))
     }
 
     pub fn placement(&self, kind: BlockKind) -> bool {
@@ -409,6 +455,8 @@ impl Layers {
     }
 
     pub fn apply(&mut self, preset: Preset) {
+        self.solo = None;
+        self.function = preset == Preset::Function;
         self.hidden = LayerId::all().filter(|&id| !preset.shows(id)).collect();
     }
 }
@@ -464,6 +512,29 @@ mod tests {
         assert!(layers.visible(LayerId::Structure) && layers.visible(LayerId::BotNav));
         assert!(!layers.visible(LayerId::Objects) && !layers.visible(LayerId::BotSpots));
         assert_eq!(LayerId::PLAYTEST.len(), PlaytestLayer::ALL.len());
+    }
+
+    #[test]
+    fn solo_is_reversible_and_keeps_scene_placement_switches() {
+        let mut layers = Layers::default();
+        layers.apply(Preset::Function);
+        layers.set(LayerId::Fog, false);
+        layers.set(LayerId::SpawnPoints, false);
+        let original = layers.clone();
+        layers.set_solo(Some(LayerId::SpawnPoints));
+        assert!(layers.function && layers.visible(LayerId::Structure));
+        assert!(!layers.visible(LayerId::Fog));
+        assert!(layers.placement(BlockKind::StartingLocations));
+        assert!(!layers.placement(BlockKind::Vehicles));
+        assert!(layers.scene_placement(BlockKind::Vehicles));
+        assert!(!layers.visible(LayerId::Volume(VolumeKind::Trigger)));
+        layers.set_solo(Some(LayerId::Volume(VolumeKind::Kill)));
+        assert!(layers.visible(LayerId::Volume(VolumeKind::Kill)));
+        assert!(!layers.placement(BlockKind::StartingLocations));
+        layers.set_solo(None);
+        assert_eq!(layers, original);
+        layers.apply(Preset::Gameplay);
+        assert!(!layers.function);
     }
 
     /// The World opens on the richest picture: the map's sky and fog over

@@ -1315,12 +1315,15 @@ impl Scene {
         layers: &Layers,
         selected: &[(BlockKind, usize)],
         linked: &BTreeSet<(BlockKind, usize)>,
+        glyph_visible: impl Fn(BlockKind, usize) -> bool,
     ) -> Option<(BlockKind, usize)> {
         let placements = markers.iter().filter(|m| layers.placement(m.block));
         let glyph = if layers.visible(LayerId::Markers) {
             let glyphs = placements.clone().filter(|m| {
                 let entry = (m.block, m.index);
-                self.model_of(m).is_none() || selected.contains(&entry) || linked.contains(&entry)
+                glyph_visible(m.block, m.index)
+                    && (self.model_of(m).is_none() || LayerId::gameplay(m.block).is_some()
+                        || selected.contains(&entry) || linked.contains(&entry))
             });
             geometry::pick_glyph(glyphs, ray)
         } else {
@@ -1329,7 +1332,9 @@ impl Scene {
         if !layers.visible(LayerId::Objects) {
             return glyph.map(|(_, block, index)| (block, index));
         }
-        let models = placements.filter(|m| !linked.contains(&(m.block, m.index)));
+        let models = placements.filter(|m| {
+            layers.scene_placement(m.block) && !linked.contains(&(m.block, m.index))
+        });
         self.pick_models(models, ray, glyph)
     }
 
@@ -3113,9 +3118,17 @@ mod tests {
         let unpaired = BTreeSet::new();
         let mut layers = Layers::default();
         let pick = |ray: &Ray, layers: &Layers, selected: &[_], linked: &BTreeSet<_>| {
-            scene.pick_visible(&markers, ray, layers, selected, linked)
+            scene.pick_visible(&markers, ray, layers, selected, linked, |_, _| true)
         };
         assert_eq!(pick(&model_only, &layers, &[], &unpaired), Some(entry));
+        assert_eq!(
+            scene.pick_visible(&markers, &model_only, &layers, &[], &unpaired, |_, _| false),
+            Some(entry), "a projected dot does not replace a model hit"
+        );
+        assert_eq!(
+            scene.pick_visible(&markers, &glyph_only, &layers, &[entry], &unpaired, |_, _| false),
+            None, "a clustered glyph has no independent world hit sphere"
+        );
         assert_eq!(pick(&glyph_only, &layers, &[], &unpaired), None);
 
         let linked = BTreeSet::from([entry]);
@@ -3130,6 +3143,9 @@ mod tests {
         assert_eq!(pick(&glyph_only, &layers, &[entry], &unpaired), None);
         layers.set(LayerId::Objects, true);
         assert_eq!(pick(&model_only, &layers, &[], &unpaired), None);
+        layers.set_solo(Some(LayerId::Placement(entry.0)));
+        assert_eq!(pick(&model_only, &layers, &[], &unpaired), None,
+            "solo reveals annotations but leaves the hidden scene model out");
     }
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {

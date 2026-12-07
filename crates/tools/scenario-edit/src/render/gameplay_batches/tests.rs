@@ -185,7 +185,7 @@ fn annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray() {
     assert_eq!(pixels(&device, &queue, &vp), off, "no annotations, the scene alone");
     let stats = vp.gameplay_stats();
     assert_eq!(stats.allocations, allocations, "smaller uploads reuse the buffers");
-    assert!(stats.uploads >= 9 && stats.uploaded_bytes > 0, "{stats:?}");
+    assert!(stats.uploads >= 3 && stats.uploaded_bytes > 0, "{stats:?}");
 }
 
 /// The native depth path: a fill over the native floor draws over it, one
@@ -232,4 +232,29 @@ fn annotations_test_depth_against_the_native_floor() {
     vp.set_layers(&xray);
     assert_ne!(centre(&mut vp), floor, "under the floor with x-ray: drawn faintly");
     assert_eq!(vp.gameplay_stats().draws, 2);
+}
+
+
+#[test]
+fn gameplay_uploads_only_the_changed_words() {
+    let Some((device, queue)) = device() else { return };
+    let mut vp = Viewport::new(&device);
+    let mut batches = in_front(&camera());
+    vp.set_gameplay(&device, &queue, &batches);
+    let first = vp.gameplay_stats();
+    assert_eq!(first.uploads, 3);
+
+    vp.set_gameplay(&device, &queue, &batches);
+    assert_eq!(vp.gameplay_stats(), first);
+
+    batches.wires[0].color[3] = 0.125;
+    vp.set_gameplay(&device, &queue, &batches);
+    let changed = vp.gameplay_stats();
+    assert_eq!(changed.uploads, first.uploads + 1);
+    assert_eq!(changed.uploaded_bytes, first.uploaded_bytes + 4);
+    assert_eq!(changed.allocations, first.allocations);
+
+    vp.set_gameplay(&device, &queue, &Batches::default());
+    vp.set_gameplay(&device, &queue, &batches);
+    assert_eq!(vp.gameplay_stats(), changed);
 }

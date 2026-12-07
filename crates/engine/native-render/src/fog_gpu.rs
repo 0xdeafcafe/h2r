@@ -1110,6 +1110,8 @@ impl FogMaterial {
 /// The fog materials the native pass draws, and each part's index range
 /// (the glue's parts list, in the world's draw order).
 pub struct FogSet {
+    /// Whether a direct layer draw includes passes that blend with the destination.
+    pub(crate) draw_blended: bool,
     /// The formats whose pipelines an admission check found made, and
     /// whether they were the multiview ones ([`crate::program::multiview_scope`]).
     ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState, bool)>,
@@ -1374,7 +1376,7 @@ impl FogSet {
             kept
         });
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, default_layers: None, refusals, filtering }
+        Self { draw_blended: true, ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, default_layers: None, refusals, filtering }
     }
 
     /// How many materials draw natively.
@@ -1742,7 +1744,11 @@ impl FogSet {
         let mut cull = RunningCull::layer_start();
         let mut drawn = 0;
         for &(owner, part) in selected {
-            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull, &stencil.state) else { continue };
+            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull, &stencil.state, self.draw_blended)
+            else { continue };
+            if commands.is_empty() {
+                continue;
+            }
             for c in commands {
                 pass.set_pipeline(c.pipeline);
                 match c.offset {
@@ -1785,7 +1791,8 @@ impl FogSet {
         let mut cull = RunningCull::layer_start();
         selected
             .iter()
-            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull, stencil) {
+            // Report the whole uploaded set, also when the view hides its blended passes.
+            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull, stencil, true) {
                 Ok(_) => None,
                 Err((material, why)) => Some(((owner, part), material, why)),
             })
@@ -1805,6 +1812,7 @@ impl FogSet {
         samples: &LayerSamples,
         cull: &mut RunningCull,
         stencil: &wgpu::StencilState,
+        draw_blended: bool,
     ) -> Result<(std::ops::Range<u32>, Vec<PassCommand<'_>>), (Option<u16>, &'static str)> {
         let &(first_index, index_count, lightmap, material) =
             self.parts.get(&(owner, part)).ok_or((None, "the part is not in the layer's set"))?;
@@ -1817,9 +1825,15 @@ impl FogSet {
         let mut running = *cull;
         let mut out = Vec::with_capacity(m.passes.len());
         for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
+            // A retained cut-out may inherit the cull mode of a hidden pass.
+            let pass_cull = running.draw(g.program.inherits_cull, state);
+            if !draw_blended
+                && state.blend.is_some_and(|blend| blend.color != wgpu::BlendComponent::REPLACE)
+            {
+                continue;
+            }
             let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
             let textures = m.textures(groups, lightmap, n, sample).map_err(refuse)?;
-            let pass_cull = running.draw(g.program.inherits_cull, state);
             let (pipeline, uniforms, offset) = match owner {
                 Owner::Instance(i) => {
                     let r = rigid.as_ref().ok_or(refuse("a placement's pass has no rigid program"))?;

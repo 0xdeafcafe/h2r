@@ -1153,8 +1153,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::VIEW_LAYERS,
         "Read the viewport legend, or apply a preset, layer switches, X-ray and All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|collision|navigation|playtest|everything","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
+        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(
@@ -1187,9 +1187,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_STATS,
-        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog",
+        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, and gameplay annotation counts from the last evaluated frame",
         "{}",
-        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}"}"#,
+        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}","gameplay_overlay":"{size,view_projection,tiers,visible,clusters,classes,draws,fill_vertices,wires,glyph_vertices,uploads,uploaded_bytes,allocations}|null"}"#,
         "null",
     ),
     // Planned namespaces: designed seams with no provider yet. `model.list`,

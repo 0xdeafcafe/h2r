@@ -34,7 +34,17 @@ pub const LAYERED_COLOR: u32 = 0xff00_ff00;
 /// and lightmap are the textured map's, so the base look is unchanged.
 /// Everything is invented.
 pub fn fixture_with_layered_bsp() -> Vec<u8> {
+    use gfx::state::{CullMode, RenderStateType as R};
+    fixture_with_floor_pass(LAYERED_LAYER, &[
+        (R::AlphaBlendEnable, 0), (R::ZWriteEnable, 1), (R::CullMode, CullMode::None.xbox_value()),
+    ])
+}
+
+/// A floor with a single green pass in the given layer, using the supplied render states.
+pub(crate) fn fixture_with_floor_pass(layer: u8, render_states: &[(gfx::state::RenderStateType, u32)]) -> Vec<u8> {
     use shaders::psh::bits::{CHAN_ALPHA, REG_C0, final_efg, inputs};
+    assert!(layer <= 15);
+    let layer_count = u16::from(layer) + 1;
 
     let mut b = fixture_with_textured_bsp();
     // The metadata region reaches the end of the file.
@@ -76,8 +86,8 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     put(&mut b, h + 4, id(10).0);
     put(&mut b, file(TEX_SHAD + 0x60), id(10).0);
 
-    // The template: one level of detail whose layers 0 to 5 are listed,
-    // only layer 5 drawn, its one pass the spas with one binding row
+    // The template: one level of detail through the requested layer,
+    // its one pass the spas with one binding row
     // (no bindings).
     let s = file(LAYERED_STEM);
     for o in [0x40, 0x4c] {
@@ -87,7 +97,7 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     let (post, lods, layers, passes, rows) = (
         LAYERED_STEM + 0x60,
         LAYERED_STEM + 0x90,
-        LAYERED_STEM + 0xa0,
+        LAYERED_STEM + if layer < 8 { 0xa0 } else { 0xd0 },
         LAYERED_STEM + 0xb0,
         LAYERED_STEM + 0xc0,
     );
@@ -95,25 +105,25 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     put(&mut b, s + 0x5c, addr(post));
     for (o, count, at) in [
         (0, 1, lods),
-        (8, 6, layers),
+        (8, u32::from(layer_count), layers),
         (0x10, 1, passes),
         (0x18, 1, rows),
     ] {
         put(&mut b, file(post) + o, count);
         put(&mut b, file(post) + o + 4, addr(at));
     }
-    half(&mut b, file(lods), range(0, 6));
-    put(&mut b, file(lods) + 2, 1 << LAYERED_LAYER);
+    half(&mut b, file(lods), range(0, layer_count));
+    put(&mut b, file(lods) + 2, 1 << layer);
     half(
         &mut b,
-        file(layers) + 2 * usize::from(LAYERED_LAYER),
+        file(layers) + 2 * usize::from(layer),
         range(0, 1),
     );
     put(&mut b, file(passes), FourCC(*b"spas").as_u32());
     put(&mut b, file(passes) + 4, id(11).0);
     half(&mut b, file(passes) + 8, range(0, 1));
 
-    // The pass: one implementation and its three render states.
+    // The pass: one implementation and its render states.
     let p = file(LAYERED_SPAS);
     let (post, imp, states) = (
         LAYERED_SPAS + 0x30,
@@ -124,10 +134,10 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     put(&mut b, p + 0x20, addr(post));
     put(&mut b, file(post), 1);
     put(&mut b, file(post) + 4, addr(imp));
-    put(&mut b, file(post) + 0x10, 3);
+    put(&mut b, file(post) + 0x10, render_states.len() as u32);
     put(&mut b, file(post) + 0x14, addr(states));
     let i = file(imp);
-    half(&mut b, i + 2, range(0, 3));
+    half(&mut b, i + 2, range(0, render_states.len() as u16));
     let constant = [LAYERED_COLOR; 8];
     let pixel = shaders::PixelShaderDef {
         final_inputs_abcd: inputs(0, 0, 0, REG_C0),
@@ -141,21 +151,14 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     put(&mut b, i + 0xfc, FourCC(*b"vrtx").as_u32());
     put(&mut b, i + 0x100, id(12).0);
     {
-        use gfx::state::{CullMode, RenderStateType as R};
+        use gfx::state::RenderStateType as R;
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let slot = |t: R| {
             (0..=255u8)
                 .find(|&s| R::from_guest_index(&table, u32::from(s)) == Some(t))
                 .expect("a guest slot")
         };
-        for (n, (t, v)) in [
-            (R::AlphaBlendEnable, 0),
-            (R::ZWriteEnable, 1),
-            (R::CullMode, CullMode::None.xbox_value()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (n, &(t, v)) in render_states.iter().enumerate() {
             let at = file(states) + 5 * n;
             b[at] = slot(t);
             put(&mut b, at + 1, v);

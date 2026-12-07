@@ -12,6 +12,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::BlockKind;
 use scenario_edit::area_edit::{self, Handle};
 use scenario_edit::geometry::{Ray, Vec3};
+use scenario_edit::layers::LayerId;
 
 use crate::app::{Action, App};
 
@@ -85,7 +86,10 @@ impl AreaHandles {
         let selected = app
             .session
             .selected()
-            .filter(|&(kind, _)| kind == BlockKind::NetgameFlags && app.layers.placement(kind));
+            .filter(|&(kind, _)| {
+                kind == BlockKind::NetgameFlags && app.layers.visible(LayerId::Markers)
+                    && app.layers.placement(kind)
+            });
         let Some((_, index)) = selected else {
             return self.reset();
         };

@@ -531,8 +531,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   to switch the structure, sky, object models, fog, markers,
   individual placement blocks, collision, navigation, Halo 1 reference
   and live objects. Each row shows its colour and count. Art, Gameplay,
-  Collision, Navigation and Everything choose a set of layers in one
-  click. Collision shows the level structure for context, the kill
+  Function, Collision, Navigation, Playtest and Everything choose a set of
+  layers in one click. Function shows available authored details on nearby
+  objects. Solo on a placement or volume kind limits its annotations and
+  pick targets while keeping the scene. Exit Solo restores the preceding
+  layer switches. Collision shows the level structure for context, the kill
   volumes and the collision layers. Navigation shows the structure, the
   invisible walls (Collision only) and the three navigation layers. The
   default shows every layer but the collision, navigation and playtest
@@ -717,25 +720,21 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   sector across each), a polygon's links and whether it is in the map, a link's kind, ends and
   whether it is one way, or a spot's kind, source, state, launch, fall,
   learned tries and verified trials, read only.
-- **Glyphs and labels.** Other placements without a model use a diamond
-  in their block colour. Past 40 world units glyphs and their pick
-  spheres grow with distance so the whole map stays readable.
-- **Captions.** A caption is the kind alone (`Respawn`, `Hill 3`,
-  `Bomb return`); the respawn time, ID and team show beside it while the
-  pointer is on it, and the Inspector holds the fields. A hill is one
-  caption at the centroid of its points (`dedupe`). By default only the
-  pointer's caption, the selected placements' and those of the kinds the
-  open variant's game type uses draw (flag and bomb places for CTF and
-  Assault, hills for King of the Hill and Juggernaut, territories, the
-  oddball spawn; every kind for a script). **All labels** in the View
-  popover (`view.layers {all_labels}`) draws every one. A caption draws
-  within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
-  and not behind level geometry: a ray from the eye to the marker against
-  the BSP triangles, rebuilt with the placements when the eye has moved
-  half a unit (`mirror::gameplay_labels`). Captions that overlap on
-  screen keep the selected or pointed one, else the nearest, and at most
-  24 draw (`declutter`). Volumes are captioned only on the pointer, or
-  with All labels.
+- **Glyphs and labels.** Placements show compact facing glyphs, ground outlines
+  or muted bounds within 48 world units. Distant placements draw as
+  three-pixel dots. A count groups dots of the same kind and team in a
+  40-pixel cell. Click a count to frame the group. In a top view narrower
+  than 60 world units each dot draws separately. Hover or selection reveals
+  the detailed shape at any distance.
+- **Captions.** A caption identifies the placement or volume. Hover,
+  selection and the Function preset expose authored details such as respawn
+  time, identifier or volume role. A grouped hill has one caption at its
+  hull centre. **All labels** in View makes near captions eligible alongside
+  the kinds used by the edited game type. Gameplay captions fade between
+  18 and 24 units, with focused objects retaining their captions. The window
+  and perspective snapshots share the projection and level-occlusion check
+  (`mirror::update_labels`). Selection takes priority over hover, then
+  nearer captions win overlaps, up to 24 labels per view.
 - **Framing.** Frame (Home) frames the placements, padded, when there are
   a few, dropping the 4 % at each end of each axis (Lockout keeps a few
   far outside the level): distant scenery and sky geometry do not

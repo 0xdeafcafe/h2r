@@ -60,7 +60,7 @@ fn camera_json(c: &Camera) -> Value {
 /// receipt: a card's captures are stale when it differs
 /// (docs/apps/studio/visual-bible.md, "Rules and limits"). Bump it with any
 /// change to what the viewport draws for a fixed camera.
-pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+ortho1");
+pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go3");
 
 /// `axis` of an orthographic snapshot as the camera's yaw and pitch
 /// (radians): the direction the camera looks along. `top` looks down with
@@ -202,6 +202,22 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
             next.set(layer, on);
         }
     }
+    if let Some(value) = p.0.get("solo") {
+        let row = if value.is_null() {
+            None
+        } else {
+            let name = value.as_str().ok_or_else(|| {
+                err(code::INVALID_PARAMS, "solo must be a placement or volume layer name, or null")
+            })?;
+            let id = LayerId::all().find(|id| id.id() == name && id.solo_kind().is_some())
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("invalid solo layer {name:?}")))?;
+            Some(id)
+        };
+        next.set_solo(row);
+    }
+    if p.has("transparent_geometry") {
+        next.transparent_geometry = p.bool("transparent_geometry")?;
+    }
     if p.has("xray") {
         next.xray = p.bool("xray")?;
     }
@@ -249,7 +265,11 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
         })
         .collect();
     let diff = app.playtest.diff().map(|c| json!({"a": c.a, "b": c.b, "game_type": c.game_type}));
-    Ok(json!({ "layers": rows, "xray": app.layers.xray, "all_labels": app.layers.all_labels, "diff": diff }))
+    Ok(json!({
+        "layers": rows, "solo": app.layers.solo().map(LayerId::id), "function": app.layers.function,
+        "transparent_geometry": app.layers.transparent_geometry, "xray": app.layers.xray,
+        "all_labels": app.layers.all_labels, "diff": diff,
+    }))
 }
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
@@ -384,18 +404,19 @@ pub(super) fn draw_with(
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
-    crate::viewport::upload_placements(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, cam.eye(), None);
+    let mut placements = crate::viewport::placements::Placements::default();
+    placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
     vp.render(&gpu.device, &gpu.queue, &cam, size);
+    placements.record_frame(app, &vp);
     let texture = vp
         .color_texture()
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     if marks {
-        let labels = crate::viewport::mirror::gameplay_labels(app, cam.eye());
-        crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
+        crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &placements.labels);
         live.snapshot(&mut rgba, size, &cam);
     }
     if let Some((len, per_px)) = bar {
@@ -452,6 +473,7 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
         Some(scene) => scene_stats(scene),
         None => json!({ "scene": false }),
     };
+    out["gameplay_overlay"] = app.gameplay_frame_stats().unwrap_or(Value::Null);
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
     Ok(out)

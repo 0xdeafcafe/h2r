@@ -598,3 +598,79 @@ fn a_spawn_changes_the_snapshot_where_its_mesh_projects() {
     }
     assert!(changed.iter().all(|&n| n >= 4), "visible pixels per arrow: {changed:?}");
 }
+
+/// The same two placements drive the GPU picture, picks and evaluated tier
+/// totals. A hidden layer has no draws; Solo restores just its two arrows.
+#[test]
+fn filtered_snapshots_picks_and_tier_counts_agree() {
+    use scenario_edit::geometry::Ray;
+
+    let t = Temp::new("go3-filtered-snapshot");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let out = t.path("filtered.png");
+    let size = [256, 192];
+    let params = |distance: u32| json!({
+        "out": out, "size": size,
+        "camera": {"target": [-0.5, -1.5, -2.5], "distance": distance, "yaw": -45, "pitch": 55}
+    });
+    let overlay = |api: &mut Api, app: &mut App| {
+        call(api, app, m::VIEW_STATS, json!({}))["gameplay_overlay"].clone()
+    };
+    let ray = Ray { origin: [0.0, -1.0, 4.0], dir: [0.0, 0.0, -1.0] };
+    let pick = |app: &App| app.session.pick_visible(&ray, &app.layers);
+    let spawn = Some((BlockKind::StartingLocations, 0));
+    // Keep only the two spawn arrows from the fixture, preserving the world.
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "gameplay",
+        "set": {"netgame_items": false, "flags": false, "weapons": false, "scenery": false}
+    }));
+    assert!(overlay(&mut api, &mut app).is_null());
+    assert_eq!(pick(&app), spawn);
+    match api.call(&mut app, m::VIEW_SNAPSHOT, params(6)) {
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("view.snapshot: {e}"),
+        Ok(_) => {}
+    }
+    let near_picture = png_pixels(&out);
+    let near = overlay(&mut api, &mut app);
+    assert_eq!(near["size"], json!(size));
+    assert_eq!(near["tiers"], json!({"near": 2, "middle": 0, "far": 0}));
+    assert_eq!(near["visible"], 2);
+    assert_eq!(near["classes"], 2);
+    assert_eq!(near["draws"], 2);
+
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"spawn_points": false}}));
+    assert_eq!(pick(&app), None);
+    assert!(overlay(&mut api, &mut app).is_null(), "old frame after filter change");
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params(6));
+    let hidden_picture = png_pixels(&out);
+    let hidden = overlay(&mut api, &mut app);
+    assert_ne!(hidden_picture, near_picture);
+    for counter in ["visible", "clusters", "classes", "draws"] {
+        assert_eq!(hidden[counter], 0, "{counter}: {hidden}");
+    }
+
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"solo": "spawn_points"}));
+    assert_eq!(pick(&app), spawn);
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params(6));
+    assert_eq!(png_pixels(&out), near_picture);
+    assert_eq!(overlay(&mut api, &mut app)["tiers"], near["tiers"]);
+
+    for (distance, expected, clusters) in [
+        (34, json!({"near": 0, "middle": 2, "far": 0}), 0),
+        (80, json!({"near": 0, "middle": 0, "far": 2}), 1),
+    ] {
+        call(&mut api, &mut app, m::VIEW_SNAPSHOT, params(distance));
+        let frame = overlay(&mut api, &mut app);
+        assert_eq!(frame["tiers"], expected);
+        assert_eq!(frame["visible"], 2, "a cluster still counts both members");
+        assert_eq!(frame["clusters"], clusters);
+        assert!(frame["draws"].as_u64().unwrap() > 0);
+    }
+    // Exit Solo restores the pre-solo hide.
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"solo": null}));
+    assert_eq!(pick(&app), None);
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params(6));
+    assert_eq!(png_pixels(&out), hidden_picture);
+    assert_eq!(overlay(&mut api, &mut app)["visible"], 0);
+}

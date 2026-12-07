@@ -657,6 +657,10 @@ system temp directory):
 - `view.stats` of an invented scene reports its BSP's lighting, its
   triangles by blend, its materials and its sky's sun and fog
   (`api::view::tests`);
+- a filtered snapshot of two spawns verifies pixels, picks, tier and cluster
+  totals and the draw count across hide, Solo and restore
+  (`api::tests::markers_tests::filtered_snapshots_picks_and_tier_counts_agree`,
+  requires a GPU).
 - the window's loop answers a client between frames.
 
 `studio-proto`'s tests cover the short forms and the wire round trip.

@@ -55,6 +55,11 @@ use tags::registry::{Kind, Layout, Registry};
 
 use super::live::{Change, Class};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TAG_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Why a tag's bytes can be read but not written.
 pub const SCENARIO_OWNED: &str = "the scenario tag's bytes belong to the Scenario tool (edit \
      placements there); shown as in the source";
@@ -744,6 +749,8 @@ impl TagDoc {
     }
 
     fn read_in(&self, region: Region, address: u32, len: u32) -> Option<Vec<u8>> {
+        #[cfg(test)]
+        TAG_READS.with(|n| n.set(n.get() + 1));
         let l = self.loaded.as_ref()?;
         let mut out = l.src_range(region, address, len)?.to_vec();
         if let Some(bytes) = l.overlay.get(&region) {
