@@ -191,6 +191,7 @@ impl Halo3 {
                 content: &content,
                 force: self.force,
                 dry_run: false,
+                verbose: std::env::var_os("H2_IMPORT_VERBOSE").is_some_and(|v| v != "0"),
             },
             &mut |s| say(format!("halo3: {s}")),
         )
