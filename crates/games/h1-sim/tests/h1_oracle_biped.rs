@@ -229,7 +229,7 @@ fn h1_oracle_biped_player_jump() {
             tag: CYBORG,
             start,
             ticks: 240,
-            globals: Globals { jump_penalty: 0.5, super_jump: true },
+            globals: Globals { jump_penalty: 0.5, super_jump: true, ..Globals::default() },
             script: &script,
             jumps: &|t| t % 60 == 3,
         },

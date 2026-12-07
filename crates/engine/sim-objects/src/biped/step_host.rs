@@ -414,9 +414,13 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
     let player = unit(host, object, UnitPart::PLAYER).raw() != NONE;
     let landing = core(host, object, tail::SPEED);
     Motion {
+        position: core(host, object, ObjectCore::POSITION),
         velocity: core(host, object, ObjectCore::VELOCITY),
         forward: core(host, object, ObjectCore::FORWARD),
         up: core(host, object, ObjectCore::UP),
+        throttle: unit(host, object, UnitPart::THROTTLE),
+        desired_facing: unit(host, object, UnitPart::DESIRED_FACING),
+        desired_aim: unit(host, object, UnitPart::DESIRED_AIM),
         ground_normal: kept_normal(host, object),
         root_motion: prepared.root_motion.unwrap_or([0.0; 3]),
         unit_airborne: part(host, object, BipedPart::FLAGS) & UNIT_AIRBORNE != 0,
@@ -458,7 +462,9 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
 
 /// The step ran: writes `after` back and moves the biped one tick.
 ///
-/// The velocity, the crouch fraction and the ground normal go to the body.
+/// The velocity, the crouch fraction and the ground normal go to the body,
+/// and the forward and up vectors when the step changed them (a game
+/// whose step turns the biped itself, as Halo 1's orientation does).
 /// The pill then slides by `velocity / 30` ([`slide`]); the object's
 /// position moves by what the pill moved, and the velocity becomes what the
 /// move achieved when it met a surface (a floor stops a fall, a wall a walk).
@@ -467,6 +473,13 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
 /// the landing.
 pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared, before: &Motion, after: &Motion) {
     set_unit(host, object, UnitPart::CROUCH, after.crouch);
+    let bits = |v: [f32; 3]| v.map(f32::to_bits);
+    if bits(after.forward) != bits(before.forward) {
+        set_core(host, object, ObjectCore::FORWARD, after.forward);
+    }
+    if bits(after.up) != bits(before.up) {
+        set_core(host, object, ObjectCore::UP, after.up);
+    }
     set_part(host, object, BipedPart::CONTACT_NORMAL, after.ground_normal.unwrap_or([0.0; 3]).map(f32::to_bits));
     if before.landing_speed.is_some() {
         set_core(host, object, tail::SPEED, 0.0);
@@ -1165,5 +1178,25 @@ mod tests {
         let p = core(&f, o, ObjectCore::POSITION);
         assert_eq!(f.placed, vec![(o, p)], "once, at the position the body now has");
         near(p[0], 0.1, 1e-6);
+    }
+
+    #[test]
+    fn the_motion_carries_the_control_record_and_a_turned_biped_keeps_its_turn() {
+        let (mut f, o) = standing(5.0);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [0.5, -0.25, 0.0]);
+        set_unit(&mut f, o, UnitPart::DESIRED_FACING, [0.0, 1.0, 0.0]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        assert_eq!(before.throttle, [0.5, -0.25, 0.0]);
+        assert_eq!(before.desired_facing, [0.0, 1.0, 0.0]);
+        assert_eq!(before.position, core(&f, o, ObjectCore::POSITION));
+        // Unchanged vectors are not written; changed ones are.
+        block_on(finish(&mut f, o, &prepared, &before, &before));
+        assert_eq!(core(&f, o, ObjectCore::FORWARD), before.forward);
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let after = Motion { forward: [0.0, 1.0, 0.0], up: [0.0, -s, s], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        assert_eq!(core(&f, o, ObjectCore::FORWARD), [0.0, 1.0, 0.0]);
+        assert_eq!(core(&f, o, ObjectCore::UP), [0.0, -s, s]);
     }
 }
