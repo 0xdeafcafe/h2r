@@ -308,6 +308,30 @@ fn the_live_bounce_params_pick_its_mode() {
     assert_eq!(mode(), Mode::Drawn);
 }
 
+/// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") are `render.param`s
+/// at the defaults the solve's `Knobs` start from; `gi.live 0` draws
+/// Evolved's ambient under Dynamic, and a set dial reaches the solve.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
+    use level_packs::live_bounce::Knobs;
+    use native_render::live_bounce::knobs;
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    let k = Knobs::default();
+    assert_eq!(default("gi.live"), 1.0);
+    assert_eq!([default("gi.sky"), default("gi.lamps"), default("gi.glow"), default("gi.fill")], [k.sky, k.lamps, k.glow, k.fill]);
+    assert_eq!([default("gi.floor"), default("gi.bounce.gain"), default("gi.bounces")], [k.floor, k.gain, k.bounces as f32]);
+    assert_eq!([default("gi.exposure"), default("gi.exposure.auto"), default("gi.shoulder"), default("gi.view")], [1.0, 1.0, 0.8, 0.0]);
+    // The mode under Dynamic and `gi.live` is `native_render::live_bounce`'s
+    // own test: the Lighting value is a global the test above reads too.
+    hub.set_param("gi.sky", Some(2.5)).unwrap();
+    assert_eq!(knobs().sky, 2.5);
+    hub.set_param("gi.sky", None).unwrap();
+    assert_eq!(knobs(), k);
+}
+
 /// The `*.source` params are `render.param`s that start at 0, the
 /// Lighting row's knob; a set forces its knob into the frame's options.
 #[cfg(feature = "gpu")]

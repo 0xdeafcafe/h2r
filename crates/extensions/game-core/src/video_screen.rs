@@ -214,7 +214,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 11] = [
     ),
     (
         "graphics.lighting",
-        "Retail is the game's own. Evolved adds our bake and per-pixel lights. Dynamic lights the sun live.",
+        "Retail is the game's own. Evolved adds our bake and a live bounce. Dynamic lights it all live.",
     ),
     (
         "graphics.reflections",

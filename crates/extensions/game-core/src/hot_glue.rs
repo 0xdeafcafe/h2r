@@ -222,6 +222,31 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "1: the live sun's bounce alone where the bundle's ambient is (0: drawn)",
         native_render::live_bounce::set_view,
     );
+    // Bright Dynamic, Lighting Dynamic's live light
+    // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
+    // every one a dial of the Studio Light lens's Live bounce group.
+    let dials: [(&str, f32, &str, fn(f32)); 11] = [
+        ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
+        ("gi.sky", 1.0, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
+        ("gi.lamps", 1.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
+        ("gi.glow", 1.0, "Dynamic: the glowing materials' strength", native_render::live_bounce::set_glow),
+        ("gi.fill", 1.0, "Dynamic: the fill's share (the light of emitters the disc lacks)", native_render::live_bounce::set_fill),
+        ("gi.floor", 0.03, "Dynamic: the least light, a dim sky colour (page units)", native_render::live_bounce::set_floor),
+        ("gi.bounces", 3.0, "Dynamic: bounce passes a burst runs after a change", native_render::live_bounce::set_bounces),
+        ("gi.bounce.gain", 1.0, "Dynamic: the bounce colour's scale", native_render::live_bounce::set_gain),
+        ("gi.exposure", 1.0, "Dynamic: the light's exposure", native_render::live_bounce::set_exposure),
+        ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", native_render::live_bounce::set_auto),
+        ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", native_render::live_bounce::set_shoulder),
+    ];
+    for (name, default, about, set) in dials {
+        hub.declare_param_with(name, default, about, set);
+    }
+    hub.declare_param_with(
+        "gi.view",
+        0.0,
+        "Dynamic: one term alone (0 all, 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey)",
+        native_render::live_bounce::set_term,
+    );
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,

@@ -21,12 +21,12 @@ settings:
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game as it shipped, its own lightmaps, lights and shadows, at no extra cost. Evolved draws our own lightmaps where a level has them, lights each pixel with the renderer's 16 best lights, sharpens the shadows and shades the ground under objects, about 2.5 to 3 ms more. Dynamic lights the sun live over our lightmaps with its moving shadow and bounce, and shades under objects, about 4 to 6 ms more.
+    help: Retail is the game as it shipped, its own lightmaps, lights and shadows, at no extra cost. Evolved draws our own lightmaps where a level has them, lights each pixel with the renderer's 16 best lights, sharpens the shadows, moves the sun's bounce with the live sun and shades the ground under objects, about 2.5 to 3 ms more. Dynamic lights everything live, with no baked light: the sun with its moving shadow, the sky, the lamps and glowing surfaces and their bounces, and shades under objects, about 4 to 6 ms more.
     default: 0
     options:
       - { value: 0, label: "Retail" }   # retail lightmaps, the game's ranked lights, Retail shadows, no AO
-      - { value: 1, label: "Evolved" }  # our lightmaps, Vibey per-pixel lights, High shadows, Contact AO
-      - { value: 2, label: "Dynamic" }  # our lightmaps with the live sun and bounce, Ultra shadows, Contact AO
+      - { value: 1, label: "Evolved" }  # our lightmaps with the sun's bounce live, Vibey per-pixel lights, High shadows, Contact AO
+      - { value: 2, label: "Dynamic" }  # all light live (sun, sky, lamps, glow, bounces; no baked ambient), Ultra shadows, Contact AO
   - key: reflections
     number: 4610
     feed: store.graphics.reflections

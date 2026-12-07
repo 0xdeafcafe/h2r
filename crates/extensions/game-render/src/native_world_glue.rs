@@ -1332,10 +1332,12 @@ impl WorldPass {
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
     ) -> Option<native_render::gpu::SunFrame> {
         // The sun's direction is the world's under every value (the Sun Glare
-        // and the clouds read it); only Dynamic casts its shadows.
+        // and the clouds read it); only Dynamic casts its shadows. Evolved
+        // still runs the live bounce, which moves its baked ambient's sun
+        // bounce with the live sun (live-bounce.md).
         if t.lighting != gfx::external::Lighting::Dynamic {
             gpu.note_sun();
-            return None;
+            return gpu.bounce_frame();
         }
         let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
         // The view's local lights (the light stages' offer) are planned
@@ -1744,7 +1746,7 @@ fn load_ready(
         let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
             let at = level_packs::live_bounce::LiveBounce::path_beside(path);
             if !at.is_file() {
-                logging::info!(target: "native_world", "{} BSP {}: no live bounce beside the bundle; under Dynamic the sun's bounce stays baked (bake the BSP again for one)", key.map, key.index);
+                logging::info!(target: "native_world", "{} BSP {}: no live bounce beside the bundle; under Evolved and Dynamic the ambient stays baked (bake the BSP again for one)", key.map, key.index);
                 return None;
             }
             match level_packs::live_bounce::LiveBounce::read(&at) {

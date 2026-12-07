@@ -1635,6 +1635,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_live::note_tick(frame.scene.id.tick);
         // The live sun's bounce runs once in this walk, whatever its views.
         crate::live_bounce::note_frame();
+        // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic
+        // solves it all live (dynamic-live-gi.md, "Bright Dynamic").
+        crate::live_bounce::note_lighting(options.lighting == crate::lighting::Lighting::Dynamic);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
