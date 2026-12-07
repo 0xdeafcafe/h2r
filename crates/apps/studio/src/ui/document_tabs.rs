@@ -100,7 +100,7 @@ pub(super) fn draw(ui: &Ui, app: &App, top: f32, actions: &mut Vec<Action>) -> f
                 actions.push(Action::FocusDoc(doc));
             }
             ui.set_item_tooltip(format!(
-                "{}\nRight-click for Close document, or middle-click to close",
+                "{} · Right-click for Close document or middle-click to close",
                 app.doc_id(doc)
             ));
             if ui.is_item_clicked_with_button(MouseButton::Middle) {

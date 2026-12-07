@@ -521,6 +521,10 @@ fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mode = app.pairing.camera.mode;
     let tip = format!("Camera mode: {}", mode.label());
     if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", &tip) {
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            ui.close_current_popup();
+            return;
+        }
         if ui.menu_item("Frame map (Home)") {
             actions.push(Action::FrameAll);
         }

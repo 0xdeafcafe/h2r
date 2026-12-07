@@ -1042,7 +1042,7 @@ pub fn section(ui: &Ui, label: impl AsRef<str>) {
 /// centred in the room left ([`empty_state`]'s look, no card fill).
 pub fn empty_card(ui: &Ui, fonts: &Fonts, title: &str, contents: impl FnOnce()) {
     let _ = fonts;
-    empty_block(ui, "", title, "", None, true, Some(Box::new(contents)));
+    empty_block(ui, "", title, "", None, Some(ui.content_region_avail()[1]), Some(Box::new(contents)));
 }
 
 /// The scrolling body of a panel that pins rows above it (a filter, a row
@@ -2391,19 +2391,30 @@ const EMPTY_GLYPH: f32 = 24.0;
 /// Nothing to show here: centred in the room left, a 24 pt glyph faint,
 /// the title bold, the hint dim and wrapped at 280. No card fill.
 pub fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
-    empty_block(ui, icon, title, hint, None, true, None);
+    empty_block(ui, icon, title, hint, None, Some(ui.content_region_avail()[1]), None);
+}
+
+/// Centre the empty state in an inline preview well. A long reason can
+/// extend below the minimum height and scroll with the surrounding form.
+pub(crate) fn empty_well(ui: &Ui, icon: &str, title: &str, hint: &str, height: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    empty_block(ui, icon, title, hint, None, Some(height), None);
+    if ui.item_rect_max()[1] < y + height {
+        ui.set_cursor_screen_pos([x, y + height]);
+        ui.dummy([0.0, 0.0]);
+    }
 }
 
 /// [`empty_state`] with one secondary button under it. Whether it was
 /// pressed.
 pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str) -> bool {
-    empty_block(ui, icon, title, hint, Some(action), true, None)
+    empty_block(ui, icon, title, hint, Some(action), Some(ui.content_region_avail()[1]), None)
 }
 
-/// An empty state drawn where the cursor is (`centre_v` false: centred
+/// An empty state drawn where the cursor is (centred
 /// across, not down), for a state inside a list or a form.
 pub(crate) fn empty_inline(ui: &Ui, icon: &str, title: &str, hint: &str, action: Option<&str>) -> bool {
-    empty_block(ui, icon, title, hint, action, false, None)
+    empty_block(ui, icon, title, hint, action, None, None)
 }
 
 type Contents<'a> = Box<dyn FnOnce() + 'a>;
@@ -2414,10 +2425,10 @@ fn empty_block(
     title: &str,
     hint: &str,
     action: Option<&str>,
-    centre_v: bool,
+    centre_height: Option<f32>,
     contents: Option<Contents<'_>>,
 ) -> bool {
-    let [w, h] = ui.content_region_avail();
+    let w = ui.content_region_avail()[0];
     let [x, y] = ui.cursor_screen_pos();
     let wrap = (w - 24.0).clamp(40.0, EMPTY_WRAP);
     let line = ui.text_line_height();
@@ -2432,7 +2443,7 @@ fn empty_block(
     let hint_h = if hint_lines.is_empty() { 0.0 } else { 4.0 + hint_lines.len() as f32 * line };
     let below_h = if action.is_some() || contents.is_some() { 12.0 + control_h() } else { 0.0 };
     let total = glyph_h + title_h + hint_h + below_h;
-    let top = if centre_v { y + ((h - total) * 0.5).max(0.0).round() } else { y + 8.0 };
+    let top = y + centre_height.map_or(8.0, |h| ((h - total) * 0.5).max(0.0).round());
     let cx = x + w * 0.5;
     let mut at = top;
     if !icon.is_empty() {
