@@ -1,25 +1,19 @@
-//! The weapon seam (docs/dev/multi-game.md, "Seams"; docs/games/h3/weapon-sim.md,
-//! "The trigger arms" and "The heat latch"): a game other than Halo 2 runs a
-//! weapon's trigger loop and decides its overheat latch through a
-//! [`WeaponStep`] it registers at startup. Halo 2's weapon update
-//! ([`crate::weapon`]) asks the registry for a weapon whose definition's
-//! format a step claims and the match's model enables, and otherwise runs
-//! its own loop unchanged. The engine names no game here: a step says which
-//! [`MovementModel`] key it serves and claims a definition by the format the
-//! loaded map's table records for it (rule 5, by content).
+//! The weapon seam (docs/dev/multi-game.md, "Seams"; docs/games/h3/weapons.md,
+//! "What Halo 2's update does not do"): a game other than Halo 2 adds a
+//! rule to Halo 2's weapon update where Halo 2 has no field for it, through
+//! a [`WeaponStep`] it registers at startup. Halo 2's update
+//! ([`crate::weapon`]) runs every weapon: its trigger loop, barrels, heat and
+//! charge read the converted tag's Halo 2 fields. It asks the registry only
+//! for the few rules a step adds, for a weapon whose definition's format a
+//! step claims and the match's model enables. The engine names no game here:
+//! a step says which [`MovementModel`] key it serves and claims a definition
+//! by the format the loaded map's table records for it (rule 5, by content).
 //!
-//! The values cross as plain data, as in [`crate::damage_steps`]. The step
-//! reads the weapon's tag through the host ([`WeaponStepHost::weapon`]) and
-//! its own state through the host's store ([`WeaponStepHost::store`]); it
-//! answers [`Cmd`]s, which the weapon update executes on the Halo 2 body
-//! (the barrel request bits) or hands to the host (effects, unit events).
-//!
-//! | Question | Who answers |
-//! |---|---|
-//! | which barrels are ready to start, their states and burst counters | the weapon update, from the body ([`BarrelNow`]) |
-//! | the inputs and whether the weapon is ready | the weapon update, from the frame ([`TriggerTick`]) |
-//! | the trigger state, the countdowns, the charge amount | the step, in its own store |
-//! | the request bits, the effects, the unit events | the step's commands ([`Cmd`]) |
+//! | Question | Asked by | Default (no step) |
+//! |---|---|---|
+//! | [`WeaponStep::heat`]: is the overheat deferred, is the hold bit cleared | `weapon/state.rs` `heat`, at the heat limit | Halo 2's rule |
+//! | [`WeaponStep::charge`]: does a charge trigger need a fresh press, fire its first barrel while charging | `weapon/triggers.rs`, the charge arm and state 1 | Halo 2's arm |
+//! | [`WeaponStep::melee`], [`WeaponStep::lunge`]: the blow, the clang, the dash | the melee hook | Halo 2's blow and lunge |
 
 use std::sync::{Arc, Mutex};
 
@@ -33,156 +27,13 @@ use crate::movement::MovementModel;
 /// update runs.
 pub type Unported = &'static str;
 
-/// One input pair of a trigger: pressed this tick, and held.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Pressed {
-    pub down: bool,
-    pub held: bool,
-}
-
-/// One barrel as the trigger loop reads it.
+/// One barrel as the heat rule reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BarrelNow {
     /// The barrel's state byte (0 idle, 1 firing).
     pub state: u8,
     /// The barrel's burst counter (the halfword at `+6` of its record).
     pub burst: i16,
-    /// Whether the barrel may start this tick (the can-start test).
-    pub can_start: bool,
-}
-
-/// What a trigger loop reads from the weapon this tick.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TriggerTick {
-    /// The game's ticks per second.
-    pub rate: i16,
-    /// The three inputs: the two triggers and the melee input.
-    pub inputs: [Pressed; 3],
-    /// The weapon is not ready: its inputs read as released.
-    pub not_ready: bool,
-    /// The weapon's barrels, by index.
-    pub barrels: Vec<BarrelNow>,
-    /// The weapon is held by a unit.
-    pub holder: bool,
-    /// The weapon's flag that picks the second barrel for a latched zoom
-    /// trigger.
-    pub alt_barrel: bool,
-    /// The weapon is overheated.
-    pub overheated: bool,
-    /// What the host knows that the body does not.
-    pub facts: Facts,
-    /// What the lock-on states read from the world; `None` when the host
-    /// does not answer it (the step then names the lock-on gap and Halo 2's
-    /// loop runs).
-    pub lock: Option<LockFacts>,
-}
-
-/// An object a weapon may lock onto, as the lock-on code reads it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TargetNow {
-    /// The handle names a live object (`0x820ac748` answers its data).
-    pub exists: bool,
-    /// Its object type is among the types a lock warns (type bits `0x1003`,
-    /// read at the object's `+0x9a`): the target is told it is tracked or
-    /// locked (`0x82322390`).
-    pub notifiable: bool,
-    /// Its flag word's bit 2 (`+0x114`) is set: the target is gone for the
-    /// lock.
-    pub dead: bool,
-}
-
-/// A target the lock code acquired: its handle, the model marker the lock
-/// sits on, and the target's state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lock {
-    pub handle: u32,
-    pub marker: u8,
-    pub target: TargetNow,
-}
-
-/// What the lock-on states read from the world (`0x82351028`,
-/// `0x82351120`, the object lookups of `0x820fe428`). Each is evaluated at
-/// the tick's start.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LockFacts {
-    /// The holder is a player (the holder's `+0x17c` is not -1): only a
-    /// player's weapon lock-on runs its states.
-    pub player: bool,
-    /// The weapon's lock was refreshed within the last second: the game
-    /// time less the body's `+0x26c` is under the tick rate.
-    pub fresh: bool,
-    /// The target of the weapon's stored lock handle.
-    pub current: TargetNow,
-    /// `0x82351028` run on the holder `0x8234bb00` resolves (the latch arm
-    /// of a tracking weapon).
-    pub from_holder: Option<Lock>,
-    /// `0x82351028` run on the owner unit `0x8234bac8` resolves (the lock
-    /// hold state).
-    pub from_owner: Option<Lock>,
-}
-
-/// What the live host knows that the weapon's body does not; a host
-/// without it answers the default.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Facts {
-    /// The charge reads as none (the host's rule for a campaign unit).
-    pub charge_blocked: bool,
-    /// The owner's press count, a counter the unit's input adds to.
-    pub presses: u8,
-    /// The minimum hold of a spewing trigger, in seconds.
-    pub min_hold_seconds: f32,
-}
-
-/// What the weapon update does after a step, in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cmd {
-    /// Request a shot of the barrel: its request bit is set.
-    Request { barrel: i16 },
-    /// Clear the barrel's latched bit (unless the barrel is firing).
-    Unlatch { barrel: i16 },
-    /// A charge began on the trigger: its charging effect and damage effect
-    /// start and the holder is told.
-    ChargeStarted { trigger: u16 },
-    /// The charge completed: the weapon's charged state is requested
-    /// (`7 + trigger`).
-    ChargeDone { trigger: u16 },
-    /// The trigger was reset: its effect ends.
-    TriggerReset { trigger: u16 },
-    /// The trigger discharged: its discharge effect and damage effect play.
-    Discharged { trigger: u16 },
-    /// An overcharged weapon explodes: its explosion effect and damage.
-    Exploded,
-    /// A unit event on the holder (`0xd` charged, `0` reset, `0xe` the
-    /// overheat, `0xf` its end).
-    UnitEvent(u16),
-    /// The holder is told the weapon charges or stopped charging.
-    HolderCharging(bool),
-    /// A sword charge struck: a melee damage request for the holder's
-    /// target.
-    Strike { trigger: u16 },
-    /// The owner unit's tracking indicator is switched on (`0x82324878(unit,
-    /// 1)`); the host runs it when the body's `+0x161` is non-zero and
-    /// `+0x16c` names the unit.
-    TrackIndicator,
-    /// The lock tells its target it is tracked (mode 2) or locked (mode 4):
-    /// the target and its children get a warning timer (`0x82322390`).
-    TargetWarn { handle: u32, mode: u8 },
-}
-
-/// What a trigger loop answers.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TriggerOut {
-    pub commands: Vec<Cmd>,
-    /// The weapon wants its next update (the update's result byte).
-    pub result: bool,
-    /// Halo 2's view of each trigger's lock-on state, one `(state,
-    /// countdown)` per trigger: 3, 5, 6 or 7 while the trigger tracks,
-    /// acquires, holds a lock or waits, and 0 otherwise. The host writes it
-    /// to the Halo 2 trigger record (body `+20c`, 12 bytes a trigger) that
-    /// the unit's tracking indicator and the HUD's lock state read, since
-    /// the step keeps its own records. Empty when the step has no
-    /// lock-on states.
-    pub mirror: Vec<(u8, i16)>,
 }
 
 /// The overheat rule a step adds to the weapon's heat handling.
@@ -194,6 +45,19 @@ pub struct HeatRule {
     /// The weapon's hold bit is cleared when the overheat starts, as for
     /// Halo 2's plasma pistol.
     pub clears_hold: bool,
+}
+
+/// What a step adds to Halo 2's charge arm (behaviour 3) for one trigger.
+/// The default is Halo 2's arm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChargeRule {
+    /// A charge begins only on a fresh press: the trigger's bit 0 is set
+    /// while it is released and cleared when the charge begins, as Halo 2's
+    /// latch arm does, so a held trigger charges once.
+    pub fresh_press: bool,
+    /// While the charge counts down and the input is held, the first barrel
+    /// is requested every tick (a tracer while charging).
+    pub spew_while_charging: bool,
 }
 
 /// What a step may reach beyond its weapon handle; the host owns all of it.
@@ -283,10 +147,16 @@ pub trait WeaponStep: Send + Sync {
     fn model(&self) -> MovementModel;
     /// Whether a definition in `format` carries this game's data.
     fn claims(&self, format: TagFormat) -> bool;
-    /// One tick of `weapon`'s trigger loop.
-    fn triggers(&self, weapon: u32, tick: &TriggerTick, host: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported>;
-    /// The overheat rule for `weapon` this tick.
-    fn heat(&self, weapon: u32, barrels: &[BarrelNow], host: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported>;
+    /// The overheat rule for `weapon` this tick, asked at the heat limit.
+    /// A step without one answers Halo 2's.
+    fn heat(&self, _weapon: u32, _barrels: &[BarrelNow], _host: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
+        Ok(HeatRule::default())
+    }
+    /// What trigger `trigger` of `weapon` adds to Halo 2's charge arm. A
+    /// step without one answers Halo 2's arm.
+    fn charge(&self, _weapon: u32, _trigger: u16, _host: &mut dyn WeaponStepHost) -> Result<ChargeRule, Unported> {
+        Ok(ChargeRule::default())
+    }
     /// The blow `weapon`'s melee strike lands, or the clang that cancels
     /// it. A step without melee data answers the gap; the caller keeps
     /// Halo 2's `player_melee_damage`.
@@ -301,16 +171,15 @@ pub trait WeaponStep: Send + Sync {
     }
 }
 
-/// What a weapon runs this tick.
+/// Whose rules a weapon's update takes this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-    /// Halo 2's update.
+    /// Halo 2's.
     Halo2,
-    /// The model's registered step; Halo 2's update runs when it is
-    /// unported.
+    /// The model's registered step's; Halo 2's where it is unported.
     Registered(MovementModel),
     /// The weapon has a game's data and the match's model does not enable
-    /// it: a named gap, and Halo 2's update runs.
+    /// it: a named gap, and Halo 2's rules.
     Gap(MovementModel),
 }
 
@@ -366,11 +235,6 @@ pub fn register(step: Arc<dyn WeaponStep>) {
     *g = Some(Arc::new(steps));
 }
 
-/// The ticks per second a tick of `dt` seconds is.
-pub fn rate_of(dt: f32) -> i16 {
-    if dt > 0.0 { (1.0 / dt).round() as i16 } else { 30 }
-}
-
 /// A step's answer: the value when it ran. An unported step logs its gap
 /// and answers `None`, and the caller runs Halo 2's update.
 pub(crate) fn ran<T>(answer: Result<T, Unported>, model: MovementModel, definition: u32) -> Option<T> {
@@ -395,9 +259,6 @@ mod tests {
         }
         fn claims(&self, format: TagFormat) -> bool {
             format == TagFormat::Halo3
-        }
-        fn triggers(&self, _: u32, _: &TriggerTick, _: &mut dyn WeaponStepHost) -> Result<TriggerOut, Unported> {
-            Ok(TriggerOut::default())
         }
         fn heat(&self, _: u32, _: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
             Err("fake")
@@ -440,7 +301,7 @@ mod tests {
         assert_eq!(steps.0.len(), 1);
         let step = steps.for_model(MovementModel::Halo3).unwrap();
         assert_eq!(step.heat(1, &[], &mut NoHost), Err("fake"));
-        assert!(step.triggers(1, &TriggerTick::default(), &mut NoHost).is_ok());
+        assert_eq!(step.charge(1, 0, &mut NoHost), Ok(ChargeRule::default()));
     }
 
     #[test]
@@ -451,9 +312,17 @@ mod tests {
     }
 
     #[test]
-    fn the_rate_is_the_tick_s_reciprocal() {
-        assert_eq!(rate_of(1.0 / 30.0), 30);
-        assert_eq!(rate_of(0.5), 2);
-        assert_eq!(rate_of(0.0), 30);
+    fn a_step_without_rules_answers_halo_2_s() {
+        struct Bare;
+        impl WeaponStep for Bare {
+            fn model(&self) -> MovementModel {
+                MovementModel::Halo3
+            }
+            fn claims(&self, _: TagFormat) -> bool {
+                true
+            }
+        }
+        assert_eq!(Bare.heat(1, &[], &mut NoHost), Ok(HeatRule::default()));
+        assert_eq!(Bare.charge(1, 0, &mut NoHost), Ok(ChargeRule::default()));
     }
 }

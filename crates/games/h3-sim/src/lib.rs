@@ -7,7 +7,7 @@
 //! | [`lookup`] | the marker lookup at object creation: a definition in Halo 3's format has Halo 3's data |
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`report`] | the biped's state as named values for `probe.move`, registered with the store |
-//! | [`report_weapon`] | a weapon's and a unit's grenade state as named values for `probe.weapon` |
+//! | [`report_weapon`] | a unit's grenade state as named values for `probe.weapon` |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
 //! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count and a player's hit stun; the dash is not entered, the lunge is Halo 2's) |
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
@@ -21,7 +21,7 @@
 //! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
 //! | [`vehicle`] | the `vehi` extension's behaviours (the Hornet's self-righting, the Chopper's boost and gyroscope), and the vehicle behaviour registered |
 //! | [`projectile`] | the grenade projectiles (docs/games/h3/weapon-sim.md, slice 7): the spike's drag and attach, the firebomb's detonation offset, and the projectile step registered |
-//! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
+//! | [`weapon`] | the rules Halo 2's weapon update lacks (docs/games/h3/weapons.md): the type-7 heat latch, spew-charge's fresh press and tracer, the melee blow, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
 //! [`ground`], [`air`], [`damage`], [`stun`], [`dash`] and [`machine`], which fuse where Halo 3's code does (decision 4a).

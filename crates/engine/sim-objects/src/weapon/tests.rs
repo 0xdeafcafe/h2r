@@ -21,7 +21,6 @@ struct Fake {
     steps: Option<std::sync::Arc<crate::weapon_steps::WeaponSteps>>,
     model: crate::movement::MovementModel,
     format: Option<sim_tags::formats::TagFormat>,
-    commands: Vec<crate::weapon_steps::Cmd>,
     link_marker: u8,
 }
 
@@ -43,9 +42,6 @@ impl WeaponHost for Fake {
     }
     fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
         self.format.unwrap_or(sim_tags::formats::TagFormat::Halo2)
-    }
-    async fn step_command(&mut self, _: &mut ObjectRecord, _: u32, command: crate::weapon_steps::Cmd) {
-        self.commands.push(command);
     }
     fn holder_of(&self, _: u32) -> u32 {
         self.holder
