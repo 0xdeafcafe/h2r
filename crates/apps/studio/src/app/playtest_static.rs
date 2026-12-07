@@ -24,17 +24,22 @@
 //!
 //! [`App::playtest_static`] builds the layout from the open map's
 //! scenario as edited (saved or not), its collision and the bots' mesh
-//! (`app::bot_nav`), and runs the check.
+//! (`app::bot_nav`), and runs the check. [`Readiness`] runs it again
+//! after each edit for the Playtest panel, which shows each problem's
+//! and need's plain words ([`Problem::plain`], [`Need`]) and puts right
+//! a need with its [`Fix`] (docs/apps/studio/playtest.md, "Level
+//! readiness").
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};
 use forge_doc::{CensusOf, FlagRow, MapRows};
-use scenario_edit::geometry::{Ray, Vec3, cross, dot, scale, sub};
+use scenario_edit::geometry::{Ray, Vec3, add, cross, dot, scale, sub};
 use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly};
-use scenario_edit::{BlockKind, Session};
+use scenario_edit::{BlockKind, Session, Value};
 
 use super::App;
 use super::bot_nav::BotNavState;
@@ -137,12 +142,84 @@ pub enum Target {
     Poly(usize),
 }
 
+impl Kind {
+    /// The Playtest panel's heading for a group of this kind, in plain
+    /// words (docs/apps/studio/playtest.md, "Level readiness").
+    pub const fn heading(self) -> &'static str {
+        match self {
+            Self::NoMesh => "Bots can't read the floor",
+            Self::OffMesh => "Off the walkable floor",
+            Self::Unreachable => "Spawns that can't walk to the others",
+            Self::Island => "Places no one can reach",
+            Self::OneWay => "Drops with no way back",
+            Self::InSight => "Spawns in sight of an enemy spawn",
+        }
+    }
+}
+
 /// One problem and its text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
     pub kind: Kind,
+    /// The agent API's text (`playtest.static`), with indices and places.
     pub text: String,
     pub target: Option<Target>,
+    /// Where it is in the level: the placement, or the middle of the
+    /// polygon. The panel flies the camera here and the viewport marks it.
+    pub at: Option<Vec3>,
+    /// The panel's line for it, in plain words.
+    pub plain: String,
+}
+
+/// What a game type's card offers to put right a need: one click adds
+/// the missing placement near the team's spawns, selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// A netgame flag of this type, for this team (`None`: no team).
+    AddFlag { flag_type: u16, team: Option<u8> },
+    /// A starting location for this team (`None`: no team).
+    AddStart { team: Option<u8> },
+}
+
+impl Fix {
+    /// The button's label.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::AddFlag { .. } => "Add one",
+            Self::AddStart { .. } => "Add a spawn",
+        }
+    }
+}
+
+/// One thing a game type lacks, in plain words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Need {
+    pub text: String,
+    /// The technical text behind it (the start gate's, the script's
+    /// error), for a tooltip.
+    pub detail: Option<String>,
+    /// A match would not start, or could not be won: the card reads
+    /// Can't run. Otherwise it reads Needs work.
+    pub blocks: bool,
+    pub fix: Option<Fix>,
+}
+
+/// A game type's card: Ready, Needs work or Can't run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Ready,
+    NeedsWork,
+    CantRun,
+}
+
+impl Verdict {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "Ready",
+            Self::NeedsWork => "Needs work",
+            Self::CantRun => "Can't run",
+        }
+    }
 }
 
 /// Whether a game type can be played on the map, and what it lacks.
@@ -152,7 +229,24 @@ pub struct Ready {
     /// The retail engine index its script rides.
     pub engine: u8,
     pub ok: bool,
+    /// What it lacks, as the agent API words it.
     pub missing: Vec<String>,
+    /// The same, in plain words with a fix where one click can add it.
+    pub needs: Vec<Need>,
+}
+
+impl Ready {
+    /// The card's verdict: Can't run when a need blocks a match, Needs
+    /// work when any need is left, else Ready.
+    pub fn verdict(&self) -> Verdict {
+        if self.needs.iter().any(|n| n.blocks) {
+            Verdict::CantRun
+        } else if self.needs.is_empty() {
+            Verdict::Ready
+        } else {
+            Verdict::NeedsWork
+        }
+    }
 }
 
 /// The checks' result.
@@ -188,6 +282,8 @@ pub fn check(layout: &Layout) -> Report {
                 kind: Kind::NoMesh,
                 text: format!("no bots' mesh to check against: {why}"),
                 target: None,
+                at: None,
+                plain: format!("The bots' walkable floor didn't load: {why}"),
             });
             None
         }
@@ -196,6 +292,8 @@ pub fn check(layout: &Layout) -> Report {
                 kind: Kind::NoMesh,
                 text: "the bots' mesh has no polygons: the level has no floor it accepts".into(),
                 target: None,
+                at: None,
+                plain: "The level has no floor the bots can walk on".into(),
             });
             None
         }
@@ -344,6 +442,29 @@ fn point(p: Vec3) -> String {
     format!("({:.2}, {:.2}, {:.2})", p[0], p[1], p[2])
 }
 
+/// The middle of a polygon's outline.
+fn centre(poly: &BotPoly) -> Option<Vec3> {
+    let n = poly.verts.len();
+    if n == 0 {
+        return None;
+    }
+    let sum = poly
+        .verts
+        .iter()
+        .fold([0.0f32; 3], |a, v| [a[0] + v[0], a[1] + v[1], a[2] + v[2]]);
+    Some(scale(sum, 1.0 / n as f32))
+}
+
+/// A placement block's plain name.
+fn plain_block(block: BlockKind) -> &'static str {
+    match block {
+        BlockKind::StartingLocations => "spawn",
+        BlockKind::NetgameEquipment => "weapon or item",
+        BlockKind::NetgameFlags => "game marker",
+        _ => "placement",
+    }
+}
+
 /// The checks that need the mesh. Returns how many starting locations
 /// stand on it.
 fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
@@ -369,6 +490,8 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
                         point(p.at)
                     ),
                     target: Some(Target::Placement(block, p.index)),
+                    at: Some(p.at),
+                    plain: format!("A {} not on the walkable floor", plain_block(block)),
                 }),
             }
         }
@@ -392,6 +515,12 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
                     starts_named(&missed)
                 ),
                 target: Some(Target::Placement(BlockKind::StartingLocations, a)),
+                at: layout.starts.iter().find(|s| s.index == a).map(|s| s.at),
+                plain: format!(
+                    "A spawn that can't walk to {} other spawn{}",
+                    missed.len(),
+                    if missed.len() == 1 { "" } else { "s" }
+                ),
             });
         }
     }
@@ -439,6 +568,11 @@ fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
                 if out_of_map { ", out of the map" } else { "" },
             ),
             target: Some(Target::Poly(first)),
+            at: centre(&nav.polys[first]),
+            plain: format!(
+                "{size:.0} square units of floor{}",
+                if out_of_map { ", outside the map" } else { "" }
+            ),
         });
     }
 }
@@ -472,6 +606,11 @@ fn one_way(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
                 l.from, l.to
             ),
             target: Some(Target::Poly(l.to)),
+            at: nav.polys.get(l.to).and_then(centre),
+            plain: match l.kind {
+                BotLinkKind::Drop => "A drop the bots can't climb back from".into(),
+                _ => format!("A one-way {how} the bots can't come back along"),
+            },
         });
     }
 }
@@ -520,6 +659,8 @@ fn sight(layout: &Layout, out: &mut Vec<Problem>) {
                     a.index, b.index
                 ),
                 target: Some(Target::Placement(BlockKind::StartingLocations, a.index)),
+                at: Some(a.at),
+                plain: format!("A spawn that sees an enemy spawn {len:.0} units away"),
             });
         }
     }
@@ -556,6 +697,15 @@ fn game_types() -> &'static [GameType] {
 /// these labels with no least count, since one script serves both games,
 /// so the gate's check passes a map without them.
 pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
+    objective_needs(engine, layout)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// [`objectives`] with each one's plain [`Need`]: each blocks, since a
+/// match without it cannot be won.
+fn objective_needs(engine: u8, layout: &Layout) -> Vec<(String, Need)> {
     let has = |label: &str, team: Option<u8>| {
         layout.census.labels.get(label).is_some_and(|members| {
             members
@@ -563,24 +713,46 @@ pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
                 .any(|m| matches!(m.class, Class::Flag | Class::Volume) && m.team == team)
         })
     };
+    let need = |text: String, fix: Fix| Need {
+        text,
+        detail: None,
+        blocks: true,
+        fix: Some(fix),
+    };
     let mut out = Vec::new();
     match engine {
         CTF => {
             for t in TEAMS {
                 if !has("ctf_flag_spawn", Some(t)) {
-                    out.push(format!("a ctf_flag_spawn flag for team {t}"));
+                    out.push((
+                        format!("a ctf_flag_spawn flag for team {t}"),
+                        need(
+                            format!("No flag for the {} team", team_name(t)),
+                            Fix::AddFlag { flag_type: 0, team: Some(t) },
+                        ),
+                    ));
                 }
             }
         }
         ASSAULT => {
             for t in TEAMS {
                 if !has("assault_bomb_spawn", Some(t)) && !has("assault_bomb_spawn", None) {
-                    out.push(format!(
-                        "an assault_bomb_spawn flag for team {t} (or a neutral one)"
+                    out.push((
+                        format!("an assault_bomb_spawn flag for team {t} (or a neutral one)"),
+                        need(
+                            format!("No bomb for the {} team", team_name(t)),
+                            Fix::AddFlag { flag_type: 2, team: Some(t) },
+                        ),
                     ));
                 }
                 if !has("assault_bomb_return", Some(t)) {
-                    out.push(format!("an assault_bomb_return flag for team {t}"));
+                    out.push((
+                        format!("an assault_bomb_return flag for team {t}"),
+                        need(
+                            format!("No bomb plate for the {} team", team_name(t)),
+                            Fix::AddFlag { flag_type: 3, team: Some(t) },
+                        ),
+                    ));
                 }
             }
         }
@@ -588,10 +760,95 @@ pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
     }
     for t in TEAMS {
         if !layout.starts.iter().any(|s| s.team.is_none_or(|x| x == t)) {
-            out.push(format!("a starting location for team {t}"));
+            out.push((
+                format!("a starting location for team {t}"),
+                need(
+                    format!("No spawn for the {} team", team_name(t)),
+                    Fix::AddStart { team: Some(t) },
+                ),
+            ));
         }
     }
     out
+}
+
+/// A team's name, as the game shows it.
+pub const fn team_name(team: u8) -> &'static str {
+    match team {
+        0 => "Red",
+        1 => "Blue",
+        2 => "Yellow",
+        3 => "Green",
+        4 => "Purple",
+        5 => "Orange",
+        6 => "Brown",
+        7 => "Pink",
+        _ => "neutral",
+    }
+}
+
+/// A script label's plain name, and the netgame flag type that carries
+/// it on any map (`forge_doc::builtin_label`), when one does.
+fn label_name(text: &str) -> (String, Option<u16>) {
+    let known = match text {
+        "ctf_flag_spawn" => Some(("flag", 0)),
+        "ctf_flag_return" => Some(("flag return", 1)),
+        "assault_bomb_spawn" => Some(("bomb", 2)),
+        "assault_bomb_return" => Some(("bomb plate", 3)),
+        "oddball_spawn" => Some(("ball", 4)),
+        "teleporter_sender" => Some(("teleporter entrance", 7)),
+        "teleporter_receiver" => Some(("teleporter exit", 8)),
+        "territory" => Some(("territory", 10)),
+        "hill_corner" => Some(("hill", 11)),
+        _ => None,
+    };
+    match known {
+        Some((name, flag_type)) => (name.to_owned(), Some(flag_type)),
+        None => (text.replace('_', " "), None),
+    }
+}
+
+/// The start gate's problem `p` with `ir`'s map, in plain words. Every
+/// one blocks: the gate does not start the match.
+fn gate_need(ir: &Ir, p: &labels::Problem) -> Need {
+    use labels::ProblemKind as P;
+    let def = |label: u16| ir.labels.get(usize::from(label));
+    let named = |label: u16| def(label).map(|d| label_name(&d.text));
+    let add = |flag_type: Option<u16>, team: Option<u8>| {
+        flag_type.map(|flag_type| Fix::AddFlag { flag_type, team })
+    };
+    let (text, fix) = match p.kind {
+        P::Missing { label } => match named(label) {
+            Some((name, ty)) => (format!("No {name} on the map yet"), add(ty, None)),
+            None => (p.text.clone(), None),
+        },
+        P::Count { label, found } => match (named(label), def(label)) {
+            (Some((name, ty)), Some(d)) if found < usize::from(d.min) => (
+                format!("Needs {} {name} markers, has {found}", d.min),
+                add(ty, None),
+            ),
+            (Some((name, _)), _) => (format!("Too many {name} markers ({found})"), None),
+            _ => (p.text.clone(), None),
+        },
+        P::Team { label, team } => match named(label) {
+            Some((name, ty)) => (
+                format!("No {name} for the {} team", team_name(team)),
+                add(ty, Some(team)),
+            ),
+            None => (p.text.clone(), None),
+        },
+        P::MissingNumber { label, number } => match named(label) {
+            Some((name, _)) => (format!("No {name} numbered {number}"), None),
+            None => (p.text.clone(), None),
+        },
+        _ => (p.text.clone(), None),
+    };
+    Need {
+        text,
+        detail: Some(p.text.clone()),
+        blocks: true,
+        fix,
+    }
 }
 
 /// Each built-in game type's readiness. `on_mesh` is how many starting
@@ -601,27 +858,60 @@ fn readiness(layout: &Layout, on_mesh: Option<usize>) -> Vec<Ready> {
         .iter()
         .map(|g| {
             let mut missing = Vec::new();
+            let mut needs = Vec::new();
             match &g.ir {
-                Err(e) => missing.push(format!("its script does not compile: {e}")),
-                Ok(ir) => missing.extend(
-                    labels::check(ir, &layout.census, &TEAMS)
-                        .into_iter()
-                        .map(|p| p.text),
-                ),
+                Err(e) => {
+                    missing.push(format!("its script does not compile: {e}"));
+                    needs.push(Need {
+                        text: "Its game script has an error".into(),
+                        detail: Some(e.clone()),
+                        blocks: true,
+                        fix: None,
+                    });
+                }
+                Ok(ir) => {
+                    for p in labels::check(ir, &layout.census, &TEAMS) {
+                        needs.push(gate_need(ir, &p));
+                        missing.push(p.text);
+                    }
+                }
             }
             match on_mesh {
-                None => missing.push("the bots' mesh".into()),
-                Some(n) if n < MIN_STARTS => missing.push(format!(
-                    "{MIN_STARTS} starting locations on the bots' mesh (it has {n})"
-                )),
+                None => {
+                    missing.push("the bots' mesh".into());
+                    needs.push(Need {
+                        text: "Bots can't play it: no walkable floor".into(),
+                        detail: None,
+                        blocks: false,
+                        fix: None,
+                    });
+                }
+                Some(n) if n < MIN_STARTS => {
+                    missing.push(format!(
+                        "{MIN_STARTS} starting locations on the bots' mesh (it has {n})"
+                    ));
+                    needs.push(Need {
+                        text: format!(
+                            "{n} of the {MIN_STARTS} spawns it needs stand on the walkable floor"
+                        ),
+                        detail: None,
+                        blocks: false,
+                        fix: (layout.starts.len() < MIN_STARTS)
+                            .then_some(Fix::AddStart { team: None }),
+                    });
+                }
                 Some(_) => {}
             }
-            missing.extend(objectives(g.engine, layout));
+            for (text, need) in objective_needs(g.engine, layout) {
+                missing.push(text);
+                needs.push(need);
+            }
             Ready {
                 game_type: g.name,
                 engine: g.engine,
                 ok: missing.is_empty(),
                 missing,
+                needs,
             }
         })
         .collect()
@@ -705,6 +995,159 @@ impl App {
             _ => Err("it is not loaded".to_owned()),
         };
         Some(layout_of(&self.session, mesh).map(|l| check(&l)))
+    }
+
+    /// Each frame the Playtest panel shows the level check: run it again
+    /// once the map has settled for [`SETTLE`] after an edit, waiting for
+    /// the bots' mesh while it loads. A selection alone does not count as
+    /// an edit.
+    pub fn poll_readiness(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
+            self.readiness = Readiness::default();
+            return;
+        };
+        let key = (map, self.session.world_rev(), self.session.placement_rev());
+        if self.readiness.key.as_ref() != Some(&key) {
+            if self.readiness.key.as_ref().is_none_or(|k| k.0 != key.0) {
+                self.readiness = Readiness::default();
+            }
+            self.readiness.key = Some(key);
+            self.readiness.changed = Some(Instant::now());
+        }
+        let Some(changed) = self.readiness.changed else {
+            return;
+        };
+        if !self.readiness.now && changed.elapsed() < SETTLE {
+            return;
+        }
+        self.want_bot_nav();
+        self.poll_bot_nav();
+        if self.bot_nav_state() == BotNavState::Loading {
+            return;
+        }
+        let report = self.playtest_static(false);
+        let found = match &report {
+            Some(Ok(r)) => r.problems.len(),
+            _ => 0,
+        };
+        if self.readiness.focus.is_some_and(|i| i >= found) {
+            self.readiness.focus = None;
+        }
+        self.readiness.report = report;
+        self.readiness.checked = Some(Instant::now());
+        self.readiness.changed = None;
+        self.readiness.now = false;
+    }
+
+    /// Run the level check again at the next poll (**Check again**).
+    pub fn recheck_readiness(&mut self) {
+        self.readiness.changed = Some(Instant::now());
+        self.readiness.now = true;
+    }
+
+    /// Fly the camera to finding `index` of the shown check and mark it:
+    /// a placement is selected and framed, a place on the floor framed.
+    pub fn readiness_go(&mut self, index: usize) {
+        let Some(Ok(report)) = &self.readiness.report else {
+            return;
+        };
+        let Some(p) = report.problems.get(index) else {
+            return;
+        };
+        let (target, at) = (p.target, p.at);
+        self.readiness.focus = Some(index);
+        if let Some(Target::Placement(kind, i)) = target {
+            self.run(super::Action::Select(Some((kind, i))));
+            self.frame_selection();
+        } else if let Some(at) = at {
+            let to = crate::camera::frame_sphere(self.session.camera(), at, FOCUS_RADIUS);
+            *self.session.camera_mut() = to;
+        }
+    }
+
+    /// Put `fix` into the map as one undo step: the flag or starting
+    /// location, on the ground near the middle of the team's spawns (all
+    /// spawns with no team, the camera's target with none), selected and
+    /// framed so it can be moved where it belongs.
+    pub fn readiness_fix(&mut self, fix: Fix) {
+        let (block, team) = match fix {
+            Fix::AddFlag { team, .. } => (BlockKind::NetgameFlags, team),
+            Fix::AddStart { team } => (BlockKind::StartingLocations, team),
+        };
+        let mut fields: Vec<(&'static str, Value)> = Vec::new();
+        if let Fix::AddFlag { flag_type, .. } = fix {
+            fields.push(("type", Value::Int(i64::from(flag_type))));
+        }
+        if let Some(t) = team {
+            fields.push(("team", Value::Int(i64::from(t))));
+        }
+        let at = self.fix_spot(team);
+        let r = self.session.add_entry_with(block, at, &fields);
+        if let Some(index) = self.ok_or_log(r) {
+            self.info(format!(
+                "placed {block:?} {index} for the level check at {:.2}, {:.2}, {:.2}",
+                at[0], at[1], at[2]
+            ));
+            self.frame_selection();
+            self.recheck_readiness();
+        }
+    }
+
+    /// Where [`Self::readiness_fix`] puts a new placement for `team`.
+    fn fix_spot(&self, team: Option<u8>) -> Vec3 {
+        let fallback = self.session.camera().target;
+        let Some(s) = self.session.scenario() else {
+            return fallback;
+        };
+        let starts = BlockKind::StartingLocations;
+        let mut sum = [0.0f32; 3];
+        let mut n = 0usize;
+        for i in 0..s.block(starts).len() {
+            let Some(at) = s.get(starts, i, "position").ok().and_then(Value::as_vec3) else {
+                continue;
+            };
+            let of = s
+                .get(starts, i, "team")
+                .ok()
+                .and_then(Value::as_int)
+                .and_then(forge_doc::designator);
+            if team.is_none() || of == team {
+                sum = add(sum, at);
+                n += 1;
+            }
+        }
+        let spot = if n == 0 { fallback } else { scale(sum, 1.0 / n as f32) };
+        self.session.ground_below(spot).unwrap_or(spot)
+    }
+}
+
+/// How long the map must sit unedited before the level check runs again.
+pub const SETTLE: Duration = Duration::from_millis(400);
+/// The size the camera frames a finding on the floor at, world units.
+pub const FOCUS_RADIUS: f32 = 3.0;
+
+/// The Playtest panel's level check (docs/apps/studio/playtest.md, "Level
+/// readiness"): run on its own after each edit, kept with when it ran,
+/// and drawn in the panel and over the viewport.
+#[derive(Debug, Default)]
+pub struct Readiness {
+    /// The map, world and placement revisions the check is for.
+    key: Option<(String, u64, u64)>,
+    /// When the map last changed with no check since.
+    changed: Option<Instant>,
+    /// Run at the next poll, not after the settle.
+    now: bool,
+    pub report: Option<Result<Report, String>>,
+    /// When the shown report was made.
+    pub checked: Option<Instant>,
+    /// The finding picked last in the panel: its marker draws large.
+    pub focus: Option<usize>,
+}
+
+impl Readiness {
+    /// A check is due or waiting for the bots' mesh.
+    pub fn pending(&self) -> bool {
+        self.changed.is_some()
     }
 }
 
@@ -1033,6 +1476,54 @@ mod tests {
                 .iter()
                 .all(|g| !g.ok && g.missing.iter().any(|m| m == "the bots' mesh"))
         );
+    }
+
+    /// The cards' verdicts and plain needs: a missing flag is Can't run
+    /// with a fix for that team's flag, a missing mesh only Needs work,
+    /// and every need lines up with the API's `missing`.
+    #[test]
+    fn verdicts_and_plain_needs_follow_what_is_missing() {
+        let nav = hall();
+        let starts = vec![start(0, 5.0, 5.0, Some(0)), start(1, 25.0, 5.0, Some(1))];
+        let r = check(&layout(&nav, starts.clone(), &[(0, 1)]));
+        let slayer = r.ready_for("Slayer").unwrap();
+        assert_eq!(slayer.verdict(), Verdict::Ready);
+        let ctf = r.ready_for("Capture the Flag").unwrap();
+        assert_eq!(ctf.verdict(), Verdict::CantRun);
+        assert_eq!(ctf.needs.len(), ctf.missing.len());
+        assert_eq!(ctf.needs[0].text, "No flag for the Red team");
+        assert_eq!(
+            ctf.needs[0].fix,
+            Some(Fix::AddFlag { flag_type: 0, team: Some(0) })
+        );
+        for g in &r.ready {
+            assert_eq!(g.needs.len(), g.missing.len(), "{g:?}");
+        }
+
+        let mut l = layout(&nav, starts, &[]);
+        l.mesh = Err("it is loading".into());
+        let r = check(&l);
+        assert_eq!(r.ready_for("Slayer").unwrap().verdict(), Verdict::NeedsWork);
+        assert!(r.problems[0].plain.contains("didn't load"));
+    }
+
+    /// Every finding with a place says where, for the camera and the
+    /// viewport's marks, and has a plain line.
+    #[test]
+    fn findings_have_a_place_and_plain_words() {
+        let nav = hall();
+        let mut starts = vec![start(0, 5.0, 5.0, Some(0)), start(1, 25.0, 5.0, Some(1))];
+        starts.push(start(2, 50.0, 50.0, None));
+        let mut l = layout(&nav, starts, &[]);
+        l.blockers.clear();
+        let r = check(&l);
+        assert!(!r.problems.is_empty());
+        for p in &r.problems {
+            assert!(p.at.is_some(), "{p:?}");
+            assert!(!p.plain.is_empty() && !p.plain.contains('_'), "{p:?}");
+        }
+        let off = r.of(Kind::OffMesh).next().unwrap();
+        assert_eq!(off.at, Some([50.0, 50.0, 0.0]));
     }
 
     #[test]

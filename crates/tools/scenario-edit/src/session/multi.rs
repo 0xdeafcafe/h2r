@@ -302,6 +302,33 @@ impl Session {
         Ok(index)
     }
 
+    /// Add a new entry at `at` with `fields` set on it, as one undo step:
+    /// Playtest's level check adding a missing flag or starting location
+    /// (docs/apps/studio/playtest.md, "Level readiness"). Selects and
+    /// returns its index.
+    pub fn add_entry_with(
+        &mut self,
+        kind: BlockKind,
+        at: Vec3,
+        fields: &[(&'static str, Value)],
+    ) -> Result<usize> {
+        if let Some(why) = self.add_refusal(kind) {
+            return Err(Error::Refused(why));
+        }
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let entry = s.new_entry(kind, None, Some(at))?;
+        let index = s.block(kind).len();
+        let mut ops = vec![Op::Add { block: kind, entry }];
+        ops.extend(fields.iter().map(|&(field, value)| set_op(kind, index, field, value)));
+        self.apply(Command {
+            label: format!("place {kind:?}"),
+            ops,
+            merge: None,
+        })?;
+        self.select(Some((kind, index)));
+        Ok(index)
+    }
+
     /// The other selected entries' share of a gizmo move of the primary:
     /// the same offset, and the same turn added to their own rotation.
     pub(super) fn ride_along(&self, moved: Vec3, turned: Vec3) -> Vec<Op> {

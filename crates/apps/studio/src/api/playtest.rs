@@ -18,9 +18,9 @@ use super::params::block_name;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::playtest::{self as run, Preset, Run, Runner, Source, Spec};
-use crate::app::playtest_static::{Report, Target};
+use crate::app::playtest_static::{Fix, Report, Target, Verdict};
 
-const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target}]","ready":"[{game_type,engine,ok,missing}]"}"#;
+const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]"}"#;
 const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[string]","seeds?":"number","minutes?":"number","bots?":"number","compare_to?":"run id|baseline"}"#;
 const COMPARE_PARAMS: &str = r#"{"a?":"run id|baseline","b?":"run id","game_type?":"string"}"#;
 const COMPARE_RESULT: &str = r#"{"compared":"boolean","why?":"string","a":"string","b":"string","game_type":"string","measures":"[{name,a,b,spread,n_a,n_b,changed}]","changed":"[string]","traces":"{a,b}","layers":"{layer: {marks, top?, refused?}}","static":"{gained: [string], lost: [string]}"}"#;
@@ -78,7 +78,7 @@ impl Provider for Playtest {
         vec![
             def(
                 m::PLAYTEST_STATIC,
-                "The open map's static checks, as edited: placements off the bots' mesh, starting locations that cannot reach each other, islands no start reaches, one-way links with no way back, opposing starts in sight, and each built-in game type's readiness with what it lacks. A problem's target is {block, index} for nav.go or {kind: poly, index} for nav.pick. Starts the bots' mesh load; wait blocks until it is done",
+                "The open map's static checks, as edited: placements off the bots' mesh, starting locations that cannot reach each other, islands no start reaches, one-way links with no way back, opposing starts in sight, and each built-in game type's readiness with what it lacks (verdict ready, needs_work or cant_run; needs in plain words, each with the placement that fixes it when one does). A problem's target is {block, index} for nav.go or {kind: poly, index} for nav.pick. Starts the bots' mesh load; wait blocks until it is done",
                 r#"{"wait?":"boolean"}"#,
                 RESULT,
                 r#"{"wait":true}"#,
@@ -420,6 +420,24 @@ fn target_json(target: Option<Target>) -> Value {
     }
 }
 
+fn verdict_name(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Ready => "ready",
+        Verdict::NeedsWork => "needs_work",
+        Verdict::CantRun => "cant_run",
+    }
+}
+
+/// A need's fix: the placement the panel's button adds.
+fn fix_json(fix: Fix) -> Value {
+    match fix {
+        Fix::AddFlag { flag_type, team } => {
+            json!({"add": "netgame_flag", "type": flag_type, "team": team})
+        }
+        Fix::AddStart { team } => json!({"add": "starting_location", "team": team}),
+    }
+}
+
 /// The report as `playtest.static` answers it.
 pub fn report_json(r: &Report, nav: &str) -> Value {
     json!({
@@ -429,12 +447,20 @@ pub fn report_json(r: &Report, nav: &str) -> Value {
             "kind": p.kind.name(),
             "text": p.text,
             "target": target_json(p.target),
+            "at": p.at,
+            "plain": p.plain,
         })).collect::<Vec<_>>(),
         "ready": r.ready.iter().map(|g| json!({
             "game_type": g.game_type,
             "engine": g.engine,
             "ok": g.ok,
+            "verdict": verdict_name(g.verdict()),
             "missing": g.missing,
+            "needs": g.needs.iter().map(|n| json!({
+                "text": n.text,
+                "blocks": n.blocks,
+                "fix": n.fix.map(fix_json),
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }

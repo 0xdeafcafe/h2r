@@ -909,6 +909,9 @@ pub struct App {
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    /// The Playtest panel's level check, run after each edit
+    /// (`app::playtest_static::Readiness`).
+    pub readiness: playtest_static::Readiness,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1031,6 +1034,7 @@ impl App {
             content: Default::default(),
             light_bake: Default::default(),
             playtest: Default::default(),
+            readiness: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,

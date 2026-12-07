@@ -2,6 +2,10 @@
 //! is measured"; slice PT5): the result `playtest.result` answers, as
 //! text, and a switch for each of its layers. [`rows`] makes the text
 //! from the shown result alone, so tests read it without a window.
+//!
+//! With no result on show it is the level check ("Level readiness"): a
+//! summary line, a card per game type with its fixes, and the findings
+//! grouped by kind, each flying the camera to its place.
 use dear_imgui_rs::{StyleColor, Ui};
 use scenario_edit::layers::{LayerId, PlaytestLayer};
 use sim_bench::spatial::{
@@ -13,9 +17,9 @@ use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::app::bot_nav::BotNavState;
-use crate::app::playtest_static::Report;
+use crate::app::playtest_static::{Fix, Kind, Problem, Ready, Report, Target, Verdict, team_name};
+use crate::theme::{self, ButtonKind, icon};
 use crate::ui::states;
-use crate::theme;
 use crate::viewport::playtest::{count_shown, refused_shown};
 
 /// How a row reads.
@@ -254,67 +258,311 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
+/// The panel's own state: none past what imgui keeps (the folds).
 #[derive(Default)]
-pub(super) struct PlaytestUi {
-    checked: Option<(String, u64, u64)>,
-    report: Option<Result<Report, String>>,
-    waiting: bool,
+pub(super) struct PlaytestUi;
+
+/// What a click in the level check asks for, run once the body is drawn.
+enum Click {
+    Go(usize),
+    Fix(Fix),
+    Recheck,
 }
 
-fn static_checks(ui: &Ui, app: &mut App, st: &mut PlaytestUi) {
-    let Some(map) = app.session.map_name().map(str::to_owned) else {
-        states::empty(ui, "Open a level to check its spawns and objectives.");
-        return;
+/// A card's least width, and the room inside its edge, in points.
+const CARD_MIN: f32 = 230.0;
+const CARD_PAD: f32 = 10.0;
+const CARD_GAP: f32 = 8.0;
+/// The most findings a group lists before "and N more".
+const GROUP_ROWS: usize = 40;
+
+/// A verdict's colour and glyph.
+fn verdict_look(v: Verdict) -> ([f32; 4], [f32; 4], &'static str) {
+    match v {
+        Verdict::Ready => (theme::OK, theme::OK_SOFT, icon::CHECK_CIRCLE),
+        Verdict::NeedsWork => (theme::WARN, theme::WARN_SOFT, icon::ALERT_TRIANGLE),
+        Verdict::CantRun => (theme::ERROR, theme::ERROR_SOFT, icon::CLOSE),
+    }
+}
+
+/// The one line over the check (docs/apps/studio/playtest.md, "Level
+/// readiness"): how many game types are ready and how much the level has
+/// to look at, and whether that is all good.
+pub fn summary(report: &Report) -> (bool, String) {
+    let total = report.ready.len();
+    let ready = report
+        .ready
+        .iter()
+        .filter(|r| r.verdict() == Verdict::Ready)
+        .count();
+    let found = report.problems.len();
+    let types = if ready == total {
+        format!("Ready for all {total} game types")
+    } else if ready == 0 {
+        format!("Not ready for any of the {total} game types")
+    } else {
+        format!("Ready for {ready} of {total} game types")
     };
-    let key = (map, app.session.world_rev(), app.session.markers_rev());
-    if st.checked.as_ref() != Some(&key) {
-        *st = PlaytestUi::default();
+    let level = match found {
+        0 => "nothing else to look at".to_owned(),
+        1 => "1 thing to look at in the level".to_owned(),
+        n => format!("{n} things to look at in the level"),
+    };
+    (ready == total && found == 0, format!("{types} · {level}"))
+}
+
+/// "Checked 2 s ago" for a check `secs` old.
+pub fn checked_ago(secs: u64) -> String {
+    match secs {
+        0 => "Checked just now".to_owned(),
+        s if s < 60 => format!("Checked {s} s ago"),
+        s if s < 3600 => format!("Checked {} min ago", s / 60),
+        s => format!("Checked {} h ago", s / 3600),
     }
-    if ui.button("Check level readiness") {
-        st.checked = Some(key);
-        app.want_bot_nav();
-        st.waiting = true;
-        st.report = None;
+}
+
+/// The level check: a summary line, a card per game type and the
+/// findings grouped by kind. It runs on its own after each edit
+/// ([`App::poll_readiness`]).
+fn static_checks(ui: &Ui, app: &mut App) {
+    if app.session.map_name().is_none() {
+        states::empty(ui, "Open a level to check it is ready to play.");
+        return;
     }
-    if st.waiting {
-        if app.bot_nav_state() == BotNavState::Loading {
-            states::loading_step(ui, "Loading the navigation mesh");
-        } else {
-            st.report = app.playtest_static(false);
-            st.waiting = false;
+    app.poll_readiness();
+    let mut clicks = Vec::new();
+    summary_line(ui, app, &mut clicks);
+    ui.separator();
+    let loading = app.bot_nav_state() == BotNavState::Loading;
+    let readiness = &app.readiness;
+    let session = &app.session;
+    theme::panel_body(ui, "##playtest-readiness", || match &readiness.report {
+        Some(Ok(report)) => {
+            theme::group_header(ui, "Game types");
+            cards(ui, report, &mut clicks);
+            theme::group_header(ui, "In the level");
+            findings(ui, report, readiness.focus, session, &mut clicks);
         }
-    }
-    theme::panel_body(ui, "##playtest-readiness", || {
-        match &st.report {
-            Some(Ok(report)) => {
-                ui.separator_with_text("Game types");
-                for ready in &report.ready {
-                    if ready.ok {
-                        ui.text_colored(theme::OK, format!("{} · ready", ready.game_type));
-                    } else {
-                        ui.text_wrapped(format!("{} needs {}", ready.game_type, ready.missing.join(", ")));
-                    }
-                }
-                if !report.problems.is_empty() {
-                    ui.separator_with_text("Level findings");
-                    for problem in &report.problems {
-                        ui.text_wrapped(&problem.text);
-                    }
-                }
-            }
-            Some(Err(error)) => states::failed(ui, "Level check failed", error),
-            None if !st.waiting => {
-                ui.text_wrapped("Check the open level's spawns, objectives and routes before running a match.");
-            }
-            None => {}
-        }
+        Some(Err(error)) => states::failed(ui, "The level check failed", error),
+        None if loading => states::loading_step(ui, "Loading the bots' walkable floor"),
+        None => states::loading_step(ui, "Checking the level"),
     });
+    for click in clicks {
+        match click {
+            Click::Go(i) => app.readiness_go(i),
+            Click::Fix(fix) => app.readiness_fix(fix),
+            Click::Recheck => app.recheck_readiness(),
+        }
+    }
+}
+
+/// The summary, with when it was checked and **Check again** at the right.
+fn summary_line(ui: &Ui, app: &App, clicks: &mut Vec<Click>) {
+    let r = &app.readiness;
+    let (good, text) = match &r.report {
+        Some(Ok(report)) => summary(report),
+        Some(Err(_)) => (false, "The level could not be checked".to_owned()),
+        None => (false, "Checking the level...".to_owned()),
+    };
+    let when = if r.pending() {
+        "Checking...".to_owned()
+    } else {
+        r.checked
+            .map_or_else(String::new, |t| checked_ago(t.elapsed().as_secs()))
+    };
+    let left = ui.cursor_pos()[0];
+    let right = left + ui.content_region_avail()[0];
+    let (colour, glyph) = if good {
+        (theme::OK, icon::CHECK_CIRCLE)
+    } else {
+        (theme::WARN, icon::ALERT_TRIANGLE)
+    };
+    ui.align_text_to_frame_padding();
+    ui.text_colored(colour, glyph);
+    ui.same_line();
+    ui.text(&text);
+    let end = left + ui.calc_text_size(glyph)[0] + ui.calc_text_size(&text)[0] + 24.0;
+    let room = ui.calc_text_size(&when)[0] + 8.0 + theme::control_h();
+    if end + room <= right {
+        ui.same_line_with_pos(right - room);
+    }
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(&when);
+    ui.same_line();
+    if theme::icon_button(ui, icon::ROTATE, "readiness-recheck", "Check again", false) {
+        clicks.push(Click::Recheck);
+    }
+}
+
+/// A card per game type, as many to a row as fit, each row's cards the
+/// height of its tallest.
+fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
+    let avail = ui.content_region_avail()[0].max(CARD_MIN);
+    let cols = (((avail + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).max(1);
+    let width = ((avail - CARD_GAP * (cols - 1) as f32) / cols as f32).floor();
+    // Can't run first, then Needs work, then Ready: the work at the top.
+    let mut order: Vec<&Ready> = report.ready.iter().collect();
+    order.sort_by_key(|r| match r.verdict() {
+        Verdict::CantRun => 0,
+        Verdict::NeedsWork => 1,
+        Verdict::Ready => 2,
+    });
+    for row in order.chunks(cols) {
+        let mut drawn = Vec::with_capacity(row.len());
+        for (i, ready) in row.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, CARD_GAP);
+            }
+            let top = ui.cursor_screen_pos();
+            card(ui, ready, width, clicks);
+            drawn.push((top, ui.item_rect_max()[1], ready.verdict()));
+        }
+        let bottom = drawn.iter().map(|d| d.1).fold(f32::MIN, f32::max);
+        let dl = theme::paint();
+        for (top, _, verdict) in drawn {
+            let (colour, _, _) = verdict_look(verdict);
+            let max = [top[0] + width, bottom];
+            dl.add_rect(top, max, theme::RULE).rounding(theme::CONTROL_R).build();
+            dl.add_rect(top, [top[0] + 3.0, bottom], colour)
+                .rounding(1.0)
+                .filled(true)
+                .build();
+        }
+        ui.dummy([0.0, CARD_GAP * 0.5]);
+    }
+}
+
+/// One game type's card: its name and verdict, then what it lacks with
+/// a button for each that one click can add.
+fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
+    let verdict = ready.verdict();
+    let (colour, soft, glyph) = verdict_look(verdict);
+    let left = ui.cursor_pos()[0];
+    ui.group(|| {
+        ui.dummy([width, CARD_PAD * 0.5]);
+        ui.indent_by(CARD_PAD);
+        ui.align_text_to_frame_padding();
+        ui.text_colored(colour, glyph);
+        ui.same_line();
+        ui.text(ready.game_type);
+        // The verdict as a pill at the card's right.
+        let label = verdict.label();
+        let pill = [ui.calc_text_size(label)[0] + 12.0, theme::control_h() - 6.0];
+        // Inside a group the offset counts from the group's start.
+        ui.same_line_with_pos(width - CARD_PAD - pill[0]);
+        let [x, y] = ui.cursor_screen_pos();
+        let y = y + 3.0;
+        ui.dummy(pill);
+        let dl = theme::paint();
+        dl.add_rect([x, y], [x + pill[0], y + pill[1]], soft)
+            .rounding(pill[1] * 0.5)
+            .filled(true)
+            .build();
+        dl.add_text([x + 6.0, y + (pill[1] - ui.text_line_height()) * 0.5], colour, label);
+        drop(dl);
+        {
+            let _wrap = ui.push_text_wrap_pos(left + width - CARD_PAD);
+            if ready.needs.is_empty() {
+                ui.text_disabled("Nothing missing. Bots can play it.");
+            }
+            for (j, need) in ready.needs.iter().enumerate() {
+                let ink = if need.blocks { theme::TEXT } else { theme::DIM };
+                {
+                    let _c = ui.push_style_color(StyleColor::Text, ink);
+                    ui.text_wrapped(&need.text);
+                }
+                if let Some(detail) = &need.detail {
+                    ui.set_item_tooltip(detail.as_str());
+                }
+                if let Some(fix) = need.fix {
+                    let id = format!("{}##fix-{}-{j}", fix.label(), ready.game_type);
+                    if theme::button(ui, &id, ButtonKind::Secondary) {
+                        clicks.push(Click::Fix(fix));
+                    }
+                    ui.set_item_tooltip(fix_tip(fix).as_str());
+                }
+            }
+        }
+        ui.unindent_by(CARD_PAD);
+        ui.dummy([width, CARD_PAD * 0.5]);
+    });
+}
+
+/// What a fix button does, for its tooltip.
+fn fix_tip(fix: Fix) -> String {
+    let team = match fix {
+        Fix::AddFlag { team, .. } | Fix::AddStart { team } => team,
+    };
+    let near = team.map_or("near the middle of the spawns".to_owned(), |t| {
+        format!("near the {} spawns", team_name(t))
+    });
+    format!("Adds it on the ground {near} and selects it, so you can move it into place. Undo takes it out.")
+}
+
+/// The findings, a fold per kind with its count; a row flies the camera
+/// there and marks it in the viewport.
+fn findings(
+    ui: &Ui,
+    report: &Report,
+    focus: Option<usize>,
+    session: &scenario_edit::Session,
+    clicks: &mut Vec<Click>,
+) {
+    if report.problems.is_empty() {
+        ui.text_colored(theme::OK, icon::CHECK_CIRCLE);
+        ui.same_line();
+        ui.text_disabled("Every spawn reaches the others, and nothing is stranded or in sight.");
+        return;
+    }
+    for kind in Kind::ALL {
+        let of: Vec<(usize, &Problem)> = report
+            .problems
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.kind == kind)
+            .collect();
+        if of.is_empty() {
+            continue;
+        }
+        let label = format!("{}##readiness-{}", kind.heading(), kind.name());
+        if !theme::fold_count(ui, &label, of.len(), of.len() <= 8) {
+            continue;
+        }
+        let dot = crate::viewport::readiness::colour(kind);
+        for &(i, p) in of.iter().take(GROUP_ROWS) {
+            let name = match p.target {
+                Some(Target::Placement(block, index)) => {
+                    session.scenario().map(|s| s.label(block, index))
+                }
+                _ => None,
+            };
+            let row = theme::TreeRow {
+                depth: 0,
+                open: None,
+                selected: focus == Some(i),
+                icon: Some((icon::CROSSHAIR, dot)),
+                label: &p.plain,
+                note: name.as_deref(),
+                trailing: None,
+            };
+            if theme::tree_row(ui, &format!("readiness-finding-{i}"), row) && p.at.is_some() {
+                clicks.push(Click::Go(i));
+            }
+            if p.at.is_some() {
+                ui.set_item_tooltip("Show it in the viewport");
+            }
+        }
+        if of.len() > GROUP_ROWS {
+            ui.text_disabled(format!("and {} more", of.len() - GROUP_ROWS));
+        }
+    }
 }
 
 /// Draw the panel.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Vec<Action>) {
     if !app.playtest.is_shown() {
-        static_checks(ui, app, st);
+        let _ = st;
+        static_checks(ui, app);
         return;
     }
     let mut layers = app.layers.clone();
@@ -443,6 +691,42 @@ mod tests {
         assert!(find("Flow").text.contains("2 polygons never entered"));
         assert!(find("Items").text.contains("1 never picked"));
         assert_eq!(find("Stuck").tone, Tone::Plain);
+    }
+
+    /// The level check's one line: ready types out of all, the findings,
+    /// and all good only with both clear; and how long ago it ran.
+    #[test]
+    fn the_summary_and_the_age_read_in_plain_words() {
+        use crate::app::playtest_static::Need;
+        let ready = |name, needs: Vec<Need>| Ready {
+            game_type: name,
+            engine: 0,
+            ok: needs.is_empty(),
+            missing: needs.iter().map(|n| n.text.clone()).collect(),
+            needs,
+        };
+        let need = Need {
+            text: "No flag for the Red team".into(),
+            detail: None,
+            blocks: true,
+            fix: None,
+        };
+        let mut r = Report {
+            problems: Vec::new(),
+            ready: vec![ready("Slayer", Vec::new()), ready("Capture the Flag", vec![need])],
+        };
+        assert_eq!(
+            summary(&r),
+            (false, "Ready for 1 of 2 game types · nothing else to look at".to_owned())
+        );
+        r.ready.pop();
+        assert_eq!(
+            summary(&r),
+            (true, "Ready for all 1 game types · nothing else to look at".to_owned())
+        );
+        assert_eq!(checked_ago(0), "Checked just now");
+        assert_eq!(checked_ago(2), "Checked 2 s ago");
+        assert_eq!(checked_ago(125), "Checked 2 min ago");
     }
 
 }

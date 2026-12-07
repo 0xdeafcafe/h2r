@@ -157,6 +157,46 @@ target, and each game type's readiness:
 The sight lines ignore the placed objects' collision. The thresholds
 are constants of `app::playtest_static`; none is measured yet.
 
+### Level readiness
+
+**Code**, `ui::playtest` (the panel), `app::playtest_static::Readiness`
+(when it runs) and `viewport::readiness` (the marks). With no playtest
+result on show, the **Playtest** tab is the level check, in plain words:
+
+```
+ ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
+ Game types
+ ┌──────────────────────────────┐ ┌──────────────────────────────┐
+ │ ✕ Capture the Flag Can't run │ │ ✓ Slayer               Ready │
+ │ No flag for the Red team     │ │ Nothing missing. Bots can    │
+ │ [Add flag]                   │ │ play it.                     │
+ └──────────────────────────────┘ └──────────────────────────────┘
+ In the level
+ ▾ Spawns in sight of an enemy spawn  2
+   ⌖ A spawn that sees an enemy spawn 22 units away   3: red_spawn
+ ▸ Places no one can reach  1
+```
+
+| Part | What it shows |
+|---|---|
+| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again** |
+| Card, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Can't run cards come first |
+| A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
+| Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
+| Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off, one way; blue: unreached floor); the picked one ringed with its line beside it |
+
+A fix button (`Fix`: **Add flag**, **Add bomb**, **Add plate**,
+**Add spawn**, ...) adds the netgame flag of that type and team, or the
+starting location, as one undo step (`Session::add_entry_with`), on the
+ground under the middle of that team's spawns (all spawns with no team,
+the camera's target with none), selects and frames it.
+
+The check runs on its own: after the map has sat unedited for 0.4 s
+(`SETTLE`), keyed on the map, its world and its placement revision, so
+a selection alone does not run it. It waits while the bots' mesh loads.
+The plain words live beside the agent API's: `Problem::plain`,
+`Need::text`, `Kind::heading`.
+
 ### How an edit gets in
 
 A sim match plays one build from its first tick, so an edit never goes
@@ -264,7 +304,7 @@ and the stuck-spot measure to be tested against.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target}], ready: [{game_type, engine, ok, missing}]}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
+| `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target, at, plain}], ready: [{game_type, engine, ok, verdict, missing, needs: [{text, blocks, fix}]}]}`; `verdict` is `ready`, `needs_work` or `cant_run`; a `fix` is `{add: netgame_flag, type, team}` or `{add: starting_location, team}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
 | `playtest.run` (**Code**) | act | `{preset?, game_types?, seeds?, minutes?, bots?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
 | `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why}]}` |
 | `playtest.result` (**Code**) | read | `{run?, game_type?, measure?}` | the run's build, match file and seeds, and the measures each `ok` or refused; or one in full with its bins |
