@@ -4,7 +4,7 @@ Status: Partly built. The canvas, its views, the tools, the live preview and the
 Code: `crates/apps/studio/src/ui/textures.rs` (`canvas`, `strip`, `inspector`, `size_box`, `sequences_tab`, the page's drawn icons `Pix`), `app/textures.rs` (`BitmapAction`), `app/texture_editor.rs` (clipboard, recent colours, preview, drop, save cost, package save), `api/bitmaps.rs` (`bitmap.*`), `crates/tools/bitmap-edit` (the pixels). Tests: `crates/tools/bitmap-edit/tests/editor.rs`, `api::tests::texture_editor_tests`, `api::tests::bitmaps_tests`, `ui::textures::tests`.
 Switch: none.
 
-A bitmap tag of the open map opens in the texture editor on the Bench (from Map tags, the Tags home or any reference to it) and its images are edited in place. Every edit is a `bitmap_edit::BitmapOp` performed through `BitmapAction::Apply`, the step the `bitmap.*` methods take, so the window and an agent make the same edit and the same undo step. An edit shows on the canvas as it is made, in the level view (`viewport/paint.rs`) and on a paired game (`play::raw_sync`), as a stroke does.
+A bitmap tag of the open map opens in the texture editor on the Bench (from Scenario tags, the Tags home or any reference to it) and its images are edited in place. Every edit is a `bitmap_edit::BitmapOp` performed through `BitmapAction::Apply`, the step the `bitmap.*` methods take, so the window and an agent make the same edit and the same undo step. An edit shows on the canvas as it is made, in the level view (`viewport/paint.rs`) and on a paired game (`play::raw_sync`), as a stroke does.
 
 ## Layout
 

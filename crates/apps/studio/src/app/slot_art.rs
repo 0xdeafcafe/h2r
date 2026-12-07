@@ -21,7 +21,7 @@ impl App {
             app.shown_tags()
                 .tag(id)
                 .map(|t| t.name.clone())
-                .ok_or_else(|| format!("tag {id:?} is not in the open map"))
+                .ok_or_else(|| format!("tag {id:?} is not in the open scenario"))
         };
         let shader_path = name(self, shader)?;
         let slots = read.slots(SlotKind::Bitmap);
@@ -52,7 +52,7 @@ impl App {
             .shown_tags()
             .tag(tag)
             .map(|t| t.name.clone())
-            .ok_or_else(|| format!("{bitmap}: not in the open map"))?;
+            .ok_or_else(|| format!("{bitmap}: not in the open scenario"))?;
         Ok(SlotFacts {
             shader: String::new(),
             slot: 0,

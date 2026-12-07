@@ -240,7 +240,7 @@ impl App {
                 let row = groups.iter().flat_map(|group| group.clusters.iter().chain(&group.instances))
                     .find(|row| row.target == t);
                 let Some(row) = row else {
-                    self.error(format!("area: {} is not a cluster or instanced geometry of the open map", t.id()));
+                    self.error(format!("area: {} is not a cluster or instanced geometry of the open scenario", t.id()));
                     return;
                 };
                 if matches!(a, AreaAction::Edit(_)) {

@@ -84,7 +84,7 @@ the window and the API stay one path.
   read, with `problem` saying why and at which offset) and `played_by`
   (`[{name, item, count}]` of the scripts that name it, `null` when the
   scripts do not read, with `played_by_unavailable` giving the reason).
-  An empty block answers `note: "This map has no recordings."`.
+  An empty block answers `note: "This scenario has no recordings."`.
   `recording.read {name}` (case-insensitive) answers the stream as
   Halo 2's player reads it: `initial.fields` (the unit control state the
   stream starts from, by field) and `initial.trailer` (the twelve bytes

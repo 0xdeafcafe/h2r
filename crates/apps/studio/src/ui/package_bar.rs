@@ -267,7 +267,7 @@ fn import_dialog(ui: &Ui, app: &mut App) {
         .map_or("no patches", |p| p.summary.as_str());
     ui.text_wrapped(summary);
     if !open.tree && !a.patches.is_empty() {
-        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open map only.");
+        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open scenario only.");
     }
     if let Some(p) = &open.preflight {
         for (map, id, why) in p.skipped.iter().take(8) {

@@ -25,7 +25,7 @@ use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 
-const SAVE_TITLE: &str = "Save to map###light-save-review";
+const SAVE_TITLE: &str = "Save to scenario###light-save-review";
 
 /// Which save the review shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -436,7 +436,7 @@ fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
 /// beside the item it writes.
 fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
-    let tip = "Save to map\u{2026} Writes the sky and atmosphere fields to this map's content/sky item; shows the change first";
+    let tip = "Save to scenario\u{2026} Writes the sky and atmosphere fields to this scenario's content/sky item; shows the change first";
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
     if controls::icon_tool(ui, &save) {
         let e = &app.pairing.engine;

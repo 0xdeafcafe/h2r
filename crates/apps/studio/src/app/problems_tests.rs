@@ -36,7 +36,7 @@ fn ui_check(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
 }
 
 fn hud_cannot(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
-    Err("no map is open in the HUD tool".into())
+    Err("no scenario is open in the HUD tool".into())
 }
 
 const INVENTED: &[ContentCheck] = &[

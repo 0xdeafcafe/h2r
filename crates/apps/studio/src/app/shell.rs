@@ -142,7 +142,7 @@ impl Surface {
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
     pub const EDITORS: [(Surface, &'static str); 4] = [
-        (Surface::Scene, "Map"),
+        (Surface::Scene, "Scenario"),
         (Surface::Variants, "Game variants"),
         (Surface::Playlists, "Playlists"),
         (Surface::Textures, "Textures"),
@@ -1008,7 +1008,7 @@ impl App {
                 }
                 self.sync_tags();
                 let Some(t) = self.tags.tag(id) else {
-                    return self.error(format!("no tag {:#010x} in the open map", id.0));
+                    return self.error(format!("no tag {:#010x} in the open scenario", id.0));
                 };
                 if kinds::kind(t.group).editor == Editor::Scenario {
                     self.remember_tag(id, false);

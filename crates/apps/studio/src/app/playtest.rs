@@ -659,7 +659,7 @@ fn choose(spec: &Spec, ready: &[String]) -> Result<Vec<String>, String> {
     for n in &spec.game_types {
         let g = GameType::parse(n)?;
         if !ready.contains(&g) {
-            return Err(format!("{} is not ready for this map", g.name()));
+            return Err(format!("{} is not ready for this scenario", g.name()));
         }
         if !out.iter().any(|o| o == g.name()) {
             out.push(g.name().to_owned());

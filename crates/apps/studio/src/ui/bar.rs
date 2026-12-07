@@ -287,7 +287,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
             && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
         {
             rows.push(
-                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to map", "Back to the open level's scenario")
+                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to scenario", "Back to the open level's scenario")
                     .row(),
             );
         }

@@ -428,7 +428,7 @@ impl super::Play {
 
     pub(crate) fn set_aim_select(app: &mut App, enabled: bool) -> Result<(), &'static str> {
         if enabled && !matching(app) {
-            return Err("aim select needs a live sample for the open map");
+            return Err("aim select needs a live sample for the open scenario");
         }
         set_enabled(app, enabled);
         Ok(())

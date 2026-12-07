@@ -504,7 +504,7 @@ fn a_failed_step_goes_back_to_the_model_and_says_what_failed() {
     let h = history(&mut api, &mut app);
     let c = calls(&h);
     assert_eq!(c[0]["state"], "failed");
-    assert!(c[0]["failure"].as_str().unwrap().contains("not in the open map"), "{}", c[0]);
+    assert!(c[0]["failure"].as_str().unwrap().contains("not in the open scenario"), "{}", c[0]);
     // The model got the error and a hint to retry or say so.
     let sent = chat.requests.lock().unwrap().clone();
     let last = sent[1]["messages"].as_array().unwrap().last().unwrap().clone();

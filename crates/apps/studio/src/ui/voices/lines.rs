@@ -103,7 +103,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
             }
             ui.set_next_item_width(-1.0);
             ui.input_text("##tag-search", &mut st.tag_filter)
-                .hint("Search the open map's dialogue sounds")
+                .hint("Search the open scenario's dialogue sounds")
                 .build();
             ui.text_disabled(
                 "Replaces: the game sound this line stands in for. Kept lines go into the \
@@ -512,7 +512,7 @@ pub(super) fn announcer(ui: &Ui, app: &mut App, st: &mut VoicesUi) {
 fn load_tags(app: &App) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = app
         .sound_tags()
-        .map_err(|e| format!("{e}: open a map first"))?
+        .map_err(|e| format!("{e}: open a scenario first"))?
         .into_iter()
         .filter(|t| dataset::is_dialogue(&t.name))
         .map(|t| t.name)

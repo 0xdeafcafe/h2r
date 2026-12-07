@@ -523,7 +523,7 @@ impl super::App {
 
     fn read_scripts(&self) -> Result<Loaded, String> {
         let name = self.session.map_name().unwrap_or("map").to_owned();
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let executable = match self.source() {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
@@ -539,7 +539,7 @@ impl super::App {
 
     /// The scenario payload's address and table header, from the source.
     fn read_script_header(&self) -> Result<(u32, Vec<u8>), String> {
-        let source = self.session.source().ok_or("no map is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         hs::Scenario::read_header(&mut map).map_err(|e| e.to_string())
     }
@@ -547,7 +547,7 @@ impl super::App {
     /// The read tables, or why there are none.
     pub fn scripts_loaded(&self) -> Result<&Loaded, String> {
         match &self.scripts.state {
-            None => Err("open a map to see its scripts".to_owned()),
+            None => Err("open a scenario to see its scripts".to_owned()),
             Some(Err(e)) => Err(e.clone()),
             Some(Ok(l)) => Ok(l),
         }

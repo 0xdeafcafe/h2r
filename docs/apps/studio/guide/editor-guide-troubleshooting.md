@@ -41,7 +41,7 @@ from inside the disc image, or beside a folder of maps
 set `H2_XBE` to the file, and restart the editor.
 
 **"no disc: using the built-in setting model".** The Game variants tool
-couldn't read your disc. Open one with **File > Open disc or map...**.
+couldn't read your disc. Open one with **File > Open disc or scenario...**.
 
 **"the game would reject this variant: ..."** when saving or picking a
 variant. The inspector's **The game would not accept this** lists the
@@ -54,7 +54,7 @@ again signs it.
 
 **"No disc open: maps show as numbers and presets cannot resolve."** The
 Playlists tool has no disc to read map names from. Open your disc with
-**File > Open disc or map...**.
+**File > Open disc or scenario...**.
 
 **A playlist file won't save as a download.** The compressed file must
 fit the game's 128 KiB download buffer, or the game would ignore it and

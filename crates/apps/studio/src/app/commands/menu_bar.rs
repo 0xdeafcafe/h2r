@@ -25,7 +25,7 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
-    OpenSource => ("open-source", "File", "Open disc or map...", "Cmd+O"),
+    OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
     OpenPackage => ("open-package", "File", "Open package...", ""),
@@ -90,7 +90,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
-        bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
+        bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
@@ -164,7 +164,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-vr", Action::OpenEngineVr),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
-        ("engine-bench", Action::OpenEngineBench),
+        ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
     ] {
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(ids.len(), rows.len());
         let row = rows
             .iter()
-            .find(|row| row.label == "Open disc or map...")
+            .find(|row| row.label == "Open disc or scenario...")
             .unwrap();
         assert_eq!(row.shortcut, "Cmd+O");
         let BarTarget::Method { name, params } = &row.target else {

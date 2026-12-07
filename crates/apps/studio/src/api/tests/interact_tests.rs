@@ -397,7 +397,7 @@ fn a_tag_drops_on_a_reference_field_that_takes_its_group() {
     assert!(why.contains("not a tag reference"), "{why}");
     let absent = json!({"payload": {"tag": "tag:itmc:objects\\none"}, "target": target});
     let why = call(&mut api, &mut app, m::DROP_CHECK, absent)["why"].as_str().unwrap().to_owned();
-    assert!(why.contains("not in the open map"), "{why}");
+    assert!(why.contains("not in the open scenario"), "{why}");
 }
 
 /// A list element dropped on another of its list takes its place.

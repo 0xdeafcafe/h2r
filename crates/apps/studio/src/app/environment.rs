@@ -761,7 +761,7 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let env = &mut app.pairing.environment;
     let kind = env.draft.kind;
     match kind {
-        CycleKind::Scripted => return Err("this map's sun is its script's (cycle scripted)".into()),
+        CycleKind::Scripted => return Err("this scenario's sun is its script's (cycle scripted)".into()),
         CycleKind::Cycle => {
             env.draft.start_hour = hour;
             env.cycle_from = Some((Instant::now(), hour));
@@ -805,7 +805,7 @@ pub struct Dragged {
 /// ([`reset_sun`]). Refused for a scripted map.
 pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
     if app.pairing.environment.draft.kind == CycleKind::Scripted {
-        return Err("this map's sun is its script's (cycle scripted)".into());
+        return Err("this scenario's sun is its script's (cycle scripted)".into());
     }
     if !(yaw.is_finite() && pitch.is_finite()) {
         return Err("yaw and pitch are degrees".into());
@@ -853,7 +853,7 @@ pub fn reset_sun(app: &mut App) -> Result<Option<Sent>, String> {
 pub fn set_playing(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
     let env = &mut app.pairing.environment;
     if env.draft.kind == CycleKind::Scripted {
-        return Err("this map's sun is its script's (cycle scripted)".into());
+        return Err("this scenario's sun is its script's (cycle scripted)".into());
     }
     let hour = env.hour_now(Instant::now());
     super::environment_undo::note_draft(app);

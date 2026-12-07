@@ -86,8 +86,8 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
         (Some(name), Some(item)) => format!("clds {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("clds {name} is in the open map, but no content/sky item gives it: no clouds from its next build"),
-        (None, Some(item)) => format!("{} \u{b7} not in the open map until its next build", item.source),
+        (Some(name), None) => format!("clds {name} is in the open scenario, but no content/sky item gives it: no clouds from its next build"),
+        (None, Some(item)) => format!("{} \u{b7} not in the open scenario until its next build", item.source),
         (None, None) => format!("{} has no clds tag: it draws no clouds", t.map),
     };
     controls::readout(ui, &line, None);
@@ -102,7 +102,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip(
-            "Give this map its own clds tag, from the open map's layer or the defaults",
+            "Give this scenario its own clds tag, from the open scenario's layer or the defaults",
         );
     } else {
         let off = clouds::plan_remove(app).err();
@@ -110,7 +110,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::remove(app).unwrap_or_else(|why| why));
         }
         if off.is_none() {
-            ui.set_item_tooltip("Take the cloud layer off this map (its source stays, for Add clouds)");
+            ui.set_item_tooltip("Take the cloud layer off this scenario (its source stays, for Add clouds)");
         }
     }
     let overrides = clouds::overrides(app);
@@ -211,8 +211,8 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
         (Some(name), Some(item)) => format!("wrld {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("wrld {name} is in the open map, but no content/sky item gives it: a planet from its next build"),
-        (None, Some(item)) => format!("{} \u{b7} not in the open map until its next build", item.source),
+        (Some(name), None) => format!("wrld {name} is in the open scenario, but no content/sky item gives it: a planet from its next build"),
+        (None, Some(item)) => format!("{} \u{b7} not in the open scenario until its next build", item.source),
         (None, None) => format!("{} has no wrld tag: a planet whose noon sun is the sky tag's", t.map),
     };
     controls::readout(ui, &line, None);
@@ -226,14 +226,14 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
         if controls::action(ui, WRLD.add, "sky-world-add") {
             *said = Some(world_tag::add(app).unwrap_or_else(|why| why));
         }
-        ui.set_item_tooltip("Give this map its own wrld tag: a content/sky item and its tags/<map>.wrld.yaml");
+        ui.set_item_tooltip("Give this scenario its own wrld tag: a content/sky item and its tags/<map>.wrld.yaml");
     } else {
         let off = world_tag::plan_remove(app).err();
         if controls::action_off(ui, "Remove world", "sky-world-remove", off.as_deref()) {
             *said = Some(world_tag::remove(app).unwrap_or_else(|why| why));
         }
         if off.is_none() {
-            ui.set_item_tooltip("Take the world off this map (its source stays, for Add world)");
+            ui.set_item_tooltip("Take the world off this scenario (its source stays, for Add world)");
         }
     }
     t.found()
@@ -288,7 +288,7 @@ pub(super) fn world_rows(ui: &Ui, app: &mut App, st: &mut SkyTagsUi) -> Option<S
         }
         st.end(ui, &id);
         if set.is_none() {
-            ui.set_item_tooltip(format!("{help}. Clear: drag to set it for this map"));
+            ui.set_item_tooltip(format!("{help}. Clear: drag to set it for this scenario"));
         }
     }
     if world_tag::fits(w.kind, "ring_shadow") {

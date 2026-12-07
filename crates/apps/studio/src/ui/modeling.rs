@@ -117,7 +117,7 @@ fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate
         return;
     };
     if targets.is_empty() {
-        ui.text_disabled("This map has no editable geometry.");
+        ui.text_disabled("This scenario has no editable geometry.");
         return;
     }
     let label = |t: &TargetInfo| {

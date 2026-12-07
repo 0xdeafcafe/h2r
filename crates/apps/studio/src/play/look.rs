@@ -641,7 +641,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
             text.push('\n');
         }
         text.push_str(&format!(
-            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to map).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
+            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
             spec.noun, spec.word
         ));
         Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;

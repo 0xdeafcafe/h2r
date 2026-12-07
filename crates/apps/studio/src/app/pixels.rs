@@ -218,7 +218,7 @@ impl App {
     /// status when it cannot.
     pub fn pixels_send(&mut self) -> Result<bool, String> {
         let Some((id, size)) = self.pixels.live else {
-            self.pixels.status = "not in the open map: saved edits reload".into();
+            self.pixels.status = "not in the open scenario: saved edits reload".into();
             return Ok(false);
         };
         let Some(d) = self.pixels.doc.as_ref() else {

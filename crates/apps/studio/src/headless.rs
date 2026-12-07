@@ -782,7 +782,7 @@ mod tests {
             assert!(app.log().len() > log_len);
             assert!(
                 app.status()
-                    .is_some_and(|s| s.text().contains("open a map"))
+                    .is_some_and(|s| s.text().contains("open a scenario"))
             );
         }
 
@@ -830,9 +830,9 @@ mod tests {
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
         // Left and Right move to the neighbour, and wrap past the ends.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-variants") && !has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-variants"));
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
     /// Dedicated editor workspaces use the same three regions.

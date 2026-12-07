@@ -196,7 +196,7 @@ impl TextUi {
 
     fn draw_annotations(&mut self, ui: &Ui, app: &mut App, reveal: bool) {
         let Some(map) = app.session.map_name() else {
-            ui.text_wrapped("Open a map to see its annotations.");
+            ui.text_wrapped("Open a scenario to see its annotations.");
             return;
         };
         ui.text_disabled(format!("{map} · Editor annotations"));
@@ -564,7 +564,7 @@ fn icon_grid(ui: &Ui, sheet: Option<Sheet<'_>>, why: Option<&str>) -> Option<u16
     let rows = s.glyphs.units.len().div_ceil(ICON_COLS);
     let width = ICON_COLS as f32 * (ICON_CELL + 2.0);
     let height = (rows as f32 * (ICON_CELL + 2.0)).min(300.0);
-    ui.child_window("##text-icons-grid").size([width, height]).build(ui, || {
+    theme::fixed_pane(ui, "##text-icons-grid", [width, height], || {
         let dl = ui.get_window_draw_list();
         for (n, unit) in s.glyphs.units.iter().enumerate() {
             if n % ICON_COLS != 0 {

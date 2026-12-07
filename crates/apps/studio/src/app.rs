@@ -1795,7 +1795,7 @@ impl App {
                     self.pairing.environment.picked = None;
                 }
                 if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
-                    return self.error(format!("no {} {} on this map", p.kind(), p.index()));
+                    return self.error(format!("no {} {} on this scenario", p.kind(), p.index()));
                 }
                 let before = self.nav_location();
                 self.session.select_nav(pick);
@@ -2085,11 +2085,11 @@ impl App {
                         self.push_tag_patches();
                         let mut msg = format!("imported {}", report.replaced.join(", "));
                         if !report.skipped.is_empty() {
-                            msg += &format!("; skipped (not in this map): {}", report.skipped.join(", "));
+                            msg += &format!("; skipped (not in this scenario): {}", report.skipped.join(", "));
                         }
                         if report.raw_kept > 0 {
                             msg += &format!(
-                                "; {} resource pointers kept this map's (the bundle's are another map's)",
+                                "; {} resource pointers kept this scenario's (the bundle's are another map's)",
                                 report.raw_kept
                             );
                         }
@@ -2311,7 +2311,7 @@ impl App {
                     self.remember_tag(id, false);
                     Ok(())
                 } else {
-                    Err(format!("no tag {:#010x} in this map", id.0))
+                    Err(format!("no tag {:#010x} in this scenario", id.0))
                 }
             }
             TagAction::Write(w) => self.tags.write(w),

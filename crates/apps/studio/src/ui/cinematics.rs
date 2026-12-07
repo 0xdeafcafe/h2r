@@ -139,7 +139,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest
         theme::section(ui, "Camera points");
         match tool.level.as_ref() {
             Some(Ok(level)) if level.points.is_empty() => {
-                states::empty(ui, "This map has no camera points")
+                states::empty(ui, "This scenario has no camera points")
             }
             Some(Ok(level)) => {
                 for (i, p) in level.points.iter().enumerate() {

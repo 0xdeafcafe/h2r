@@ -166,7 +166,7 @@ fn ab_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
         });
     }
     if off.is_none() {
-        ui.set_item_tooltip("Keep every dial set now, the lighting and the sun as a named set of this map's");
+        ui.set_item_tooltip("Keep every dial set now, the lighting and the sun as a named set of this scenario's");
     }
     if sets.is_empty() {
         return;
@@ -180,7 +180,7 @@ fn ab_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
         }
     }
     ui.same_line();
-    if let Some(_list) = controls::menu(ui, "Delete set", "light-set-delete", "Delete a saved set of this map's") {
+    if let Some(_list) = controls::menu(ui, "Delete set", "light-set-delete", "Delete a saved set of this scenario's") {
         for set in &sets {
             if ui.selectable_config(format!("{}##delete", set.name)).build() {
                 st.said = Some(match light_sets::delete(app, &set.name) {
