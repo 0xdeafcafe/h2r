@@ -1,29 +1,33 @@
-//! The live sun's bounce on the GPU (docs/engine/native-render/lighting/live-bounce.md,
-//! "The live sun's bounce"): under Lighting Dynamic, the bundle's first
-//! sun's bounce follows the live sun (`sun_live`, which `render.sun`,
-//! `sun.*`, Studio's Sun strip and scripts write) with no rebake.
+//! The live light on the GPU (docs/engine/native-render/lighting/live-bounce.md,
+//! "The live sun's bounce", and dynamic-live-gi.md, "Bright Dynamic"):
+//! under Lighting Evolved the bundle's first sun's bounce follows the live
+//! sun (`sun_live`, which `render.sun`, `sun.*`, Studio's Sun strip and
+//! scripts write) over the baked `ambient`; under Lighting Dynamic every
+//! texel's light is solved live from the sun, the sky, the placed lights,
+//! the glow and the fill, with no baked `ambient`. Nothing is re-baked.
 //!
 //! [`LiveBounce`] holds a BSP's `.h2lb` on the GPU and one live `ambient`
-//! texture per page, which the bundle's Dynamic group binds in place of the
-//! baked one ([`crate::program::ProgramSet::install_bundle`]). The view's
-//! sun frame ([`crate::gpu::GpuWorld::sun_frame`]) plans one frame's work
-//! ([`LiveBounce::plan`], once a frame whatever the views) and records it
-//! before the cascades ([`LiveBounce::record`]):
+//! texture per page, which both of the bundle's groups bind in place of
+//! the baked one ([`crate::program::ProgramSet::install_bundle`]). The
+//! view's sun frame ([`crate::gpu::GpuWorld::sun_frame`]) plans one
+//! frame's work ([`LiveBounce::plan`], once a frame whatever the views)
+//! and records it before the cascades ([`LiveBounce::record`]):
 //!
 //! | Step | Where |
 //! |---|---|
 //! | The order, the same as the CPU reference's | `level_packs::live_bounce::Schedule` |
 //! | The sun's depth map of the static world, when the sun moved | [`crate::sun_world::SunDepth::record_faces`] |
-//! | Relight, bounce, keep, receive | `live_bounce.wgsl` |
+//! | Relight, bounce, keep, meter, receive | `live_bounce.wgsl` |
 //! | Each received page's words into its live `ambient` | a buffer-to-texture copy |
 //!
-//! The `gi.bounce` param switches it off (the pages go back to the bundle's
-//! `ambient`) and `gi.bounce.view` 1 draws the live bounce alone in
-//! `ambient`'s place ([`mode`]).
+//! [`mode`] picks what the pages hold from the Lighting value the walk
+//! draws ([`note_lighting`]) and the `gi.*` params: `gi.bounce` 0 puts the
+//! bundle's `ambient` back, `gi.bounce.view` 1 draws the sun's bounce
+//! alone, and `gi.live` 0 draws Evolved's ambient under Dynamic, for an A/B.
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use level_packs::live_bounce::{self as file, Mode, Schedule, Work};
+use level_packs::live_bounce::{self as file, Knobs, Mode, Schedule, Stage, Work};
 
 use crate::sun_world::SunGeometry;
 
@@ -36,10 +40,12 @@ const MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const ROW_WORDS: u32 = 64;
 /// The 1D passes' workgroup.
 const GROUP: u32 = 64;
+/// The meter's workgroup (`METER_GROUP` in `live_bounce.wgsl`).
+const METER_GROUP: u32 = 256;
 /// The receive pass's workgroup edge.
 const TILE: u32 = 8;
 /// The params block's bytes (`Params` in `live_bounce.wgsl`).
-const PARAMS_BYTES: u64 = 112;
+const PARAMS_BYTES: u64 = 208;
 /// A page block's bytes (`Page`).
 const PAGE_BYTES: u64 = 64;
 
@@ -49,8 +55,45 @@ const WGSL: &str = include_str!("live_bounce.wgsl");
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// `gi.bounce.view`: 0 drawn, 1 the live bounce alone.
 static VIEW: AtomicU32 = AtomicU32::new(0);
+/// `gi.live`: 1 Bright Dynamic under Dynamic (the default), 0 Evolved's
+/// ambient under Dynamic.
+static LIVE: AtomicBool = AtomicBool::new(true);
+/// The walk draws Lighting Dynamic ([`note_lighting`]).
+static DYNAMIC: AtomicBool = AtomicBool::new(false);
 /// The display frames walked ([`note_frame`]).
 static FRAME: AtomicU64 = AtomicU64::new(0);
+
+/// A dial held as an `f32`'s bits.
+struct Dial(AtomicU32);
+
+impl Dial {
+    const fn new(v: f32) -> Self {
+        Self(AtomicU32::new(v.to_bits()))
+    }
+    fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+    /// Sets `v` held in `lo..=hi`; a value that is not a number is refused.
+    fn set(&self, v: f32, lo: f32, hi: f32) {
+        if v.is_finite() {
+            self.0.store(v.clamp(lo, hi).to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
+// Bright Dynamic's dials (dynamic-live-gi.md, "Dials"), at
+// `level_packs::live_bounce::Knobs::default`'s values.
+static SKY: Dial = Dial::new(1.0);
+static LAMPS: Dial = Dial::new(1.0);
+static GLOW: Dial = Dial::new(1.0);
+static FILL: Dial = Dial::new(1.0);
+static FLOOR: Dial = Dial::new(0.03);
+static GAIN: Dial = Dial::new(1.0);
+static BOUNCES: Dial = Dial::new(3.0);
+static AUTO: Dial = Dial::new(1.0);
+static TERM: Dial = Dial::new(0.0);
+static EXPOSURE: Dial = Dial::new(1.0);
+static SHOULDER: Dial = Dial::new(0.8);
 
 /// `gi.bounce`: 0 or less off, anything else on.
 pub fn set_enabled(v: f32) {
@@ -70,15 +113,109 @@ pub fn view() -> f32 {
     VIEW.load(Ordering::Relaxed) as f32
 }
 
-/// What the passes write, from the two params.
+/// `gi.live`: under 0.5 Dynamic draws Evolved's ambient (the baked one
+/// with the sun's bounce moved), for a sheet's A/B.
+pub fn set_live(v: f32) {
+    LIVE.store(!(v < 0.5), Ordering::Relaxed);
+}
+
+/// `gi.sky`: the sky term's strength, 0 to 8.
+pub fn set_sky(v: f32) {
+    SKY.set(v, 0.0, 8.0);
+}
+
+/// `gi.lamps`: the placed lights' strength, 0 to 8.
+pub fn set_lamps(v: f32) {
+    LAMPS.set(v, 0.0, 8.0);
+}
+
+/// `gi.glow`: the glowing materials' strength, 0 to 8.
+pub fn set_glow(v: f32) {
+    GLOW.set(v, 0.0, 8.0);
+}
+
+/// `gi.fill`: the fill's share, 0 to 4.
+pub fn set_fill(v: f32) {
+    FILL.set(v, 0.0, 4.0);
+}
+
+/// `gi.floor`: the least light, page units, 0 to 0.5.
+pub fn set_floor(v: f32) {
+    FLOOR.set(v, 0.0, 0.5);
+}
+
+/// `gi.bounce.gain`: the bounce colour's scale, 0 to 4 (held under
+/// `MAX_RHO` per surfel).
+pub fn set_gain(v: f32) {
+    GAIN.set(v, 0.0, 4.0);
+}
+
+/// `gi.bounces`: bounce passes a burst runs, 0 to `MAX_BOUNCES`.
+pub fn set_bounces(v: f32) {
+    BOUNCES.set(v.round(), 0.0, file::MAX_BOUNCES as f32);
+}
+
+/// `gi.exposure.auto`: 1 on, 0 off.
+pub fn set_auto(v: f32) {
+    AUTO.set(if v >= 0.5 { 1.0 } else { 0.0 }, 0.0, 1.0);
+}
+
+/// `gi.view`: 0 all, else one term alone (1 sky, 2 bounce, 3 lamps,
+/// 4 fill, 5 the exposure as grey).
+pub fn set_term(v: f32) {
+    TERM.set(v.round(), 0.0, 5.0);
+}
+
+/// `gi.exposure`: the light's scale under Dynamic, 0.1 to 8.
+pub fn set_exposure(v: f32) {
+    EXPOSURE.set(v, 0.1, 8.0);
+}
+
+/// `gi.shoulder`: where the light starts to roll off towards 1.5 under
+/// Dynamic; 0 (or 1.5 and over) none.
+pub fn set_shoulder(v: f32) {
+    SHOULDER.set(v, 0.0, 1.5);
+}
+
+/// The dials now.
+pub fn knobs() -> Knobs {
+    Knobs {
+        sky: SKY.get(),
+        lamps: LAMPS.get(),
+        glow: GLOW.get(),
+        fill: FILL.get(),
+        floor: FLOOR.get(),
+        gain: GAIN.get(),
+        bounces: BOUNCES.get() as u32,
+        auto: AUTO.get() >= 0.5,
+        view: TERM.get() as u32,
+    }
+}
+
+/// The walk draws Lighting Dynamic (`frame_graph::walk`); any other value
+/// gets Evolved's ambient.
+pub fn note_lighting(dynamic: bool) {
+    DYNAMIC.store(dynamic, Ordering::Relaxed);
+}
+
+/// What the passes write, from the Lighting value and the params.
 pub fn mode() -> Mode {
     if !enabled() {
         Mode::Off
     } else if VIEW.load(Ordering::Relaxed) == 1 {
         Mode::Alone
+    } else if DYNAMIC.load(Ordering::Relaxed) && LIVE.load(Ordering::Relaxed) {
+        Mode::Live
     } else {
         Mode::Drawn
     }
+}
+
+/// Bright Dynamic's exposure and shoulder for the arm (the sun block's
+/// `info[0].zw`, `SunBlock::exposed`): `(gi.exposure, gi.shoulder)` while
+/// the pages hold [`Mode::Live`], else `None` (the arm's light as it is).
+pub fn exposure() -> Option<(f32, f32)> {
+    (mode() == Mode::Live).then(|| (EXPOSURE.get(), SHOULDER.get()))
 }
 
 /// A frame starts its walk (`frame_graph`): the passes run at most once
@@ -87,8 +224,8 @@ pub fn note_frame() {
     FRAME.fetch_add(1, Ordering::Relaxed);
 }
 
-/// What `lighting.state` says of the live bounce.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// What `lighting.state` says of the live light.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Status {
     pub surfels: usize,
     pub links: usize,
@@ -98,8 +235,16 @@ pub struct Status {
     /// The passes have stopped for a still sun.
     pub settled: bool,
     pub mode: Mode,
+    /// Where the passes are.
+    pub stage: Stage,
+    /// Bounce passes over every surfel since the install.
+    pub passes: u64,
     /// Sun maps drawn since the install.
     pub maps: u64,
+    /// The file's placed lights, lamp taps and clusters.
+    pub lamps: usize,
+    pub taps: usize,
+    pub clusters: usize,
 }
 
 /// The last planned frame's status; `None` with no live bounce drawn.
@@ -115,8 +260,8 @@ pub fn retire() {
 }
 
 /// A page's live `ambient`: `Rgb9e5Ufloat`, one mip, the bundle page's
-/// size, made holding the bundle's level 0. Bound by the Dynamic group in
-/// place of the baked layer.
+/// size, made holding the bundle's level 0. Bound by both of the bundle's
+/// groups in place of the baked layer.
 pub fn live_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &level_packs::lightmap_bundle::Page) -> Option<(wgpu::Texture, wgpu::TextureView)> {
     let level = page.mips.first()?;
     let (width, height) = (page.width.max(1), page.height.max(1));
@@ -181,11 +326,68 @@ pub fn map_rows(to_sun: [f32; 3], centre: [f32; 3], radius: f32) -> [[f32; 4]; 4
     ]
 }
 
+/// What the params block takes from the file: its meter and tint, and
+/// where the table's and the extra words' parts start.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layout {
+    pub meter_ref: f32,
+    pub tint: [f32; 3],
+    /// Meter partials, first lamp strength, first cluster, clusters.
+    pub table_at: [u32; 4],
+    /// First lamp word, first tap row, first tap word, first texel info.
+    pub extra_at: [u32; 4],
+}
+
+impl Layout {
+    /// The layout of `lb`'s table and extra words (`live_bounce.wgsl`'s
+    /// bindings 8 and 9).
+    pub fn of(lb: &file::LiveBounce) -> Self {
+        let n = lb.surfels.len() as u32;
+        let partials = n.div_ceil(METER_GROUP).max(1);
+        let lamps_at = 1 + partials;
+        let clusters_at = lamps_at + lb.lamps.len() as u32;
+        let words_at = n + 1;
+        let tap_rows_at = words_at + lb.lamp_words.len() as u32;
+        let taps_at = tap_rows_at + lb.tap_rows.len() as u32;
+        let info_at = taps_at + lb.tap_words.len() as u32;
+        Self {
+            meter_ref: lb.meter_ref,
+            tint: lb.tint,
+            table_at: [partials, lamps_at, clusters_at, lb.clusters.len() as u32],
+            extra_at: [words_at, tap_rows_at, taps_at, info_at],
+        }
+    }
+
+    /// The table's first contents: the meter's state (the bake's meter,
+    /// auto 1), zeroed partials, each lamp's strength, each cluster's flat
+    /// sky and key.
+    pub fn table(&self, lb: &file::LiveBounce) -> Vec<[f32; 4]> {
+        let mut t = vec![[self.meter_ref, 1.0, 0.0, 0.0]];
+        t.extend(std::iter::repeat_n([0.0f32; 4], self.table_at[0] as usize));
+        t.extend(lb.lamps.iter().map(|l| [l[0], l[1], l[2], 0.0]));
+        t.extend(lb.clusters.iter().map(|c| [c.sky[0], c.sky[1], c.sky[2], c.key]));
+        t
+    }
+
+    /// The extra words: lamp rows and words, tap rows and words, then a
+    /// sky word, a cluster and a fill (`rgb9e5`) a gather.
+    pub fn extra(lb: &file::LiveBounce) -> Vec<u32> {
+        let mut e: Vec<u32> = lb.lamp_rows.iter().chain(&lb.lamp_words).chain(&lb.tap_rows).chain(&lb.tap_words).copied().collect();
+        for g in 0..lb.gather_count() {
+            e.push(lb.texel_sky[g]);
+            e.push(lb.texel_cluster[g]);
+            e.push(level_packs::lightmap_bundle::rgb9e5_pack(lb.texel_fill[g]));
+        }
+        e
+    }
+}
+
 /// The params block's bytes.
-fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, surfels: u32) -> Vec<u8> {
+fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, surfels: u32, layout: &Layout) -> Vec<u8> {
     let texel = 2.0 * radius / MAP_EDGE as f32;
     let (stride, slice) = if work.full_passes > 0 { (1, 0) } else { work.bounce.unwrap_or((1, 0)) };
     let s = work.scale;
+    let kn = &work.knobs;
     let f: [[f32; 4]; 6] = [
         [work.to_sun[0], work.to_sun[1], work.to_sun[2], 0.0],
         [k[0] * s, k[1] * s, k[2] * s, 0.0],
@@ -195,7 +397,17 @@ fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, sur
         [MAP_EDGE as f32, 1.5 * texel, 1.0 / MAP_EDGE as f32, 0.0],
     ];
     let mut out: Vec<u8> = f.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
-    for c in [surfels, stride, slice, work.mode.word()] {
+    for c in [surfels, stride, slice, work.sources().word()] {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    let t = layout.tint;
+    let g: [[f32; 4]; 3] = [
+        [kn.sky, kn.lamps, kn.glow, kn.fill],
+        [kn.floor, kn.gain, layout.meter_ref, kn.view as f32],
+        [t[0], t[1], t[2], if kn.auto { 1.0 } else { 0.0 }],
+    ];
+    out.extend(g.iter().flatten().flat_map(|x| x.to_le_bytes()));
+    for c in layout.table_at.iter().chain(&layout.extra_at) {
         out.extend_from_slice(&c.to_le_bytes());
     }
     debug_assert_eq!(out.len() as u64, PARAMS_BYTES);
@@ -227,13 +439,17 @@ struct State {
     maps: u64,
 }
 
-/// A BSP's live bounce on the GPU.
+/// A BSP's live light on the GPU.
 pub struct LiveBounce {
     device: wgpu::Device,
     to_sun: [f32; 3],
     k: [f32; 3],
     surfels: u32,
     links: usize,
+    lamps: usize,
+    taps: usize,
+    clusters: usize,
+    layout: Layout,
     centre: [f32; 3],
     radius: f32,
     state: Mutex<State>,
@@ -244,6 +460,8 @@ pub struct LiveBounce {
     relight: wgpu::ComputePipeline,
     bounce: wgpu::ComputePipeline,
     keep: wgpu::ComputePipeline,
+    meter: wgpu::ComputePipeline,
+    meter_final: wgpu::ComputePipeline,
     receive: wgpu::ComputePipeline,
     map: wgpu::TextureView,
     depth: crate::sun_world::SunDepth,
@@ -288,6 +506,24 @@ fn buffer(device: &wgpu::Device, label: &str, bytes: &[u8], usage: wgpu::BufferU
     gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
 }
 
+/// The surfels' block: position and lit, normal and sky word, bounce
+/// colour and cluster, glow (`Surfel` in `live_bounce.wgsl`).
+fn surfel_bytes(lb: &file::LiveBounce) -> Vec<u8> {
+    lb.surfels
+        .iter()
+        .flat_map(|s| {
+            let w = if s.lit { 1.0f32 } else { 0.0 };
+            [
+                s.position[0], s.position[1], s.position[2], w,
+                s.normal[0], s.normal[1], s.normal[2], f32::from_bits(s.sky),
+                s.rho[0], s.rho[1], s.rho[2], f32::from_bits(s.cluster),
+                s.glow[0], s.glow[1], s.glow[2], 0.0,
+            ]
+        })
+        .flat_map(f32::to_le_bytes)
+        .collect()
+}
+
 impl LiveBounce {
     /// `lb` on the GPU over `pages` (each with its texels' gathers, its
     /// bundle page's baked and live `ambient`). Refused when it has no
@@ -300,19 +536,15 @@ impl LiveBounce {
         let [lo, hi] = lb.bounds().ok_or("no surfel")?;
         let centre = std::array::from_fn(|i| 0.5 * (lo[i] + hi[i]));
         let radius = 0.5 * (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt() + 1.0;
-        let surfel_bytes: Vec<u8> = lb
-            .surfels
-            .iter()
-            .flat_map(|s| {
-                let w = if s.lit { 1.0f32 } else { 0.0 };
-                [s.position[0], s.position[1], s.position[2], w, s.normal[0], s.normal[1], s.normal[2], 0.0, s.rho[0], s.rho[1], s.rho[2], 0.0]
-            })
-            .flat_map(f32::to_le_bytes)
-            .collect();
+        let layout = Layout::of(lb);
         let graph: Vec<u8> = lb.offsets.iter().chain(&lb.links).flat_map(|w| w.to_le_bytes()).collect();
+        let table: Vec<u8> = layout.table(lb).iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let extra: Vec<u8> = Layout::extra(lb).iter().flat_map(|w| w.to_le_bytes()).collect();
         let read = wgpu::BufferUsages::STORAGE;
-        let surfels = buffer(device, "live bounce surfels", &surfel_bytes, read);
+        let surfels = buffer(device, "live bounce surfels", &surfel_bytes(lb), read);
         let graph = buffer(device, "live bounce links", &graph, read);
+        let table = buffer(device, "live bounce table", &table, read);
+        let extra_buffer = buffer(device, "live bounce lamps and texels", &extra, read);
         let radiance = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("live bounce radiance"),
             size: 16 * n as u64,
@@ -341,8 +573,8 @@ impl LiveBounce {
         }
         let gather_bytes: Vec<u8> = gather_words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let limit = u64::from(device.limits().max_storage_buffer_binding_size);
-        if gather_bytes.len() as u64 > limit || graph.size() > limit {
-            return Err(format!("the live bounce's gathers or links are over the device's {limit} byte storage binding"));
+        if gather_bytes.len() as u64 > limit || graph.size() > limit || extra_buffer.size() > limit {
+            return Err(format!("the live bounce's gathers, links or lamps are over the device's {limit} byte storage binding"));
         }
         let gather_buffer = buffer(device, "live bounce gathers", &gather_bytes, read);
         let words_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -379,6 +611,8 @@ impl LiveBounce {
                 storage(5, true),
                 storage(6, false),
                 texture(7, wgpu::TextureSampleType::Depth),
+                storage(8, false),
+                storage(9, true),
             ],
         });
         let page_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -397,6 +631,8 @@ impl LiveBounce {
                 wgpu::BindGroupEntry { binding: 5, resource: gather_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 6, resource: words_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&map) },
+                wgpu::BindGroupEntry { binding: 8, resource: table.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 9, resource: extra_buffer.as_entire_binding() },
             ],
         });
         let gpu_pages = pages
@@ -453,6 +689,10 @@ impl LiveBounce {
             k: lb.k,
             surfels: n as u32,
             links: lb.links.len(),
+            lamps: lb.lamps.len(),
+            taps: lb.tap_words.len(),
+            clusters: lb.clusters.len(),
+            layout,
             centre,
             radius,
             state: Mutex::new(State { schedule: Schedule::new(), planned: None, map: None, maps: 0 }),
@@ -463,6 +703,8 @@ impl LiveBounce {
             relight: pipeline("cs_relight", &one),
             bounce: pipeline("cs_bounce", &one),
             keep: pipeline("cs_keep", &one),
+            meter: pipeline("cs_meter", &one),
+            meter_final: pipeline("cs_meter_final", &one),
             receive: pipeline("cs_receive", &two),
             map,
             depth: crate::sun_world::SunDepth::new(device),
@@ -480,7 +722,7 @@ impl LiveBounce {
         }
         state.planned = Some(frame);
         let mode = mode();
-        let work = state.schedule.next(self.to_sun, to_sun, scale, mode);
+        let work = state.schedule.next_with(self.to_sun, to_sun, scale, mode, knobs());
         if let Some(dir) = work.sun_map {
             state.map = Some(dir);
             state.maps += 1;
@@ -492,19 +734,24 @@ impl LiveBounce {
             live: state.schedule.live(),
             settled: state.schedule.settled(),
             mode,
+            stage: state.schedule.stage(),
+            passes: state.schedule.passes(),
             maps: state.maps,
+            lamps: self.lamps,
+            taps: self.taps,
+            clusters: self.clusters,
         });
         if work.is_idle() {
             return None;
         }
         let rows = map_rows(state.map.unwrap_or(work.to_sun), self.centre, self.radius);
-        let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels);
+        let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout);
         Some((Planned { work, rows }, (self.params.clone(), 0, bytes)))
     }
 
     /// Records `planned`: the sun map of the static `world` when the sun
-    /// moved, the passes, then each received page's copy into its live
-    /// `ambient`.
+    /// moved, the passes (with the meter under [`Mode::Live`]), then each
+    /// received page's copy into its live `ambient`.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder, planned: &Planned, world: &SunGeometry) {
         let w = &planned.work;
         if w.sun_map.is_some() {
@@ -534,6 +781,10 @@ impl LiveBounce {
             }
             if let Some((stride, _)) = w.bounce {
                 run(&self.relight, all);
+                if w.sources() == Mode::Live {
+                    run(&self.meter, self.surfels.div_ceil(METER_GROUP));
+                    run(&self.meter_final, 1);
+                }
                 run(&self.bounce, self.surfels.div_ceil(stride.max(1)).div_ceil(GROUP));
             }
             for p in &received {
@@ -598,28 +849,104 @@ mod tests {
     fn the_params_block_is_the_shaders_size_and_reads_the_slice() {
         let work = Work { to_sun: [0.0, 0.0, 1.0], scale: 0.5, bounce: Some((4, 3)), mode: Mode::Alone, ..Work::default() };
         let rows = map_rows([0.0, 0.0, 1.0], [0.0; 3], 10.0);
-        let b = params_bytes(&work, [2.0, 4.0, 6.0], &rows, 10.0, 99);
+        let layout = Layout { meter_ref: -2.0, tint: [0.5, 0.75, 1.0], table_at: [3, 4, 5, 6], extra_at: [7, 8, 9, 10] };
+        let b = params_bytes(&work, [2.0, 4.0, 6.0], &rows, 10.0, 99, &layout);
         assert_eq!(b.len() as u64, PARAMS_BYTES);
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([f(4), f(5), f(6)], [1.0, 2.0, 3.0], "k times the strength");
         assert_eq!([u(24), u(25), u(26), u(27)], [99, 4, 3, 1]);
-        let reference = Work { full_passes: 4, bounce: Some((4, 3)), ..work };
-        let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99);
+        let k = Knobs::default();
+        assert_eq!([f(28), f(29), f(30), f(31)], [k.sky, k.lamps, k.glow, k.fill]);
+        assert_eq!([f(32), f(33), f(34), f(35)], [k.floor, k.gain, -2.0, 0.0]);
+        assert_eq!([f(36), f(37), f(38), f(39)], [0.5, 0.75, 1.0, 1.0], "the tint, and auto on");
+        assert_eq!((40..48).map(u).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7, 8, 9, 10]);
+        let reference = Work { full_passes: 4, bounce: Some((4, 3)), mode: Mode::Live, ..work };
+        let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99, &layout);
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
-        assert_eq!([u(25), u(26)], [1, 0], "the reference's passes bounce every surfel");
+        assert_eq!([u(25), u(26), u(27)], [1, 0, Mode::Drawn.word()], "the reference bounces every surfel, lit by the sun alone");
+    }
+
+    /// The table and the extra words land where the layout says, as the
+    /// shader reads them.
+    #[test]
+    fn the_layout_places_lamps_clusters_taps_and_texels() {
+        let s = file::Surfel { position: [0.0; 3], normal: [0.0, 0.0, 1.0], rho: [0.5; 3], lit: true, cluster: 0, sky: 0, glow: [0.0; 3] };
+        let lb = file::LiveBounce {
+            state_hash: content_hash::Sha256([0; 32]),
+            to_sun: [0.0, 0.0, 1.0],
+            k: [1.0; 3],
+            surfels: vec![s, s],
+            offsets: vec![0, 0, 0],
+            links: Vec::new(),
+            gathers: vec![0, 0],
+            gather_words: Vec::new(),
+            pages: Vec::new(),
+            lamps: vec![[3.0, 2.0, 1.0]],
+            lamp_rows: vec![0, 1, 1],
+            lamp_words: vec![file::lamp(0, 0.5)],
+            tap_rows: vec![0, 1],
+            tap_words: vec![file::lamp(0, 0.25)],
+            texel_sky: vec![file::sky_word([0.0, 0.0, 1.0], 1.0)],
+            texel_cluster: vec![0],
+            texel_fill: vec![[0.5; 3]],
+            clusters: vec![file::ClusterLight { sky: [0.1, 0.2, 0.3], key: 1.5 }],
+            tint: [1.0; 3],
+            meter_ref: -1.0,
+        };
+        let layout = Layout::of(&lb);
+        let table = layout.table(&lb);
+        assert_eq!(table[0], [-1.0, 1.0, 0.0, 0.0], "the meter starts at the bake's, auto 1");
+        assert_eq!(table[layout.table_at[1] as usize], [3.0, 2.0, 1.0, 0.0]);
+        assert_eq!(table[layout.table_at[2] as usize], [0.1, 0.2, 0.3, 1.5]);
+        assert_eq!(table.len() as u32, layout.table_at[2] + layout.table_at[3]);
+        let extra = Layout::extra(&lb);
+        assert_eq!(&extra[..3], &[0, 1, 1], "surfel lamp rows first");
+        assert_eq!(extra[layout.extra_at[0] as usize], file::lamp(0, 0.5));
+        assert_eq!(&extra[layout.extra_at[1] as usize..][..2], &[0, 1]);
+        assert_eq!(extra[layout.extra_at[2] as usize], file::lamp(0, 0.25));
+        let info = layout.extra_at[3] as usize;
+        assert_eq!(extra[info], lb.texel_sky[0]);
+        assert_eq!(extra[info + 1], 0);
+        assert_eq!(level_packs::lightmap_bundle::rgb9e5_unpack(extra[info + 2]), [0.5; 3]);
+        assert_eq!(extra.len(), info + 3);
     }
 
     #[test]
     fn the_params_pick_the_mode() {
         set_enabled(1.0);
         set_view(0.0);
-        assert_eq!(mode(), Mode::Drawn);
+        note_lighting(false);
+        assert_eq!(mode(), Mode::Drawn, "Evolved: the baked ambient with the sun's bounce moved");
+        assert_eq!(exposure(), None);
+        note_lighting(true);
+        assert_eq!(mode(), Mode::Live, "Dynamic: Bright Dynamic");
+        assert!(exposure().is_some());
+        set_live(0.0);
+        assert_eq!(mode(), Mode::Drawn, "gi.live 0: Evolved's ambient under Dynamic");
+        set_live(1.0);
         set_view(1.0);
         assert_eq!(mode(), Mode::Alone);
         set_enabled(0.0);
         assert_eq!(mode(), Mode::Off, "off wins over the view");
         set_enabled(1.0);
         set_view(0.0);
+        note_lighting(false);
+    }
+
+    #[test]
+    fn the_dials_hold_their_ranges_and_refuse_nan() {
+        set_sky(2.0);
+        set_bounces(2.6);
+        set_floor(f32::NAN);
+        set_term(9.0);
+        let k = knobs();
+        assert_eq!((k.sky, k.bounces, k.floor, k.view), (2.0, 3, 0.03, 5));
+        set_bounces(99.0);
+        assert_eq!(knobs().bounces, file::MAX_BOUNCES);
+        set_sky(1.0);
+        set_bounces(3.0);
+        set_term(0.0);
+        assert_eq!(knobs(), Knobs::default());
     }
 }

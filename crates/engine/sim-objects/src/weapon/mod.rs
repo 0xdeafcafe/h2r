@@ -253,6 +253,21 @@ pub trait WeaponHost {
     fn overheat_ticks(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
     /// `103a60(eax: object, esi: effect)`: its `eax`, the effect; `esi` is the definition effect handle (`+170`), which the update holds there.
     fn effect_new(&mut self, body: &mut ObjectRecord, object: u32, effect: u32) -> impl Future<Output = u32> + Send;
+    /// A clang effect at the point two melee blows met (`175fa0`, the effect
+    /// spawn, from a descriptor the host builds: the chain point `1763a0`
+    /// made from `position` and `forward`, the effect, no object or marker).
+    /// A host that cannot call the guest plays nothing.
+    fn step_effect_at(
+        &mut self,
+        body: &mut ObjectRecord,
+        effect: u32,
+        position: [f32; 3],
+        forward: [f32; 3],
+    ) -> impl Future<Output = ()> + Send {
+        async move {
+            let _ = (body, effect, position, forward);
+        }
+    }
     /// `177610(eax: effect)`.
     fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) -> impl Future<Output = ()> + Send;
     /// `177260(edi: effect; 1)`.
@@ -395,6 +410,11 @@ pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object
     );
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     let k = host.constants();
+    // The clang effects the melee hook queued play here, where a guest call
+    // can be made ([`crate::melee_hook::queue_effect`]).
+    for e in crate::melee_hook::take_effects() {
+        host.step_effect_at(body, e.effect, e.position, e.forward).await;
+    }
     let mut frame = Frame::default();
     let run = state::run(host, body, &mut frame, object, &def, &k).await;
     triggers::run(host, body, &mut frame, object, run.holder, &def).await;

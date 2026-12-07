@@ -91,23 +91,30 @@ pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
     Some(table)
 }
 
-pub(super) fn instance_columns(scene: &Scenario, kind: BlockKind, index: usize) -> (String, String) {
+fn instance_int(scene: &Scenario, kind: BlockKind, index: usize, field: &str) -> Option<i64> {
+    scene.get(kind, index, field).ok().and_then(scenario_edit::Value::as_int)
+}
+
+fn instance_type(scene: &Scenario, kind: BlockKind, index: usize) -> Option<String> {
     use crate::app::kinds::{group_id, group_word};
-    let int = |name| scene.get(kind, index, name).ok().and_then(scenario_edit::Value::as_int);
-    let ty = match scene.object_tag(kind, index).filter(|r| !r.is_none()) {
-        Some(r) => scene.tag_name(r.id)
+    let int = |field| instance_int(scene, kind, index, field);
+    match scene.object_tag(kind, index).filter(|r| !r.is_none()) {
+        Some(r) => Some(scene.tag_name(r.id)
             .and_then(crate::app::tag_api::path_leaf)
             .or_else(|| group_word(r.group))
             .map(str::to_owned)
-            .unwrap_or_else(|| group_id(r.group)),
+            .unwrap_or_else(|| group_id(r.group))),
         None if kind == BlockKind::NetgameFlags => int("type").map(|v| {
             scenario_edit::geometry::flag_type_name(v).map(str::to_owned).unwrap_or_else(|| format!("Flag {v}"))
-        }).unwrap_or_else(|| "—".into()),
-        None if kind == BlockKind::StartingLocations => int("player type")
-            .map_or_else(|| "—".into(), |v| v.to_string()),
-        None => "—".into(),
-    };
-    let team = match scene.block(kind).def.field("team").and_then(|_| int("team")) {
+        }),
+        None if kind == BlockKind::StartingLocations => int("player type").map(|v| v.to_string()),
+        None => None,
+    }
+}
+
+pub(super) fn instance_columns(scene: &Scenario, kind: BlockKind, index: usize) -> (String, String) {
+    let ty = instance_type(scene, kind, index).unwrap_or_else(|| "—".into());
+    let team = match scene.block(kind).def.field("team").and_then(|_| instance_int(scene, kind, index, "team")) {
         Some(8) => "Neutral".into(),
         Some(raw) => raw.to_string(),
         None => "—".into(),
@@ -115,13 +122,50 @@ pub(super) fn instance_columns(scene: &Scenario, kind: BlockKind, index: usize) 
     (ty, team)
 }
 
-/// Named placements can also be found by the palette object they use.
+pub(super) fn instance_name<'a>(scene: &'a Scenario, kind: BlockKind, index: usize, ty: &'a str) -> (&'a str, Option<String>) {
+    if let Some(name) = crate::app::tag_api::placement_name(scene, kind, index) {
+        (name, None)
+    } else {
+        let name = if ty == "—" { scene.block(kind).def.label } else { ty };
+        (name, Some(format!("#{index}")))
+    }
+}
+
+/// Fit the name and its index inside the Name cell. The suffix is painted
+/// over the selectable so it shares the row's click, drag and context menu.
+pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, dim: bool, selected: bool) -> bool {
+    const GAP: f32 = 4.0;
+    let [x, y] = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0];
+    let suffix = suffix.filter(|s| theme::caption_width(ui, s) + GAP < width);
+    let reserve = suffix.map_or(0.0, |s| theme::caption_width(ui, s) + GAP);
+    let text = super::controls::fit_text(ui, name, width - reserve);
+    let _dim = dim.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM));
+    let clicked = ui.selectable_config(format!("{text}###{id}"))
+        .span_all_columns(true)
+        .selected(selected)
+        .allow_double_click(true)
+        .build();
+    if let Some(suffix) = suffix {
+        let left = x + ui.calc_text_size(&text)[0] + GAP;
+        if left + theme::caption_width(ui, suffix) <= x + width {
+            theme::caption_text(ui, &theme::paint(), [left, y + 1.0], theme::FAINT, suffix);
+        }
+    }
+    if text != name {
+        ui.set_item_tooltip(name);
+    }
+    clicked
+}
+
+/// Searches match script names, palette paths, instance types and indices.
 pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
     if query.is_empty() { return true; }
     let block = scene.block(kind).def.label;
     let name = label(scene, kind, index);
     let palette = scene.object_tag(kind, index).and_then(|r| scene.tag_name(r.id)).unwrap_or("");
-    matches(query, block, &format!("{name} {palette}"), index)
+    let ty = instance_type(scene, kind, index).unwrap_or_default();
+    matches(query, block, &format!("{name} {palette} {ty}"), index)
 }
 
 /// The tag group every row shares, if they share one: the type a block's
@@ -197,12 +241,22 @@ mod tests {
     fn objective_instances_show_the_maps_flag_type_and_team() {
         let (_dir, session) = crate::play::testing::session("hierarchy-cells");
         let s = session.scenario().unwrap();
-        assert_eq!(instance_columns(s, BlockKind::NetgameFlags, 0), ("Bomb spawn".into(), "1".into()));
-        let (ty, team) = instance_columns(s, BlockKind::Weapons, 0);
-        let tag = s.object_tag(BlockKind::Weapons, 0).unwrap();
+        let flags = BlockKind::NetgameFlags;
+        let (ty, team) = instance_columns(s, flags, 0);
+        assert_eq!((ty.as_str(), team.as_str()), ("Bomb spawn", "1"));
+        assert_eq!(instance_name(s, flags, 0, &ty), ("Bomb spawn", Some("#0".into())));
+        assert!(placement_matches("bomb spawn #0", s, flags, 0));
+
+        let weapons = BlockKind::Weapons;
+        let (ty, team) = instance_columns(s, weapons, 0);
+        let tag = s.object_tag(weapons, 0).unwrap();
         assert_eq!(Some(ty.as_str()), s.tag_name(tag.id).and_then(crate::app::tag_api::path_leaf));
         assert_eq!(team, "—");
-        assert_eq!(crate::app::tag_api::placement_name(s, BlockKind::Weapons, 0), Some("nm"));
+        assert_eq!(instance_name(s, weapons, 0, &ty), ("nm", None));
+
+        let equipment = BlockKind::NetgameEquipment;
+        let (ty, _) = instance_columns(s, equipment, 0);
+        assert_eq!(instance_name(s, equipment, 0, &ty), ("kit", Some("#0".into())));
     }
 
     #[test]

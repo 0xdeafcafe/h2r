@@ -4,43 +4,57 @@
 # Over it one painted layer (`moon_clouds`, a `sky_two_alpha_clouds`
 # shader: `moon_layer_tile` under `moon_layer_mask`) lays a sparse, soft
 # patch of dusky orange-brown cloud overhead (mean alpha 0.11, 18% of the
-# mask's texels over a quarter). This layer replaces it: a high, very thin,
-# sparse dusk sheet; `painted_clouds` hides the painted one while it draws.
+# mask's texels over a quarter). This layer is that patch made volumetric
+# (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md,
+# "Broken dusk altocumulus"): a high, thin, broken deck of small billows
+# graded to the mask's brown-orange. `painted_clouds` keeps the painted
+# layer below the blend band and the volume above it.
 format: 1
 painted_clouds:
   - scenarios\skies\multi\burial_mounds\shaders\moon_clouds
-coverage: 0.14
-deck: 1.0
+coverage: 0.18
+deck: 0.8
 altitude: 3000.0
-thickness: 120.0
-density: 0.03
+thickness: 250.0
+opacity: 0.3
 wind: [2.5, 1.0]
-detail: 1.0
-cloud_type: 0.2
-style: 0.9
-stretch: 3.0
-curl: 0.9
-full_res: true
-shape_size: 3000.0
+detail: 0.7
+cloud_type: 0.3
+style: 0.5
+stretch: 1.5
+curl: 0.5
+full_res: false
+shape_size: 2500.0
 detail_size: 400.0
 weather_size: 20000.0
 sun_tint: [1.0, 0.75, 0.55]
-sun_strength: 0.85
+sun_strength: 0.5
 ambient: [0.32, 0.26, 0.23]
-ambient_bottom: 0.8
+ambient_bottom: 0.9
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 15.0
 max_distance: 24000.0
 horizon_fade_deg: 8.0
 sky_depth: 0.999
-shafts: 0.6
-edge: 1.0
+shafts: 0.3
+softness: 0.8
+edge: 0.2
 edge_size: 0.35
-streak: 4.0
-thin: 0.8
-powder: 0.15
-multi: 0.8
+streak: 1.5
+thin: 0.6
+powder: 0.0
+multi: 0.9
 bounce: 0.4
-silver: 0.5
-sky_strength: 3.0
-cirrus: 0.2
+silver: 0.2
+sky_strength: 4.0
+# The mask's darkest and brightest thirds (its middle between them): dusky
+# brown-orange.
+contrast: 0.4
+paint: 0.8
+side: 0.5
+shadow_tone: [0.59, 0.42, 0.36]
+mid_tone: [0.675, 0.495, 0.405]
+lit_tone: [0.76, 0.57, 0.45]
+blend_low_deg: 15.0
+blend_high_deg: 30.0
+cirrus: 0.0

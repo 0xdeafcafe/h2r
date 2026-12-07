@@ -822,7 +822,7 @@ pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
 }
 
 /// Caption-font text on a draw list.
-fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
+pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
     dl.add_text(at, colour, text);
 }
@@ -1618,15 +1618,23 @@ pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, g
     tab_with_underline(ui, label, selected, document, glyph, DIM)
 }
 
-pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool) -> bool {
-    tab_with_underline(ui, label, selected, false, None, ACCENT)
+pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool, glyph: Option<type_glyph::Glyph>) -> bool {
+    tab_with_underline(ui, label, selected, false, glyph, ACCENT)
+}
+
+pub(crate) fn tab_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> f32 {
+    tab_metrics(ui, text, glyph).0
+}
+
+fn tab_metrics(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> (f32, f32) {
+    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let width = ui.calc_text_size(text)[0] + glyph_width + 2.0 * space().bar_control_pad;
+    (width, glyph_width)
 }
 
 fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>, underline: [f32; 4]) -> bool {
     let text = shown(label);
-    let tw = ui.calc_text_size(text)[0];
-    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
-    let width = tw + glyph_width + 2.0 * space().bar_control_pad;
+    let (width, glyph_width) = tab_metrics(ui, text, glyph);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();

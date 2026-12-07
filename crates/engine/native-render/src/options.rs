@@ -399,13 +399,15 @@ impl RenderOptions {
     /// Sets the Lighting row and the knobs it drives
     /// (docs/engine/native-render/post/graphics-options.md, "Lighting"):
     ///
-    /// | Lighting | `lighting` | Shadows | Lightmaps | Ambient Occlusion |
-    /// |---|---|---|---|---|
-    /// | Retail | Retail | Retail | Retail | Off |
-    /// | Evolved | Vibey | High | Rebaked | Contact |
-    /// | Dynamic | Dynamic | Ultra | Rebaked | Contact |
+    /// | Lighting | `lighting` | Shadows | Lightmaps | Ambient Occlusion | The bundle's `ambient` |
+    /// |---|---|---|---|---|---|
+    /// | Retail | Retail | Retail | Retail | Off | (the retail page) |
+    /// | Evolved | Vibey | High | Rebaked | Contact | baked, the sun's bounce moved live (`Mode::Drawn`) |
+    /// | Dynamic | Dynamic | Ultra | Rebaked | Contact | all live, none baked (`Mode::Live`) |
     ///
-    /// The relight review values set `lighting` alone.
+    /// The `ambient` column follows from `lighting` (`crate::live_bounce::mode`,
+    /// docs/engine/native-render/lighting/dynamic-live-gi.md). The relight
+    /// review values set `lighting` alone.
     pub fn set_lighting(&mut self, lighting: Lighting) {
         self.lighting = lighting;
         let (shadows, lightmaps, ambient_occlusion) = match lighting {

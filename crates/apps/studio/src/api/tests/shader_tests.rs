@@ -129,10 +129,10 @@ fn shader_set_writes_a_bitmap_and_refuses_what_the_shader_lacks() {
     }
 }
 
-/// S1's acceptance: a changed colour changes the preview's pixels, and a
-/// refused pass (layer 1) is counted and absent.
+/// A colour edit changes the preview pixels. Its pass counts whether
+/// it writes the scene or the layer 1 accumulation target.
 #[test]
-fn shader_preview_follows_an_edit_and_counts_a_refused_pass() {
+fn shader_preview_follows_an_edit_and_counts_layer_1() {
     let t = Temp::new("shader-preview");
     let (mut api, mut app) = open(&t, fixture::LAYERED_LAYER);
     let out = |name: &str| t.path(&format!("out/{name}.png")).display().to_string();
@@ -176,7 +176,7 @@ fn shader_preview_follows_an_edit_and_counts_a_refused_pass() {
         assert!(after["notes"][0].as_str().unwrap().starts_with("no renderer here"));
     }
 
-    // The pass in layer 1: refused, counted, and nothing of it drawn.
+    // The same pass, moved to the accumulation target.
     let t1 = Temp::new("shader-preview-1");
     let (mut api1, mut app1) = open(&t1, 1);
     let one = call(
@@ -186,17 +186,8 @@ fn shader_preview_follows_an_edit_and_counts_a_refused_pass() {
         json!({"tag": SHADER, "shape": "quad", "size": [64, 48], "out": t1.path("out/one.png").display().to_string()}),
     );
     assert_eq!(one["shape"], "quad");
-    // The same material less its one pass.
-    assert_eq!(one["passes_drawn"].as_u64().unwrap(), drawn - 1, "{one}");
-    let refused: Vec<&Value> = one["refusals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["layer"] == 1)
-        .collect();
-    assert_eq!(refused.len(), 1, "{one}");
-    assert_eq!(refused[0]["passes"], 1);
-    assert!(refused[0]["why"].as_str().unwrap().contains("layer 1"), "{one}");
+    assert_eq!(one["passes_drawn"].as_u64().unwrap(), drawn, "{one}");
+    assert!(one["refusals"].as_array().unwrap().iter().all(|r| r["layer"] != 1), "{one}");
 }
 
 #[test]

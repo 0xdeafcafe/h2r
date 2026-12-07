@@ -121,21 +121,60 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
+    let strip = rect(&h, "level-tabs").unwrap();
+    assert_eq!(strip[2] - strip[0], 440.0, "the default level column");
     let jobs = crate::app::level_tab::LevelTab::ALL;
-    let labels: Vec<_> = h.controls.iter()
-        .filter(|control| control.window == "##level-tabs" && control.kind == crate::ui::controls::Kind::Tab)
-        .map(|control| control.shown.as_str()).collect();
-    assert_eq!(labels, jobs.map(|job| job.label()));
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
+    let picker = "##scenario-view>###scenario-view";
+    h.step(&mut app, &click(picker)).unwrap();
+    h.step(&mut app, &click("###scenario-view-option-Scripts")).unwrap();
+    assert_eq!(app.frame.chain.current().unwrap().lens, "scripts");
+    assert!(rect(&h, "scripts").is_some());
+    h.step(&mut app, &click(picker)).unwrap();
+    h.step(&mut app, &click("###scenario-view-option-Overview")).unwrap();
+    assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
+
+    // With the user's wide World, the column stays at 360 pt and the
+    // last jobs open from the overflow. The fixture has a typed flag
+    // with no script name and two weapons named by the scenario.
+    crate::app::bench_share::set_user(&mut app, Split::Wide);
+    app.filter = "bomb spawn".into();
+    h.frames(&mut app, 4).unwrap();
+    let strip = rect(&h, "level-tabs").unwrap();
+    assert_eq!(strip[2] - strip[0], 360.0, "the divider choice holds");
+    assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
+    let overflow = "##level-tabs>###level-tabs-overflow";
+    h.step(&mut app, &click(overflow)).unwrap();
+    shot(&mut h, &mut app, &dir, "0a-level-tabs-overflow");
+    assert!(h.scene.find("BSP###level-tab-BSP").is_ok());
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    app.filter = "blaster".into();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
+    app.filter.clear();
+
     for job in jobs.into_iter().skip(1).chain([jobs[0]]) {
         let name = job.label();
-        h.step(&mut app, &Step::Click(format!("###level-tab-{name}"), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
+        let id = format!("###level-tab-{name}");
+        if h.scene.find(&format!("##level-tabs>{id}")).is_err() {
+            h.step(&mut app, &click(overflow)).unwrap();
+        }
+        h.step(&mut app, &click(&id)).unwrap();
         assert_eq!(app.level_tab(), Some(job));
         let body = if job == jobs[0] { "bench-scenario".to_owned() } else { format!("level-editor-{name}") };
         let pane = rect(&h, &body).unwrap_or_else(|| panic!("missing editor body for {name}"));
         let viewport = rect(&h, "viewport").expect("the level stays visible while switching jobs");
         assert!(viewport[2] <= pane[0] && pane[2] > pane[0], "{name} sits beside the map");
     }
+
+    crate::app::bench_share::set_user(&mut app, Split::Half);
+    h.frames(&mut app, 4).unwrap();
+    let labels: Vec<_> = h.controls.iter()
+        .filter(|control| control.window == "##level-tabs")
+        .map(|control| control.shown.as_str()).collect();
+    assert_eq!(labels, jobs.map(|job| job.short_label()));
+    crate::app::bench_share::reset(&mut app);
+    h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
     // and three-quarter), not left on the default camera.
     assert_eq!(

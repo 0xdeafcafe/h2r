@@ -1,0 +1,272 @@
+//! Map inputs, filtered world overlays and camera-dependent gameplay batches.
+//! A snapshot starts with an empty cache and takes the same path as a window.
+use std::collections::BTreeSet;
+
+use scenario_edit::BlockKind;
+use scenario_edit::gameplay_view::{Annotation, Projected, Target};
+use scenario_edit::geometry::Camera;
+use scenario_edit::layers::{LayerId, Layers};
+use scenario_edit::marker_view::game_markers::Palette;
+use scenario_edit::render::Viewport;
+
+use super::{gameplay, mirror, nav, playtest, upload_collision};
+use crate::app::App;
+
+#[derive(Default)]
+pub(crate) struct Placements {
+    sources: gameplay::Sources,
+    source_rev: Option<(u64, u64)>,
+    palette: Palette,
+    tags_rev: Option<u64>,
+    index: Vec<Annotation>,
+    linked: BTreeSet<(BlockKind, usize)>,
+    layers: Option<Layers>,
+    markers_rev: Option<u64>,
+    playtest_rev: Option<u64>,
+    labels_for: Option<(Option<variants::GameType>, u64)>,
+    pub(crate) labels: Vec<mirror::Label>,
+    view: Option<(Camera, [u32; 2], Option<Target>)>,
+    pub(crate) projected: Option<Projected>,
+}
+
+impl Placements {
+    /// Returns true if an unchanged screen pointer needs a fresh hit test.
+    pub(crate) fn sync(
+        &mut self,
+        vp: &mut Viewport,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        app: &App,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        camera: &Camera,
+        size: [u32; 2],
+        hover: Option<Target>,
+        models_changed: bool,
+    ) -> bool {
+        let session = &app.session;
+        let size = size.map(|n| n.clamp(1, 8192));
+        let layers = &app.layers;
+        let source_rev = (session.world_rev(), session.placement_rev());
+        let source_changed = self.source_rev != Some(source_rev) || models_changed;
+        if source_changed {
+            self.sources = gameplay::Sources::read(session);
+            self.source_rev = Some(source_rev);
+        }
+        let palette_changed = self.tags_rev != Some(app.tags.rev());
+        if palette_changed {
+            self.palette = gameplay::map_palette(&app.tags);
+            self.tags_rev = Some(app.tags.rev());
+        }
+        let layers_changed = self.layers.as_ref() != Some(layers);
+        let linked_changed = self.linked != *linked;
+        let markers_changed = self.markers_rev != Some(session.markers_rev());
+        let placement_filter_changed = layers_changed
+            && self.layers.as_ref().is_none_or(|old| {
+                scenario_edit::layout::BLOCKS
+                    .iter()
+                    .any(|b| old.placement(b.kind) != layers.placement(b.kind))
+            });
+        let annotation_filter_changed = placement_filter_changed
+            || (layers_changed
+                && self.layers.as_ref().is_none_or(|old| {
+                    old.visible(LayerId::Markers) != layers.visible(LayerId::Markers)
+                        || LayerId::VOLUMES
+                            .iter()
+                            .any(|&v| old.visible(v) != layers.visible(v))
+                }));
+        let index_changed = source_changed || annotation_filter_changed || linked_changed;
+        if index_changed {
+            self.index = self.sources.index(session.markers(), layers, linked);
+        }
+        let model_filter_changed = layers_changed
+            && self.layers.as_ref().is_none_or(|old| {
+                scenario_edit::layout::BLOCKS
+                    .iter()
+                    .any(|b| old.scene_placement(b.kind) != layers.scene_placement(b.kind))
+            });
+        if (source_changed || model_filter_changed || linked_changed || markers_changed)
+            && let Some(scene) = session.scene()
+        {
+            let shown: Vec<_> = session
+                .markers()
+                .iter()
+                .copied()
+                .filter(|m| layers.scene_placement(m.block))
+                .collect();
+            vp.set_linked_models(device, scene, &shown, &session.selection(), linked);
+        }
+
+        // Navigation arrivals and selection changes bump markers_rev. A
+        // change to just one overlay group's layer mask affects that group.
+        let mask_changed = |ids: &[LayerId]| {
+            self.layers
+                .as_ref()
+                .is_none_or(|old| ids.iter().any(|&id| old.visible(id) != layers.visible(id)))
+        };
+        let object_collision_changed =
+            layers.visible(LayerId::ObjectCollision) && placement_filter_changed;
+        if source_changed
+            || markers_changed
+            || mask_changed(&LayerId::COLLISION)
+            || object_collision_changed
+        {
+            upload_collision(vp, device, app);
+        }
+        if source_changed || markers_changed || mask_changed(&LayerId::NAVIGATION) {
+            nav::upload(vp, device, app);
+        }
+        if source_changed
+            || markers_changed
+            || mask_changed(&LayerId::PLAYTEST)
+            || self.playtest_rev != Some(app.playtest.rev)
+        {
+            playtest::upload(vp, device, app);
+            self.playtest_rev = Some(app.playtest.rev);
+        }
+        let labels_for = (mirror::edited_game_type(app), app.map_text.rev);
+        let labels_changed = index_changed
+            || markers_changed
+            || self.labels_for != Some(labels_for)
+            || (layers_changed
+                && self.layers.as_ref().is_none_or(|old| {
+                    old.function != layers.function || old.all_labels != layers.all_labels
+                }));
+        if labels_changed {
+            self.labels = mirror::label_sources(app, &self.index);
+            self.labels_for = Some(labels_for);
+        }
+        // Include orientation, lens, orthographic span and actual target size:
+        // any of them can move a dot into the neighbouring screen cell.
+        let view = (*camera, size, hover);
+        let pointer_changed = index_changed
+            || markers_changed
+            || mask_changed(&[LayerId::Objects, LayerId::Live])
+            || self.view.is_none_or(|(c, s, _)| c != *camera || s != size);
+        let projection_changed = pointer_changed || palette_changed || self.view != Some(view);
+        if projection_changed {
+            let projected = self.projected.get_or_insert_with(Projected::default);
+            projected.repack(
+                &self.index,
+                &self.palette,
+                camera,
+                size,
+                &session.selection(),
+                session.selected_volume(),
+                hover,
+            );
+            vp.set_gameplay(device, queue, &projected.batches);
+            self.view = Some(view);
+        }
+        if (projection_changed || labels_changed || mask_changed(&[LayerId::Structure]))
+            && let Some(projected) = &self.projected
+        {
+            let wall = if layers.visible(LayerId::Structure) {
+                session.world().0
+            } else {
+                &[]
+            };
+            mirror::update_labels(&mut self.labels, camera.eye(), wall, projected);
+        }
+        self.markers_rev = Some(session.markers_rev());
+        if linked_changed {
+            self.linked.clone_from(linked);
+        }
+        if layers_changed {
+            self.layers = Some(layers.clone());
+            vp.set_layers(layers);
+        }
+        pointer_changed
+    }
+
+    pub(crate) fn record_frame(&self, app: &App, vp: &Viewport) {
+        if let (Some((camera, size, _)), Some(p)) = (&self.view, &self.projected) {
+            app.record_gameplay_frame(
+                camera,
+                *size,
+                p.counts,
+                p.clusters.len(),
+                vp.gameplay_stats(),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{Action, tag_doc::TAG_READS};
+    use crate::play::testing::Temp;
+    use crate::viewport::COLLISION_UPLOADS;
+
+    #[test]
+    fn camera_motion_repacks_without_tag_reads_or_collision_uploads() {
+        let temp = Temp::new("go3-camera-uploads");
+        let map = temp.0.join("collision.map");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_collision()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(map));
+        // The window's frame sync loads the tag document before drawing.
+        // This fixture calls the placement cache directly.
+        app.sync_tags();
+        assert!(app.tags.is_open(), "fixture tags: {:?}", app.tags.error);
+        app.layers.set(LayerId::LevelCollision, true);
+        let Ok(gpu) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let mut vp = Viewport::new(&gpu.device);
+        let mut cache = Placements::default();
+        let mut camera = Camera {
+            target: [0.0, -1.0, -2.0],
+            distance: 6.0,
+            ..Default::default()
+        };
+        let linked = BTreeSet::new();
+        let size = [320, 240];
+        let costs = || (TAG_READS.get(), COLLISION_UPLOADS.get());
+        let initial = costs();
+        cache.sync(
+            &mut vp,
+            &gpu.device,
+            &gpu.queue,
+            &app,
+            &linked,
+            &camera,
+            size,
+            None,
+            true,
+        );
+        let warm = costs();
+        assert!(warm.0 > initial.0, "warming the palette must read tag bytes");
+        assert!(warm.1 > initial.1, "warming the world must upload collision");
+        let writes = vp.gameplay_stats().uploads;
+        camera.distance = 80.0;
+        assert!(cache.sync(
+            &mut vp,
+            &gpu.device,
+            &gpu.queue,
+            &app,
+            &linked,
+            &camera,
+            size,
+            None,
+            false
+        ));
+        assert!(vp.gameplay_stats().uploads > writes);
+        assert_eq!(costs(), warm);
+        let steady = vp.gameplay_stats().uploads;
+        assert!(!cache.sync(
+            &mut vp,
+            &gpu.device,
+            &gpu.queue,
+            &app,
+            &linked,
+            &camera,
+            size,
+            None,
+            false
+        ));
+        assert_eq!(vp.gameplay_stats().uploads, steady);
+        assert_eq!(costs(), warm);
+    }
+}

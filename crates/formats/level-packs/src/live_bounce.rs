@@ -1,23 +1,23 @@
-//! The live sun's bounce (`.h2lb`, docs/engine/native-render/lighting/live-bounce.md,
-//! "The live sun's bounce"): what Lighting Dynamic needs to move a BSP's
-//! sun bounce with a turned sun, written by the bundle's bake beside the
-//! bundle (`<state hash>.h2lb` beside `<state hash>.h2lm`), and the CPU
-//! reference of the passes `native_render::live_bounce` runs.
+//! The live light of Lighting Dynamic (`.h2lb`,
+//! docs/engine/native-render/lighting/live-bounce.md, "The live sun's
+//! bounce", and dynamic-live-gi.md, "Bright Dynamic"): what Lighting
+//! Dynamic needs to light a BSP's pages live, written by the bundle's bake
+//! beside the bundle (`<state hash>.h2lb` beside `<state hash>.h2lm`), and
+//! the CPU reference of the passes `native_render::live_bounce` runs.
 //!
-//! The bundle's `ambient` holds the sun's bounce at the baked direction.
-//! The game solves the first sun's bounce twice from the same surfels and
-//! links: once at the baked sun ([`Schedule`]'s reference phase) and every
-//! frame at the live one. A texel gathers the surfels' radiance over its
-//! own receiver's links ([`LiveBounce::gather`], "Gathers"), the gather the
-//! offline solve gives a receiver, and draws `ambient + (E_live - E_ref)`,
-//! so with the sun where it was baked the texel is the bundle's, and every
-//! other source's light (sky, glow, fill, the other suns) stays baked.
+//! Two models share the surfels, links and gathers ([`Mode`]):
+//!
+//! | Mode | A texel draws |
+//! |---|---|
+//! | [`Mode::Live`] (`gi.live` 1) | `max(floor, key * auto * (E_sky + E + E_lamps + F))`: the sky through the texel's sky visibility, the gather of the surfels lit by sun, sky, placed lights and glow, the lamp taps and the fill. The bundle's `ambient` is not read |
+//! | [`Mode::Drawn`] (`gi.live` 0) | `ambient + (E_live - E_ref)`, `E` over the sun alone: the first sun's bounce moved, everything else baked |
 //!
 //! | Pass | Per | Does |
 //! |---|---|---|
-//! | Relight | every surfel, every working frame | `R = rho * (D + I)`, `D` the sun's `k * scale * max(0, n . l) * V`, `V` from a depth map of the static world along the sun |
-//! | Bounce | a slice of the surfels ([`BOUNCE_SLICES`]) | `I = sum of w * R[sender]` over the surfel's links |
-//! | Receive | a slice of the pages ([`RECEIVE_SLICES`]) | each covered texel's `ambient + sum of w * (R - R_ref)` over its gather |
+//! | Relight | every surfel, every working frame | `R = rho * (D + I) + M`, `D` the sun's `k * scale * max(0, n . l) * V` (plus, live, the sky's `o * C` and the placed lights' footprints), `M` the glow |
+//! | Bounce | every surfel (a burst) or a slice ([`BOUNCE_SLICES`]) | `I = sum of w * R[sender]` over the surfel's links |
+//! | Meter | every surfel, live | the log-mean of `D + I` against the bake's ([`LiveBounce::meter_ref`]): `auto` |
+//! | Receive | every page (a burst) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
 //!
 //! File: [`MAGIC`], the version (u32 LE), then the fields of [`LiveBounce`]
 //! in order, little-endian.
@@ -27,10 +27,10 @@ use content_hash::Sha256;
 
 /// The first four bytes of the file.
 pub const MAGIC: [u8; 4] = *b"H2LB";
-/// The layout this code writes and reads. Version 2: each texel names a
-/// gather of its receiver's links ([`Page::texels`]); version 1's surfel
-/// taps are refused.
-pub const VERSION: u32 = 2;
+/// The layout this code writes and reads. Version 3: Bright Dynamic's sky
+/// visibility, lamp taps and footprints, glow, fill and cluster keys;
+/// version 2's gathers alone are refused.
+pub const VERSION: u32 = 3;
 /// The file's extension, beside the bundle's (`lightmap_bundle::EXTENSION`).
 pub const EXTENSION: &str = "h2lb";
 /// [`Page::texels`]' word for a texel with no gather.
@@ -43,18 +43,39 @@ pub const MAX_SURFELS: usize = 1 << SURFEL_BITS;
 pub const TAP_STEPS: u32 = 4095;
 /// A link's weight unit, as the transport stores it: `(units + 1) / 256`.
 pub const LINK_STEPS: f32 = 256.0;
+/// The most placed lights a lamp word names (its low 16 bits).
+pub const MAX_LAMPS: usize = 1 << 16;
+/// The most lamp taps a texel keeps.
+pub const MAX_TAPS: usize = 8;
 /// Every frame bounces one of this many interleaved slices of the surfels.
 pub const BOUNCE_SLICES: u32 = 4;
 /// Every frame receives one of this many slices of the pages.
 pub const RECEIVE_SLICES: u32 = 8;
 /// Working frames after the last change of the sun, the strength or the
-/// mode before the passes stop: 48 bounces of every surfel, six receives
-/// of every page.
+/// mode before the passes stop under [`Mode::Drawn`] and [`Mode::Alone`]:
+/// 48 bounces of every surfel, six receives of every page.
 pub const SETTLE_FRAMES: u32 = 48 * BOUNCE_SLICES;
+/// Under [`Mode::Live`], the trickle's frames after the burst: six more
+/// bounces of every surfel and three receives of every page.
+pub const TRICKLE_FRAMES: u32 = 24;
+/// The most bounce passes a burst runs (`gi.bounces`).
+pub const MAX_BOUNCES: u32 = 8;
 /// Full bounce passes the reference phase runs at the baked sun.
 pub const REFERENCE_PASSES: u32 = 48;
 /// Of those, the passes one frame runs.
 pub const REFERENCE_PER_FRAME: u32 = 4;
+/// The bounce colour's ceiling under `gi.bounce.gain`, so the series
+/// cannot diverge (`light_bake::solve::MAX_REFLECTANCE`).
+pub const MAX_RHO: f32 = 0.95;
+/// The least luminance the meter and the key take the log of, page units
+/// (a quarter of a stored step).
+pub const METER_FLOOR: f32 = 1.0e-3;
+/// The range auto exposure moves in (dynamic-live-gi.md, "Staying bright").
+pub const AUTO_RANGE: (f32, f32) = (0.7, 2.5);
+/// The range a cluster's key is held in.
+pub const KEY_RANGE: (f32, f32) = (0.5, 2.0);
+/// A cluster word for no cluster.
+pub const NO_CLUSTER: u32 = u32::MAX;
 
 /// A sender of bounce light: the transport's surfel with its bounce colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +87,14 @@ pub struct Surfel {
     pub rho: [f32; 3],
     /// Its cluster's lighting sky is the first sun's: the sun lights it.
     pub lit: bool,
+    /// Its cluster: an index into [`LiveBounce::clusters`], or [`NO_CLUSTER`].
+    pub cluster: u32,
+    /// Its sky visibility ([`sky_word`]): where the open sky is and how
+    /// much of it the surfel's rays reach.
+    pub sky: u32,
+    /// The light it emits, page units (exitance): its material's glow at
+    /// the fitted scale of its glow group.
+    pub glow: [f32; 3],
 }
 
 /// One retail page's texels: for each texel of `crop` (row-major), the
@@ -104,7 +133,20 @@ impl Page {
     }
 }
 
-/// One BSP's live bounce.
+/// A cluster's live light: the flat sky it sees and its key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClusterLight {
+    /// The cluster's sky as a uniform dome, page units (exitance): the
+    /// fitted sky's cosine-weighted mean over the upper hemisphere, times
+    /// the recipe's sky gain. Black for a cluster with no sky.
+    pub sky: [f32; 3],
+    /// The baked key (dynamic-live-gi.md, "Staying bright"): the log-mean
+    /// of the fit's light over the cluster's texels over that of the live
+    /// light at the authored state, held in [`KEY_RANGE`].
+    pub key: f32,
+}
+
+/// One BSP's live light.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveBounce {
     /// The bundle it was baked with: refused beside any other.
@@ -125,6 +167,32 @@ pub struct LiveBounce {
     pub gathers: Vec<u32>,
     pub gather_words: Vec<u32>,
     pub pages: Vec<Page>,
+    /// Each placed light's strength, page units: irradiance on a surface
+    /// facing it at a share of 1 (its definition's fitted scale).
+    pub lamps: Vec<[f32; 3]>,
+    /// Each surfel's placed lights in compressed rows (the transport's
+    /// footprints): surfel `i`'s are
+    /// `lamp_words[lamp_rows[i]..lamp_rows[i + 1]]`, each [`lamp`].
+    pub lamp_rows: Vec<u32>,
+    pub lamp_words: Vec<u32>,
+    /// Each gather's lamp taps in compressed rows, at most [`MAX_TAPS`]:
+    /// the placed lights that reach the texel's receiver and their exact
+    /// direct share, shadow ray and all ([`lamp`]).
+    pub tap_rows: Vec<u32>,
+    pub tap_words: Vec<u32>,
+    /// Per gather: its sky visibility ([`sky_word`]), its cluster and its
+    /// fill (page units: the light retail holds that the fitted sources
+    /// leave out, with its own bounce).
+    pub texel_sky: Vec<u32>,
+    pub texel_cluster: Vec<u32>,
+    pub texel_fill: Vec<[f32; 3]>,
+    pub clusters: Vec<ClusterLight>,
+    /// The floor's colour: the mean of the clusters' skies with its largest
+    /// channel 1 (white with no sky).
+    pub tint: [f32; 3],
+    /// The log-mean of `D + I` over the surfels at the authored state
+    /// ([`meter`]): what auto exposure holds the live meter to.
+    pub meter_ref: f32,
 }
 
 /// A link's word: the sender and the weight in `1 / 256` steps, `units`
@@ -156,6 +224,59 @@ pub fn tap_weight(word: u32) -> f32 {
     (word >> SURFEL_BITS) as f32 / TAP_STEPS as f32
 }
 
+/// A lamp word: the placed light (low 16 bits) and its share at unit
+/// strength, 0 to 1, as unorm16 (high 16 bits).
+pub fn lamp(light: u32, share: f32) -> u32 {
+    debug_assert!((light as usize) < MAX_LAMPS);
+    let s = (share.clamp(0.0, 1.0) * 65535.0).round() as u32;
+    (light & 0xffff) | s << 16
+}
+
+/// A lamp word's light.
+pub fn lamp_of(word: u32) -> usize {
+    (word & 0xffff) as usize
+}
+
+/// A lamp word's share.
+pub fn lamp_share(word: u32) -> f32 {
+    (word >> 16) as f32 / 65535.0
+}
+
+/// A sky visibility word (dynamic-live-gi.md, "Sky light"): the bent
+/// direction `bent` (world frame, its length the share of the open rays
+/// that agree with it) as three snorm8, and the openness `open` (the
+/// cosine-weighted share of rays that leave the level) as unorm8.
+pub fn sky_word(bent: [f32; 3], open: f32) -> u32 {
+    let b = bent.map(|v| u32::from(crate::lightmap_bundle::snorm8_pack(v) as u8));
+    let o = (open.clamp(0.0, 1.0) * 255.0).round() as u32;
+    b[0] | b[1] << 8 | b[2] << 16 | o << 24
+}
+
+/// A sky word's openness, 0 to 1.
+pub fn openness(word: u32) -> f32 {
+    (word >> 24) as f32 / 255.0
+}
+
+/// A sky word's bent direction.
+pub fn bent(word: u32) -> [f32; 3] {
+    [0, 8, 16].map(|s| crate::lightmap_bundle::snorm8_unpack(((word >> s) & 0xff) as u8 as i8))
+}
+
+/// Luminance of linear RGB (Rec. 709).
+pub fn luminance(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// The meter (dynamic-live-gi.md, "Staying bright"): the mean over the
+/// surfels of `ln(max(luminance(D + I), METER_FLOOR))`. Surfels are cells
+/// of one grid, so each weighs the same.
+pub fn meter(e: &[[f32; 3]]) -> f32 {
+    if e.is_empty() {
+        return 0.0;
+    }
+    e.iter().map(|&c| luminance(c).max(METER_FLOOR).ln()).sum::<f32>() / e.len() as f32
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LiveBounceError {
     #[error("{path}: {source}")]
@@ -170,11 +291,39 @@ pub enum LiveBounceError {
     Malformed(&'static str),
 }
 
+/// Compressed rows over `count` items into `words` words are well formed.
+fn rows_ok(rows: &[u32], count: usize, words: usize) -> bool {
+    rows.len() == count + 1
+        && rows.first() == Some(&0)
+        && rows.windows(2).all(|w| w[0] <= w[1])
+        && rows.last().map(|&l| l as usize) == Some(words)
+}
+
+/// Row `i` of compressed rows `rows` over `words`; empty past the end.
+fn row<'a>(rows: &[u32], words: &'a [u32], i: usize) -> &'a [u32] {
+    match (rows.get(i), rows.get(i + 1)) {
+        (Some(&a), Some(&b)) => words.get(a as usize..b as usize).unwrap_or(&[]),
+        _ => &[],
+    }
+}
+
 impl LiveBounce {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut w = Vec::new();
-        let u32s = |w: &mut Vec<u8>, v: u32| w.extend_from_slice(&v.to_le_bytes());
-        let f32s = |w: &mut Vec<u8>, v: f32| w.extend_from_slice(&v.to_le_bytes());
+        fn u32s(w: &mut Vec<u8>, v: u32) {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        fn f32s(w: &mut Vec<u8>, v: f32) {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        fn words(w: &mut Vec<u8>, v: &[u32]) {
+            u32s(w, v.len() as u32);
+            v.iter().for_each(|&x| u32s(w, x));
+        }
+        fn colours(w: &mut Vec<u8>, v: &[[f32; 3]]) {
+            u32s(w, v.len() as u32);
+            v.iter().flatten().for_each(|&x| f32s(w, x));
+        }
         w.extend_from_slice(&MAGIC);
         u32s(&mut w, VERSION);
         w.extend_from_slice(&self.state_hash.0);
@@ -183,22 +332,35 @@ impl LiveBounce {
         for s in &self.surfels {
             s.position.iter().chain(&s.normal).chain(&s.rho).for_each(|&v| f32s(&mut w, v));
             w.push(u8::from(s.lit));
+            u32s(&mut w, s.cluster);
+            u32s(&mut w, s.sky);
+            s.glow.iter().for_each(|&v| f32s(&mut w, v));
         }
-        u32s(&mut w, self.offsets.len() as u32);
-        self.offsets.iter().for_each(|&v| u32s(&mut w, v));
-        u32s(&mut w, self.links.len() as u32);
-        self.links.iter().for_each(|&v| u32s(&mut w, v));
-        u32s(&mut w, self.gathers.len() as u32);
-        self.gathers.iter().for_each(|&v| u32s(&mut w, v));
-        u32s(&mut w, self.gather_words.len() as u32);
-        self.gather_words.iter().for_each(|&v| u32s(&mut w, v));
+        words(&mut w, &self.offsets);
+        words(&mut w, &self.links);
+        words(&mut w, &self.gathers);
+        words(&mut w, &self.gather_words);
         u32s(&mut w, self.pages.len() as u32);
         for p in &self.pages {
             u32s(&mut w, p.page);
             p.grid.iter().chain(&p.crop).for_each(|&v| u32s(&mut w, v));
-            u32s(&mut w, p.texels.len() as u32);
-            p.texels.iter().for_each(|&v| u32s(&mut w, v));
+            words(&mut w, &p.texels);
         }
+        colours(&mut w, &self.lamps);
+        words(&mut w, &self.lamp_rows);
+        words(&mut w, &self.lamp_words);
+        words(&mut w, &self.tap_rows);
+        words(&mut w, &self.tap_words);
+        words(&mut w, &self.texel_sky);
+        words(&mut w, &self.texel_cluster);
+        colours(&mut w, &self.texel_fill);
+        u32s(&mut w, self.clusters.len() as u32);
+        for c in &self.clusters {
+            c.sky.iter().for_each(|&v| f32s(&mut w, v));
+            f32s(&mut w, c.key);
+        }
+        self.tint.iter().for_each(|&v| f32s(&mut w, v));
+        f32s(&mut w, self.meter_ref);
         w
     }
 
@@ -215,7 +377,15 @@ impl LiveBounce {
         let to_sun = r.v3()?;
         let k = r.v3()?;
         let surfels = r.many(|r| {
-            Ok(Surfel { position: r.v3()?, normal: r.v3()?, rho: r.v3()?, lit: r.take(1)?[0] != 0 })
+            Ok(Surfel {
+                position: r.v3()?,
+                normal: r.v3()?,
+                rho: r.v3()?,
+                lit: r.take(1)?[0] != 0,
+                cluster: r.u32()?,
+                sky: r.u32()?,
+                glow: r.v3()?,
+            })
         })?;
         let offsets = r.many(Reader::u32)?;
         let links = r.many(Reader::u32)?;
@@ -228,25 +398,54 @@ impl LiveBounce {
             let texels = r.many(Reader::u32)?;
             Ok(Page { page, grid, crop, texels })
         })?;
+        let lamps = r.many(Reader::v3)?;
+        let lamp_rows = r.many(Reader::u32)?;
+        let lamp_words = r.many(Reader::u32)?;
+        let tap_rows = r.many(Reader::u32)?;
+        let tap_words = r.many(Reader::u32)?;
+        let texel_sky = r.many(Reader::u32)?;
+        let texel_cluster = r.many(Reader::u32)?;
+        let texel_fill = r.many(Reader::v3)?;
+        let clusters = r.many(|r| Ok(ClusterLight { sky: r.v3()?, key: r.f32()? }))?;
+        let tint = r.v3()?;
+        let meter_ref = r.f32()?;
         if r.at != bytes.len() {
             return Err(LiveBounceError::Malformed("trailing bytes"));
         }
-        let lb = Self { state_hash, to_sun, k, surfels, offsets, links, gathers, gather_words, pages };
+        let lb = Self {
+            state_hash,
+            to_sun,
+            k,
+            surfels,
+            offsets,
+            links,
+            gathers,
+            gather_words,
+            pages,
+            lamps,
+            lamp_rows,
+            lamp_words,
+            tap_rows,
+            tap_words,
+            texel_sky,
+            texel_cluster,
+            texel_fill,
+            clusters,
+            tint,
+            meter_ref,
+        };
         lb.check()?;
         Ok(lb)
     }
 
-    /// The rows, senders, gathers and crops agree with the surfels.
+    /// The rows, senders, gathers, crops, lamps and clusters agree with
+    /// the surfels and with each other.
     fn check(&self) -> Result<(), LiveBounceError> {
         let n = self.surfels.len();
         if n > MAX_SURFELS {
             return Err(LiveBounceError::Malformed("more surfels than a word names"));
         }
-        if self.offsets.len() != n + 1
-            || self.offsets.first() != Some(&0)
-            || self.offsets.windows(2).any(|w| w[0] > w[1])
-            || self.offsets.last().map(|&l| l as usize) != Some(self.links.len())
-        {
+        if !rows_ok(&self.offsets, n, self.links.len()) {
             return Err(LiveBounceError::Malformed("link rows disagree with the surfels"));
         }
         if self.links.iter().any(|&l| surfel_of(l) >= n) {
@@ -261,15 +460,32 @@ impl LiveBounce {
         if self.gather_words.iter().any(|&t| surfel_of(t) >= n) {
             return Err(LiveBounceError::Malformed("a gather names a surfel outside the file"));
         }
-        let count = self.gather_count() as u32;
+        let count = self.gather_count();
         for p in &self.pages {
             let [cx, cy, cw, ch] = p.crop;
             if cx + cw > p.grid[0] || cy + ch > p.grid[1] || p.texels.len() != (cw * ch) as usize {
                 return Err(LiveBounceError::Malformed("a page's crop disagrees with its texels"));
             }
-            if p.texels.iter().any(|&g| g != NO_GATHER && g >= count) {
+            if p.texels.iter().any(|&g| g != NO_GATHER && g as usize >= count) {
                 return Err(LiveBounceError::Malformed("a texel names a gather outside the file"));
             }
+        }
+        if self.lamps.len() > MAX_LAMPS {
+            return Err(LiveBounceError::Malformed("more placed lights than a word names"));
+        }
+        if !rows_ok(&self.lamp_rows, n, self.lamp_words.len()) || !rows_ok(&self.tap_rows, count, self.tap_words.len()) {
+            return Err(LiveBounceError::Malformed("lamp rows disagree with the surfels or the gathers"));
+        }
+        if self.lamp_words.iter().chain(&self.tap_words).any(|&w| lamp_of(w) >= self.lamps.len()) {
+            return Err(LiveBounceError::Malformed("a lamp word names a light outside the file"));
+        }
+        if self.texel_sky.len() != count || self.texel_cluster.len() != count || self.texel_fill.len() != count {
+            return Err(LiveBounceError::Malformed("the texels' sky, cluster or fill disagree with the gathers"));
+        }
+        let clusters = self.clusters.len();
+        let named = |c: u32| c == NO_CLUSTER || (c as usize) < clusters;
+        if !self.surfels.iter().all(|s| named(s.cluster)) || !self.texel_cluster.iter().all(|&c| named(c)) {
+            return Err(LiveBounceError::Malformed("a cluster outside the file"));
         }
         Ok(())
     }
@@ -282,11 +498,22 @@ impl LiveBounce {
     /// Gather `g`'s words, each [`tap`]: its receiver's links to surfels
     /// (live-bounce.md, "Gathers").
     pub fn gather(&self, g: u32) -> &[u32] {
-        let g = g as usize;
-        match (self.gathers.get(g), self.gathers.get(g + 1)) {
-            (Some(&a), Some(&b)) => self.gather_words.get(a as usize..b as usize).unwrap_or(&[]),
-            _ => &[],
-        }
+        row(&self.gathers, &self.gather_words, g as usize)
+    }
+
+    /// Surfel `i`'s placed lights, each [`lamp`].
+    pub fn surfel_lamps(&self, i: usize) -> &[u32] {
+        row(&self.lamp_rows, &self.lamp_words, i)
+    }
+
+    /// Gather `g`'s lamp taps, each [`lamp`].
+    pub fn taps(&self, g: u32) -> &[u32] {
+        row(&self.tap_rows, &self.tap_words, g as usize)
+    }
+
+    /// Cluster `c`'s light; none (no sky, key 1) for no cluster.
+    pub fn cluster(&self, c: u32) -> ClusterLight {
+        self.clusters.get(c as usize).copied().unwrap_or(ClusterLight { sky: [0.0; 3], key: 1.0 })
     }
 
     /// Reads the file at `path`.
@@ -348,11 +575,15 @@ impl<'a> Reader<'a> {
 }
 
 /// What the passes draw into the live `ambient` (`render.param`
-/// `gi.bounce` and `gi.bounce.view`).
+/// `gi.bounce`, `gi.bounce.view` and `gi.live`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mode {
-    /// The bundle's `ambient` with the sun's bounce moved to the live sun.
+    /// Bright Dynamic (`gi.live` 1): every texel's light solved live, the
+    /// bundle's `ambient` unread.
     #[default]
+    Live,
+    /// The bundle's `ambient` with the sun's bounce moved to the live sun
+    /// (`gi.live` 0).
     Drawn,
     /// The live sun's bounce alone, nothing else.
     Alone,
@@ -361,13 +592,46 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The word the receive pass reads.
+    /// The word the passes read.
     pub fn word(self) -> u32 {
         match self {
             Mode::Drawn => 0,
             Mode::Alone => 1,
             Mode::Off => 2,
+            Mode::Live => 3,
         }
+    }
+}
+
+/// Bright Dynamic's dials (dynamic-live-gi.md, "Dials"): the `gi.*`
+/// `render.param`s the solve and the receive read. A change of any starts
+/// a burst.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knobs {
+    /// `gi.sky`: the sky term's strength.
+    pub sky: f32,
+    /// `gi.lamps`: the placed lights' strength.
+    pub lamps: f32,
+    /// `gi.glow`: the glowing materials' strength.
+    pub glow: f32,
+    /// `gi.fill`: the fill's share.
+    pub fill: f32,
+    /// `gi.floor`: the least light, page units, in the floor's tint.
+    pub floor: f32,
+    /// `gi.bounce.gain`: the bounce colour's scale, held under [`MAX_RHO`].
+    pub gain: f32,
+    /// `gi.bounces`: bounce passes a burst runs, at most [`MAX_BOUNCES`].
+    pub bounces: u32,
+    /// `gi.exposure.auto`: auto exposure on.
+    pub auto: bool,
+    /// `gi.view`: 0 all; one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill,
+    /// 5 the texel's exposure (`key * auto`) as grey.
+    pub view: u32,
+}
+
+impl Default for Knobs {
+    fn default() -> Self {
+        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0 }
     }
 }
 
@@ -380,7 +644,8 @@ pub struct Work {
     /// The sun the relight reads, and its strength (1 in the reference).
     pub to_sun: [f32; 3],
     pub scale: f32,
-    /// Full relight-and-bounce passes over every surfel (the reference).
+    /// Full relight-and-bounce passes over every surfel at the baked sun,
+    /// lit by the sun alone (the reference).
     pub full_passes: u32,
     /// After them, keep `I` as the reference.
     pub keep_reference: bool,
@@ -390,12 +655,19 @@ pub struct Work {
     /// file's pages) in `mode`.
     pub receive: Option<(u32, u32)>,
     pub mode: Mode,
+    pub knobs: Knobs,
 }
 
 impl Work {
     /// Whether the frame does anything.
     pub fn is_idle(&self) -> bool {
         self.sun_map.is_none() && self.full_passes == 0 && !self.keep_reference && self.bounce.is_none() && self.receive.is_none()
+    }
+
+    /// The mode the relight lights by: the reference's passes are the
+    /// sun's alone.
+    pub fn sources(&self) -> Mode {
+        if self.full_passes > 0 { Mode::Drawn } else { self.mode }
     }
 }
 
@@ -405,27 +677,62 @@ enum Phase {
     Live,
 }
 
+/// Where the passes are (`lighting.state`'s `live_bounce.phase`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// The baked sun's reference is being solved.
+    Reference,
+    /// [`Mode::Live`]: every surfel bounced, every page received, a frame.
+    Burst,
+    /// Slices of the surfels and pages a frame.
+    Trickle,
+    /// Nothing runs until the next change.
+    Settled,
+}
+
+impl Stage {
+    pub fn name(self) -> &'static str {
+        match self {
+            Stage::Reference => "reference",
+            Stage::Burst => "burst",
+            Stage::Trickle => "trickle",
+            Stage::Settled => "settled",
+        }
+    }
+}
+
+/// What a change is told by: the sun, its strength, the mode and the dials.
+type Said = ([f32; 3], f32, Mode, Knobs);
+
 /// The order the passes run in, the same on the GPU and in [`Solver`]: a
-/// function of the frames asked and the sun each gave, never the clock.
+/// function of the frames asked and the sun and dials each gave, never the
+/// clock.
 ///
 /// The reference phase solves the baked sun ([`REFERENCE_PASSES`], a few a
-/// frame); the live phase then relights every surfel each frame, bounces
-/// one slice and receives one slice of pages, from the frame the sun, its
-/// strength or the mode changes until [`SETTLE_FRAMES`] after (the mode
-/// off: one sweep of the pages), and then idles. A sun moved every frame
-/// keeps the passes running; where it stops, the result is the fixed
-/// point of that sun, whatever path it took.
+/// frame). Then, from the frame the sun, its strength, the mode or a dial
+/// changes:
+///
+/// | Mode | Each working frame | Stops |
+/// |---|---|---|
+/// | [`Mode::Live`] | a burst of `gi.bounces` frames, each bouncing every surfel and receiving every page; then a trickle, one slice of each | [`TRICKLE_FRAMES`] after the burst |
+/// | [`Mode::Drawn`], [`Mode::Alone`] | one slice of each | [`SETTLE_FRAMES`] after the change |
+/// | [`Mode::Off`] | one slice of the pages, no bounce | one sweep of the pages |
+///
+/// A sun moved every frame keeps the passes running; where it stops, the
+/// result is the fixed point of that sun, whatever path it took.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
     phase: Phase,
-    /// The live sun, strength and mode the last working frame saw.
-    last: Option<([f32; 3], f32, Mode)>,
+    /// What the last working frame saw.
+    last: Option<Said>,
     /// Where the depth map was last drawn towards.
     map: Option<[f32; 3]>,
     /// Working frames since the last change.
     since: u32,
     /// Working frames of the live phase: the slices' clock.
     frame: u32,
+    /// Bounce passes run since the install.
+    passes: u64,
 }
 
 impl Default for Schedule {
@@ -436,7 +743,7 @@ impl Default for Schedule {
 
 impl Schedule {
     pub const fn new() -> Self {
-        Self { phase: Phase::Reference { done: 0 }, last: None, map: None, since: 0, frame: 0 }
+        Self { phase: Phase::Reference { done: 0 }, last: None, map: None, since: 0, frame: 0, passes: 0 }
     }
 
     /// Whether the reference is solved.
@@ -449,16 +756,50 @@ impl Schedule {
         self.live() && self.since >= self.settle()
     }
 
+    /// Where the passes are.
+    pub fn stage(&self) -> Stage {
+        if !self.live() {
+            Stage::Reference
+        } else if self.settled() {
+            Stage::Settled
+        } else if self.since < self.burst() {
+            Stage::Burst
+        } else {
+            Stage::Trickle
+        }
+    }
+
+    /// Bounce passes over every surfel run since the install (a slice
+    /// counts its share).
+    pub fn passes(&self) -> u64 {
+        self.passes
+    }
+
+    /// The burst's frames for the last change: `gi.bounces` under Live.
+    fn burst(&self) -> u32 {
+        match self.last {
+            Some((_, _, Mode::Live, k)) => k.bounces.min(MAX_BOUNCES),
+            _ => 0,
+        }
+    }
+
     fn settle(&self) -> u32 {
         match self.last {
-            Some((_, _, Mode::Off)) => RECEIVE_SLICES,
+            Some((_, _, Mode::Off, _)) => RECEIVE_SLICES,
+            Some((_, _, Mode::Live, _)) => self.burst() + TRICKLE_FRAMES,
             _ => SETTLE_FRAMES,
         }
     }
 
     /// This frame's work for the live sun `to_sun` at strength `scale` in
-    /// `mode`, the bundle's sun baked towards `baked`.
+    /// `mode` with the default dials, the bundle's sun baked towards
+    /// `baked`.
     pub fn next(&mut self, baked: [f32; 3], to_sun: [f32; 3], scale: f32, mode: Mode) -> Work {
+        self.next_with(baked, to_sun, scale, mode, Knobs::default())
+    }
+
+    /// This frame's work with the dials `knobs`.
+    pub fn next_with(&mut self, baked: [f32; 3], to_sun: [f32; 3], scale: f32, mode: Mode, knobs: Knobs) -> Work {
         if let Phase::Reference { done } = self.phase {
             let n = REFERENCE_PER_FRAME.min(REFERENCE_PASSES - done);
             let sun_map = (self.map != Some(baked)).then_some(baked);
@@ -466,33 +807,41 @@ impl Schedule {
             let done = done + n;
             let keep = done >= REFERENCE_PASSES;
             self.phase = if keep { Phase::Live } else { Phase::Reference { done } };
-            return Work { sun_map, to_sun: baked, scale: 1.0, full_passes: n, keep_reference: keep, mode, ..Work::default() };
+            self.passes += u64::from(n);
+            return Work { sun_map, to_sun: baked, scale: 1.0, full_passes: n, keep_reference: keep, mode, knobs, ..Work::default() };
         }
-        // Off ignores the sun: moving it changes nothing drawn.
-        let key = if mode == Mode::Off { ([0.0; 3], 0.0, mode) } else { (to_sun, scale, mode) };
-        if self.last != Some(key) {
-            self.last = Some(key);
+        // Off ignores the sun: moving it changes nothing drawn. The dials
+        // change only what Live draws.
+        let said = match mode {
+            Mode::Off => ([0.0; 3], 0.0, mode, Knobs::default()),
+            Mode::Live => (to_sun, scale, mode, knobs),
+            _ => (to_sun, scale, mode, Knobs::default()),
+        };
+        if self.last != Some(said) {
+            self.last = Some(said);
             self.since = 0;
         }
         if self.since >= self.settle() {
-            return Work { to_sun, scale, mode, ..Work::default() };
+            return Work { to_sun, scale, mode, knobs, ..Work::default() };
         }
         let sun_map = (mode != Mode::Off && self.map != Some(to_sun)).then_some(to_sun);
         if sun_map.is_some() {
             self.map = Some(to_sun);
         }
+        let burst = self.since < self.burst();
         let f = self.frame;
         self.frame = self.frame.wrapping_add(1);
         self.since += 1;
-        Work {
-            sun_map,
-            to_sun,
-            scale,
-            bounce: (mode != Mode::Off).then_some((BOUNCE_SLICES, f % BOUNCE_SLICES)),
-            receive: Some((RECEIVE_SLICES, f % RECEIVE_SLICES)),
-            mode,
-            ..Work::default()
-        }
+        let (bounce, receive) = if burst {
+            self.passes += 1;
+            (Some((1, 0)), Some((1, 0)))
+        } else {
+            if mode != Mode::Off {
+                self.passes += 1;
+            }
+            ((mode != Mode::Off).then_some((BOUNCE_SLICES, f % BOUNCE_SLICES)), Some((RECEIVE_SLICES, f % RECEIVE_SLICES)))
+        };
+        Work { sun_map, to_sun, scale, bounce, receive, mode, knobs, ..Work::default() }
     }
 }
 
@@ -509,6 +858,150 @@ pub fn direct(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32]) ->
         .collect()
 }
 
+/// What lights each surfel in a relight.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lighting {
+    /// Direct light arriving, page units.
+    pub direct: Vec<[f32; 3]>,
+    /// The bounce colour.
+    pub rho: Vec<[f32; 3]>,
+    /// Light emitted, page units.
+    pub emit: Vec<[f32; 3]>,
+}
+
+/// Each surfel's lighting for the sun `to_sun` at `scale`, lit by
+/// `sources`: under [`Mode::Live`] the sun, the sky (`gi.sky * o * C`,
+/// `C` its cluster's flat sky), the placed lights through their footprints
+/// (`gi.lamps`) and the glow (`gi.glow`), the bounce colour times
+/// `gi.bounce.gain` under [`MAX_RHO`]; otherwise the sun alone.
+pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], sources: Mode, knobs: &Knobs) -> Lighting {
+    let mut direct = direct(lb, to_sun, scale, visible);
+    let n = lb.surfels.len();
+    if sources != Mode::Live {
+        return Lighting { direct, rho: lb.surfels.iter().map(|s| s.rho).collect(), emit: vec![[0.0; 3]; n] };
+    }
+    for (i, s) in lb.surfels.iter().enumerate() {
+        let o = openness(s.sky) * knobs.sky;
+        let c = lb.cluster(s.cluster).sky;
+        let mut d = direct[i];
+        (0..3).for_each(|k| d[k] += o * c[k]);
+        for &w in lb.surfel_lamps(i) {
+            let (l, share) = (lb.lamps[lamp_of(w)], lamp_share(w) * knobs.lamps);
+            (0..3).for_each(|k| d[k] += share * l[k]);
+        }
+        direct[i] = d;
+    }
+    Lighting {
+        direct,
+        rho: lb.surfels.iter().map(|s| s.rho.map(|r| (r * knobs.gain).clamp(0.0, MAX_RHO))).collect(),
+        emit: lb.surfels.iter().map(|s| s.glow.map(|g| g * knobs.glow)).collect(),
+    }
+}
+
+/// One texel's live terms, before the key and auto exposure, page units.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Terms {
+    /// `gi.sky * o * C`.
+    pub sky: [f32; 3],
+    /// The gather of the surfels' radiance.
+    pub bounce: [f32; 3],
+    /// `gi.lamps * sum of share * strength` over the lamp taps.
+    pub lamps: [f32; 3],
+    /// `F * gi.fill * mix(1, gi.sky, o)`: indoors the fill stays, in the
+    /// open it follows the sky.
+    pub fill: [f32; 3],
+    /// The cluster's key.
+    pub key: f32,
+}
+
+impl Terms {
+    pub fn sum(&self) -> [f32; 3] {
+        std::array::from_fn(|c| self.sky[c] + self.bounce[c] + self.lamps[c] + self.fill[c])
+    }
+}
+
+/// Gather `g`'s terms over the surfels' `radiance`.
+pub fn terms(lb: &LiveBounce, g: u32, radiance: &[[f32; 3]], knobs: &Knobs) -> Terms {
+    let gi = g as usize;
+    let o = lb.texel_sky.get(gi).map_or(0.0, |&w| openness(w));
+    let cl = lb.cluster(lb.texel_cluster.get(gi).copied().unwrap_or(NO_CLUSTER));
+    let mut t = Terms { key: cl.key, ..Terms::default() };
+    (0..3).for_each(|c| t.sky[c] = knobs.sky * o * cl.sky[c]);
+    for &w in lb.gather(g) {
+        let (r, s) = (radiance[surfel_of(w)], tap_weight(w));
+        (0..3).for_each(|c| t.bounce[c] += s * r[c]);
+    }
+    for &w in lb.taps(g) {
+        let (l, s) = (lb.lamps[lamp_of(w)], knobs.lamps * lamp_share(w));
+        (0..3).for_each(|c| t.lamps[c] += s * l[c]);
+    }
+    let f = lb.texel_fill.get(gi).copied().unwrap_or([0.0; 3]);
+    let fw = knobs.fill * (1.0 + (knobs.sky - 1.0) * o);
+    (0..3).for_each(|c| t.fill[c] = fw * f[c]);
+    t
+}
+
+/// Bright Dynamic's texel (dynamic-live-gi.md, "Staying bright"):
+/// `max(floor, key * auto * sum)`, or one term alone under `gi.view`; a
+/// texel with no gather draws the floor.
+pub fn live_texel(lb: &LiveBounce, g: Option<u32>, radiance: &[[f32; 3]], knobs: &Knobs, auto: f32) -> [f32; 3] {
+    let floor = lb.tint.map(|t| t * knobs.floor);
+    let Some(g) = g else { return floor };
+    let t = terms(lb, g, radiance, knobs);
+    let a = t.key * auto;
+    let scaled = |v: [f32; 3]| v.map(|x| x * a);
+    match knobs.view {
+        1 => scaled(t.sky),
+        2 => scaled(t.bounce),
+        3 => scaled(t.lamps),
+        4 => scaled(t.fill),
+        5 => [0.25 * a; 3],
+        _ => {
+            let s = scaled(t.sum());
+            std::array::from_fn(|c| s[c].max(floor[c]))
+        }
+    }
+}
+
+/// Auto exposure from the live `meter` (dynamic-live-gi.md, "Staying
+/// bright"): the bake's meter over it, in [`AUTO_RANGE`]; 1 when off.
+pub fn auto_exposure(lb: &LiveBounce, meter: f32, knobs: &Knobs) -> f32 {
+    if !knobs.auto {
+        return 1.0;
+    }
+    (lb.meter_ref - meter).exp().clamp(AUTO_RANGE.0, AUTO_RANGE.1)
+}
+
+/// The fixed point of the live model at the sun `to_sun` (strength 1) by
+/// `passes` full passes from no indirect light: each surfel's radiance
+/// out, and its `D + I` (what the meter reads). The bake's keys and
+/// [`LiveBounce::meter_ref`] are this at the authored state.
+pub fn converge(lb: &LiveBounce, to_sun: [f32; 3], visible: &[f32], knobs: &Knobs, passes: u32) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let l = lighting(lb, to_sun, 1.0, visible, Mode::Live, knobs);
+    let n = lb.surfels.len();
+    let mut indirect = vec![[0.0f32; 3]; n];
+    let mut radiance = vec![[0.0f32; 3]; n];
+    for _ in 0..passes.max(1) {
+        for i in 0..n {
+            radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c]) + l.emit[i][c]);
+        }
+        for i in 0..n {
+            let (a, b) = (lb.offsets[i] as usize, lb.offsets[i + 1] as usize);
+            let mut sum = [0.0f32; 3];
+            for &w in &lb.links[a..b] {
+                let (r, wt) = (radiance[surfel_of(w)], link_weight(w));
+                (0..3).for_each(|c| sum[c] += r[c] * wt);
+            }
+            indirect[i] = sum;
+        }
+    }
+    for i in 0..n {
+        radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c]) + l.emit[i][c]);
+    }
+    let e = (0..n).map(|i| std::array::from_fn(|c| l.direct[i][c] + indirect[i][c])).collect();
+    (radiance, e)
+}
+
 /// The CPU reference of the passes: the same [`Schedule`], the same sums.
 /// Visibility is the caller's (`light_bake::transport::sun_share`'s shadow
 /// ray in the tests, the depth map on the GPU).
@@ -516,6 +1009,8 @@ pub fn direct(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32]) ->
 pub struct Solver<'a> {
     pub lb: &'a LiveBounce,
     pub schedule: Schedule,
+    /// The dials each step reads.
+    pub knobs: Knobs,
     /// Radiance out of each surfel.
     pub radiance: Vec<[f32; 3]>,
     /// Light gathered at each surfel: the live solve's.
@@ -525,6 +1020,9 @@ pub struct Solver<'a> {
     /// Radiance out of each surfel at the baked sun: what a texel's gather
     /// reads for `E_ref`.
     pub reference_radiance: Vec<[f32; 3]>,
+    /// The meter at the last live relight, and the auto exposure it gave.
+    pub meter: f32,
+    pub auto: f32,
     /// The mode each page was last received in, and its texels then
     /// (`None`: never received, the bundle's own).
     pub received: Vec<Option<(Mode, Vec<[f32; 3]>)>>,
@@ -536,17 +1034,20 @@ impl<'a> Solver<'a> {
         Self {
             lb,
             schedule: Schedule::new(),
+            knobs: Knobs::default(),
             radiance: vec![[0.0; 3]; n],
             indirect: vec![[0.0; 3]; n],
             reference: vec![[0.0; 3]; n],
             reference_radiance: vec![[0.0; 3]; n],
+            meter: lb.meter_ref,
+            auto: 1.0,
             received: vec![None; lb.pages.len()],
         }
     }
 
-    fn relight(&mut self, d: &[[f32; 3]]) {
-        for (i, s) in self.lb.surfels.iter().enumerate() {
-            self.radiance[i] = std::array::from_fn(|c| s.rho[c] * (d[i][c] + self.indirect[i][c]));
+    fn relight(&mut self, l: &Lighting) {
+        for i in 0..self.lb.surfels.len() {
+            self.radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + self.indirect[i][c]) + l.emit[i][c]);
         }
     }
 
@@ -586,6 +1087,7 @@ impl<'a> Solver<'a> {
                 let (live, base) = (self.gathered(g, &self.radiance), self.gathered(g, &self.reference_radiance));
                 std::array::from_fn(|c| (ambient[c] + live[c] - base[c]).max(0.0))
             }
+            Mode::Live => live_texel(self.lb, g, &self.radiance, &self.knobs, self.auto),
         }
     }
 
@@ -608,11 +1110,11 @@ impl<'a> Solver<'a> {
         visible: &mut dyn FnMut([f32; 3]) -> Vec<f32>,
         ambient: &dyn Fn(u32, u32, u32) -> [f32; 3],
     ) -> Work {
-        let w = self.schedule.next(self.lb.to_sun, to_sun, scale, mode);
-        let need_direct = w.full_passes > 0 || w.bounce.is_some();
-        let d = if need_direct { direct(self.lb, w.to_sun, w.scale, &visible(w.to_sun)) } else { Vec::new() };
+        let w = self.schedule.next_with(self.lb.to_sun, to_sun, scale, mode, self.knobs);
+        let need = w.full_passes > 0 || w.bounce.is_some();
+        let l = if need { lighting(self.lb, w.to_sun, w.scale, &visible(w.to_sun), w.sources(), &w.knobs) } else { Lighting::default() };
         for _ in 0..w.full_passes {
-            self.relight(&d);
+            self.relight(&l);
             self.bounce(1, 0);
         }
         if w.keep_reference {
@@ -620,7 +1122,12 @@ impl<'a> Solver<'a> {
             self.reference_radiance.clone_from(&self.radiance);
         }
         if let Some((stride, slice)) = w.bounce {
-            self.relight(&d);
+            self.relight(&l);
+            if w.mode == Mode::Live {
+                let e: Vec<[f32; 3]> = (0..self.lb.surfels.len()).map(|i| std::array::from_fn(|c| l.direct[i][c] + self.indirect[i][c])).collect();
+                self.meter = meter(&e);
+                self.auto = auto_exposure(self.lb, self.meter, &w.knobs);
+            }
             self.bounce(stride, slice);
         }
         if let Some((stride, slice)) = w.receive {

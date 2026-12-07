@@ -93,3 +93,15 @@ material's two armour names, multiplying the found multipliers from one in
 `f32`. The element is `0xc` bytes (a block), a group `0x10` (name, block),
 a modifier `0x8` (name, multiplier).
 
+
+## What the port reads from Halo 2's record and body
+
+The hit goes through `sim_objects::damage::instance` on Halo 2's record and
+body, so each Halo 3 input is the nearest Halo 2 field (2026-12-07).
+
+| Halo 3 input | Read from | Note |
+|---|---|---|
+| hit material (`dd.+80`) | the record's word `+7c`, set by the chain loop from the section's (`info +ce`) or the marker's (`+10`) material word; `0xffff` is none, and the information's indirect material is used | the same index space only when the converter writes the matg material index there |
+| object flag bit 3 (depletion handled) | the body's shield-effect flag (`+10a` bit 3), which `d6a70` sets and the recharge clears | |
+| the shield lock a permanent depletion asks for (flag 4, `0x823367c0`) | written to the shield stun timer `+104` as `0x7fff` (`SHIELD_LOCK`) | the step's stun countdown and a new stun both leave `0x7fff` alone, so the recharge never resumes; Halo 2's own stun cap is the same word |
+| record flags `0x100`, `0x8000`; byte `+0x69` | not read | Halo 2's record bit 8 is the section apply and `+0x68` the spike; they stay clear |

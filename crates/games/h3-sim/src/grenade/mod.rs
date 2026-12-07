@@ -48,6 +48,12 @@ fn note(unit: u32, what: impl FnOnce() -> String) {
     sim_objects::steps::trace("grenade", unit, what);
 }
 
+/// Tells the HUD the counts of slots 2 and 3 ([`sim_objects::hud_aux`]): the
+/// render thread cannot reach the store they live in.
+fn publish(unit: u32, high: [i8; 2]) {
+    sim_objects::hud_aux::publish_high(unit, high);
+}
+
 /// Halo 3's grenades. The match's model is Halo 3's (the sandbox's key, as
 /// the weapons' step).
 pub struct Halo3Grenade;
@@ -97,6 +103,7 @@ impl GrenadeStep for Halo3Grenade {
         };
         note(unit, || format!("pickup of {item:#x} fills slot {slot}"));
         state.high = next.high();
+        publish(unit, state.high);
         Ok(Some(Pickup { slot, slots: next, flags: PICKUP_FLAG }))
     }
 
@@ -139,6 +146,7 @@ impl GrenadeStep for Halo3Grenade {
         note(unit, || format!("release {out:?}"));
         if let Some(r) = &out {
             state.high = r.slots.high();
+            publish(unit, state.high);
         }
         Ok(out)
     }
@@ -150,6 +158,7 @@ impl GrenadeStep for Halo3Grenade {
         note(unit, || format!("drops {items:?}"));
         state.high = next.high();
         state.throwing = state::NO_THROW;
+        publish(unit, state.high);
         Ok((items, next))
     }
 
@@ -160,6 +169,7 @@ impl GrenadeStep for Halo3Grenade {
         note(unit, || format!("loadout {next:?}"));
         state.high = next.high();
         state.throwing = state::NO_THROW;
+        publish(unit, state.high);
         Ok(next)
     }
 
@@ -169,5 +179,6 @@ impl GrenadeStep for Halo3Grenade {
         {
             store.remove_grenades(unit);
         }
+        sim_objects::hud_aux::forget(unit);
     }
 }

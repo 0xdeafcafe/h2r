@@ -13,7 +13,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Row | Values (default first: see "Decisions" 1) | Store key | Variable | Replaces | What it draws | GPU ms, M3 at 4x (needs measuring) | State |
 |---|---|---|---|---|---|---:|---|
 | Graphics (preset) | Retail, Enhanced, Custom | `graphics.preset` | `H2_GRAPHICS` | nothing | sets the rows below; Custom when one differs from both presets | 0 | Built |
-| Lighting | Retail, Evolved, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (the row's lock) | the level's light, its lamps, the shadows and contact shade together, as the table in "Lighting" sets them. Retail: the game as it shipped. Evolved: our lightmaps, Vibey's 16 chosen lights per pixel, High shadows, Contact. Dynamic: our lightmaps with the live sun and bounce, Ultra shadows, Contact | Evolved +2.5 to 3; Dynamic +4 to 6 | Retail, Evolved Built; Dynamic Partly built (the sun on the world, casters and receivers, and local lights; indirect modes are Design) |
+| Lighting | Retail, Evolved, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (the row's lock) | the level's light, its lamps, the shadows and contact shade together, as the table in "Lighting" sets them. Retail: the game as it shipped. Evolved: our lightmaps with the sun's bounce live, Vibey's 16 chosen lights per pixel, High shadows, Contact. Dynamic: our lightmaps' sun under the cascades and every other light solved live with no baked ambient, Ultra shadows, Contact | Evolved +2.5 to 3; Dynamic +4 to 6 | Retail, Evolved Built; Dynamic Partly built (the sun on the world, casters and receivers, local lights, and the live indirect of Bright Dynamic; the atmosphere and volumetrics are Design) |
 | Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube; in a campaign, objects' (visors, glass) read a live probe of the world before it | Planar +1 to 3 on ocean views; Full +1 to 2.5 more, and the probe's 0.6 to 1.2 in a campaign | Built |
 | Anti-Aliasing | Off, Edge (the player setting starts Edge) | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
 | Texture Filtering | Retail, 4x, 8x, 16x (the player setting starts 16x) | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches, on the world and on objects | +0.3 to 1.0 | Built |
@@ -76,11 +76,11 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [v
 
 One row sets four things the renderer reads (`RenderOptions::set_lighting`; `options::tests::the_lighting_row_sets_its_knobs`):
 
-| Lighting | Lightmaps | Lights (`RenderOptions::lighting`) | Shadows | Ambient Occlusion |
-|---|---|---|---|---|
-| Retail (default) | Retail: the map's own | Retail: the game's ranked lights | Retail | Off |
-| Evolved | Rebaked: our bundle where a BSP has one | `Lighting::Vibey`: the renderer's chosen lights per pixel, and the glow lights | High | Contact |
-| Dynamic | Rebaked, its sun lit live under the cascades, with the live bounce | Dynamic, and the glow lights | Ultra | Contact |
+| Lighting | Lightmaps | Ambient | Lights (`RenderOptions::lighting`) | Shadows | Ambient Occlusion |
+|---|---|---|---|---|---|
+| Retail (default) | Retail: the map's own | the map's | Retail: the game's ranked lights | Retail | Off |
+| Evolved | Rebaked: our bundle where a BSP has one | our bake, its first sun's bounce moved with the live sun ([live-bounce.md](../lighting/live-bounce.md)) | `Lighting::Vibey`: the renderer's chosen lights per pixel, and the glow lights | High | Contact |
+| Dynamic | Rebaked, its sun lit live under the cascades | our bounce only: the sky, every emitter, three bounces and exposure solved live, no baked ambient ([dynamic-live-gi.md](../lighting/dynamic-live-gi.md)) | Dynamic, and the glow lights | Ultra | Contact |
 
 Retail is the default until our lightmaps match retail up close. A BSP with no bundle draws the map's lightmap under every value. The relight review values of `H2_LIGHTING` set the lights alone. Ultra shadows the cones Vibey chose, so under Dynamic, which does not add Vibey's lights, it draws as High.
 
@@ -90,7 +90,7 @@ Retail draws no light the game did not make: no glow lights, and the lightmaps-o
 |---|---|---|
 | Retail | the guest's ranking (`light_gather::visible::from_handles`), layers 12 and 13 per light ([native-lights.md](../lighting/native-lights.md), "The light pass in the one frame") | built |
 | Vibey (Evolved) | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([vibey-lighting-lights.md](../lighting/vibey-lighting-lights.md)) | `light_choice` chooses; `walk` counts it; the lights beyond the guest's and the first-person set are stages of Vibey frames alone |
-| Dynamic | the sun subtracted offline from each lightmap and added back under three 2048 cascades ([dynamic-lighting.md](../lighting/dynamic-lighting.md)); later the indirect term solved live ([live-gi.md](../lighting/live-gi.md)) | the offline split partly built; runtime Design |
+| Dynamic | the sun subtracted offline from each lightmap and added back under three 2048 cascades ([dynamic-lighting.md](../lighting/dynamic-lighting.md)); the indirect term solved live: sky, emitters, bounces, exposure ([dynamic-live-gi.md](../lighting/dynamic-live-gi.md)) | the offline split partly built; the live indirect built (Bright Dynamic) |
 | Glow (Evolved and Dynamic) | each visible glowing object (a self-illuminated material: power-ups, teleporters, grav lifts, glowing scenery) casts one unshadowed sphere light of its glow's colour, at most 8 a view plus 4 fading, through the material's own layer-12 passes ([glow-lights.md](../lighting/glow-lights.md)) | built; a stage of Evolved and Dynamic frames alone (`Stage::glow_light`); `glow.lights` switches it for an A/B |
 
 Lightmaps Rebaked draws our own lightmap bundle under every Lighting value that picks it, its sun shaded by the baked visibility under Evolved and by the cascades under Dynamic ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). Both sets of texture groups are resident, so the switch is a binding (`options::lightmaps_rebaked`, `program::ProgramSet::lit_batch_binding`).

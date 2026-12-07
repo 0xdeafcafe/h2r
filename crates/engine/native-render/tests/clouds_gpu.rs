@@ -98,11 +98,13 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Both kinds of item on the noise the GPU makes: Delta Halo's deck layer
-/// and the multiplayer maps' thin high sheet. The coverage remap leaves clear sky
-/// between the clouds (well over 30% of the columns over a weather tile
-/// have no cloud) and some cloud, and below the base and above the top
-/// there is none.
+/// Both kinds of item on the noise the GPU makes: Delta Halo's broken deck
+/// of bodies and every veil over a sky with painted cloud layers
+/// (Coagulation's, Zanzibar's, Headlong's, Burial Mounds', Containment's).
+/// The coverage remap leaves clear sky between the clouds (well over 30% of
+/// the columns over a weather tile have no cloud) and some cloud; a veil's
+/// cloudy columns are see-through (their mean optical depth under its full
+/// column's, `opacity`); below the base and above the top there is none.
 #[test]
 fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -121,15 +123,20 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
     let items = [
         ("delta", include_str!("../../../../content/sky/delta.clouds.yaml")),
         ("multiplayer", include_str!("../../../../content/sky/multiplayer.clouds.yaml")),
+        ("zanzibar", include_str!("../../../../content/sky/zanzibar.clouds.yaml")),
+        ("headlong", include_str!("../../../../content/sky/headlong.clouds.yaml")),
+        ("burial_mounds", include_str!("../../../../content/sky/burial_mounds.clouds.yaml")),
+        ("containment", include_str!("../../../../content/sky/containment.clouds.yaml")),
     ];
     for (name, text) in items {
         let look = SkyClouds::parse(text).unwrap();
         let n = 48;
-        let (mut clear, mut cloud) = (0, 0);
+        let (mut clear, mut cloud, mut depth) = (0, 0, 0.0f32);
         for j in 0..n {
             for i in 0..n {
                 let xy = [noise::centre(i, n) * look.weather_size, noise::centre(j, n) * look.weather_size];
-                let (peak, _) = light::column(&look, xy, 12, weather_at, shape_at, detail_at);
+                let (peak, d) = light::column(&look, xy, 12, weather_at, shape_at, detail_at);
+                depth += d;
                 if peak < 0.01 {
                     clear += 1;
                 } else if peak > 0.05 {
@@ -140,6 +147,11 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         let all = (n * n) as f32;
         assert!(clear as f32 / all > 0.3, "{name}: clear share {}", clear as f32 / all);
         assert!(cloud as f32 / all > 0.03, "{name}: cloud share {}", cloud as f32 / all);
+        if look.opacity > 0.0 {
+            let cloudy = depth / (all - clear as f32).max(1.0);
+            let full = -(1.0 - look.opacity).ln();
+            assert!(cloudy < full, "{name}: a cloudy column's mean depth {cloudy} under the full column's {full}");
+        }
         // Below the base (and above the top) the densest weather, shape and
         // detail make no cloud.
         let layer = light::layer_of(&look);

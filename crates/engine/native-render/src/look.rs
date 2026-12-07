@@ -216,6 +216,36 @@ pub fn unlit_bsp_pass_sampled(
     selected_bsp_pass_sampled(pass, inputs, normalization, None, properties, false)
 }
 
+/// Resolve a structure render record's layer-3 implementation with the
+/// shader instance's inputs. The flagged vertex-lit variant requires the
+/// sorted handler's per-record parameter setup before drawing.
+pub fn record_bsp_pass(
+    lib: &mut tags_material::ShaderLibrary, shader: TagId, selection: tags_material::PassSelection,
+    normalization: Option<TagId>, default_texture: Option<TagId>, frames: bool,
+) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), String> {
+    let properties = crate::layer_pass::instance_properties(lib, shader);
+    let instance = lib.shader(shader).map_err(|e| format!("material: {e}"))?;
+    if selection.implementation == 1 && instance.raw[0x16] & 1 != 0 {
+        return Err("vertex-lit shader requires sorted BSP parameter setup".into());
+    }
+    let inputs = EngineInputs::for_shader(&instance);
+    let selected = lib.selected_implementation(shader, selection, Some(&inputs), None)
+        .map_err(|e| format!("material: {e}"))?;
+    selected_bsp_pass_sampled(&selected, &inputs, normalization, default_texture, &properties, frames)
+        .map_err(|r| format!("layer 3: {r:?}"))
+}
+
+/// Required section streams for the selected vertex program. A vertex-lit
+/// declaration binds v6 to a baked colour rather than to lightmap UV.
+pub fn bsp_inputs(
+    implementation: usize, inputs: u16, meta: &Metadata, vertex: u32, class: u32,
+) -> Result<u16, String> {
+    if implementation != 1 { return Ok(inputs); }
+    let semantics = vertex_semantics(meta, vertex, class)
+        .ok_or_else(|| format!("unreadable vertex-lit input declaration for class {class}"))?;
+    crate::program::vertex_lit_inputs(inputs, &semantics)
+}
+
 /// Compile the implementation selected by the structure render record.
 /// `default_texture`: the rasterizer data's default bitmap
 /// (`tags_material::RASTERIZER_DEFAULT`), which engine texture 18 binds

@@ -1,16 +1,18 @@
 # The live sun's bounce
 
 Status: Built, with tests written but not yet run, and no cost measured.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
-G5: under Lighting Dynamic (our lightmaps), the first sun's bounce
-follows the live sun, which Studio drags and scripts move through
-`sun_live` like `render.sun`. Nothing else is live: sky, glow, fill and
-every other sun stay baked, and Retail, Standard and Vibey draw as
-before. The rule that must hold: with the sun where it was baked, the
-drawn `ambient` is the bundle's.
+G5: under Lighting Evolved (our lightmaps), the first sun's bounce follows
+the live sun, which Studio drags and scripts move through `sun_live` like
+`render.sun`. Nothing else is live: sky, glow, fill, the direct sun's
+shade and every other sun stay baked, and Retail draws as before. The rule
+that must hold: with the sun where it was baked, the drawn `ambient` is
+the bundle's. Lighting Dynamic runs the same passes with every source
+live and no baked `ambient` ([dynamic-live-gi.md](dynamic-live-gi.md)); this page
+is the part both share.
 
 ```text
 bake   transport.h2gi --light_bake::live::make--> <bundle>.h2lb  (beside the .h2lm)
@@ -22,7 +24,7 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 ## How it works
 
 **The file.** `h2 lighting lightmaps` writes
-`<bundle>.h2lb` (`level_packs::live_bounce`, version 1) beside each bundle:
+`<bundle>.h2lb` (`level_packs::live_bounce`, version 3) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, each
@@ -30,8 +32,8 @@ receiver-grid texel's gather ("Gathers"), and per page which gather each
 texel reads, dilated 2 texels and cropped to the texels with one. It
 carries the bundle's state hash and is refused when that differs. The
 cache's `Baseline::gain` (cache version 10 and later) is what makes it: a
-version 9 cache keeps its trace and is fitted again. `BAKE_VERSION` 12
-re-bakes bundles so each gets its file with these gathers.
+version 9 cache keeps its trace and is fitted again. `BAKE_VERSION` 14
+re-bakes bundles so each gets its file with these gathers and Dynamic's fields (sky visibility, lamps, glow, fill, clusters; [dynamic-live-gi.md](dynamic-live-gi.md), "Interfaces").
 
 **Gathers** (`light_bake::live::gather`). A texel's light is its own
 receiver's gather: the transport's links of the texel receiver, traced
@@ -75,7 +77,7 @@ and the GPU; it counts frames, never the clock):
 | Phase | Each working frame | Ends |
 |---|---|---|
 | Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 48 passes: each surfel's `R` is kept as `R_ref` |
-| Live | sun map if the direction moved; relight every surfel; bounce surfels `i ≡ f (mod 4)`; receive pages `p ≡ f (mod 8)` | 192 frames after the last change of sun, strength or mode |
+| Live (Evolved) | sun map if the direction moved; relight every surfel; bounce surfels `i ≡ f (mod 4)`; receive pages `p ≡ f (mod 8)` | 192 frames after the last change of sun, strength or mode |
 | Settled | nothing | the next change |
 
 A drag restarts the live phase every frame and never re-bakes or stalls:
@@ -109,9 +111,12 @@ vertex-lit surface keep the baked ambient.
 | `gi.bounce.view` | 1 | the live first-sun bounce alone in `ambient`; with `lightmap.view 5` it is the whole picture |
 
 `lighting.state` reports it as `live_bounce`: surfels, links, pages,
-`reference` (`solving` or `solved`), `settled`, `mode` (`drawn`,
-`alone`, `off`) and `sun_maps` drawn since the install; null when no
-BSP holds one.
+`reference` (`solving` or `solved`), `settled`, `mode` (`live` under
+Dynamic with `gi.live` 1, `drawn`, `alone`, `off`), `phase` (`reference`,
+`burst`, `trickle`, `settled`; Evolved's live phase reads `trickle`),
+`passes` (full bounce passes since the install), `lamps`, `lamp_taps`,
+`clusters` and `sun_maps` drawn since the install; null when no BSP holds
+one.
 
 ## Rules and limits
 
@@ -130,15 +135,17 @@ live page and its staging buffer, and 16 MB of sun map.
   neighbours'; a texel whose receiver saw only sky draws no sun bounce.
 - The bake's log line gives the surfels, the gathers, how many meet no
   surfel and the share of their rays on surfels.
-- Only the Dynamic layers (`BundleBatches`' live block) bind the live
-  ambient; the other rows bind the bundle's page.
-- The live ambient has one mip, so far surfaces under Dynamic sample
-  mip 0 of `ambient` where the bundle's chain has smaller ones.
 - The sun's bounce is not boosted by `glamour::sun_boost`.
 - A `.h2lb` whose state hash is not the bundle's is refused by name and
   the bounce stays baked; so is a bundle with no sun.
-- When Dynamic first turns on, the reference costs 12 frames of 4 full
-  passes before the bounce moves.
+- Evolved's and Dynamic's layers (`BundleBatches::layers`' live block)
+  bind the live ambient; Retail binds the bundle's page. Evolved has no
+  frame of its own for the sun, so `GpuWorld::bounce_frame` records the
+  passes alone (`native_world_glue.rs`, `WorldPass::sun_frame`).
+- The live ambient has one mip, so far surfaces under Evolved and Dynamic
+  sample mip 0 of `ambient` where the bundle's chain has smaller ones.
+- When Evolved or Dynamic first turns on, the reference costs 12 frames
+  of 4 full passes before the bounce moves.
 - `render.capture` has no `gi: "converged"` yet: a capture during a drag
   shows the bounce a few frames behind the sun.
 

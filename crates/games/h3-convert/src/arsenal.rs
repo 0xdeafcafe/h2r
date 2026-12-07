@@ -36,8 +36,10 @@ use map::{FourCC, TagId};
 use tags::defs::{self, Defs, Record, StructDef, Target, Val};
 use tags::repo::TagKey;
 
+use h1_objects::particles::ParticleShader;
+
 use crate::objects::{self, ModelRefs, Object, Out, h3_key};
-use crate::{Error, Result, effects, invalid};
+use crate::{Error, Result, decals, effects, invalid, particles, shader};
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
 pub const WEAPON_TYPE: u32 = 2;
@@ -321,12 +323,12 @@ pub const FIRING_EFFECTS: &[(&str, &str)] =
 pub const MELEE_DAMAGE: &[(&str, &str)] = &[
     ("player_melee_damage", "player_melee_damage"),
     ("player_melee_response", "player_melee_response"),
-    ("ref_1bc", "n1st_hit_melee_damage"),
-    ("ref_1c4", "n1st_hit_melee_response"),
-    ("ref_1cc", "n2nd_hit_melee_damage"),
-    ("ref_1d4", "n2nd_hit_melee_response"),
-    ("ref_1dc", "n3rd_hit_melee_damage"),
-    ("ref_1e4", "n3rd_hit_melee_response"),
+    ("n1st_hit_melee_damage", "n1st_hit_melee_damage"),
+    ("n1st_hit_melee_response", "n1st_hit_melee_response"),
+    ("n2nd_hit_melee_damage", "n2nd_hit_melee_damage"),
+    ("n2nd_hit_melee_response", "n2nd_hit_melee_response"),
+    ("n3rd_hit_melee_damage", "n3rd_hit_melee_damage"),
+    ("n3rd_hit_melee_response", "n3rd_hit_melee_response"),
     ("lunge_melee_damage", "lunge_melee_damage"),
     ("lunge_melee_response", "lunge_melee_response"),
 ];
@@ -712,6 +714,12 @@ struct Cx<'a, 's, R> {
     /// Each effect tried: its key when written, `None` when it has no part
     /// Halo 2 plays.
     effect_keys: BTreeMap<TagKey, Option<TagKey>>,
+    /// Halo 2's compiled particle stems, when the caller read a Halo 2 map:
+    /// without them every effect's particle systems are left out, named.
+    particles: Option<&'a [ParticleShader]>,
+    /// Each `prt3` tried: its blend code and palette tint, or why it did
+    /// not convert.
+    particle_keys: BTreeMap<TagKey, std::result::Result<(u16, [f32; 3]), String>>,
     materials: BTreeSet<TagKey>,
     losses: Losses,
 }
@@ -755,6 +763,64 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         r
     }
 
+    /// Each event's particle systems of effect `s` as specs
+    /// ([`particles::Planned`]), their `prt3` converted and held; `None`
+    /// when no Halo 2 stems were given.
+    fn plan_particles(&mut self, s: &Struct) -> Option<particles::Planned> {
+        self.particles?;
+        let mut planned = Vec::new();
+        for e in s.block("events").unwrap_or_default() {
+            let d = e.floats("duration_bounds").unwrap_or(&[]);
+            let duration = (d.first().copied().unwrap_or(0.0) + d.get(1).copied().unwrap_or(0.0)) * 0.5;
+            let mut event = Vec::new();
+            for sys in e.block("particle_systems").unwrap_or_default() {
+                event.push(self.particle_system(sys, duration));
+            }
+            planned.push(event);
+        }
+        Some(planned)
+    }
+
+    /// One particle system of an effect as a spec: its `prt3` converted
+    /// once, its first emitter read ([`particles::read_emitter`]).
+    fn particle_system(&mut self, sys: &Struct, duration: f32) -> std::result::Result<particles::SystemSpec, String> {
+        let r = sys.tag_ref("particle").filter(|r| !r.datum.is_none()).copied().ok_or("it names no prt3")?;
+        let (key, blend, tint) = self.particle(r.datum)?;
+        let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
+        let location = sys.int("location_index").unwrap_or(0);
+        let read = particles::read_emitter(emitter);
+        let mut spec = particles::spec(&read, &key, blend, duration, location)?.tinted(tint);
+        if let Some(p) = read.physics {
+            let (mk, root) = particles::movement_tag(self.prefix, p)?;
+            self.push(Out { key: mk.clone(), root, raw: Vec::new(), refs: Refs::new() });
+            spec.movement = Some(mk);
+        }
+        Ok(spec)
+    }
+
+    /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key, blend
+    /// code and palette tint (white without a palette), or why it did not
+    /// convert.
+    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16, [f32; 3]), String> {
+        let key = self.key(id).map_err(|e| e.to_string())?;
+        if let Some(r) = self.particle_keys.get(&key) {
+            return r.clone().map(|(b, t)| (key, b, t));
+        }
+        let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
+        let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
+        let r = made.map(|p| {
+            let blend = p.blend;
+            let tint = p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]);
+            self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
+            (blend, tint)
+        });
+        if let Err(why) = &r {
+            self.loss(&key, format!("its particle did not convert: {why}"));
+        }
+        self.particle_keys.insert(key.clone(), r.clone());
+        r.map(|(b, t)| (key, b, t))
+    }
+
     /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
     /// once: its key, or `None` when no part of it is one Halo 2 plays
     /// (named under the effect's key).
@@ -774,7 +840,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 if sid == 0 { String::new() } else { self.set.main.string_id(sid).unwrap_or("").to_owned() }
             })
             .collect();
-        let e = effects::convert(s, &markers, &mut |group, datum| match group.to_string().as_str() {
+        let planned = self.plan_particles(s);
+        let e = effects::convert_with(s, &markers, &mut |group, datum| match group.to_string().as_str() {
             "snd!" => match self.sound(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"snd!"), k),
                 Err(why) => effects::Part::Lost(format!("its sound is not stored: {why}")),
@@ -783,8 +850,16 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"jpt!"), k),
                 Err(why) => effects::Part::Lost(format!("its damage effect did not convert: {why}")),
             },
+            "ligh" => match self.light(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"ligh"), k),
+                Err(e) => effects::Part::Lost(format!("its light did not convert: {e}")),
+            },
+            "decs" => match self.decal(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
+                Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
+            },
             other => effects::Part::Lost(effects::lost_kind(other)),
-        })?;
+        }, planned.as_ref())?;
         for l in e.losses {
             self.loss(&key, l);
         }
@@ -796,6 +871,88 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             Some(key.clone())
         };
         self.effect_keys.insert(key, out.clone());
+        Ok(out)
+    }
+
+    /// The light `id` as a Halo 2 `ligh` ([`effects::light`]), written once.
+    fn light(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let l = effects::light(&tag.root)?;
+        for why in l.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The decal system `id` as a Halo 2 `deca` ([`effects::decal`]), written
+    /// once at its Halo 3 path: its key, or why not. The bitmap is the render
+    /// method's `base_map` (else `alpha_map`), the one the bitmap step stored.
+    fn decal(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
+        let h3 = self.key(id).map_err(|e| e.to_string())?;
+        let key = TagKey::new(FourCC(*b"deca"), h3.path.clone());
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let sys = decals::system(&mut self.set.main, id).map_err(|e| e.to_string())?;
+        let path = ["base_map", "alpha_map"]
+            .iter()
+            .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))
+            .ok_or("its render method names no base_map or alpha_map bitmap")?;
+        let tag = self.set.main.read_typed(id).map_err(|e| e.to_string())?;
+        let d = effects::decal(&tag.root, &shader::bitmap_key(self.prefix, &path)).map_err(|e| e.to_string())?;
+        for why in d.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
+        Ok(key)
+    }
+
+    /// The effects of Halo 3's `foot` a projectile names, by Halo 2 global
+    /// material (name, index) and converted effect: the first element's
+    /// `effects` block (one per material). A material with no Halo 2 name
+    /// or an effect with no part Halo 2 plays is named under `owner`.
+    fn material_effects(&mut self, owner: &TagKey, s: &Struct) -> Result<Vec<(String, i16, TagKey)>> {
+        let id = match reference(s, "material_effects", "foot") {
+            Ok(Some(id)) => id,
+            Ok(None) => return Ok(Vec::new()),
+            Err(e) => {
+                self.loss(owner, format!("material_effects: not a foot tag, left out: {e}"));
+                return Ok(Vec::new());
+            }
+        };
+        let tag = self.set.main.read_typed(id)?;
+        let Some(first) = tag.root.block("effects").and_then(<[Struct]>::first) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        let mut dropped = Vec::new();
+        for e in first.block("effects").unwrap_or_default() {
+            let sid = int(e, "global_material_name")? as u32;
+            let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
+            let label = if name.is_empty() { "default".to_owned() } else { name.clone() };
+            let Some(index) = crate::materials::index(&name, self.halo2) else {
+                dropped.push(format!("{label} (no Halo 2 global material)"));
+                continue;
+            };
+            let Some(r) = e.tag_ref("tag").filter(|r| !r.datum.is_none()).copied() else { continue };
+            if r.group.to_string() != "effe" {
+                dropped.push(format!("{label} (names a {}, not an effect)", r.group));
+                continue;
+            }
+            match self.effect(r.datum) {
+                Ok(Some(k)) => out.push((self.halo2[index as usize].clone(), index, k)),
+                Ok(None) => dropped.push(format!("{label} (no part Halo 2 plays)")),
+                Err(err) => dropped.push(format!("{label} (did not convert: {err})")),
+            }
+        }
+        if !dropped.is_empty() {
+            self.loss(owner, format!("material effects left out: {}", dropped.join(", ")));
+        }
         Ok(out)
     }
 
@@ -1063,10 +1220,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         self.effect_slots(&mut r, &mut refs, &key, s, PROJECTILE_EFFECTS)?;
         self.left_out(&key, s, &["flyby_damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
-        self.left_out(&key, s, &["material_effects"], "material effects (foot) not converted: impacts on surfaces play no Halo 3 effect");
         let mut responses = Vec::new();
         let ed = child(d, "material_responses");
         let mut dropped = Vec::new();
+        let mut indices: Vec<i16> = Vec::new();
         for e in elements(s, "material_responses")? {
             let sid = int(e, "global_material_name")? as u32;
             let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
@@ -1080,6 +1237,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             put(&mut x, "response", Num::Int(resp))?;
             set(&mut x, "material_name", Val::text(&to))?;
             put(&mut x, "material", Num::Int(index as i64))?;
+            indices.push(index);
             copy(&mut x, e, RESPONSE_ELEMENT_FIELDS)?;
             let potential = response(int(e, "potential_response")?).unwrap_or(resp);
             put(&mut x, "potential_response", Num::Int(potential))?;
@@ -1091,6 +1249,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 &key,
                 format!("material responses with no Halo 2 global material or response, left out: {}", dropped.join(", ")),
             );
+        }
+        // The `foot`'s effect for a material is the response's `effect`; a
+        // material Halo 3 only has an effect for gets an impact response.
+        for (material, index, effect) in self.material_effects(&key, s)? {
+            let val = Val::tag(FourCC(*b"effe"), refs.id(&effect));
+            if let Some(at) = indices.iter().position(|&i| i == index) {
+                set(&mut responses[at], "effect", val)?;
+            } else {
+                let mut x = defs::default_record(ed);
+                put(&mut x, "response", Num::Int(0))?;
+                put(&mut x, "chance", Num::Float(1.0))?;
+                put(&mut x, "angle_bounds", Num::Floats(vec![0.0, std::f32::consts::PI]))?;
+                put(&mut x, "velocity_bounds", Num::Floats(vec![0.0, 1000.0]))?;
+                set(&mut x, "material_name", Val::text(&material))?;
+                put(&mut x, "material", Num::Int(index as i64))?;
+                set(&mut x, "effect", val)?;
+                indices.push(index);
+                responses.push(x);
+            }
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
         projectile_extension(&mut r, s)?;
@@ -1504,6 +1681,8 @@ pub fn convert_grenades<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles: None,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };
@@ -1569,6 +1748,22 @@ pub fn convert_item_with<R: Read + Seek>(
     kind: ItemKind,
     sounds: Option<&mut Sounds<'_, R>>,
 ) -> Result<Object> {
+    convert_item_with_particles(set, id, prefix, halo2, kind, sounds, None)
+}
+
+/// [`convert_item_with`], converting the particle systems of the item's
+/// effects on Halo 2's compiled particle stems `particles`
+/// (`h1_objects::particles::particle_shaders`): with `None` they are left
+/// out, named ([`crate::particles`]).
+pub fn convert_item_with_particles<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    kind: ItemKind,
+    sounds: Option<&mut Sounds<'_, R>>,
+    particles: Option<&[ParticleShader]>,
+) -> Result<Object> {
     let group = set.main.tag_group(id)?.to_string();
     let want = match kind {
         ItemKind::Weapon | ItemKind::UnitWeapon => "weap",
@@ -1586,6 +1781,8 @@ pub fn convert_item_with<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };
@@ -1638,6 +1835,8 @@ pub fn convert_refs<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles: None,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };

@@ -101,6 +101,11 @@ const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
     (5.0, "Ambient"),
 ];
 
+/// `gi.view`'s terms (`native_render::live_bounce::set_term`): Dynamic's
+/// live light, or one of its terms alone.
+const GI_VIEWS: &[(f64, &str)] =
+    &[(0.0, "Light"), (1.0, "Sky"), (2.0, "Bounce"), (3.0, "Lamps"), (4.0, "Fill"), (5.0, "Exposure")];
+
 /// The `*.source` params' values (`native_render::options::set_lightmap_source`,
 /// `set_shadows_source`, `set_ao_source`): the Lighting row's, or one
 /// forced over it for an A/B.
@@ -115,9 +120,19 @@ fn range(name: &str) -> Option<(f64, f64)> {
     let field = name.strip_prefix(CLOUDS_PREFIX);
     Some(match (name, field) {
         ("lightmap.scale", _) => (0.0, 4.0),
+        ("gi.sky" | "gi.lamps" | "gi.glow" | "gi.exposure", _) => (0.0, 4.0),
+        ("gi.fill" | "gi.bounce.gain", _) => (0.0, 2.0),
+        ("gi.floor", _) => (0.0, 0.2),
+        ("gi.bounces", _) => (0.0, 8.0),
+        ("gi.shoulder", _) => (0.0, 1.5),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
-            | "silver" | "cirrus" => (0.0, 1.0),
+            | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
+            "shadow_tone.r" | "shadow_tone.g" | "shadow_tone.b" | "mid_tone.r" | "mid_tone.g" | "mid_tone.b" | "lit_tone.r"
+            | "lit_tone.g" | "lit_tone.b" => (0.0, 1.0),
+            "softness" => (0.1, 1.0),
+            "opacity" => (0.0, 0.95),
+            "blend_low_deg" | "blend_high_deg" => (0.0, 60.0),
             "altitude" => (-1000.0, 6000.0),
             "thickness" => (10.0, 3000.0),
             "density" => (0.001, 0.5),
@@ -148,7 +163,8 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
@@ -579,6 +595,21 @@ mod tests {
         assert_eq!(v["clouds"]["map"], "05a_deltaapproach");
     }
 
+    /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") land in the
+    /// Live bounce group with their own controls.
+    #[test]
+    fn the_bright_dynamic_dials_have_their_controls() {
+        let row = json!({"default": 1.0});
+        assert_eq!(Group::of("gi.exposure.auto"), Group::Bounce);
+        assert_eq!(control_of("gi.live", &row, Some(1.0)), Control::Switch);
+        assert_eq!(control_of("gi.exposure.auto", &row, Some(1.0)), Control::Switch);
+        assert_eq!(control_of("gi.view", &row, Some(0.0)), Control::Choice(GI_VIEWS));
+        assert_eq!(control_of("gi.sky", &row, Some(1.0)), Control::Slider { min: 0.0, max: 4.0 });
+        assert_eq!(control_of("gi.floor", &json!({"default": 0.03}), None), Control::Slider { min: 0.0, max: 0.2 });
+        assert_eq!(control_of("gi.bounces", &json!({"default": 3.0}), None), Control::Slider { min: 0.0, max: 8.0 });
+        assert_eq!(label_of("gi.bounce.gain", Group::Bounce), "Bounce gain");
+    }
+
     #[test]
     fn a_range_widens_to_take_the_value_in_force() {
         let row = json!({"name": "clouds.altitude"});
@@ -587,6 +618,23 @@ mod tests {
         assert_eq!(control_of("glow.scale", &own, None), Control::Slider { min: 2.0, max: 3.0 });
         let free = json!({"default": 1.0});
         assert_eq!(control_of("glow.scale", &free, None), Control::Slider { min: 0.0, max: 4.0 });
+        // The veil and grade dials drag over the ranges the layer's check
+        // takes.
+        for (field, lo, hi) in [
+            ("softness", 0.1, 1.0),
+            ("contrast", 0.0, 1.0),
+            ("opacity", 0.0, 0.95),
+            ("paint", 0.0, 1.0),
+            ("side", 0.0, 1.0),
+            ("shadow_tone.r", 0.0, 1.0),
+            ("mid_tone.g", 0.0, 1.0),
+            ("lit_tone.b", 0.0, 1.0),
+            ("blend_low_deg", 0.0, 60.0),
+            ("blend_high_deg", 0.0, 60.0),
+        ] {
+            let name = format!("{CLOUDS_PREFIX}{field}");
+            assert_eq!(control_of(&name, &json!({"name": name}), None), Control::Slider { min: lo, max: hi }, "{field}");
+        }
     }
 
     #[test]

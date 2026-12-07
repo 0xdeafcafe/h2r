@@ -19,7 +19,7 @@ use crate::lighting::Lighting;
 /// `glow.lights`: 1 on (the default), 0 off.
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// `glow.lights.scale`: a multiplier on every glow light's colour, as bits.
-static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
+static SCALE: AtomicU32 = AtomicU32::new(0x4000_0000);
 /// Whether the Lighting the last walk drew emits glow ([`note_lighting`]).
 static LAST_EMITS: AtomicBool = AtomicBool::new(false);
 /// The light numbers glow lights drew under.
@@ -47,9 +47,9 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
-/// `glow.lights.scale`: a finite value of 0 or more; anything else is 1.
+/// `glow.lights.scale`: a finite value of 0 or more; anything else is 2, the default.
 pub fn set_scale(v: f32) {
-    let v = if v.is_finite() && v >= 0.0 { v } else { 1.0 };
+    let v = if v.is_finite() && v >= 0.0 { v } else { 2.0 };
     SCALE.store(v.to_bits(), Ordering::Relaxed);
 }
 
@@ -96,13 +96,13 @@ mod tests {
     }
 
     #[test]
-    fn the_params_switch_and_scale_and_a_bad_scale_is_one() {
+    fn the_params_switch_and_scale_and_a_bad_scale_is_the_default() {
         set_scale(2.5);
         assert_eq!(scale(), 2.5);
         set_scale(f32::NAN);
-        assert_eq!(scale(), 1.0);
+        assert_eq!(scale(), 2.0);
         set_scale(-1.0);
-        assert_eq!(scale(), 1.0);
+        assert_eq!(scale(), 2.0);
         mark(4_000_001);
         assert!(is_glow(4_000_001) && !is_glow(4_000_002));
     }

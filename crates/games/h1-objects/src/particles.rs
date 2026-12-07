@@ -788,7 +788,7 @@ fn constant_property(r: &mut Record, field: &str, scalar: f32, colour: Option<u3
     set(r, &format!("{field}.function"), Val::Data(constant_data(scalar, colour)))
 }
 
-pub(crate) fn constant_data(scalar: f32, colour: Option<u32>) -> Vec<u8> {
+pub fn constant_data(scalar: f32, colour: Option<u32>) -> Vec<u8> {
     let mut data = first_sprite_frame();
     if let Some(argb) = colour {
         data[1] = 0x10;
@@ -825,13 +825,25 @@ pub fn particle_system(
     particle: TagId,
     duration: f32,
 ) -> Result<Record> {
+    particle_system_with_movement(p, part, particle, duration, None)
+}
+
+/// [`particle_system`] whose emitter names the `pmov` movement tag
+/// `movement` (a converted Halo 3 emitter's gravity and drag).
+pub fn particle_system_with_movement(
+    p: &H1EffectParticle,
+    part: &H1Particle,
+    particle: TagId,
+    duration: f32,
+    movement: Option<TagId>,
+) -> Result<Record> {
     particle_system_at_rate(
         p,
         part,
         particle,
         [spawn_rate(p.count, duration); 2],
         None,
-        None,
+        movement,
         H1ParticleBirth::default(),
     )
 }

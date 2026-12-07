@@ -6,7 +6,7 @@ use super::*;
 /// the first wall, whose receiver sees half the second wall, texel 1 over
 /// the second, whose receiver sees half the first.
 fn pair() -> LiveBounce {
-    let s = |position, normal| Surfel { position, normal, rho: [0.5; 3], lit: true };
+    let s = |position, normal| Surfel { position, normal, rho: [0.5; 3], lit: true, cluster: 0, sky: 0, glow: [0.0; 3] };
     let surfels = vec![
         s([0.0, 0.0, 0.5], [1.0, 0.0, 0.0]),
         s([1.0, 0.0, 0.5], [-1.0, 0.0, 0.0]),
@@ -24,6 +24,17 @@ fn pair() -> LiveBounce {
         gathers: vec![0, 1, 2],
         gather_words: vec![tap(1, 0.5), tap(0, 0.5)],
         pages: vec![Page { page: 3, grid: [4, 2], crop: [1, 0, 2, 1], texels: vec![0, 1] }],
+        lamps: Vec::new(),
+        lamp_rows: vec![0; 4],
+        lamp_words: Vec::new(),
+        tap_rows: vec![0; 3],
+        tap_words: Vec::new(),
+        texel_sky: vec![0; 2],
+        texel_cluster: vec![0; 2],
+        texel_fill: vec![[0.0; 3]; 2],
+        clusters: vec![ClusterLight { sky: [0.2, 0.3, 0.5], key: 1.0 }],
+        tint: [0.4, 0.6, 1.0],
+        meter_ref: 0.0,
     }
 }
 
@@ -162,4 +173,169 @@ fn the_reference_draws_the_bundle_at_the_baked_sun_and_moves_with_the_sun() {
     assert_eq!(s.texel(0, 1, 0, [9.0; 3], Mode::Off), [9.0; 3]);
     let (_, texels) = s.received[0].clone().unwrap();
     assert_eq!(texels.len(), 2);
+}
+
+/// [`pair`] with Bright Dynamic's sources: the floor surfel open to half
+/// the sky and glowing, the second wall under a lamp, texel 0 open to a
+/// quarter of the sky, texel 1 under the lamp and holding a fill.
+fn lit_pair() -> LiveBounce {
+    let mut lb = pair();
+    lb.surfels[2].sky = sky_word([0.0, 0.0, 1.0], 0.5);
+    lb.surfels[2].glow = [0.1, 0.0, 0.0];
+    lb.lamps = vec![[0.0, 0.0, 2.0]];
+    lb.lamp_rows = vec![0, 0, 1, 1];
+    lb.lamp_words = vec![lamp(0, 0.5)];
+    lb.tap_rows = vec![0, 0, 1];
+    lb.tap_words = vec![lamp(0, 0.25)];
+    lb.texel_sky = vec![sky_word([0.0, 0.0, 1.0], 0.25), 0];
+    lb.texel_fill = vec![[0.0; 3], [0.05; 3]];
+    lb
+}
+
+#[test]
+fn the_bright_fields_round_trip_and_a_bad_lamp_or_cluster_is_refused() {
+    let lb = lit_pair();
+    assert_eq!(LiveBounce::from_bytes(&lb.to_bytes()).unwrap(), lb);
+    let mut light = lb.clone();
+    light.tap_words[0] = lamp(3, 0.5);
+    assert!(LiveBounce::from_bytes(&light.to_bytes()).is_err(), "a tap names a light outside the file");
+    let mut rows = lb.clone();
+    rows.lamp_rows = vec![0, 1];
+    assert!(LiveBounce::from_bytes(&rows.to_bytes()).is_err(), "lamp rows not one a surfel");
+    let mut cluster = lb.clone();
+    cluster.texel_cluster[1] = 4;
+    assert!(LiveBounce::from_bytes(&cluster.to_bytes()).is_err(), "a cluster outside the file");
+    let mut fill = lb;
+    fill.texel_fill.pop();
+    assert!(LiveBounce::from_bytes(&fill.to_bytes()).is_err(), "a fill a gather");
+}
+
+#[test]
+fn sky_and_lamp_words_carry_their_values() {
+    let w = sky_word([0.6, 0.0, 0.8], 0.5);
+    assert!((openness(w) - 0.5).abs() <= 0.5 / 255.0);
+    let b = bent(w);
+    assert!((b[0] - 0.6).abs() < 1.0 / 127.0 && b[1] == 0.0 && (b[2] - 0.8).abs() < 1.0 / 127.0, "{b:?}");
+    assert_eq!(openness(sky_word([0.0; 3], 2.0)), 1.0, "held at 1");
+    let l = lamp(65_535, 0.25);
+    assert_eq!(lamp_of(l), 65_535);
+    assert!((lamp_share(l) - 0.25).abs() < 1.0 / 65535.0);
+}
+
+/// Under Live a change bursts `gi.bounces` frames, each bouncing every
+/// surfel and receiving every page, then trickles in slices and settles;
+/// a dial's change starts it again, and under Drawn the dials change
+/// nothing.
+#[test]
+fn live_bursts_then_trickles_then_settles_and_a_dial_restarts_it() {
+    let baked = [1.0, 0.0, 0.0];
+    let mut s = Schedule::new();
+    while !s.live() {
+        assert_eq!(s.stage(), Stage::Reference);
+        let w = s.next(baked, baked, 1.0, Mode::Live);
+        assert_eq!(w.sources(), Mode::Drawn, "the reference is the sun's alone");
+    }
+    let knobs = Knobs::default();
+    for f in 0..knobs.bounces {
+        let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+        assert_eq!((w.bounce, w.receive), (Some((1, 0)), Some((1, 0))), "burst frame {f}");
+        assert_eq!(w.sources(), Mode::Live);
+    }
+    assert_eq!(s.stage(), Stage::Trickle);
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES));
+    assert_eq!(w.receive.map(|r| r.0), Some(RECEIVE_SLICES));
+    for _ in 1..TRICKLE_FRAMES {
+        assert!(!s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle());
+    }
+    assert!(s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle());
+    assert_eq!(s.stage(), Stage::Settled);
+    let brighter = Knobs { sky: 2.0, ..knobs };
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, brighter);
+    assert_eq!(w.bounce, Some((1, 0)), "a dial starts a burst");
+    let mut d = Schedule::new();
+    while !d.live() {
+        d.next(baked, baked, 1.0, Mode::Drawn);
+    }
+    for _ in 0..SETTLE_FRAMES {
+        d.next_with(baked, baked, 1.0, Mode::Drawn, knobs);
+    }
+    assert!(d.next_with(baked, baked, 1.0, Mode::Drawn, brighter).is_idle(), "Drawn reads no dial");
+}
+
+/// A texel's live light is its sky through its openness, the gather of
+/// surfels lit by sun, sky, lamps and glow, its lamp taps and its fill,
+/// times its key; one term alone under `gi.view`; the floor under it.
+#[test]
+fn a_live_texel_sums_its_terms_over_the_floor() {
+    let lb = lit_pair();
+    let radiance = [[0.0; 3], [0.2, 0.2, 0.2], [0.0; 3]];
+    let k = Knobs::default();
+    let t = terms(&lb, 0, &radiance, &k);
+    let sky = lb.clusters[0].sky.map(|c| c * openness(lb.texel_sky[0]));
+    for c in 0..3 {
+        assert!((t.sky[c] - sky[c]).abs() < 1e-6);
+        assert!((t.bounce[c] - 0.5 * 0.2).abs() < 1e-3, "half of the second wall");
+    }
+    assert_eq!((t.lamps, t.fill), ([0.0; 3], [0.0; 3]));
+    let t1 = terms(&lb, 1, &radiance, &k);
+    assert!((t1.lamps[2] - 0.25 * 2.0).abs() < 1e-4 && t1.lamps[0] == 0.0);
+    assert_eq!(t1.fill, [0.05; 3], "a closed texel keeps its fill");
+    let drawn = live_texel(&lb, Some(0), &radiance, &k, 1.0);
+    for c in 0..3 {
+        assert!((drawn[c] - t.sum()[c]).abs() < 1e-6);
+    }
+    assert_eq!(live_texel(&lb, Some(0), &radiance, &Knobs { view: 1, ..k }, 2.0), t.sky.map(|x| 2.0 * x), "the sky alone, exposed");
+    let dark = live_texel(&lb, Some(0), &[[0.0; 3]; 3], &Knobs { sky: 0.0, ..k }, 1.0);
+    assert_eq!(dark, lb.tint.map(|x| x * k.floor), "nothing lit: the floor, in the sky's tint");
+    assert_eq!(live_texel(&lb, None, &radiance, &k, 1.0), dark, "no gather: the floor");
+}
+
+/// Under Live the floor surfel takes the sky through its openness, the
+/// second wall its lamp, the floor its glow; the bounce colour follows
+/// `gi.bounce.gain` under its ceiling. Drawn lights by the sun alone.
+#[test]
+fn live_lighting_adds_sky_lamps_and_glow_to_the_sun() {
+    let lb = lit_pair();
+    let k = Knobs::default();
+    let l = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &k);
+    let o = openness(lb.surfels[2].sky);
+    for c in 0..3 {
+        assert!((l.direct[2][c] - o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
+    }
+    assert!((l.direct[1][2] - 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", l.direct[1]);
+    assert_eq!(l.emit[2], [0.1, 0.0, 0.0]);
+    let strong = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &Knobs { gain: 4.0, ..k });
+    assert_eq!(strong.rho[0], [MAX_RHO; 3], "held under the ceiling");
+    let sun = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Drawn, &k);
+    assert_eq!(sun.direct, vec![[0.0; 3]; 3], "Drawn: the sun alone, and it is below");
+    assert_eq!(sun.emit, vec![[0.0; 3]; 3]);
+}
+
+/// The CPU solver under Live: at the authored state the meter is the
+/// bake's and auto is 1; a dim sun turned away darkens the meter and auto
+/// rises within its range; no texel is black.
+#[test]
+fn auto_exposure_holds_the_meter_to_the_bakes() {
+    let mut lb = lit_pair();
+    let (_, e) = converge(&lb, lb.to_sun, &[1.0; 3], &Knobs::default(), 24);
+    lb.meter_ref = meter(&e);
+    let mut s = Solver::new(&lb);
+    let mut visible = |_: [f32; 3]| vec![1.0f32; 3];
+    let ambient = |_: u32, _: u32, _: u32| [0.0; 3];
+    for _ in 0..(REFERENCE_PASSES / REFERENCE_PER_FRAME + 64) {
+        s.step(lb.to_sun, 1.0, Mode::Live, &mut visible, &ambient);
+    }
+    assert!((s.auto - 1.0).abs() < 1e-3, "authored: {}", s.auto);
+    for _ in 0..64 {
+        s.step([-1.0, 0.0, 0.0], 0.1, Mode::Live, &mut visible, &ambient);
+    }
+    assert!(s.auto > 1.0 && s.auto <= AUTO_RANGE.1, "a dim sun: {}", s.auto);
+    assert!(s.schedule.settled());
+    let (mode, texels) = s.received[0].clone().unwrap();
+    assert_eq!(mode, Mode::Live);
+    assert!(texels.iter().all(|t| t.iter().all(|&c| c > 0.0)), "no texel is black: {texels:?}");
+    s.knobs.auto = false;
+    s.step([-1.0, 0.0, 0.0], 0.1, Mode::Live, &mut visible, &ambient);
+    assert_eq!(s.auto, 1.0);
 }

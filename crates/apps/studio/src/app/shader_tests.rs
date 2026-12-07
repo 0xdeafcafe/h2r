@@ -99,7 +99,7 @@ fn preview_passes_count_each_layers_passes() {
     let draws = MaterialDraws {
         base: None,
         drawn: vec![LAYERED_LAYER],
-        refused: vec![(1, "layer 1: the viewport lacks render target 1 and per-section stencil writes".into())],
+        refused: vec![(1, "unsupported animation target".into())],
         unresolved: Vec::new(),
     };
     let p = PreviewPasses::of(&read, &draws);
@@ -107,7 +107,7 @@ fn preview_passes_count_each_layers_passes() {
     assert_eq!(p.refused.len(), 1);
     assert_eq!(
         p.sentences(),
-        ["layer 1 (1 pass) is left out: layer 1: the viewport lacks render target 1 and per-section stencil writes"]
+        ["layer 1 (1 pass) is left out: unsupported animation target"]
     );
     assert_eq!(p.json()["passes_drawn"], 1);
     assert_eq!(p.json()["refusals"][0]["layer"], 1);

@@ -38,7 +38,7 @@ use tags::defs::{self, Defs, Record, Str, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
-use crate::characters::{collision_globals, graph_out, hlmt_materials};
+use crate::characters::{collision_globals, graph_out_modes, hlmt_materials};
 use crate::objects::{
     Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, read_collision,
     render_model,
@@ -227,6 +227,66 @@ pub const SEAT_FIELDS: &[Pair] = &[
 /// players, not for others, player gunner). A set bit above is a named
 /// loss.
 pub const SEAT_FLAGS_KEPT: u32 = (1 << 19) - 1;
+
+/// Halo 2's seat flag the engine's enter-seat search reads to enter a
+/// seat only to take the seat `boarding_seat_index` names (bit 11).
+pub const SEAT_BOARDING: u32 = 1 << 11;
+
+/// Halo 3's seat flags above Halo 2's range, by bit: the loss names them.
+const SEAT_FLAGS_LOST: &[(u32, &str)] = &[
+    (19, "invisible under major damage"),
+    (20, "melee instant killable"),
+    (21, "leader preference"),
+    (22, "allows exit and detach"),
+    (23, "blocks headshots"),
+    (24, "exits to ground"),
+    (25, "closes early opens late"),
+    (26, "forward from attachment"),
+    (27, "disallow AI shooting"),
+    (28, "closes early opens early"),
+    (29, "closes late opens late"),
+    (30, "prevents weapon stowing"),
+];
+
+/// A Halo 3 seat's flags as Halo 2's: bits 0 to 18 as they are (driver,
+/// gunner, boarding, allow AI noncombatants, the player gunner), and the
+/// boarding bit set on a seat that names a boarding target, so Halo 2's
+/// enter-seat search enters it as Halo 3's does. Returns the flags and
+/// the names of the bits left out.
+pub fn seat_flags(h3: u32, boarding_target: i64) -> (u32, Vec<&'static str>) {
+    let mut h2 = h3 & SEAT_FLAGS_KEPT;
+    if boarding_target >= 0 {
+        h2 |= SEAT_BOARDING;
+    }
+    let lost = SEAT_FLAGS_LOST.iter().filter(|(b, _)| h3 & (1 << b) != 0).map(|(_, n)| *n).collect();
+    (h2, lost)
+}
+
+/// A seat marker of a Halo 3 seat as Halo 2 finds it on the converted
+/// model: the name, when the model has it (or it is empty, the object's
+/// origin); else the template seat's when the model has that; else empty,
+/// the origin, as Halo 2's entry search takes. The bool is whether the
+/// name changed.
+pub fn seat_marker(name: &str, template: &str, markers: &[String]) -> (String, bool) {
+    if name.is_empty() || markers.iter().any(|m| m == name) {
+        return (name.to_owned(), false);
+    }
+    if !template.is_empty() && markers.iter().any(|m| m == template) {
+        return (template.to_owned(), true);
+    }
+    (String::new(), true)
+}
+
+/// The label a seat is written with. Halo 2's unit code finds the rider's
+/// animation by the seat label in the rider's graph, which holds Halo 2's
+/// vehicles' labels only: a Halo 3 label the converted vehicle graph has
+/// a mode for is kept (the vehicle animates), as is every label of a
+/// vehicle with no graph; one a graph lacks takes the template seat's label when that is a
+/// different one, so the rider sits in Halo 2's pose of its kind.
+pub fn seat_label(label: &str, template: &str, graph_modes: &[String]) -> String {
+    let own = !graph_modes.is_empty() && graph_modes.iter().any(|m| m == label);
+    if own || graph_modes.is_empty() || template.is_empty() { label.to_owned() } else { template.to_owned() }
+}
 
 /// The powered seats (Halo 2 `unit +0x1b8`, Halo 3 `+0x288`).
 pub const POWERED_FIELDS: &[Pair] =
@@ -462,6 +522,20 @@ pub const GEAR_FIELDS: &[Pair] = &[
     ("downshift_fraction", "engine_down_shift_scale", Same),
 ];
 
+/// The vehicle fields of the root both games name alike, in the same unit
+/// (floats, seconds, radians a second), that Halo 3's `vehi` holds and the
+/// template would otherwise keep: how fast a flipped vehicle may spin, the
+/// crouch, the seat accelerations and the wheel blur. Written when Halo 3's
+/// definition has them (`copy_present`).
+pub const VEHICLE_FIELDS: &[Pair] = &[
+    ("minimum_flipping_angular_velocity", "minimum_flipping_angular_velocity", Same),
+    ("maximum_flipping_angular_velocity", "maximum_flipping_angular_velocity", Same),
+    ("crouch_transition_time", "crouch_transition_time", Same),
+    ("seat_entrance_acceleration_scale", "seat_entrance_acceleration_scale", Same),
+    ("seat_exit_acceleration_scale", "seat_exit_acceleration_scale", Same),
+    ("blur_speed", "blur_speed", Same),
+];
+
 /// The ground and anti-gravity laws (`vehi` root). V: the retail and
 /// Halo 3 warthogs agree on both slopes (0.766, 0.6428), the ghosts on the
 /// bank lift (0.7).
@@ -561,6 +635,14 @@ fn text<'a>(f: &'a Fields, name: &str) -> &'a str {
     }
 }
 
+/// A Halo 2 record's text field, empty when it holds none.
+fn text_of(r: &Record, path: &str) -> String {
+    match r.get(path) {
+        Some(Val::String(Str::Text(t))) => t.clone(),
+        _ => String::new(),
+    }
+}
+
 fn int_of(f: &Fields, name: &str) -> i64 {
     match f.get(name) {
         Some(H3Val::Num(Num::Int(i))) => *i,
@@ -602,6 +684,35 @@ pub fn copy_pairs(r: &mut Record, base: &str, src: &Fields, pairs: &[Pair]) -> R
         }
     }
     Ok(())
+}
+
+/// [`copy_pairs`] for the pairs `src` has; one it lacks keeps the template's.
+pub fn copy_present(r: &mut Record, base: &str, src: &Fields, pairs: &[Pair]) -> Result<()> {
+    let have: Vec<Pair> = pairs.iter().filter(|(_, h3, _)| src.contains_key(*h3)).copied().collect();
+    copy_pairs(r, base, src, &have)
+}
+
+/// What a type block's numbers need to drive at all: Halo 2's engine types
+/// (tank, jeep) go nowhere on a zero engine or wheel, and its flying and
+/// hover types stand still on a zero speed. `(Halo 3 block, floats that
+/// must be above zero)`.
+pub const DRIVE_MUST_BE_POSITIVE: &[(&str, &[&str])] = &[
+    ("human_jeep_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("human_tank_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("chopper_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("alien_scout_type", &["maximum_forward_speed", "speed_acceleration"]),
+    ("alien_fighter_type", &["maximum_forward_speed", "speed_acceleration"]),
+];
+
+/// The names of `block`'s drive numbers that are not above zero
+/// ([`DRIVE_MUST_BE_POSITIVE`]); a field Halo 3 lacks counts.
+pub fn drive_problems(block: &str, drive: &Fields) -> Vec<&'static str> {
+    let Some((_, names)) = DRIVE_MUST_BE_POSITIVE.iter().find(|(b, _)| *b == block) else { return Vec::new() };
+    names
+        .iter()
+        .copied()
+        .filter(|n| !matches!(drive.get(*n), Some(H3Val::Num(Num::Float(x))) if x.is_finite() && *x > 0.0))
+        .collect()
 }
 
 /// The index of `name` in `names`, -1 none or empty.
@@ -671,6 +782,9 @@ pub struct VehicleSource {
     /// The `hlmt`'s regions (the render model's) and the model's markers.
     pub regions: Vec<String>,
     pub markers: Vec<String>,
+    /// The mode labels of the vehicle's converted graph; empty when it has
+    /// none (every seat label is then kept).
+    pub graph_modes: Vec<String>,
 }
 
 /// The `vehi` of `src`: Halo 2's `template` with what [`VehicleSource`]
@@ -766,10 +880,33 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         let label = text(f, "seat_animation");
         let flags = int_of(f, "flags");
         let mut e = template_seat(&template_seats, label, flags).cloned().unwrap_or_else(|| defs::default_record(sd));
+        let (tmpl_label, tmpl_seat_marker, tmpl_entry) = (
+            text_of(&e, "label"),
+            text_of(&e, "seat_marker_name"),
+            text_of(&e, "entry_marker_name"),
+        );
         copy_pairs(&mut e, "", f, SEAT_FIELDS)?;
-        set(&mut e, "flags", Val::Flags((flags as u32) & SEAT_FLAGS_KEPT))?;
-        if (flags as u32) & !SEAT_FLAGS_KEPT != 0 {
-            losses.push(format!("seat {i} ({label}): flag bits {:#x} Halo 2 has no meaning for", (flags as u32) & !SEAT_FLAGS_KEPT));
+        let (flags2, lost) = seat_flags(flags as u32, int_of(f, "boarding_seat_index"));
+        set(&mut e, "flags", Val::Flags(flags2))?;
+        if !lost.is_empty() {
+            losses.push(format!("seat {i} ({label}): flags {} have no Halo 2 bit", lost.join(", ")));
+        }
+        if flags as u32 & SEAT_BOARDING == 0 && flags2 & SEAT_BOARDING != 0 {
+            losses.push(format!("seat {i} ({label}): names a boarding target, so the boarding flag is set"));
+        }
+        for (path, name, tmpl) in
+            [("seat_marker_name", "seat_marker_name", &tmpl_seat_marker), ("entry_marker_name", "entry_marker_s_name", &tmpl_entry)]
+        {
+            let (m, changed) = seat_marker(text(f, name), tmpl, &src.markers);
+            if changed {
+                losses.push(format!("seat {i} ({label}): the model has no marker {:?}; {path} is {m:?}", text(f, name)));
+                set(&mut e, path, Val::text(&m))?;
+            }
+        }
+        let kept = seat_label(label, &tmpl_label, &src.graph_modes);
+        if kept != label {
+            losses.push(format!("seat {i}: label {label:?} has no mode in the vehicle's graph; Halo 2's {kept:?} animates the rider"));
+            set(&mut e, "label", Val::text(&kept))?;
         }
         set(&mut e, "built_in_gunner", Val::Ref { group: u32::MAX, target: Target::Null })?;
         set(&mut e, "invisible_seat_region_index", Val::Int(index_of(&src.regions, text(f, "invisible_seat_region"))))?;
@@ -783,16 +920,27 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         .find(|(b, _)| *b == src.type_block)
         .ok_or_else(|| invalid(format!("no drive fields for {}", src.type_block)))?
         .1;
-    copy_pairs(&mut r, "", &src.drive, pairs)?;
+    // A number Halo 3 holds at zero (or lacks) where Halo 2 divides by it or
+    // stands still on it keeps the template's: named, not copied.
+    let mut drive = src.drive.clone();
+    for n in drive_problems(&src.type_block, &src.drive) {
+        drive.remove(n);
+        losses.push(format!("{} {n} is not above zero: the template's value is kept", src.type_block));
+    }
+    copy_present(&mut r, "", &drive, pairs)?;
     if matches!(src.vehicle_type, 0 | 1) {
-        let gd = d.child("gears").expect("vehi gears");
-        let mut gears = Vec::new();
-        for g in &src.gears {
-            let mut e = defs::default_record(gd);
-            copy_pairs(&mut e, "", g, GEAR_FIELDS)?;
-            gears.push(e);
+        if src.gears.is_empty() {
+            losses.push("Halo 3's type block has no gears: the template's are kept".into());
+        } else {
+            let gd = d.child("gears").expect("vehi gears");
+            let mut gears = Vec::new();
+            for g in &src.gears {
+                let mut e = defs::default_record(gd);
+                copy_pairs(&mut e, "", g, GEAR_FIELDS)?;
+                gears.push(e);
+            }
+            set(&mut r, "gears", Val::Block(gears))?;
         }
-        set(&mut r, "gears", Val::Block(gears))?;
     }
     match src.type_block.as_str() {
         "vtol_type" => {
@@ -825,6 +973,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         _ => {}
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
+    copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;
     let fd = d.child("friction_points").expect("vehi friction points");
     let mut points = Vec::new();
     for f in &src.friction {
@@ -1205,9 +1354,11 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         self.losses.push((coll_key.clone(), format!("{what}: physics model {how}")));
         let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
+        let mut graph_modes = Vec::new();
         let graph = match refs3.animation {
-            Some(g) => match graph_out(self.set, g, prefix) {
-                Ok((out, lost)) => {
+            Some(g) => match graph_out_modes(self.set, g, prefix) {
+                Ok((out, lost, modes)) => {
+                    graph_modes = modes;
                     let k = out.key.clone();
                     self.losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                     self.tags.push(out);
@@ -1317,6 +1468,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             weapons,
             regions: h1.regions.iter().map(|g| g.name.clone()).collect(),
             markers: m.markers.iter().map(|g| g.name.clone()).collect(),
+            graph_modes,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));

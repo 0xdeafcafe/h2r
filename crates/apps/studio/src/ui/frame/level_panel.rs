@@ -16,21 +16,117 @@ pub(super) fn visible(app: &App) -> bool {
     }
 }
 
-/// Positions in reading order. Wrap whole labels, including at the narrowest split.
-fn tab_positions(widths: &[f32], room: f32, pitch: f32) -> Vec<[f32; 2]> {
-    let (mut x, mut y) = (0.0, 0.0);
+pub(super) const DEFAULT_WIDTH: f32 = 440.0;
+const TAB_GAP: f32 = 2.0;
+const PAD: f32 = 6.0;
+
+/// Keep the first tabs in order and reserve room for the overflow button.
+fn inline_count(widths: &[f32], room: f32, overflow: f32) -> usize {
+    let count = widths.len();
+    let pitch = |w: f32| w + TAB_GAP;
+    if widths.iter().copied().map(pitch).sum::<f32>() - TAB_GAP <= room {
+        return count;
+    }
+    let mut left = room - overflow;
     widths
         .iter()
-        .map(|&w| {
-            if x > 0.0 && x + w > room {
-                x = 0.0;
-                y += pitch;
-            }
-            let pos = [x, y];
-            x += w + 2.0;
-            pos
+        .take_while(|&&w| {
+            left -= pitch(w);
+            left >= 0.0
         })
-        .collect()
+        .count()
+}
+
+fn tabs(ui: &Ui, active: LevelTab) -> Option<LevelTab> {
+    let jobs = LevelTab::ALL;
+    let widths = jobs.map(|job| {
+        theme::tab_width(
+            ui,
+            job.short_label(),
+            Some(theme::type_glyph::level_tab(job)),
+        )
+    });
+    let overflow = theme::tab_width(ui, controls::LEVEL_OVERFLOW, None);
+    let shown = inline_count(&widths, ui.window_size()[0] - 2.0 * PAD, overflow);
+    let mut choice = None;
+    let mut x = PAD;
+    for (&job, width) in jobs[..shown].iter().zip(widths) {
+        ui.set_cursor_pos([x, 1.0]);
+        if controls::level_tab(ui, job, job == active) {
+            choice = Some(job);
+        }
+        x += width + TAB_GAP;
+    }
+    let hidden = &jobs[shown..];
+    if !hidden.is_empty() {
+        ui.set_cursor_pos([x, 1.0]);
+        if let Some(_menu) = controls::level_overflow(ui, hidden.contains(&active)) {
+            for &job in hidden {
+                theme::type_glyph::lead(ui, theme::type_glyph::level_tab(job));
+                if ui
+                    .selectable_config(format!("{}###level-tab-{}", job.label(), job.label()))
+                    .selected(job == active)
+                    .build()
+                {
+                    choice = Some(job);
+                }
+            }
+        }
+    }
+    choice
+}
+
+/// Scenario and placement lenses share the picker inside the Scenario editor.
+fn scenario_view(ui: &Ui, app: &mut App, bench: &Bench) -> Option<bool> {
+    let views: Vec<_> = match bench {
+        Bench::Link(link)
+            if scenario_head(link)
+                || matches!(&link.address, Address::Other { kind, .. } if kind == "place") =>
+        {
+            lenses(&link.address)
+                .into_iter()
+                .filter(|&(id, _)| id != "cinematics")
+                .map(|(id, label)| (label, Some(id), id == link.lens.as_str()))
+                .collect()
+        }
+        _ => LEVEL_LENSES
+            .iter()
+            .enumerate()
+            .filter(|&(_, label)| *label != "Cinematics")
+            .map(|(index, &label)| (label, None, index == app.frame.level_lens))
+            .collect(),
+    };
+    let current = views
+        .iter()
+        .find(|view| view.2)
+        .map_or("Overview", |view| view.0);
+    let _menu = controls::menu(
+        ui,
+        current,
+        "scenario-view",
+        "Choose a Scenario editor view",
+    )?;
+    for (label, lens, selected) in views {
+        if ui
+            .selectable_config(format!("{label}###scenario-view-option-{label}"))
+            .selected(selected)
+            .build()
+        {
+            if let Some(lens) = lens {
+                if let Some(i) = app.frame.chain.cursor {
+                    app.frame.chain.links[i].lens = lens.into();
+                }
+                return Some(lens != "primary");
+            }
+            app.frame.chain.restore(None);
+            app.frame.level_lens = LEVEL_LENSES
+                .iter()
+                .position(|&view| view == label)
+                .unwrap_or(0);
+            return Some(app.frame.level_lens != 0);
+        }
+    }
+    None
 }
 
 impl Studio {
@@ -49,58 +145,43 @@ impl Studio {
             || matches!(&l.address, Address::Other { kind, .. } if kind != "place"));
         let auxiliary = matches!(bench, Bench::Level) && app.frame.level_lens != 0;
         let mut show_context = contextual || auxiliary;
-        let inspect = tab == LevelTab::Scenario || show_context;
-        let pitch = theme::control_h();
-        let mut widths: Vec<_> = LevelTab::ALL
-            .iter()
-            .map(|t| ui.calc_text_size(t.label())[0] + 2.0 * theme::space().bar_control_pad)
-            .collect();
-        if inspect {
-            widths.push(theme::menu_button_width(ui, "Inspect", false));
-        }
-        let pad = 6.0;
-        let positions = tab_positions(&widths, r.size[0] - 2.0 * pad, pitch);
-        let height = positions.last().unwrap()[1] + pitch + 3.0;
-        let (head, body) = r.cut_top(height);
+        let height = theme::control_h() + 3.0;
+        let (head, mut body) = r.cut_top(height);
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         {
             let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
             let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-            pinned(ui.window("##level-tabs"), head, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).build(|| {
-                for (i, job) in LevelTab::ALL.into_iter().enumerate() {
-                    let [x, y] = positions[i];
-                    ui.set_cursor_pos([pad + x, y + 1.0]);
-                    if controls::level_tab(ui, job.label(), job == if show_context { LevelTab::Scenario } else { tab }) {
-                        app.choose_level_tab(job);
-                        tab = job;
-                        show_context = false;
+            let active = if show_context {
+                LevelTab::Scenario
+            } else {
+                tab
+            };
+            let choice = pinned(ui.window("##level-tabs"), head, flags)
+                .build(|| tabs(ui, active))
+                .flatten();
+            if let Some(job) = choice {
+                app.choose_level_tab(job);
+                tab = job;
+                show_context = false;
+            }
+            if tab == LevelTab::Scenario || show_context {
+                let (picker, rest) = body.cut_top(height);
+                body = rest;
+                let bench = bench_of(app);
+                if let Some(context) = pinned(ui.window("##scenario-view"), picker, flags)
+                    .build(|| {
+                        ui.set_cursor_pos([PAD, 1.0]);
+                        scenario_view(ui, app, &bench)
+                    })
+                    .flatten()
+                {
+                    if !context {
+                        app.choose_level_tab(LevelTab::Scenario);
                     }
+                    tab = LevelTab::Scenario;
+                    show_context = context;
                 }
-                if inspect {
-                    let [x, y] = positions[LevelTab::ALL.len()];
-                    ui.set_cursor_pos([pad + x, y + 1.0]);
-                    if let Some(_menu) = controls::menu(ui, "Inspect", "level-inspect", "Additional views for this selection") {
-                        match &bench {
-                            Bench::Link(l) if scenario_head(l) || matches!(&l.address, Address::Other { kind, .. } if kind == "place") => {
-                                for (lens, label) in lenses(&l.address).into_iter().filter(|(id, _)| !matches!(*id, "primary" | "cinematics")) {
-                                    if ui.menu_item(label) && let Some(i) = app.frame.chain.cursor {
-                                        app.frame.chain.links[i].lens = lens.into();
-                                        show_context = true;
-                                    }
-                                }
-                            }
-                            _ => {
-                                for (i, label) in LEVEL_LENSES.iter().enumerate().filter(|(_, l)| !matches!(**l, "Overview" | "Cinematics")) {
-                                    if ui.menu_item(*label) {
-                                        app.frame.chain.restore(None);
-                                        app.frame.level_lens = i;
-                                        show_context = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            });
+            }
         }
         if show_context {
             match bench_of(app) {
@@ -130,5 +211,20 @@ impl Studio {
             LevelTab::Models => self.level_models(ui, app, gpu, actions),
             LevelTab::Bsp => self.level_bsp(ui, app, gpu, actions),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_strip_reserves_overflow_only_when_it_is_needed() {
+        let widths = [30.0, 28.0, 40.0];
+        assert_eq!(inline_count(&widths, 102.0, 18.0), 3);
+        assert_eq!(inline_count(&widths, 101.0, 18.0), 2);
+        assert_eq!(inline_count(&widths, 80.0, 18.0), 2);
+        assert_eq!(inline_count(&widths, 79.0, 18.0), 1);
+        assert_eq!(inline_count(&widths, 49.0, 18.0), 0);
     }
 }

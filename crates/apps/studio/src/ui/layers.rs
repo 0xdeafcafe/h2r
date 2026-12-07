@@ -108,6 +108,7 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let mut on = layers.visible(id);
         let label = format!("{} ({})###{}", id.label(), app.layer_count(id), id.id());
         if theme::checkbox(ui, &label, &mut on) {
+            layers.set_solo(None);
             layers.set(id, on);
             changed = true;
         }
@@ -119,6 +120,15 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             },
             |p, t| app.drop_check(p, t),
         ));
+        if id.solo_kind().is_some() {
+            ui.same_line();
+            let active = layers.solo() == Some(id);
+            let name = if active { "Exit Solo" } else { "Solo" };
+            if ui.button(format!("{name}###solo-{}", id.id())) {
+                layers.set_solo((!active).then_some(id));
+                changed = true;
+            }
+        }
     }
     if changed {
         actions.push(Action::SetLayers(layers));

@@ -199,7 +199,7 @@ fn aim_pick(
     sample: &Sample,
     ray: &Ray,
     wall: &[Tri],
-    omit: [Option<u32>; 2],
+    include: impl Fn(&Object) -> bool,
     local_sphere: impl Fn(&Object) -> (Vec3, f32),
 ) -> Option<Hit> {
     let ray = unit_ray(ray.origin, ray.dir)?;
@@ -207,12 +207,11 @@ fn aim_pick(
     let (distance, object) = sample
         .objects
         .iter()
-        .filter(|o| !omit.contains(&Some(o.id)))
         .filter_map(|o| {
             let (offset, radius) = local_sphere(o);
             let (center, radius) = poses.sphere(o.id, offset, radius)?;
             let t = ray.sphere(center, radius)?;
-            t.is_finite().then_some((t, o))
+            (t.is_finite() && include(o)).then_some((t, o))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)))?;
     if geometry::surface(wall, &ray).is_some_and(|p| dot(sub(p, ray.origin), ray.dir) <= distance) {
@@ -227,7 +226,7 @@ fn aim_pick(
     })
 }
 
-fn pick_sample(app: &App, ray: &Ray, wall: &[Tri], omit: [Option<u32>; 2]) -> Option<Hit> {
+fn pick_sample(app: &App, ray: &Ray, wall: &[Tri], include: impl Fn(&Object) -> bool) -> Option<Hit> {
     let sample = app.pairing.shown.as_ref()?;
     if !matching(app) {
         return None;
@@ -239,13 +238,13 @@ fn pick_sample(app: &App, ray: &Ray, wall: &[Tri], omit: [Option<u32>; 2]) -> Op
         sample,
         ray,
         wall,
-        omit,
+        include,
         |o| bounds.sphere(o.tag),
     )
 }
 
 pub(crate) fn pick(app: &App, ray: &Ray) -> Option<Hit> {
-    pick_sample(app, ray, app.session.world().0, [None; 2])
+    pick_sample(app, ray, app.session.world().0, |_| true)
 }
 
 pub(crate) fn viewport_pick(app: &App, ray: &Ray) -> Option<Hit> {
@@ -272,13 +271,16 @@ pub(crate) fn viewport_pick(app: &App, ray: &Ray) -> Option<Hit> {
     } else {
         [None; 2]
     };
-    pick_sample(app, ray, wall, omit)
+    pick_sample(app, ray, wall, |o| {
+        !omit.contains(&Some(o.id))
+            && streamed_placement(app, o).is_none_or(|(kind, _)| app.layers.placement(kind))
+    })
 }
 
 pub(crate) fn from_aim(app: &App) -> Option<Hit> {
     let ray = player_ray(app)?;
     let (player, _) = app.pairing.player()?;
-    pick_sample(app, &ray, app.session.world().0, [player.unit, player.held])
+    pick_sample(app, &ray, app.session.world().0, |o| ![player.unit, player.held].contains(&Some(o.id)))
 }
 
 pub(crate) fn selected_object(app: &App) -> Option<u32> {
@@ -576,6 +578,23 @@ mod tests {
     }
 
     #[test]
+    fn hidden_linked_placement_allows_a_visible_hit_behind_it() {
+        use scenario_edit::layers::LayerId;
+        let (_temp, mut app) = matching_app("linked-placement-layers");
+        let weapon = Object { kind: 2, placement: Some(0), ..object(1, 101.0) };
+        let loose = object(2, 104.0);
+        app.pairing.shown = Some(sample(vec![weapon, loose]));
+        let ray = Ray { origin: [100.0, 0.0, 0.0], dir: [1.0, 0.0, 0.0] };
+        assert_eq!(viewport_pick(&app, &ray).unwrap().placement, Some((BlockKind::Weapons, 0)));
+        app.layers.set_solo(Some(LayerId::Flags));
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 2);
+        app.layers.set_solo(None);
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 1);
+        app.layers.set(LayerId::Placement(BlockKind::Weapons), false);
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 2);
+    }
+
+    #[test]
     fn aim_pick_finds_nearest_sphere_before_wall_and_none_behind_it() {
         let session = Session::new();
         let ray = Ray {
@@ -589,8 +608,8 @@ mod tests {
                 n: [-1.0, 0.0, 0.0],
             }]
         };
-        let pick = |x, omit| {
-            aim_pick(|o| placement(&session, o), &world, &ray, &wall(x), omit, |_| {
+        let pick = |x, omit: [Option<u32>; 2]| {
+            aim_pick(|o| placement(&session, o), &world, &ray, &wall(x), |o| !omit.contains(&Some(o.id)), |_| {
                 ([0.0; 3], 0.5)
             })
         };
@@ -636,7 +655,7 @@ mod tests {
             origin: [3.0, 0.0, 0.0],
             dir: [0.0, 1.0, 0.0],
         };
-        let hit = aim_pick(|_| None, &sample, &ray, &[], [Some(1), None], |_| {
+        let hit = aim_pick(|_| None, &sample, &ray, &[], |o| o.id != 1, |_| {
             ([1.0, 0.0, 0.0], 0.5)
         })
         .unwrap();

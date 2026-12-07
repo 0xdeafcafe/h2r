@@ -2,7 +2,7 @@
 
 Status: Built; the live check on Coagulation is pending (see "Not verified").
 Code: `crates/engine/render-bridge/src/native_lights/glow.rs` (the light of a glowing model, rank and fade), `crates/extensions/game-render/src/native_glow_lights.rs` (the frame step's source, the maps' means), `crates/engine/native-render/src/glow_lights.rs` (which Lighting draws them, the params), `crates/extensions/game-render/src/native_lights_glue/host.rs` (the draw). Tests: `render_bridge::native_lights::glow::tests`, `native_render::glow_lights::tests`, `game_render::native_glow_lights::tests`, `game_render::render_lights::tests`, `game_render::lights_agent::tests`.
-Switch: `render.param glow.lights` (1) and `glow.lights.scale` (1), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
+Switch: `render.param glow.lights` (1) and `glow.lights.scale` (2), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 Retail's glow is the material alone: on Coagulation the power-ups and
 teleporters have no `ligh` attachment, so their self-illumination lights

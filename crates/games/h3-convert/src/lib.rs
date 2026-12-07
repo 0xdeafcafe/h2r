@@ -70,6 +70,7 @@ pub mod lighting;
 pub mod materials;
 pub mod model;
 pub mod objects;
+pub mod particles;
 pub mod physics_shapes;
 pub mod player_globals;
 pub mod readback;

@@ -172,6 +172,21 @@ const CONTROL_ATTACH: u32 = 0x000a_9440;
 const CONTROL_FREE: u32 = 0x000a_7bc0;
 const CONTROL_BIND: u32 = 0x000a_9500;
 const STATE_CLEAR: u32 = 0x000e_69c0;
+/// The turret detach's calls (`agent::sim::calls`, "Give"): the seat exit,
+/// `object_delete`, `placement_data_new` (ESI the `0xc4`-byte placement,
+/// stdcall `(definition, owner, 0)`), `object_new` (stdcall `(placement)`, the
+/// datum in EAX, -1 on failure) and `unit_add_weapon` (stdcall `(unit,
+/// weapon, mode)`, AL 0 refused; mode 2 empties the unit's weapon slots first
+/// and readies the new one).
+const SEAT_EXIT: u32 = 0x000e_3700;
+const OBJECT_DELETE: u32 = 0x000b_8540;
+const PLACEMENT_NEW: u32 = 0x000b_7930;
+const OBJECT_NEW: u32 = 0x000b_7b40;
+const UNIT_ADD_WEAPON: u32 = 0x000c_d0c0;
+const PLACEMENT_SIZE: u32 = 0xc4;
+const ADD_REPLACE: u32 = 2;
+/// The local users' input records (`0x1b0` a user).
+const LOCAL_USERS: u32 = 0x0051_e9c0;
 const STATE_APPLY: u32 = 0x000e_6900;
 const OBJECT_POSITION: u32 = 0x000b_9dd0;
 const MARKER_MATRIX: u32 = 0x000b_8d30;
@@ -375,6 +390,11 @@ impl UnitCalls {
     /// after it.
     async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
         self.flush();
+        // The stores go back before the callee runs: a throw or a pickup the
+        // callee makes (`sim_grenade`) takes them itself.
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         let regs = call(&self.cx, what, g).await;
         self.reload();
         regs
@@ -552,6 +572,78 @@ impl UnitHost for UnitCalls {
     }
     fn campaign(&self) -> bool {
         self.game_mode() == 1
+    }
+    fn action_held(&self, unit: Datum) -> bool {
+        // The local user's current input entry (`0x51e9c0`, `0x1b0` a user,
+        // the entry at `+0x88`): byte `+0x1c` bit 3 is the action button
+        // (`sim_players::system::Entry::action_active`).
+        let player = self.table.at_slot_of(unit.raw()).map_or(Datum::NONE, |(_, r)| r.unit_field(UnitPart::PLAYER));
+        if player.is_none() {
+            return false;
+        }
+        let at = self.array_data(PLAYERS).wrapping_add((player.raw() & 0xffff).wrapping_mul(0x21c));
+        let user = self.u16_at(at.wrapping_add(0x28)) as i16;
+        if user < 0 {
+            return false;
+        }
+        let entry = LOCAL_USERS.wrapping_add((user as u32).wrapping_mul(0x1b0)).wrapping_add(0x88);
+        self.u8_at(entry.wrapping_add(0x1c)) & 8 != 0
+    }
+    fn tag_path(&self, def: Datum) -> Option<String> {
+        crate::tag_names::path_of(def.raw())
+    }
+    fn turret_ammo(&self, vehicle: Datum) -> sim_objects::detach_rules::Ammo {
+        // The turret's first weapon: the first magazine's rounds are the
+        // words at body `+0x22c` (loaded) and `+0x22a` (reserve), the weapon
+        // part's `0x100` and `0xfe`.
+        let weapon = self
+            .table
+            .at_slot_of(vehicle.raw())
+            .map_or(Datum::NONE, |(_, r)| r.unit_field(UnitPart::WEAPONS)[0]);
+        self.table.at_slot_of(weapon.raw()).map_or_else(Default::default, |(_, r)| sim_objects::detach_rules::Ammo {
+            loaded: r.weapon_at::<u16>(0x100),
+            reserve: r.weapon_at::<u16>(0xfe),
+        })
+    }
+    async fn detach_apply(&mut self, unit: Datum, vehicle: Datum, detach: &sim_objects::detach_rules::Detach) {
+        // The same calls `sim.give` and `world.object.delete` make
+        // (`agent::sim::calls`, "Give"): the weapon's tag first, so a map
+        // without it leaves the player in the turret, named.
+        let Some(tag) = crate::tag_names::datum_of(&detach.weapon, *b"weap") else {
+            logging::gap!((), "detach: the map has no weapon {} to give for the turret {vehicle:?}", detach.weapon);
+            return;
+        };
+        self.callout("unit seat exit e3700", GuestCall::new(SEAT_EXIT).eax(unit.raw())).await;
+        self.callout("object delete b8540", GuestCall::new(OBJECT_DELETE).args([vehicle.raw()])).await;
+        let s = Scratch::new(&self.cx, PLACEMENT_SIZE);
+        let place = s.below(GuestCall::new(PLACEMENT_NEW).esi(s.at(0)).args([tag, unit.raw(), 0]));
+        self.callout("placement_data_new b7930", place).await;
+        let made = self
+            .callout("object_new b7b40", s.below(GuestCall::new(OBJECT_NEW).args([s.at(0)])))
+            .await
+            .eax;
+        if made == NONE {
+            logging::gap!((), "detach: object_new refused the weapon {}", detach.weapon);
+            return;
+        }
+        let added = self
+            .callout("unit_add_weapon cd0c0", GuestCall::new(UNIT_ADD_WEAPON).args([unit.raw(), made, ADD_REPLACE]))
+            .await
+            .eax
+            & 0xff;
+        if added == 0 {
+            self.callout("object delete b8540", GuestCall::new(OBJECT_DELETE).args([made])).await;
+            logging::gap!((), "detach: unit_add_weapon refused the weapon {}", detach.weapon);
+            return;
+        }
+        // The turret's rounds into the new weapon's first magazine.
+        if let Some(h) = self.table.handle_at(made as u16) {
+            if let Some(r) = self.table.get_mut(h) {
+                r.set_weapon_at::<u16>(0x100, detach.ammo.loaded);
+                r.set_weapon_at::<u16>(0xfe, detach.ammo.reserve);
+            }
+        }
+        self.flush();
     }
     fn player_flag(&self, player: Datum) -> bool {
         let at = self.array_data(PLAYERS).wrapping_add((player.raw() & 0xffff).wrapping_mul(0x21c));
@@ -966,6 +1058,11 @@ pub const GUEST_CALLS: &[u32] = &[
     SOUND_STEP,
     SOUND_END,
     VIEW_TEST,
+    SEAT_EXIT,
+    OBJECT_DELETE,
+    PLACEMENT_NEW,
+    OBJECT_NEW,
+    UNIT_ADD_WEAPON,
 ];
 
 /// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
