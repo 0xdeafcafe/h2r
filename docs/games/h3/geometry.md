@@ -213,7 +213,7 @@ An extra cluster has no collision leaf, so the camera is never in it, and no Hal
 |---|---|
 | `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, portals and links, source counts |
 | `visibility::read`, `visibility::build` | Halo 3's portals and cluster lists, checked; Halo 2 `Visibility` with links, rewound and link counts |
-| `Converted::to_store(globals)` | `[sbsp, ltmp]` as `h1_store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`); each collision material's global material index ([Global materials](#global-materials)); every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
+| `Converted::to_store(globals)` | `[sbsp, ltmp]` as `h1_store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`), and a material naming no render method (Construct has one) to the placeholder `<prefix>shaders\invalid` (`structure::NO_RENDER_METHOD`); each collision material's global material index ([Global materials](#global-materials)); every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
 | `Converted::written(globals)` | `sbsp` root and `ltmp` payload before layout |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers; a mesh's vertices and parts |
 | `readback::cluster_section(written, cluster)` | a written section's parts and triangles, read through `tags::geometry` as the game loads them |
