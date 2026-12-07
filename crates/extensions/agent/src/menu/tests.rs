@@ -290,3 +290,41 @@ fn settings_methods_check_what_they_are_given() {
     );
     assert_eq!(answer(r#"{"jsonrpc":"2.0","method":"event"}"#), None);
 }
+
+static VIDEO_ROW: Def = Def {
+    key: "graphics.vsync",
+    label: "Vertical Sync",
+    help: "",
+    kind: Kind::Bool,
+    default: settings::Value::Bool(true),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Host,
+    tier: Tier::User,
+    menu: Some(settings::Menu {
+        screen: "video",
+        order: 5,
+    }),
+};
+
+#[test]
+fn settings_list_takes_a_screen_and_answers_it_in_menu_order() {
+    let agent = Agent::new();
+    let store = Arc::new(Store::defaults(&[&FOV, &LIGHTING, &VIDEO_ROW]));
+    add_settings_methods(&agent, Arc::clone(&store));
+    let (tx, rx) = sync_channel(16);
+    let conn = agent.connect(tx);
+    agent.submit(
+        conn,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "settings.list", "params": {"screen": "video"}}).to_string(),
+    );
+    agent.between_slices(&mut Nothing, 0);
+    let l = answer(&rx.try_recv().unwrap()).unwrap().1.unwrap();
+    let rows = l["settings"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "only the rows a screen holds");
+    assert_eq!(rows[0]["key"], json!("graphics.vsync"));
+    assert_eq!((rows[0]["screen"].clone(), rows[0]["order"].clone()), (json!("video"), json!(5)));
+}

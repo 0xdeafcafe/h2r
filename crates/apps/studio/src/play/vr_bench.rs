@@ -41,6 +41,59 @@ const MIRROR_FOV: f32 = 70.0;
 /// The most often a following camera is sent.
 const MIRROR_EVERY: Duration = Duration::from_millis(50);
 
+/// Where the mirror camera stands round the player: the orbit the VR
+/// editor's body view turns. `distance_m` is along the ground, `height_m`
+/// the eye's height; it looks at the chest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orbit {
+    /// Degrees left of where the player faces.
+    pub azimuth_deg: f32,
+    pub distance_m: f32,
+    pub height_m: f32,
+}
+
+impl Default for Orbit {
+    fn default() -> Self {
+        Self { azimuth_deg: MIRROR_LEFT_DEG, distance_m: MIRROR_M, height_m: MIRROR_EYE_M }
+    }
+}
+
+/// A change to some of an [`Orbit`]'s numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OrbitPatch {
+    pub azimuth_deg: Option<f32>,
+    pub distance_m: Option<f32>,
+    pub height_m: Option<f32>,
+}
+
+impl Orbit {
+    pub const DISTANCE: (f32, f32) = (0.8, 8.0);
+    pub const HEIGHT: (f32, f32) = (0.2, 3.0);
+
+    /// This orbit with `p` applied: the azimuth wraps to -180..180, the
+    /// distance and height are held to what the view can show.
+    pub fn patched(mut self, p: &OrbitPatch) -> Self {
+        if let Some(a) = p.azimuth_deg.filter(|a| a.is_finite()) {
+            self.azimuth_deg = (a + 180.0).rem_euclid(360.0) - 180.0;
+        }
+        if let Some(d) = p.distance_m.filter(|d| d.is_finite()) {
+            self.distance_m = d.clamp(Self::DISTANCE.0, Self::DISTANCE.1);
+        }
+        if let Some(h) = p.height_m.filter(|h| h.is_finite()) {
+            self.height_m = h.clamp(Self::HEIGHT.0, Self::HEIGHT.1);
+        }
+        self
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "azimuth_deg": round(self.azimuth_deg),
+            "distance_m": round(self.distance_m),
+            "height_m": round(self.height_m),
+        })
+    }
+}
+
 /// The player `sim.give` gives to.
 const PLAYER: &str = "player.0";
 
@@ -286,6 +339,8 @@ pub enum BenchOp {
     /// `sim.give` a weapon of the list by name or tag path.
     Give(String),
     Mirror(bool),
+    /// Move the mirror camera round the player (the VR editor's orbit).
+    Orbit(OrbitPatch),
     Source {
         mode: SourceMode,
         file: Option<String>,
@@ -324,6 +379,8 @@ pub struct State {
     base: Option<Value>,
     pub sets: HashMap<Class, Pair>,
     pub mirror: bool,
+    /// Where the mirror camera stands round the player.
+    pub orbit: Orbit,
     mirror_sent: Option<(Vec3, f32)>,
     mirror_at: Option<Instant>,
     pub source: SourceMode,
@@ -350,7 +407,7 @@ impl State {
         self.error = error;
     }
 
-    fn root(&mut self) -> Option<&Path> {
+    pub(super) fn root(&mut self) -> Option<&Path> {
         if self.root.is_none() {
             let here = std::env::current_dir().ok()?;
             self.root = here
@@ -390,6 +447,7 @@ impl State {
             "weapons": self.weapons.iter().map(|w| json!({"name": w.name, "tag": w.tag, "class": w.class.name()})).collect::<Vec<_>>(),
             "equipped": self.equipped.as_ref().map(|w| json!({"name": w.name, "tag": w.tag, "class": w.class.name()})),
             "mirror": self.mirror,
+            "orbit": self.orbit.json(),
             "source": {"mode": self.source.name(), "file": self.file, "speed": self.speed, "playing": self.playing},
             "tuning_read": self.base.is_some(),
             "class": class.name(),
@@ -430,9 +488,15 @@ pub fn read_weapons(root: &Path) -> Vec<Weapon> {
 /// The mirror camera for a player's unit at `pos` (world units) facing
 /// `yaw` (radians): [`MIRROR_M`] away, front-left, looking at the body.
 pub fn mirror_pose(pos: Vec3, yaw: f32) -> Pose {
-    let d = MIRROR_M / WORLD_M;
-    let a = yaw + MIRROR_LEFT_DEG.to_radians();
-    let eye = [pos[0] + d * a.cos(), pos[1] + d * a.sin(), pos[2] + MIRROR_EYE_M / WORLD_M];
+    orbit_pose(pos, yaw, &Orbit::default())
+}
+
+/// The camera on `orbit` round a player's unit at `pos` (world units)
+/// facing `yaw` (radians), looking at the chest.
+pub fn orbit_pose(pos: Vec3, yaw: f32, orbit: &Orbit) -> Pose {
+    let d = orbit.distance_m / WORLD_M;
+    let a = yaw + orbit.azimuth_deg.to_radians();
+    let eye = [pos[0] + d * a.cos(), pos[1] + d * a.sin(), pos[2] + orbit.height_m / WORLD_M];
     let look = [pos[0], pos[1], pos[2] + MIRROR_LOOK_M / WORLD_M];
     let (dx, dy, dz) = (look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]);
     Pose { eye, yaw: dy.atan2(dx), pitch: dz.atan2(dx.hypot(dy)), fov: MIRROR_FOV }
@@ -491,7 +555,7 @@ impl Play {
         }
         self.bench.mirror_sent = Some((pos, yaw));
         self.bench.mirror_at = Some(now);
-        self.call(agent_proto_render::method::RENDER_VIEW, mirror_pose(pos, yaw).params(), Purpose::Control("camera"));
+        self.call(agent_proto_render::method::RENDER_VIEW, orbit_pose(pos, yaw, &self.bench.orbit).params(), Purpose::Control("camera"));
     }
 
     /// One bench operation.
@@ -515,6 +579,17 @@ impl Play {
                     }
                     self.bench.say("Mirror camera off: the game's own view", false);
                 }
+            }
+            BenchOp::Orbit(patch) => {
+                self.bench.orbit = self.bench.orbit.patched(&patch);
+                // The next tick sends the new stand.
+                self.bench.mirror_sent = None;
+                self.bench.mirror_at = None;
+                let o = self.bench.orbit;
+                self.bench.say(
+                    format!("Orbit: {:.0} deg, {:.1} m away, {:.1} m up", o.azimuth_deg, o.distance_m, o.height_m),
+                    false,
+                );
             }
             BenchOp::Source { mode, file, speed } => {
                 if mode != SourceMode::Replay && self.bench.playing {

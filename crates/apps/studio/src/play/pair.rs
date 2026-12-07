@@ -280,6 +280,8 @@ pub enum Request {
     Vr(super::vr::VrOp),
     /// The VR bench (`vr.bench.*`).
     Bench(super::vr_bench::BenchOp),
+    /// The VR editor (`vr.editor.*`).
+    VrEditor(super::vr_editor::EditorOp),
     Pause,
     Resume,
     Step(u64),
@@ -319,6 +321,14 @@ impl Request {
             }
             Self::Stop if !link.can_stop => Some("the editor has no game of its own to stop"),
             Self::Vr(_) if !link.paired => Some("pair with a game first"),
+            // The key map is a file: it is edited with no game. Listening for a press needs the pad.
+            Self::VrEditor(super::vr_editor::EditorOp::Keys(
+                super::vr_editor::KeysOp::Bind { .. }
+                | super::vr_editor::KeysOp::Reset(_)
+                | super::vr_editor::KeysOp::Save
+                | super::vr_editor::KeysOp::Cancel,
+            )) => None,
+            Self::VrEditor(_) if !link.paired => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause => link.controls.pause,
             Self::Resume => link.controls.resume,

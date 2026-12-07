@@ -96,6 +96,7 @@ mod siege;
 mod nav_mesh;
 mod game_link;
 mod vr_bench;
+mod vr_editor;
 mod params;
 mod perf;
 mod update;

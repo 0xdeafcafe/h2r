@@ -2,6 +2,7 @@
 
 mod toasts;
 mod vr_bench;
+mod vr_editor;
 mod vr_scene;
 
 use std::path::PathBuf;
@@ -265,7 +266,8 @@ impl PlayUi {
     /// The VR editor owns its test scene and uses the same game link as the scenario.
     pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         self.vr_scene(ui, app);
-        if self.play.displayed_link(app).paired {
+        self.vr_editor(ui, app, gpu);
+        if self.play.displayed_link(app).paired && theme::fold(ui, "Session and rig###vr-session", false) {
             self.vr(ui, gpu);
         }
     }
