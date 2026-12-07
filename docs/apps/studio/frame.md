@@ -229,9 +229,11 @@ assets in the package before building it into a map.
 
 The level editor keeps the preview beside a single row of editor tabs
 (`ui/frame/level_panel.rs`). Each tab has a coloured type glyph and shows
-the full editor name on hover. **»** opens the tabs that do not fit, in
-order. It carries the blue underline when the active editor is in the
-menu. Studio saves the last tab for each level in the session.
+the full editor name on hover. Studio saves the last tab for each level
+in the session.
+
+**»** opens the tabs that do not fit, in order. It carries the blue
+underline when the active editor is in the menu. Escape closes the menu.
 
 In **Scenario**, the view picker below the tabs starts at **Overview**.
 It opens the additional views available for the scenario, including

@@ -269,7 +269,13 @@ pub(super) fn level_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<
     record(Kind::Menu, &label);
     ui.set_item_tooltip("More level editors");
     let _style = theme::popup_style(ui);
-    ui.begin_popup(popup)
+    let menu = ui.begin_popup(popup)?;
+    // Dear ImGui's Escape dismissal requires keyboard navigation.
+    if ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Escape, false) {
+        ui.close_current_popup();
+        return None;
+    }
+    Some(menu)
 }
 
 /// A document in the open-documents strip. Its selected fill identifies the active editor.
