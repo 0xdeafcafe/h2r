@@ -100,6 +100,15 @@ impl std::fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
+impl CallError {
+    /// No answer within the read timeout ([`Client::set_timeout`]). The
+    /// connection is still usable: a late reply is skipped by the next call.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, CallError::Io(e)
+            if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
+    }
+}
+
 impl From<std::io::Error> for CallError {
     fn from(e: std::io::Error) -> Self {
         CallError::Io(e)
@@ -213,6 +222,10 @@ impl Client {
                     if let (Value::Null, Some(e)) = (&r.id, r.error) {
                         return Err(CallError::Rpc(e));
                     }
+                    // A late reply to an earlier call that timed out.
+                    if r.id.as_u64().is_some_and(|old| old < id) {
+                        continue;
+                    }
                     return Err(CallError::Protocol(format!(
                         "response to {} while waiting for {id}",
                         r.id
@@ -244,5 +257,39 @@ impl Client {
             )));
         }
         serde_json::from_str(&line).map_err(|e| CallError::Protocol(format!("{e}: {line}")))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod slow_reply_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    /// A call that times out keeps the connection; its late reply is skipped
+    /// by the next call, which gets its own answer.
+    #[test]
+    fn a_slow_reply_fails_one_call_and_the_next_call_skips_it() {
+        let dir = std::env::temp_dir().join(format!("slow-reply-{}", std::process::id()));
+        let _ = std::fs::remove_file(&dir);
+        let listener = UnixListener::bind(&dir).unwrap();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut out = s.try_clone().unwrap();
+            let mut lines = BufReader::new(s);
+            let mut line = String::new();
+            lines.read_line(&mut line).unwrap(); // id 1: answered late
+            line.clear();
+            lines.read_line(&mut line).unwrap(); // id 2
+            out.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"late\"}\n").unwrap();
+            out.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"two\"}\n").unwrap();
+        });
+        let mut c = Client::connect(&dir).unwrap();
+        c.set_timeout(Some(Duration::from_millis(100))).unwrap();
+        let first = c.call("one", Value::Null).unwrap_err();
+        assert!(first.is_timeout(), "{first}");
+        assert_eq!(c.call("two", Value::Null).unwrap(), Value::from("two"));
+        server.join().unwrap();
+        let _ = std::fs::remove_file(&dir);
     }
 }
