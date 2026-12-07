@@ -334,6 +334,8 @@ struct State {
     lower_lods: Vec<Target>,
     /// Each sculpted structure's rebuilt level, by structure tag.
     levels: Vec<(TagId, Arc<LevelChange>)>,
+    /// Pieces snipped to instances, with their placements ([`surgery`]).
+    snipped: Vec<surgery::Snipped>,
 }
 
 impl State {
@@ -361,6 +363,9 @@ pub struct GeometrySession {
     /// Why the last sealed run was taken back, until read
     /// ([`Self::take_refusal`]).
     refusal: Option<String>,
+    /// The edges the last refused surgery would have opened
+    /// ([`surgery`]), for the World to draw.
+    surgery_refusal: Option<mesh_edit::seal::Seal>,
 }
 
 fn field_at<R: Read + Seek>(map: &Map<R>, space: AddressSpace, address: u32) -> FieldAt {
@@ -1081,6 +1086,9 @@ impl GeometrySession {
             }
             let mesh = self.mesh(o.target).expect("open");
             let (class, mut refused, export) = self.classify(o);
+            if self.state.snipped.iter().any(|s| s.from == o.target) {
+                refused = Some(surgery::SNIPPED_SAVE_REFUSAL.into());
+            }
             if refused.is_none() && class != WriteClass::Unchanged {
                 refused = match &o.source {
                     Source::Structure { .. } => self.target_patches(o, &export, class).err(),
@@ -1123,7 +1131,7 @@ impl GeometrySession {
         self.opened.iter().any(|o| {
             (self.state.get(o.target).is_some() && self.classify(o).0 != WriteClass::Unchanged)
                 || self.state.lower_lods.contains(&o.target)
-        })
+        }) || !self.state.snipped.is_empty()
     }
 
     /// The patches of one structure target (a model section's are the
@@ -1427,6 +1435,9 @@ impl GeometrySession {
             target: t.id(),
             reason,
         };
+        if let Some(s) = self.state.snipped.first() {
+            return Err(refuse(s.from, surgery::SNIPPED_SAVE_REFUSAL.into()));
+        }
         let mut models: Vec<Arc<ModelSource>> = Vec::new();
         for o in &self.opened {
             if self.state.get(o.target).is_none() {
@@ -1664,6 +1675,8 @@ fn model_source<R: Read + Seek>(
 mod lod_auto;
 #[path = "bsp_step.rs"]
 pub mod bsp_step;
+#[path = "surgery.rs"]
+pub mod surgery;
 pub use lod_auto::{AutoLod, DEFAULT_LOD_RATIOS, lod_ratio};
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ impl Provider for JobApi {
                 m::JOB_LIST,
                 "The Run job forms and the jobs in this Studio session, oldest first",
                 "{}",
-                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq}]"}"#,
+                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)"}"#,
                 "{}",
             ),
             def(

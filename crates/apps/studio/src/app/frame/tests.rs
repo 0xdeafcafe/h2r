@@ -264,7 +264,7 @@ fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
     assert!(brought_by(&at("screen:my-hud/lobby"), Doc::Ui));
     assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Ui));
     assert!(!brought_by(&at("tag:weap:objects\\test\\blaster"), Doc::Hud));
-    assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Variant));
+    assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Rules));
 }
 
 /// A tag link restored at start, before the Index is in, waits for it:

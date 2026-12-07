@@ -151,17 +151,18 @@ pub(super) fn maps_popup(
             app.dispatch(open_action(open));
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
+        // The level opens when its source's import ends (`App::poll_content`).
+        Some(Pick::ImportOpen(id, open)) => match app.content_install(&id) {
+            Ok(_) => app.open_after_install(open),
+            Err(e) => app.error(format!("install: {e}")),
+        },
         None => {}
     }
 }
 
 /// The action that opens a level.
 pub(super) fn open_action(open: OpenWith) -> crate::app::Action {
-    match open {
-        OpenWith::Content { kind, path, map } => crate::app::Action::OpenContent { kind, path, map },
-        OpenWith::SelectHalo1(stem) => crate::app::Action::SelectHalo1Map(stem),
-        OpenWith::Select(stem) => crate::app::Action::SelectMap(stem),
-    }
+    open.action()
 }
 
 /// What the picker asks for.
@@ -172,6 +173,8 @@ enum Pick {
     Level(OpenWith),
     /// A source to import, by its id (`Action::InstallContent`).
     Import(String),
+    /// A level of a source to import: the import, then the level.
+    ImportOpen(String, OpenWith),
     /// A package under `<data>/maps`, by its key.
     Package(String),
 }
@@ -259,7 +262,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
 /// The glyph and tint a level card shows when it has no picture.
 pub(super) fn entry_glyph(e: &Entry<'_>) -> (&'static str, [f32; 4]) {
     match &e.what {
-        What::Import { .. } => (theme::icon::PLUS, theme::ACCENT),
+        What::Import { .. } | What::ImportOpen { .. } => (theme::icon::PLUS, theme::ACCENT),
         What::Package(_) => (theme::icon::PACKAGE, theme::level_tint(false, false)),
         What::Unsupported(_) | What::Locked(_) => (theme::icon::DISC, theme::level_tint(false, false)),
         What::Open(_) => match e.mode {
@@ -276,6 +279,7 @@ fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
         What::Open(_) if e.current => Some(Pick::Back),
         What::Open(open) => Some(Pick::Level(open.clone())),
         What::Import { id, .. } => Some(Pick::Import(id.clone())),
+        What::ImportOpen { id, open } => Some(Pick::ImportOpen(id.clone(), open.clone())),
         What::Package(key) => Some(Pick::Package(key.clone())),
         What::Locked(_) | What::Unsupported(_) => None,
     }
@@ -298,11 +302,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
         current: e.current,
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
-    let tip = match &e.what {
-        What::Locked(why) | What::Unsupported(why) => Some((*why).to_owned()),
-        _ => e.tip.clone(),
-    };
-    if let Some(tip) = tip {
+    if let Some(tip) = e.tooltip() {
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
     if clicked { entry_pick(e) } else { None }

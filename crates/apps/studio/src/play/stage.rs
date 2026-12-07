@@ -575,6 +575,7 @@ impl Play {
             size: None,
             hold: false,
             walkthrough: false,
+            film: None,
         })
     }
 }

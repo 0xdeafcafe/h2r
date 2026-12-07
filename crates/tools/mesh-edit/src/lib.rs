@@ -37,6 +37,7 @@
 //! order.
 
 mod attrs;
+pub mod connected;
 pub mod coplanar;
 mod error;
 pub mod fixtures;
@@ -48,6 +49,7 @@ mod mesh;
 pub mod modal;
 mod op;
 mod ops;
+pub mod seal;
 pub mod seams;
 mod select;
 mod triangulate;
@@ -61,6 +63,6 @@ pub use io::{Export, ImportReport, Source};
 pub use mesh::{Mesh, Poly, edge_flags, face_flags};
 pub use modal::{Constraint, Modal, ModalKind, ModalView};
 pub use op::{DeleteWhat, MergeAt, MeshOp, OpResult, PolygonFace};
-pub use ops::{Projection, Affine, Brush, Falloff, MAX_PASSES, MAX_REMESH_FACES, MAX_VERTS, Stroke};
+pub use ops::{Projection, Affine, Brush, Falloff, MAX_PASSES, MAX_REMESH_FACES, MAX_VERTS, SnipTo, Stroke};
 pub use select::{SelectHow, SelectMode, Selection};
 pub use triangulate::triangulate;

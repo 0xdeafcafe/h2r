@@ -239,6 +239,23 @@ pub enum MeshOp {
     /// Replace the mesh with unskinned polygons, restarting its element
     /// ids and clearing its selection. GeometrySession uses this on collision BSPs.
     ReplacePolygons { faces: Vec<PolygonFace> },
+    /// BSP surgery (`ops/snip.rs`, docs/apps/studio/bsp-surgery.md): the
+    /// selected faces as a piece, removed with the hole capped, or moved
+    /// or copied by `matrix` about `pivot` (default the foot's centre)
+    /// with its foot capped or stitched into the face it lands on. A rim
+    /// that is not closed loops is refused.
+    Snip {
+        #[serde(default)]
+        to: crate::ops::SnipTo,
+        #[serde(default = "identity")]
+        matrix: [[f32; 4]; 3],
+        #[serde(default)]
+        pivot: Option<[f32; 3]>,
+    },
+}
+
+fn identity() -> [[f32; 4]; 3] {
+    Affine::IDENTITY.rows
 }
 
 /// What an op did: element counts after it, the ids it made, and the
@@ -376,6 +393,7 @@ impl Mesh {
                 self.remesh(*edge_length, *faces, *sharp, *iterations)?
             }
             MeshOp::Simplify { ratio, faces } => self.simplify(*ratio, *faces)?,
+            MeshOp::Snip { to, matrix, pivot } => self.snip(*to, *matrix, *pivot)?,
             MeshOp::SetMaterial { material } => {
                 let faces = self.selected_faces();
                 if faces.is_empty() {

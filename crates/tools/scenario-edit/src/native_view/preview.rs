@@ -1095,7 +1095,7 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
         base.insert(0u16, image);
     }
     let pages = HashMap::new();
-    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, &[], time, palette);
+    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, &[], time, palette, true);
     let mut load = NativeLoad::new(shader, world, base, pages);
     load.layers = Some(Arc::new(layers));
     let (yaw, pitch) = shape.view();
@@ -1283,8 +1283,8 @@ impl MaterialSurface {
             if layer.constants.is_empty() {
                 continue;
             }
-            let sampled = if layer.layer == layers_load::LAYER_3 {
-                layers_load::plan_layer3(&layers.layer3, time)
+            let sampled = if let (layers_load::LAYER_3, Some(layer3)) = (layer.layer, &layers.layer3) {
+                layers_load::plan_layer3(layer3, time)
             } else {
                 layers_load::plan_without_game(&layers.view, &[preview.shader], layer.layer, time)
             };

@@ -84,7 +84,7 @@ the window and the API stay one path.
   read, with `problem` saying why and at which offset) and `played_by`
   (`[{name, item, count}]` of the scripts that name it, `null` when the
   scripts do not read, with `played_by_unavailable` giving the reason).
-  An empty block answers `note: "This map has no recordings."`.
+  An empty block answers `note: "This scenario has no recordings."`.
   `recording.read {name}` (case-insensitive) answers the stream as
   Halo 2's player reads it: `initial.fields` (the unit control state the
   stream starts from, by field) and `initial.trailer` (the twelve bytes
@@ -128,10 +128,13 @@ the window and the API stay one path.
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
-  `encounters.list`, `select` and `edit`, over `app/encounters.rs`
+  `encounters.list`, `select`, `edit`, `check` and `live`, over
+  `app/encounters.rs` and `app/encounters_live.rs`
   ([encounters.md](../encounters.md), "Interfaces"). Every edit is
   `Action::Encounter` through the same commands as the panel, the
   viewport's clicks and its gizmo, and one undo step of the map.
+  `check` reads the cached findings of `App::encounter_findings`;
+  `live` reads the paired game on its own thread, never the window's.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`
@@ -147,6 +150,17 @@ the window and the API stay one path.
   edits are source edits compiled through `script.compile`'s path, or held
   as pending source where the scripts do not compile
   ([cinematics.md](../cinematics.md), "Set pieces").
+- **Films & Screenshots.** `api/films.rs` registers `Films` for
+  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+  `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
+  every data root that exists (or the one `root` names) and take `search`
+  and `sort`. `film.open {path}` starts the theater player as Studio's game
+  session (`pair::Request::Film`) and is `REFUSED` without the window or
+  `--serve`. `film.control {op}` takes `play`, `pause`, `seek {tick |
+  seconds}`, `speed {speed}` (0.25 to 8), `step {ticks?}`, `camera {mode,
+  player?, look?, movement?}`, `screenshot`, `state` and `close`, and
+  answers with the player: phase, tick, length, speed, camera and, while a
+  jump back restarts the film's game, `seeking {target, progress, line}`.
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model
@@ -383,8 +397,22 @@ the window and the API stay one path.
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
   `map-patch` item. Each answers `bsp.mesh.state`: the area, its
   `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
-  `lightmap_stale`, `needs_rebake` and `save_refusal`.
+  `lightmap_stale`, `needs_rebake`, `save_refusal`, `sealed` (`{sealed,
+  open, non_manifold}`) and `instance` (the picked snipped placement).
   docs/apps/studio/bsp-editing.md.
+- **BSP surgery.** `api/bsp_mesh.rs`: a piece of the level snipped, moved
+  or copied with the structure kept sealed.
+  `bsp.mesh.select_connected {angle?, concave?, material?}` grows the
+  selected faces to the piece; `bsp.mesh.select {lasso: {eye, points}}`
+  takes the faces seen inside a lasso; `bsp.mesh.snip {to?, translate?,
+  rotate?, copy?}` snips the selection to a new instance (default) or
+  within the structure; `bsp.mesh.transform {translate?, rotate?, copy?,
+  instance?}` moves or copies the selected piece within the structure,
+  or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
+  non-manifold edges, the edges the last refused step would have opened
+  (`refused`) and the snipped instances with their placements. A step
+  that would not leave the structure sealed is REFUSED with the reason
+  and changes nothing. docs/apps/studio/bsp-surgery.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)

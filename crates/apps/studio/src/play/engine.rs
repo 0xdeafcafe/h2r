@@ -247,6 +247,14 @@ pub fn projection_of(mode: &str) -> usize {
 }
 
 /// What the bench holds of the game, as the last answers left it.
+/// What Dynamic's bounce-light bake says ([`Engine::dynamic_line`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynamicLine {
+    pub text: String,
+    /// The bake failed: the line is a warning with Retry and the log.
+    pub failed: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Engine {
     /// The last `render.passes` answer with a tree.
@@ -291,6 +299,10 @@ pub struct Engine {
     /// Set by a draw of the Lighting menu or the Environment tool under
     /// Dynamic, taken by the next pump, which reads `lighting.state`.
     pub dynamic_wanted: bool,
+    /// The bake's `log_tail` from the same answer ([`Self::bake_log`]).
+    bake_log: Vec<String>,
+    /// Set by Retry, taken by the next pump, which sends `lighting.rebake`.
+    rebake_wanted: bool,
     dynamic_last: Option<Instant>,
     params_last: Option<Instant>,
     /// The `content/sky` package Save to map writes when the sky light's own
@@ -423,26 +435,42 @@ impl Engine {
         self.sky_package.clone().or_else(super::look::sky_dir_here)
     }
 
-    /// The one line Dynamic's state gets in the Lighting menu and the
-    /// Environment tool, and whether it is a warning: the game's bake of the
-    /// live bounce with its progress, or why Dynamic is not live. `None`
-    /// when Dynamic is not chosen or draws live.
-    pub fn dynamic_line(&self) -> Option<(String, bool)> {
+    /// The one line Dynamic's bounce light gets in the Lighting menu and the
+    /// Environment tool, from `lighting.state`'s `dynamic.path`
+    /// (dynamic-live-gi.md, "No bake"). Dynamic draws its no-bake live sun
+    /// at once, so the bake only adds bounce light: `nobake` says nothing
+    /// unless a bake runs ("Bounce light baking · 40%", quietly), `failed`
+    /// says why and offers Retry and the job's log, `blending` and `ready`
+    /// say nothing. `None` when Dynamic is not chosen or there is nothing
+    /// to say.
+    pub fn dynamic_line(&self) -> Option<DynamicLine> {
         if self.lighting != Some(Lighting::Dynamic) {
             return None;
         }
         let d = self.dynamic.as_ref()?;
-        let why = d["why"].as_str().unwrap_or("");
-        match d["state"].as_str()? {
-            "preparing" => {
-                let map = d["map"].as_str().unwrap_or("the map");
-                let pct = d["percent"].as_u64().map(|n| format!(" {n}%")).unwrap_or_default();
-                Some((format!("Preparing Dynamic lighting for {map}\u{2026}{pct}"), false))
+        match d["path"].as_str()? {
+            "nobake" if d["state"] == "preparing" => {
+                let pct = d["percent"].as_u64().map(|n| format!(" \u{b7} {n}%")).unwrap_or_default();
+                Some(DynamicLine { text: format!("Bounce light baking{pct}"), failed: false })
             }
-            "unavailable" => Some((format!("Dynamic lighting is not live: {why}"), true)),
-            "waiting" | "loading" => Some((format!("Dynamic lighting is not live yet: {why}"), false)),
+            "failed" => {
+                let why = d["why"].as_str().filter(|w| !w.is_empty()).unwrap_or("see the log");
+                Some(DynamicLine { text: format!("Bounce light bake failed: {why}"), failed: true })
+            }
             _ => None,
         }
+    }
+
+    /// The last lines of the game's bounce-light bake (its `log_tail`), for
+    /// the log a failed bake opens.
+    pub fn bake_log(&self) -> &[String] {
+        &self.bake_log
+    }
+
+    /// Asks the game to bake the bounce light again; the next pump sends it.
+    pub fn retry_bake(&mut self) {
+        self.rebake_wanted = true;
+        self.dynamic_wanted = true;
     }
 
     /// Whether the sky light is read: its overrides and YAML are what the
@@ -539,6 +567,9 @@ impl Play {
             e.dynamic_last = Some(now);
             self.call(agent_proto::method::LIGHTING_STATE, Value::Null, Purpose::Engine);
         }
+        if std::mem::take(&mut app.pairing.engine.rebake_wanted) {
+            self.call(agent_proto::rebake::REBAKE, json!({}), Purpose::Engine);
+        }
     }
 
     fn send_lighting(&mut self, app: &mut App, choice: Lighting) {
@@ -566,7 +597,13 @@ impl Play {
                 e.mode = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
             }
             (method::RENDER_MODE, Err(why)) => e.note = Some(why.message),
-            (agent_proto::method::LIGHTING_STATE, Ok(v)) => e.dynamic = Some(v["dynamic"].clone()),
+            (agent_proto::method::LIGHTING_STATE, Ok(v)) => {
+                e.dynamic = Some(v["dynamic"].clone());
+                e.bake_log = v["rebake"]["log_tail"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect())
+                    .unwrap_or_default();
+            }
             (agent_proto::method::LIGHTING_STATE, Err(_)) => e.dynamic = None,
             (_, Err(why)) => {
                 e.in_flight = false;
@@ -646,6 +683,44 @@ mod tests {
             assert_eq!(Lighting::parse(l.name()), Some(l));
         }
                 assert_eq!(Lighting::parse("e3"), None);
+    }
+
+    fn dynamic(path: &str, state: &str, percent: Option<u64>, why: Option<&str>) -> Engine {
+        Engine {
+            lighting: Some(Lighting::Dynamic),
+            dynamic: Some(json!({"path": path, "state": state, "percent": percent, "why": why, "map": "coagulation"})),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn dynamic_says_nothing_while_its_live_sun_draws_and_no_bake_runs() {
+        for (path, state) in [("nobake", "waiting"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
+            assert_eq!(dynamic(path, state, None, None).dynamic_line(), None, "{path}");
+        }
+        let other = Engine { lighting: Some(Lighting::Retail), ..dynamic("failed", "unavailable", None, Some("x")) };
+        assert_eq!(other.dynamic_line(), None, "only Dynamic has a line");
+    }
+
+    #[test]
+    fn a_running_bake_is_bounce_light_baking_with_its_percent() {
+        let line = dynamic("nobake", "preparing", Some(40), None).dynamic_line().unwrap();
+        assert_eq!(line, DynamicLine { text: "Bounce light baking \u{b7} 40%".into(), failed: false });
+        let line = dynamic("nobake", "preparing", None, None).dynamic_line().unwrap();
+        assert_eq!(line.text, "Bounce light baking");
+    }
+
+    #[test]
+    fn a_failed_bake_says_why_and_offers_retry() {
+        let line = dynamic("failed", "unavailable", None, Some("range 0x80186424 + 0xb0 is outside this tag's payload"))
+            .dynamic_line()
+            .unwrap();
+        assert!(line.failed);
+        assert_eq!(line.text, "Bounce light bake failed: range 0x80186424 + 0xb0 is outside this tag's payload");
+        let mut e = dynamic("failed", "unavailable", None, Some("x"));
+        assert!(!e.rebake_wanted);
+        e.retry_bake();
+        assert!(e.rebake_wanted && e.dynamic_wanted, "the next pump sends lighting.rebake and reads the state");
     }
 
     #[test]

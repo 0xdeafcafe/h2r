@@ -95,9 +95,9 @@ impl super::Studio {
     /// then the list, the tag in front marked.
     pub(super) fn map_tags_column(&mut self, ui: &Ui, app: &mut App) {
         let count = app.tags.tags().len();
-        theme::group_header_reserving(ui, &format!("Map tags  {count}"), theme::control_h());
+        theme::group_header_reserving(ui, &format!("Scenario tags  {count}"), theme::control_h());
         ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - theme::control_h());
-        if theme::icon_button(ui, theme::icon::CLOSE, "map-tags-column-hide", "Hide the map's tags (Cmd+L shows them)", false) {
+        if theme::icon_button(ui, theme::icon::CLOSE, "map-tags-column-hide", "Hide the scenario's tags (Cmd+L shows them)", false) {
             app.frame.tags_column_hidden = true;
         }
         self.map_tag_list(ui, app, true);
@@ -271,7 +271,7 @@ impl super::Studio {
                     } else if let Some(mark) = marks.and_then(|m| m.get(&address).copied()) {
                         Some(mark)
                     } else if local {
-                        Some("This map only")
+                        Some("This scenario only")
                     } else {
                         None
                     };
@@ -293,8 +293,8 @@ impl super::Studio {
                         hovered = Address::parse(&address).ok();
                         hovered_id = Some(t.id);
                         let shared = match &maps {
-                            Some(_) if local => " · This map only: an edit stays in this map".to_owned(),
-                            Some(maps) => format!(" · shared by {} maps: an edit is This map's until the scope chip says All maps", maps.len()),
+                            Some(_) if local => " · This scenario only: an edit stays in this scenario".to_owned(),
+                            Some(maps) => format!(" · shared by {} maps: an edit is This scenario's until the scope chip says All scenarios", maps.len()),
                             None => String::new(),
                         };
                         ui.set_item_tooltip(format!(

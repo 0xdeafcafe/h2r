@@ -341,7 +341,7 @@ fn opening_an_asset_opens_its_tag_of_the_open_map() {
     });
     assert_eq!(app.tabs().len(), tabs);
     assert!(app.log().len() > before);
-    assert!(app.status().is_some_and(|s| s.text().contains("not in the open map")));
+    assert!(app.status().is_some_and(|s| s.text().contains("not in the open scenario")));
 }
 
 /// **Open as fields** (`Action::OpenFields`): the tag's tab is marked to
@@ -380,7 +380,7 @@ fn open_as_fields_marks_the_tab_until_it_is_opened_plainly_or_closed() {
     for (asset, why) in [
         ("package:nope", "is for a tag"),
         ("tag:scnr:scenarios\\anything", "the map's own tab"),
-        ("tag:weap:objects\\nothing", "not in the open map"),
+        ("tag:weap:objects\\nothing", "not in the open scenario"),
     ] {
         app.dispatch(fields(asset));
         assert_eq!(app.tabs().len(), tabs, "{asset}");
@@ -389,8 +389,7 @@ fn open_as_fields_marks_the_tab_until_it_is_opened_plainly_or_closed() {
 }
 
 /// The script editor is a document: opening a script gives it a tab in
-/// front, showing the Variants panels with its tab picked; closing the tab
-/// keeps the text and does not touch the variant.
+/// front, drawn over the Engine scope; closing the tab keeps the text.
 #[test]
 fn the_script_is_a_document_tab() {
     let t = Temp::new("rules-doc");
@@ -399,7 +398,7 @@ fn the_script_is_a_document_tab() {
     app.rules.open_starter("slayer").unwrap();
     app.sync_tabs();
     assert_eq!(app.front_doc(), Some(Doc::Rules));
-    assert_eq!(app.surface(), Surface::Variants);
+    assert_eq!(app.surface(), Surface::Playlists);
     assert_eq!(app.doc_id(Doc::Rules), "rules");
     assert_eq!(app.doc_title(Doc::Rules), app.rules.title);
     assert!(app.doc_dirty(Doc::Rules), "a starter has no file yet");
@@ -729,7 +728,7 @@ fn every_tool_has_a_scope_and_every_scope_an_id() {
     assert_eq!(Scope::of_tool(ToolKind::Scripts), Scope::Level);
     assert_eq!(Scope::of_tool(ToolKind::Textures), Scope::Level);
     assert_eq!(Scope::of_tool(ToolKind::Tags), Scope::Disc);
-    assert_eq!(Scope::of_tool(ToolKind::Variants), Scope::Engine);
+    assert_eq!(Scope::of_tool(ToolKind::Playlists), Scope::Engine);
     assert_eq!(Scope::of_tool(ToolKind::Hud), Scope::Engine);
     assert_eq!(Scope::of_tool(ToolKind::Package), Scope::Package);
     for (i, scope) in Scope::ALL.into_iter().enumerate() {

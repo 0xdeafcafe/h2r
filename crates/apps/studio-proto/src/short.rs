@@ -22,7 +22,7 @@ pub const FORMS: &[(&str, &str)] = &[
     ("maps", "source.maps"),
     ("docs", "doc.list: what is open, dirty, undoable"),
     ("open <map>", "doc.open {\"map\": ...}"),
-    ("save [doc]", "doc.save (variant, playlists)"),
+    ("save [doc]", "doc.save (playlists)"),
     ("save-as <path> [doc]", "doc.save_as (map, playlists)"),
     ("diff [doc]", "doc.diff: what a save would write"),
     ("undo [doc] | redo [doc]", "doc.undo, doc.redo"),
@@ -41,9 +41,6 @@ pub const FORMS: &[(&str, &str)] = &[
     ("delete <block>:<i>", "scenario.delete"),
     ("duplicate <block>:<i>", "scenario.duplicate"),
     ("select <block>:<i>", "scenario.select"),
-    ("variants", "variant.list"),
-    ("variant", "variant.get"),
-    ("setting <id> <value>", "variant.set"),
     ("playlists", "playlist.list"),
     ("playlist <0..15>", "playlist.get"),
     ("screens", "ui.screens"),
@@ -242,20 +239,6 @@ pub fn parse_call(words: &[String]) -> Result<(String, Value), String> {
                 None => Value::Null,
             },
         ),
-        "variants" => (m::VARIANT_LIST, Value::Null),
-        "variant" => (m::VARIANT_GET, Value::Null),
-        "setting" => {
-            let id: u64 = a
-                .ok_or("setting needs an id")?
-                .parse()
-                .map_err(|_| "setting: the id is a number")?;
-            let v: i64 = b
-                .ok_or("setting needs a value")?
-                .parse()
-                .map_err(|_| "setting: the value is a number")?;
-            max(3)?;
-            (m::VARIANT_SET, json!({ "setting": id, "value": v }))
-        }
         "playlists" => (m::PLAYLIST_LIST, Value::Null),
         "playlist" => {
             let n: u64 = a
@@ -333,7 +316,7 @@ pub fn parse_call(words: &[String]) -> Result<(String, Value), String> {
     };
     // Bare forms take nothing more than they use.
     let used = match name {
-        "status" | "methods" | "maps" | "docs" | "blocks" | "variants" | "variant"
+        "status" | "methods" | "maps" | "docs" | "blocks"
         | "playlists" | "screens" | "widgets" | "render-stats" | "workspace" => 1,
         "log" | "source" | "open" | "save" | "diff" | "undo" | "redo" | "tag" | "refs"
         | "objects" | "object" | "delete" | "duplicate" | "select" | "volumes" | "playlist"

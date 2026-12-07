@@ -254,7 +254,6 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 sep(),
                 win(W::ImportPng),
                 win(W::ExportPng),
-                win(W::ImportVariant),
                 win(W::OpenPlaylist),
                 win(W::ExportPlaylist),
             ],

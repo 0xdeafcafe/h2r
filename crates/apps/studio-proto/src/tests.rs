@@ -69,10 +69,6 @@ fn short_forms_name_their_methods_and_params() {
         )
     );
     assert_eq!(
-        c("setting 12 3"),
-        (m::VARIANT_SET.into(), json!({"setting":12,"value":3}))
-    );
-    assert_eq!(
         c("playlist 4"),
         (m::PLAYLIST_GET.into(), json!({"playlist":4}))
     );

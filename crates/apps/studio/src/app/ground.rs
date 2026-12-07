@@ -276,8 +276,8 @@ impl App {
         let package = self
             .edit_target()
             .ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
-        let scenario = self.session.scenario().ok_or("no map is open")?;
-        let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let scenario = self.session.scenario().ok_or("no scenario is open")?;
+        let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
         let labels = labels_of(scenario)?;
         labels.check().map_err(|e| format!("{e:#}"))?;
         let file = ground_file_of(&labels);
@@ -389,9 +389,9 @@ impl App {
         if self.ground.rx.is_some() {
             return Err("the AI ground is already building".into());
         }
-        let scenario = self.session.scenario().ok_or("no map is open")?;
-        let source = self.session.source().ok_or("no map is open")?;
-        let name = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let scenario = self.session.scenario().ok_or("no scenario is open")?;
+        let source = self.session.source().ok_or("no scenario is open")?;
+        let name = self.session.map_name().ok_or("no scenario is open")?.to_owned();
         let labels = labels_of(scenario)?;
         labels.check().map_err(|e| format!("{e:#}"))?;
         let recipe = recipe();

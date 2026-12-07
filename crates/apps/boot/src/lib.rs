@@ -828,10 +828,15 @@ fn run_configured(
         workspace::KitInputs {
             cards,
             icons: font_icons,
-            weapon_glyphs: h1_tags::weapons::Set::read(&content::store::h1_weapon_glyphs(
-                &opts.data_root,
-            ))
-            .map(|set| Arc::new(set) as Arc<dyn font::patch::Patcher>),
+            weapon_glyphs: [
+                h1_tags::weapons::Set::read(&content::store::h1_weapon_glyphs(&opts.data_root))
+                    .map(|set| Arc::new(set) as Arc<dyn font::patch::Patcher>),
+                h3_tags::weapons::Set::read(&content::store::h3_weapon_glyphs(&opts.data_root))
+                    .map(|set| Arc::new(set) as Arc<dyn font::patch::Patcher>),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         },
         cfg.store_maps.as_deref(),
     );

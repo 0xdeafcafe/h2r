@@ -241,7 +241,7 @@ fn start_and_stop_leave_requests_for_the_window() {
     app.pairing.resolver.begin(crate::play::session::Origin::Launched, mine, Some(5)).unwrap();
     assert_eq!(call(&mut api, &mut app, m::GAME_START, Value::Null)["requested"], true);
     assert_eq!(call(&mut api, &mut app, m::GAME_STOP, Value::Null)["requested"], true);
-    assert_eq!(app.pairing.requests, [Request::StartOwn, Request::Stop]);
+    assert_eq!(app.pairing.requests, [Request::StartOwn, Request::EndGame]);
 }
 
 #[test]

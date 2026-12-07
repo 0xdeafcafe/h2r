@@ -105,7 +105,7 @@ by a few frames.
 **The sun map** is the solve's own: 2048² depth, orthographic over the
 surfels' bounding sphere, the static world alone (`SunDepth::record_faces`),
 redrawn only when the direction changes. The structure's alpha-tested
-parts draw with their cutout (`world_cut`, the sun cascades' `sun_cutouts`
+parts draw with their cutout (`world_cut`, the sun cascades' `world_cutouts`
 read through the stage palettes), so leaves let the sun through where
 their texture is clear. A surfel reads a 3×3 block
 1.5 texels off its surface along its normal.

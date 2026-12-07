@@ -570,8 +570,8 @@ impl WebStudio {
             ui.separator();
             gated_item(ui, &format!("{} Scenario", icon::MAP), "Scenario viewport");
             gated_item(ui, "HUD", "HUD editor");
-            for tool in ["Scripts", "Variants", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"] {
-                gated_item(ui, tool, "Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools");
+            for tool in ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"] {
+                gated_item(ui, tool, "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools");
             }
             ui.separator();
             gated_item(ui, "Play", "Play and pair");

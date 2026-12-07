@@ -448,7 +448,10 @@ impl PaletteUi {
         let io = ui.io();
         let pressed = Pressed {
             escape: ui.is_key_pressed_with_repeat(Key::Escape, false),
-            toggle: (io.key_super() || io.key_ctrl()) && ui.is_key_pressed_with_repeat(Key::K, false),
+            // The press that opens the bar is not also the press that closes it.
+            toggle: opening.is_none()
+                && (io.key_super() || io.key_ctrl())
+                && ui.is_key_pressed_with_repeat(Key::K, false),
             outside: opening.is_none()
                 && ui.is_mouse_clicked(MouseButton::Left)
                 && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),

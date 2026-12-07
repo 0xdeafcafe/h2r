@@ -50,7 +50,7 @@ fn say(app: &mut App, said: Option<String>) {
 /// day as tiles. With no map it says why and draws nothing else.
 pub(super) fn day(ui: &Ui, app: &mut App) {
     if let Err(why) = env::ensure(app) {
-        theme::empty_inline(ui, theme::icon::MAP, "No map open", &why, None);
+        theme::empty_inline(ui, theme::icon::MAP, "No scenario open", &why, None);
         return;
     }
     let kind = app.pairing.environment.draft.kind;
@@ -171,7 +171,7 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
             ui,
             theme::icon::SCROLL,
             "The script moves the sun",
-            "This map's script sets the time of day, so the sun is not set here.",
+            "This scenario's script sets the time of day, so the sun is not set here.",
             None,
         );
         return;
@@ -243,7 +243,7 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     let off = (!dirty).then_some("Nothing changed since the last save");
     let mut said = None;
     controls::strip_rule(ui);
-    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this map");
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this scenario");
     if controls::icon_tool(ui, &save.off(off)) {
         said = Some(match env::save(app) {
             Ok(place) => format!("Saved to {place}"),

@@ -201,8 +201,7 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
         let detail = match panel.id {
-            "outliner" => "Open editor: Map",
-            "variants-list" => "Open editor: Game variants",
+            "outliner" => "Open editor: Scenario",
             "playlists-list" => "Open editor: Playlists",
             "textures-list" => "Open editor: Textures",
             _ => "Focus panel",

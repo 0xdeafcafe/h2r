@@ -285,6 +285,8 @@ mod tests {
             .iter()
             .filter(|l| l.status.text().contains("no own game in Forge"))
             .count();
-        assert_eq!(refused, 2);
+        // Both are refused with the one reason, which is one log line.
+        assert_eq!(refused, 1);
+        assert!(app.pairing.requests.is_empty(), "both were taken and refused");
     }
 }

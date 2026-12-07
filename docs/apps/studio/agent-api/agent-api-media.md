@@ -204,6 +204,29 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
+## Asset makers
+
+`make.*` ([asset-makers.md](../asset-makers.md); `src/api/asset_maker.rs`) makes new assets like existing ones. Halo 1, Halo 2 and Halo 3 bitmaps of the open map work; the style source is stated in each answer's `source` (`cards` for Halo 2's approved image cards, `traits` for the measured traits alone).
+
+| Method | Does |
+|---|---|
+| `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
+| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. |
+| `make.like.keep {set, candidate, package, tag}` | Owner's. `import.bitmap` plus provenance with the cards cited. |
+| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
+| `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
+| `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
+| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
+| `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
+
+```sh
+h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
+h2 studio make.like.result '{"scale":2}'
+h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'
+h2 studio make.code.run '{"script":"content/mine/generators/radar.py","values":{"size":24}}'
+h2 studio make.code.result
+```
+
 ## Reviews
 
 ```mermaid
@@ -441,11 +464,11 @@ above keep their own jobs and keys until they move onto it.
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
 | Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
-| Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures, a scripted chat. All tests use it |
+| Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures. All tests use it |
 
 | Method | Params | Result |
 |---|---|---|
-| `ai.providers` | none | Generators and chat providers: kinds, privacy, `key_service`, `key_present` (boolean only) |
+| `ai.providers` | none | Generators: kinds, privacy, `key_service`, `key_present` (boolean only) |
 | `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, brief?, confirm?` | `{id, state, cached}` |
 | `ai.estimate` | as `ai.generate`, without `confirm` | `{usd, seconds, cached}` |
 | `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |
@@ -463,17 +486,12 @@ its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 `ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.
 
-### Text model provider
+### Text
 
-`ai/chat.rs` has `ChatProvider`: a request of messages streams text
-events and returns the whole reply with its token usage. `OpenAiChat`
-speaks OpenAI's chat completions over a transport trait, so tests read a
-canned stream. The script editor's Ask AI edit (`ui/script_ai.rs`) is
-its one user: a tool-free request that rewrites the selected
-definition's draft. `H2_CHAT_MODEL` names the model
-([switches](../../../runtime/switches.md)). Studio's conversation is the
-[Chat](../studio-chat.md), a Rush session on the user's own sign-in, not
-this provider.
+Studio has no text model provider and keeps no text key. Every text call is the
+[Chat](../studio-chat.md), a Rush session on the user's own sign-in. The script
+editor's Ask AI sends it a message ([Ask AI](../studio-chat.md#ask-ai)); the
+`openai` key serves image generation only.
 
 ## Content checks
 
@@ -554,7 +572,7 @@ which fit each aspect asked is.
 `text_spills` (`hud_edit::checks`).
 
 **`check.run {what?, target?, asset?}`** (`api/checks.rs`) runs every check of
-`CHECKS` (or one area's: `models`, `sounds`, `ui`, `hud`, `markers`, `stage`, `shaders`) and answers
+`CHECKS` (or one area's: `models`, `sounds`, `ui`, `hud`, `markers`, `stage`, `shaders`, `encounters`) and answers
 `{findings, counts, ran, skipped}`. A finding is `{area, code,
 severity, message, target, path?}`, worst first; `counts` has `error`,
 `warning`, `note`, `total` and `by_area`; `ran` names each check with
@@ -581,6 +599,7 @@ that can report a finding on an item. The checks:
 | `shaders` | `shaders.check` | every Halo 1 shader tag of the open map (`senv`, `soso`, `sotr`, `schi`, `scex`, `swat`, `sgla`, `smet`, `spla`) draws with its family's look: `shaders.h1.placeholder` (a warning) once per group still on the placeholder, with the tag count and an example as `message`, the group as `target`; `target` keeps the tags whose name contains it ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)) |
 | `hud` | `hud.kit` | every kit HUD (or `target`) in every state and screen mode over the kit's synthetic map, as `h2 hud sheet --synthetic` checks them (`hud_kit::check::all`): `hud.kit.<check>` errors, and a note for each check the synthetic map cannot run |
 | `markers` | `markers.check` | the open map's markers (`api/markers_check.rs`): `markers.area.invalid` (error), `markers.hill.corners_and_area` (error), `markers.area.no_floor` and `markers.area.overlap` (warnings, the second naming the pair); no map is no findings |
+| `encounters` | `encounters.check` | the open level's squads, spawns, zones, areas, firing positions and orders against its AI pathfinding (`api/encounters.rs`, `content_check`): `encounters.<code>` for each finding of [encounters.md](../encounters.md#checks), the element as `target` (`squad:0`, `position:0/3`, `level`; `target` keeps those it starts); skipped with no map or no encounters |
 | `stage` | `stage.run` | the last `stage.run`'s failed checks (`api/stage_checks.rs`, `check`): `stage.<check>` errors (`stage.lit`, `stage.loud`, ...), an advisory `stage.golden` a warning, the run's content as `target`. It never starts a game: with no disc, no `h2` image or no own game running it is skipped with why ([agent-api-workspace.md](agent-api-workspace.md#the-content-stage)) |
 
 A check is a row of `CHECKS`: `ContentCheck { area, name, run }`,
@@ -640,7 +659,7 @@ are refused with `tag`.
 
 `voice.characters`, `voice.dataset.build`, `voice.dataset.status`,
 `voice.clone.train`, `voice.clone.say` and the batch (`voice.say_batch`,
-`voice.batch.status`, `voice.batch.run`, `voice.batch.save`) (`api/voice_clone.rs`, over
+`voice.batch.status`, `voice.batch.run`, `voice.batch.save`) (`api/voice_clone.rs`; new lines, below, `api/voice_newline.rs`; over
 `app/voices.rs` and `app/announcer.rs`) clone a game character's voice from
 the user's own disc and say new lines with it, all on this machine. The
 design, the dataset, the sidecar and the models are in
@@ -727,6 +746,35 @@ fails with a reason. With neither a target nor a destination the call
 answers `NO_TARGET`. An explicit `repo` exports untagged rows to
 `content/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.
+
+### New lines
+
+`voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is the
+sound editor's **New line** as calls, so the Chat can do the whole flow
+(for example, "give Johnson a new line when the player enters zone X"): pick
+the voice, set it up once, write the line, make takes, audition, keep. It
+is one path with the pane ([voice-cloning.md](../voice-cloning.md), "New
+lines"); a draft started by a call shows in the sound's pane and the other
+way round.
+
+| Method | Step |
+|---|---|
+| `voice.newline.voices {tag?}` | Each character with its state: `not trained`, `training` (its setup runs; `detail` and `setup.line` read `Step 3 of 4: ...`) or `ready`; `suggested` is the voice a `tag` maps to. Read-only |
+| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends |
+| `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
+| `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
+| `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
+| `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
+| `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | Three takes, each from another dataset reference at its own pace, said one per frame (`wait` runs them). REFUSED when the voice has no dataset; a take that fails fails alone with `why` |
+| `voice.newline.status {draft?, waveform?}` | Drafts, takes (`state`, `file`, `levels`, `verdict`, and with `waveform` n the peak envelope as n `[low, high]` pairs) and the setup chains. Read-only |
+| `voice.newline.play {draft, take}` | Plays a done take (the audition) |
+| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), and the subtitle goes to the package's `dialogue/new-lines.json`. `NO_TARGET` with no package. The owner's Accept is not involved |
+| `voice.newline.batch {lines? \| csv? \| file?, character?, tag?, context?, takes?, wait?}` | One draft with takes for each row. CSV rows are `text`, `text,tag` or `character,text[,tag]`, with an optional header and quoted fields. Rows are read before anything is made; a row the voice cannot say is in `failed` |
+| `voice.newline.discard {draft}` | Drops a draft |
+
+```text
+voices -> setup (once) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+```
 
 ## Look
 

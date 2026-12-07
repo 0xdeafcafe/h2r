@@ -1,0 +1,234 @@
+//! `make.*` over the invented textured map (its floor is 4 by 4, one
+//! colour) with the fake image source, and a fake generator script. No test
+//! runs a real generator or reaches the network.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::*;
+use crate::imagegen::fake::FakeSource;
+use crate::imagegen::{GenRequest, ImageSource};
+
+/// A generator script: `size` and `fill` params, a square PNG out.
+pub(super) const SCRIPT: &str = r##"import json, struct, sys, zlib
+if '--describe' in sys.argv:
+    print(json.dumps({"output": "png", "params": [
+        {"name": "size", "type": "int", "min": 2, "max": 16, "default": 4, "label": "Size"},
+        {"name": "fill", "type": "color", "default": "#c81818"}]}))
+    sys.exit(0)
+out = sys.argv[sys.argv.index('--out') + 1]
+p = json.load(open(sys.argv[sys.argv.index('--params') + 1]))
+n = p['size']
+c = bytes.fromhex(p['fill'][1:]) + b'\xff'
+raw = b''.join(b'\x00' + c * n for _ in range(n))
+def chunk(t, d):
+    x = struct.pack('>I', len(d)) + t + d
+    return x + struct.pack('>I', zlib.crc32(t + d))
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+open(out + '/out.png', 'wb').write(png)
+print('made', n)
+"##;
+
+fn fake(app: &mut App, t: &Temp) -> Arc<Mutex<Vec<GenRequest>>> {
+    let source = FakeSource::new();
+    let requests = Arc::clone(&source.requests);
+    app.imagegen.set_source(Arc::new(source) as Arc<dyn ImageSource>);
+    app.imagegen.set_root(t.path("imagegen"));
+    requests
+}
+
+fn open(t: &Temp) -> (Api, App, Arc<Mutex<Vec<GenRequest>>>) {
+    let mut app = app(t);
+    let mut api = Api::new();
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let requests = fake(&mut app, t);
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    (api, app, requests)
+}
+
+fn finish(api: &mut Api, app: &mut App, set: u64) -> Value {
+    for _ in 0..2000 {
+        let r = call(api, app, m::MAKE_LIKE_RESULT, json!({"set": set}));
+        if r["state"] != "running" {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("set {set} did not finish");
+}
+
+/// The every-method test's setup for a `make.*` method.
+pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
+    call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    fake(app, t);
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    std::fs::create_dir_all(t.path("out")).unwrap();
+    std::fs::write(t.path("out/gen.py"), SCRIPT).unwrap();
+    if matches!(name, m::MAKE_LIKE_RESULT | m::MAKE_LIKE_KEEP) {
+        let set = call(api, app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+        finish(api, app, set);
+    }
+    if matches!(name, m::MAKE_CODE_RESULT | m::MAKE_CODE_KEEP)
+        && let Ok(r) = api.call(app, m::MAKE_CODE_RUN, json!({"script": t.path("out/gen.py").display().to_string()}))
+    {
+        let id = r["id"].as_u64().unwrap();
+        for _ in 0..3000 {
+            if app.make_code_report(Some(id)).is_ok_and(|r| r["state"] != "running") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
+fn make_like_sends_words_and_numbers_never_the_originals_pixels() {
+    let t = Temp::new("make-like");
+    let (mut api, mut app, requests) = open(&t);
+    let r = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 2, "notes": "a round blue badge"}));
+    let set = r["set"].as_u64().unwrap();
+    assert_eq!(r["game"], "halo2");
+    assert_eq!(r["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(r["traits"]["size"], json!([4, 4]));
+    assert_eq!(r["traits"]["palette"][0]["hex"], "#c83818");
+    let done = finish(&mut api, &mut app, set);
+    assert_eq!(done["state"], "done", "{done}");
+    // Every request had no reference picture and the traits in its prompt.
+    let sent = requests.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    for req in sent.iter() {
+        assert!(req.references.is_empty());
+        assert_eq!(req.size, Some((4, 4)));
+        assert!(req.prompt.contains("Measured on the original: 4 by 4 pixels"), "{}", req.prompt);
+        assert!(req.prompt.contains("a round blue badge"));
+        assert!(req.prompt.contains("You are not shown the asset"));
+    }
+    // The original's picture is kept where a briefed job refuses it, and
+    // the sheet is the original beside both candidates at game size.
+    let original = std::path::PathBuf::from(done["original"]["path"].as_str().unwrap());
+    assert!(original.starts_with(t.path("data/reference/make")), "{}", original.display());
+    let sheet = std::path::PathBuf::from(done["sheet"].as_str().unwrap());
+    let (w, h, _) = bitmap_edit::decode_png(&std::fs::read(&sheet).unwrap()).unwrap();
+    assert_eq!(w, 8 + 3 * (4 + 8));
+    assert_eq!(h, 4 + 16);
+    assert!(crate::api::reference::is_reference_data(&app, &sheet));
+    assert_eq!(done["candidates"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_halo_3_asset_takes_no_halo_2_card_and_says_its_source() {
+    let t = Temp::new("make-like-h3");
+    let (mut api, mut app, requests) = open(&t);
+    let r = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1, "game": "halo3"}));
+    assert_eq!(r["source"]["kind"], "traits");
+    assert_eq!(r["source"]["game"], "halo3");
+    assert_eq!(r["source"]["cards"], json!([]));
+    assert!(r["source"]["note"].as_str().unwrap().contains("halo3"));
+    assert!(r["cite"].as_str().unwrap().starts_with("no card:"));
+    finish(&mut api, &mut app, r["set"].as_u64().unwrap());
+    let sent = requests.lock().unwrap();
+    assert!(sent[0].prompt.contains("Style source: a halo3 asset"));
+    assert!(sent[0].references.is_empty());
+}
+
+#[test]
+fn keep_imports_the_candidate_with_its_provenance_and_the_chat_may_not() {
+    let t = Temp::new("make-like-keep");
+    let (mut api, mut app, _) = open(&t);
+    let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+    finish(&mut api, &mut app, set);
+    let k = call(
+        &mut api,
+        &mut app,
+        m::MAKE_LIKE_KEEP,
+        json!({"set": set, "candidate": 0, "package": "mine", "tag": "ui\\made"}),
+    );
+    assert_eq!(k["tag"], "tag:bitm:ui\\made");
+    let prov = std::fs::read_to_string(k["provenance"].as_str().unwrap()).unwrap();
+    assert!(prov.contains("\"traits\"") && prov.contains("never sent"), "{prov}");
+    assert!(t.path("data/packages/mine/bitmaps/made.png").is_file());
+    assert!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, json!({"set": set, "candidate": 9, "package": "mine", "tag": "ui\\x"}))) == code::INVALID_PARAMS);
+    // The Chat's socket refuses both Keeps.
+    for method in [m::MAKE_LIKE_KEEP, m::MAKE_CODE_KEEP] {
+        assert!(crate::api::scope::chat_refusal(method).is_some(), "{method}");
+    }
+}
+
+#[test]
+fn make_like_refuses_a_second_set_while_one_runs_and_a_bad_n() {
+    let t = Temp::new("make-like-busy");
+    let (mut api, mut app, _) = open(&t);
+    let (gated, go) = FakeSource::gated();
+    app.imagegen.set_source(Arc::new(gated));
+    let r = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}));
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE, json!({"bitmap": "floor"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 9}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "game": "halo9"}))), code::INVALID_PARAMS);
+    go.send(()).unwrap();
+    finish(&mut api, &mut app, r["set"].as_u64().unwrap());
+}
+
+#[test]
+fn make_code_ask_carries_the_contract_and_the_traits() {
+    let t = Temp::new("make-code-ask");
+    let (mut api, mut app, _) = open(&t);
+    let r = call(
+        &mut api,
+        &mut app,
+        m::MAKE_CODE_ASK,
+        json!({"name": "badge", "pack": "mine", "like": {"bitmap": "floor"}, "notes": "a shield badge"}),
+    );
+    let text = r["request"].as_str().unwrap();
+    assert!(text.contains("--describe") && text.contains("out.png") && text.contains("a shield badge"));
+    assert!(text.contains("Measured on the original: 4 by 4 pixels"));
+    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.py"));
+    assert_eq!(r["sent"], false);
+    assert!(t.path("data/studio/make/request-badge/request.md").is_file());
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
+    assert_eq!(crate::app::chat_session::send_args("12345678-aaaa-bbbb-cccc-1234567890ab"), ["session", "send", "12345678"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_content() {
+    let t = Temp::new("make-code");
+    let (mut api, mut app, _) = open(&t);
+    let script = t.path("gen.py");
+    std::fs::write(&script, SCRIPT).unwrap();
+    let s = script.display().to_string();
+    let params = call(&mut api, &mut app, m::MAKE_CODE_PARAMS, json!({"script": s}));
+    assert_eq!(params["output"], "png");
+    assert_eq!(params["params"][0]["name"], "size");
+    assert_eq!(params["params"][0]["max"], 16.0);
+    // A value out of a slider's range is refused.
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_RUN, json!({"script": s, "values": {"size": 99}}))), code::INVALID_PARAMS);
+    let id = call(&mut api, &mut app, m::MAKE_CODE_RUN, json!({"script": s, "name": "swatch", "values": {"size": 6}}))["id"]
+        .as_u64()
+        .unwrap();
+    let r = loop {
+        let r = call(&mut api, &mut app, m::MAKE_CODE_RESULT, json!({"id": id}));
+        if r["state"] != "running" {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(r["state"], "done", "{r}");
+    assert_eq!((r["output"]["width"].clone(), r["output"]["height"].clone()), (json!(6), json!(6)));
+    // An edit of the script is seen, and the tick runs the newest run again.
+    assert!(app.make_code_tick().is_none());
+    std::thread::sleep(Duration::from_millis(1100));
+    std::fs::write(&script, SCRIPT.replace("'made'", "'again'")).unwrap();
+    let again = app.make_code_tick().expect("the edited script runs again");
+    assert_ne!(again, id);
+    // The owner's Keep puts the script, its values and the output in the package.
+    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
+    assert_eq!(k["tag"], "tag:bitm:ui\\swatch");
+    let gens = t.path("data/packages/mine/generators");
+    assert!(std::fs::read_to_string(gens.join("swatch.py")).unwrap().contains("--describe"));
+    assert!(std::fs::read_to_string(gens.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
+    assert!(std::fs::read_to_string(gens.join("swatch.generator.json")).unwrap().contains("script_sha256"));
+}

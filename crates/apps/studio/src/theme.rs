@@ -258,6 +258,23 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
 pub const BG: [f32; 4] = grey(25);
 /// The menu bar, the bar, the chain row and the drawer row: the canvas.
 pub const CHROME: [f32; 4] = BG;
+/// Where a film or screenshot is shown: near black, as a player's.
+pub const STAGE: [f32; 4] = [0.055, 0.055, 0.06, 1.0];
+/// White at `alpha`: a mark, a hairline or a wash over a picture.
+pub const fn white(alpha: f32) -> [f32; 4] {
+    [1.0, 1.0, 1.0, alpha]
+}
+/// Black at `alpha`: a scrim over a picture.
+pub const fn black(alpha: f32) -> [f32; 4] {
+    [0.0, 0.0, 0.0, alpha]
+}
+/// The Films page's bars drawn over a picture: the player's bar, a card's
+/// footer and a tooltip, each a near-black wash.
+pub const PICTURE_BAR: [f32; 4] = [0.08, 0.08, 0.09, 0.88];
+pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
+pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
+/// A picture drawn dimmed (a poster's still behind its play mark).
+pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 /// Every pane (a card on the canvas).
 pub const PANEL: [f32; 4] = grey(35);
 /// Wells: text inputs, number fields, search, a checkbox's box, a preview
@@ -1099,6 +1116,22 @@ pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
     let height = (ui.content_region_avail()[1] - reserve)
         .max(ui.text_line_height_with_spacing() * 4.0);
     ui.child_window(id).size([0.0, height]).build(ui, body);
+}
+
+/// A pane of a fixed `size` at screen position `at`, laid out by the
+/// caller (the Films page's grid and inspector), with window `flags` and
+/// child `child_flags`.
+pub fn placed_pane(
+    ui: &Ui,
+    id: &str,
+    at: [f32; 2],
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    body: impl FnOnce(),
+) {
+    ui.set_cursor_screen_pos(at);
+    ui.child_window(id).size(size).flags(flags).child_flags(child_flags).build(ui, body);
 }
 
 /// A pane that scrolls on its own beside others in one panel (the
@@ -3701,9 +3734,9 @@ mod icon_glyph_tests {
     #[test]
     fn the_copy_labels_have_their_glyphs() {
         for label in [
-            "UI screens", "New from this", "No map open", "Saving to scratch", "No game running",
+            "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
-            "Check for problems", "Open a map\u{2026}", "This package\u{2019}s file is missing",
+            "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
             "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {

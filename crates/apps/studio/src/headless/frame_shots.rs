@@ -134,7 +134,7 @@ fn the_frame_screens_render_with_one_shape() {
     // The Map home has one rail of tools, Map tags and Environment among
     // them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    assert!(h.scene.find("##level-tabs>###level-tab-Map tags").is_ok(), "the map's tags are a tool of the Map home");
+    assert!(h.scene.find("##level-tabs>###level-tab-Scenario tags").is_ok(), "the map's tags are a tool of the Scenario home");
     assert!(h.scene.find("##level-tabs>###level-tab-Environment").is_ok(), "Environment is a visible tool");
     assert!(rect(&h, "scenario-view").is_none(), "one rail of tools");
     h.step(&mut app, &click("##level-tabs>###level-tab-Environment")).unwrap();
@@ -407,7 +407,7 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
     // The Bench holds the Map tags column and the tag's sheet.
-    let column = rect(&h, "bench-map-tags").expect("the Map tags column beside the tag");
+    let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
     assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
     let bench = head[2] - column[0];
@@ -466,9 +466,10 @@ fn the_frame_screens_render_with_one_shape() {
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
     app.frame.chain.restore(None);
-    app.dispatch(Action::SetTool(crate::app::ToolKind::Variants));
+    app.rules.open_starter("slayer").unwrap();
+    app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
     shot(&mut h, &mut app, &dir, "7b-game-types-workspace");
-    assert_eq!(app.surface(), crate::app::Surface::Variants);
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Rules));
     app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
     // The game: a paired game, the Engine bench.
@@ -662,7 +663,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
 
     let opener = "##studio-bar>###bar-content";
-    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Map home is on the strip");
+    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
     // The grouped list opens below the bar.
@@ -908,7 +909,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // Map tags is a tool of the Map home, beside the Outliner; the
     // Outliner has no switch to a second list.
     assert!(h.scene.find("###level-sidebar-0").is_err());
-    h.step(&mut app, &click("##level-tabs>###level-tab-Map tags")).unwrap();
+    h.step(&mut app, &click("##level-tabs>###level-tab-Scenario tags")).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Tags));
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
     assert!(rect(&h, "level-map-tags").is_some());
@@ -964,8 +965,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
-    assert!(rect(&h, "bench-map-tags").is_some(), "the Map tags column stands beside the tag");
-    h.scene.find("This map###tag-scope").expect("the scope chip says where edits go");
+    assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
+    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
     shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
 
     // Another tag clicked in the column takes the preview tab (the words
@@ -1051,5 +1052,485 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
         .unwrap();
     }
     assert_eq!(seen, [(true, false), (true, false)]);
+    drop(turn);
+}
+
+/// A synthetic scene, `w` by `h`: a sky, a far ridge and a lit ground, so a
+/// shot of the film player or the viewer reads as a game's picture.
+fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+            let ridge = 0.52 + 0.05 * (u * 9.0 + seed).sin() + 0.03 * (u * 23.0 + seed * 2.0).sin();
+            let [r, g, b] = if v < ridge {
+                let t = v / ridge;
+                [0.36 + 0.30 * t, 0.52 + 0.28 * t, 0.78 + 0.12 * t]
+            } else {
+                let t = (v - ridge) / (1.0 - ridge);
+                let stripe = if (u * 40.0 + t * 12.0).sin() > 0.6 { 0.04 } else { 0.0 };
+                [0.34 - 0.16 * t + stripe, 0.40 - 0.18 * t + stripe, 0.26 - 0.12 * t]
+            };
+            out.extend([r, g, b].map(|c: f32| (c.clamp(0.0, 1.0) * 255.0) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
+/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// player on an injected picture and state, and the screenshot viewer, at
+/// 1600x1000, each one large picture or grid with the inspector at the right.
+#[test]
+fn films_and_screenshots_render_the_browser_player_and_viewer() {
+    use crate::app::films::{self, Phase, Pose, ShotMeta};
+    use crate::play::picture::Picture;
+    use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+    use std::time::Instant;
+
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("films-shots");
+    let root = t.0.join("data");
+    std::fs::create_dir_all(root.join("films/screenshots")).unwrap();
+    std::fs::create_dir_all(root.join("screenshots")).unwrap();
+    for (name, map, ticks) in [
+        ("auto-1", "lockout", 30 * 612),
+        ("auto-2", "ascension", 30 * 905),
+        ("auto-3", "zanzibar", 30 * 1340),
+        ("auto-4", "midship", 30 * 488),
+        ("auto-5", "beavercreek", 30 * 721),
+        ("auto-6", "coagulation", 30 * 1102),
+    ] {
+        films::tests::write_film(&root.join(format!("films/{name}.h2film")), map, ticks);
+    }
+    let film = root.join("films/auto-1.h2film");
+    // Screenshots: the game's own, without text, and one from the film
+    // player with its map and camera.
+    let write = |path: &Path, seed: f32, texts: &[(String, String)]| {
+        let (w, hh) = (1280u32, 720u32);
+        let mut bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut bytes, w, hh);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&scene_rgba(w, hh, seed)).unwrap();
+        }
+        let bytes = if texts.is_empty() { bytes } else { films::png_meta::with_texts(&bytes, texts).unwrap() };
+        std::fs::write(path, bytes).unwrap();
+    };
+    for i in 0..4 {
+        write(&root.join(format!("screenshots/h2-176500{i}000000000000.png")), i as f32 * 1.7, &[]);
+    }
+    let placed = root.join("films/screenshots/film-auto-1-tick-900.png");
+    let meta = ShotMeta {
+        map: Some("lockout".into()),
+        camera: Some(Pose { position: [12.5, -4.25, 6.0], yaw: 0.8, pitch: -0.15, fov: 70.0 }),
+        tick: Some(900),
+        film: Some(film.display().to_string()),
+    };
+    write(&placed, 4.2, &meta.texts());
+
+    let mut app = App::new();
+    app.set_data_root(root.clone());
+    app.films.rescan_now(&root);
+    // The pictures decoded up front: the shot is not a race with the
+    // decoding thread.
+    for s in app.films.shots.clone() {
+        for thumb in [true, false] {
+            app.films.pictures.put(&s.path, thumb, films::decode(&s.path, thumb).unwrap());
+        }
+    }
+
+    // 1. The browser, a film selected.
+    app.dispatch(Action::OpenFilms);
+    app.films.selected = Some(film.clone());
+    shot(&mut h, &mut app, &dir, "films-1-browser");
+    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+
+    // 2. The player: its session's picture and state injected, as the
+    // theater player would publish them.
+    let ring_path = t.0.join("film.ring");
+    let (w, hh) = (1280u32, 720u32);
+    let writer = Ring::create(&ring_path, (w, hh)).unwrap();
+    writer.publish(
+        SlotMeta { frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
+        &scene_rgba(w, hh, 0.6),
+    );
+    let opened = Opened {
+        id: 1,
+        transport: Transport::Ring,
+        path: Some(ring_path.clone()),
+        size: [w, hh],
+        format: "rgba8".into(),
+        fps: 60,
+    };
+    app.pairing.picture = Some(Picture::with_ring(Ring::open(&ring_path).unwrap(), opened, Instant::now()));
+    let row = app.films.film(&film).cloned().unwrap();
+    app.films.player = films::Player::idle(row, None);
+    let state: agent_proto::theater::State = serde_json::from_value(serde_json::json!({
+        "id": "auto-1",
+        "tick": 900,
+        "length_ticks": 30 * 612,
+        "paused": false,
+        "speed": 2.0,
+        "seeking": false,
+        "camera": "follow",
+        "camera_player": "Chief",
+        "kills": [1200, 2400, 2460, 5100, 9000, 14000],
+    }))
+    .unwrap();
+    app.films.player.take_state(state, Instant::now());
+    hop(&mut app, Address::Other { kind: films::FILM.into(), rest: film.display().to_string() }, "primary", Scope::Everywhere);
+    app.frame.home = false;
+    shot(&mut h, &mut app, &dir, "films-2-player");
+    assert_eq!(app.films.player.phase, Phase::Playing);
+
+    // 3. The viewer on the screenshot that knows its map and camera.
+    app.pairing.picture = None;
+    hop(&mut app, Address::Other { kind: films::SHOT.into(), rest: placed.display().to_string() }, "primary", Scope::Everywhere);
+    shot(&mut h, &mut app, &dir, "films-3-viewer");
+    drop(writer);
+    drop(turn);
+}
+
+// ---- The VR workspace (game-view.md, "Enable VR") ----
+
+/// A colour of the invented scene at a ray: the sky, a sandy ground in two
+/// metre tiles fading into haze, and a few pillars.
+fn vr_scene_ray(o: [f32; 3], d: [f32; 3]) -> [f32; 3] {
+    let sky = |y: f32| {
+        let t = y.clamp(0.0, 1.0).powf(0.6);
+        [0.78 - 0.40 * t, 0.84 - 0.30 * t, 0.92 - 0.14 * t]
+    };
+    let mut best = f32::MAX;
+    let mut colour = sky(d[1]);
+    // Pillars: x, z, radius, height, colour.
+    let pillars = [
+        (-3.0, 9.0, 0.6, 5.0, [0.55, 0.56, 0.60]),
+        (4.5, 13.0, 0.8, 7.0, [0.50, 0.52, 0.58]),
+        (1.2, 22.0, 1.0, 9.0, [0.58, 0.58, 0.62]),
+        (-8.0, 18.0, 1.2, 6.0, [0.47, 0.50, 0.55]),
+    ];
+    for (px, pz, r, h, c) in pillars {
+        let (ox, oz) = (o[0] - px, o[2] - pz);
+        let a = d[0] * d[0] + d[2] * d[2];
+        let b = 2.0 * (ox * d[0] + oz * d[2]);
+        let k = ox * ox + oz * oz - r * r;
+        let disc = b * b - 4.0 * a * k;
+        if a > 1e-6 && disc > 0.0 {
+            let t = (-b - disc.sqrt()) / (2.0 * a);
+            let y = o[1] + t * d[1];
+            if t > 0.0 && t < best && (0.0..h).contains(&y) {
+                best = t;
+                let nx = (o[0] + t * d[0] - px) / r;
+                let lit = 0.55 + 0.45 * (nx * 0.6 + 0.4).max(0.0);
+                colour = c.map(|v| v * lit);
+            }
+        }
+    }
+    if d[1] < 0.0 {
+        let t = -o[1] / d[1];
+        if t < best {
+            best = t;
+            let (x, z) = (o[0] + t * d[0], o[2] + t * d[2]);
+            let tile = ((x * 0.5).floor() as i32 + (z * 0.5).floor() as i32) & 1;
+            colour = if tile == 0 { [0.66, 0.60, 0.48] } else { [0.60, 0.54, 0.43] };
+        }
+    }
+    if best < f32::MAX {
+        let haze = (1.0 - (-best / 40.0).exp()).clamp(0.0, 0.85);
+        let h = sky(0.02);
+        colour = [0, 1, 2].map(|i| colour[i] * (1.0 - haze) + h[i] * haze);
+    }
+    colour
+}
+
+/// An image of the scene from `eye`, turned `yaw` and tilted `pitch`
+/// (radians), `fov` across in degrees; `shade` paints over it per pixel.
+fn vr_render(w: u32, h: u32, eye: [f32; 3], yaw: f32, pitch: f32, fov: f32, shade: impl Fn(u32, u32, [f32; 3], [f32; 3]) -> [f32; 3]) -> Vec<u8> {
+    let f = (fov.to_radians() * 0.5).tan();
+    let aspect = w as f32 / h as f32;
+    let (sy, cy, sp, cp) = (yaw.sin(), yaw.cos(), pitch.sin(), pitch.cos());
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for j in 0..h {
+        for i in 0..w {
+            let u = ((i as f32 + 0.5) / w as f32 * 2.0 - 1.0) * f;
+            let v = (1.0 - (j as f32 + 0.5) / h as f32 * 2.0) * f / aspect;
+            // Camera space (x right, y up, z forward), tilted then turned.
+            let (y1, z1) = (v * cp + sp, -v * sp + cp);
+            let d = [u * cy + z1 * sy, y1, -u * sy + z1 * cy];
+            let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let d = d.map(|c| c / n);
+            let c = shade(i, j, d, vr_scene_ray(eye, d));
+            out.extend(c.map(|v| (v.clamp(0.0, 1.0).powf(1.0 / 1.1) * 255.0) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
+/// Both eyes side by side, as `vr.capture {view: "eyes"}` writes them: the
+/// left eye then the right, each darkening towards the lens's edge.
+fn vr_eyes(w: u32, h: u32) -> Vec<u8> {
+    let eye = |dx: f32, nose: f32| {
+        vr_render(w, h, [dx, 1.62, 0.0], 0.08, -0.06, 104.0, move |i, j, _, c| {
+            let x = (i as f32 / w as f32 - 0.5 - nose) * 2.0;
+            let y = (j as f32 / h as f32 - 0.5) * 2.0;
+            let r = (x * x + y * y).sqrt();
+            let fall = (1.15 - r).clamp(0.0, 0.35) / 0.35;
+            c.map(|v| v * (0.25 + 0.75 * fall))
+        })
+    };
+    let (l, r) = (eye(-0.032, 0.04), eye(0.032, -0.04));
+    let row = (w * 4) as usize;
+    let mut out = Vec::with_capacity(row * 2 * h as usize);
+    for j in 0..h as usize {
+        out.extend_from_slice(&l[j * row..(j + 1) * row]);
+        out.extend_from_slice(&r[j * row..(j + 1) * row]);
+    }
+    out
+}
+
+/// The body camera's picture: the player as a simple armoured figure from
+/// 35 degrees round, 2.5 m away, 1.5 m up, over the scene.
+fn vr_body(w: u32, h: u32) -> Vec<u8> {
+    let az = 35f32.to_radians();
+    let eye = [-az.sin() * 2.5, 1.5, 6.0 - az.cos() * 2.5];
+    let look = [0.0, 1.2, 6.0];
+    let d = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]];
+    let yaw = d[0].atan2(d[2]);
+    let pitch = (d[1] / (d[0] * d[0] + d[2] * d[2]).sqrt()).atan();
+    vr_render(w, h, eye, yaw, pitch, 70.0, move |_, _, d, c| {
+        // Spheres down the body: centre, radius, colour.
+        let parts = [
+            ([0.0, 1.72, 6.0], 0.17, [0.34, 0.42, 0.28]),
+            ([0.0, 1.38, 6.0], 0.26, [0.30, 0.38, 0.25]),
+            ([0.0, 1.08, 6.0], 0.24, [0.28, 0.35, 0.23]),
+            ([-0.12, 0.62, 6.0], 0.16, [0.25, 0.30, 0.21]),
+            ([0.12, 0.62, 6.0], 0.16, [0.25, 0.30, 0.21]),
+            ([-0.12, 0.22, 6.0], 0.14, [0.22, 0.26, 0.19]),
+            ([0.12, 0.22, 6.0], 0.14, [0.22, 0.26, 0.19]),
+            ([0.18, 1.25, 5.62], 0.09, [0.20, 0.21, 0.24]),
+            ([0.12, 1.28, 5.38], 0.07, [0.20, 0.21, 0.24]),
+            ([0.06, 1.30, 5.16], 0.06, [0.20, 0.21, 0.24]),
+            ([0.02, 1.71, 5.86], 0.08, [0.85, 0.66, 0.26]),
+        ];
+        let mut best = f32::MAX;
+        let mut out = c;
+        for (p, r, col) in parts {
+            let oc = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]];
+            let b = oc[0] * d[0] + oc[1] * d[1] + oc[2] * d[2];
+            let k = oc[0] * oc[0] + oc[1] * oc[1] + oc[2] * oc[2] - r * r;
+            let disc = b * b - k;
+            if disc > 0.0 {
+                let t = -b - disc.sqrt();
+                if t > 0.0 && t < best {
+                    best = t;
+                    let n = [0, 1, 2].map(|i| (eye[i] + t * d[i] - p[i]) / r);
+                    let lit = 0.35 + 0.65 * (n[0] * -0.4 + n[1] * 0.7 + n[2] * -0.55).max(0.0);
+                    out = col.map(|v| v * lit + 0.04);
+                }
+            }
+        }
+        out
+    })
+}
+
+/// A status of the headset service with a minute's numbers wobbling about
+/// a 72 Hz stream over USB; `i` moves the wobble.
+fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
+    use agent_proto_vr::{VrStageMs, VrStreamStatus};
+    let t = i as f32 * 0.37;
+    let wob = |a: f32, b: f32| a + b * (t.sin() * 0.6 + (t * 2.3).cos() * 0.4);
+    let mut s = VrStreamStatus { on: true, port: Some(8771), stereo: true, pose_held: true, pid: 70719, ..Default::default() };
+    s.opened_by = Some("vr.stream.start".into());
+    let stage = |p50: f32, p95: f32| VrStageMs { p50: Some(p50), p95: Some(p95) };
+    s.timing.frames = 72;
+    s.timing.window_age_ms = Some(300);
+    s.timing.draw = stage(wob(3.1, 0.3), 4.2);
+    s.timing.gpu = stage(wob(2.4, 0.2), 3.0);
+    s.timing.readback = stage(1.1, 1.6);
+    s.timing.copy = stage(0.6, 0.9);
+    s.timing.encode = stage(wob(6.2, 0.8), 8.4);
+    s.timing.send = stage(wob(1.4, 0.3), 2.6);
+    s.timing.total = stage(wob(15.0, 1.2), 19.5);
+    let p = &mut s.perf;
+    p.window_age_ms = Some(300);
+    p.encoding.codec = Some("hevc".into());
+    p.encoding.eye_width = Some(1832);
+    p.encoding.eye_height = Some(1920);
+    p.encoding.target_mbps = Some(60.0);
+    p.encoding.actual_mbps = Some(wob(46.0, 4.0));
+    p.encoding.keyframes_total = 14;
+    p.transport.route = Some("usb".into());
+    p.transport.sent_bytes_per_s = Some(f64::from(wob(46.0, 4.0)) * 1e6 / 8.0);
+    p.transport.pose_to_photon_ms = Some(wob(38.0, 3.0));
+    p.transport.client_fps = Some(wob(71.6, 0.5));
+    p.transport.client_display_hz = Some(72.0);
+    p.transport.client_decode_ms = Some(4.1);
+    p.transport.client_display_ms = Some(9.8);
+    p.transport.ack_rtt_ms = stage(2.2, 3.4);
+    p.frames.stream_fps = Some(wob(71.8, 0.6));
+    p.frames.headset_fps = Some(wob(71.5, 0.7));
+    p.frames.display_hz = Some(72.0);
+    p.frames.dropped_per_s = wob(0.4, 0.4).max(0.0);
+    p.frames.interval_stddev_ms = Some(wob(1.9, 0.4));
+    p.frames.interval_p50_ms = Some(13.9);
+    p.frames.interval_p99_ms = Some(17.2);
+    p.process.cpu_percent = Some(wob(142.0, 8.0));
+    p.process.guest_cpu_percent = Some(61.0);
+    p.process.render_cpu_percent = Some(38.0);
+    p.process.encoder_cpu_percent = Some(29.0);
+    p.process.sender_cpu_percent = Some(7.0);
+    p.process.resident_bytes = Some(1_380_000_000);
+    p.process.gpu_ms = Some(2.4);
+    s
+}
+
+/// The VR workspace at 1600x1000: no game, then a paired game with the
+/// headset on USB, one shot per view and per inspector tab, the test pose
+/// open, and the status pill's and Rec's lists. The eyes come through the
+/// real `vr.capture` path; the body and wide pictures are invented frames.
+#[test]
+fn the_vr_workspace_shots() {
+    use std::sync::{Arc, Mutex};
+
+    use crate::play::vr_bench::{Class, Hold, Pair, Slot, Weapon};
+    use crate::ui::vr_shots::{Tab, View, open_test_pose, show};
+    use agent::Access;
+    use agent_proto_vr::method;
+    use serde_json::json;
+
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("vr-shots");
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) =
+        crate::app::tag_tests::opened_with_registry(&t.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
+    app.start_index();
+    app.wait_index();
+    h.frames(&mut app, 4).unwrap();
+    // Engine → VR's bench, opened as the Engine shot opens its own.
+    let open_vr = |app: &mut App| {
+        app.frame.drawer = None;
+        app.frame.chain.restore(None);
+        hop(app, Address::Other { kind: "game".into(), rest: "vr".into() }, "primary", Scope::Everywhere);
+    };
+    open_vr(&mut app);
+
+    show(View::Headset, Tab::Performance);
+    shot(&mut h, &mut app, &dir, "vr-0-no-game");
+    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###start-vr-test").is_ok();
+    assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
+
+    // A game with VR on and a headset on USB.
+    let (eye_w, eye_h) = (640u32, 672u32);
+    let eyes = Arc::new(vr_eyes(eye_w, eye_h));
+    let game = fake::Game::start("vr-shots", "example", SessionKind::Local);
+    let status = Arc::new(Mutex::new(vr_status(120)));
+    {
+        let status = Arc::clone(&status);
+        game.agent.add_method(method::VR_STREAM_STATUS, Access::Read, move |_| {
+            Ok(serde_json::to_value(&*status.lock().unwrap()).unwrap())
+        });
+    }
+    {
+        let eyes = Arc::clone(&eyes);
+        game.agent.add_method(method::VR_CAPTURE, Access::Read, move |params| {
+            let out = params["out"].as_str().unwrap_or_default().to_owned();
+            write_png(Path::new(&out), &eyes, eye_w * 2, eye_h).unwrap();
+            Ok(json!({"path": out, "size": [eye_w * 2, eye_h], "view": "eyes", "present": 1, "epoch": 1, "pose_id": 1}))
+        });
+    }
+    game.agent.add_method(method::VR_HANDS, Access::Read, |_| Ok(json!({"live": true})));
+    game.agent.add_method("settings.list", Access::Read, |_| {
+        Ok(json!({"settings": [
+            {"key": "graphics.fov", "label": "Field of View", "help": "", "apply": "live", "kind": "int", "min": 60, "max": 110, "value": 90, "pending": false},
+            {"key": "skulls.iron", "label": "Iron", "help": "", "apply": "next_map", "kind": "bool", "value": false, "pending": false},
+            {"key": "graphics.vr_resolution", "label": "VR Resolution", "help": "How many pixels each eye of the headset stream has.", "apply": "live", "kind": "choice",
+             "choices": [{"value": 50, "name": "50", "label": "50%"}, {"value": 75, "name": "75", "label": "75%"}, {"value": 100, "name": "100", "label": "100%"}, {"value": 125, "name": "125", "label": "125%"}],
+             "value": 125, "pending": false},
+            {"key": "vr.world_scale", "label": "VR World Scale", "help": "The world's size against you.", "apply": "live", "kind": "int", "min": 50, "max": 150, "value": 100, "pending": false},
+            {"key": "vr.on_headset", "label": "VR Headset", "help": "What a headset plugged in does.", "apply": "live", "kind": "choice",
+             "choices": [{"value": 0, "name": "ask", "label": "Ask"}, {"value": 1, "name": "always", "label": "Always"}, {"value": 2, "name": "never", "label": "Never"}],
+             "value": 0, "pending": false},
+        ]}))
+    });
+    for name in ["settings.set", method::VR_RECORD_STATUS, method::VR_RECORDINGS, agent_proto_render::method::RENDER_VIEW] {
+        game.agent.add_method(name, Access::Act, |_| Ok(json!({})));
+    }
+    fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+    // Pairing may move the frame to the game's level: come back to VR.
+    open_vr(&mut app);
+    {
+        let play = &mut h.studio.play.play;
+        let history: Vec<_> = (0..121).map(vr_status).collect();
+        play.vr.status = Some(vr_status(120));
+        play.vr.perf.seed(std::time::Instant::now(), &history);
+        play.vr.recordings = vec![
+            agent_proto_vr::VrRecordingInfo { name: "session-12-07-2104".into(), span_s: 184.0, samples: 13_248, ..Default::default() },
+            agent_proto_vr::VrRecordingInfo { name: "session-12-06-1840".into(), span_s: 96.0, samples: 6_912, ..Default::default() },
+        ];
+        let rifle = Weapon { name: "battle_rifle".into(), tag: "objects\\weapons\\rifle\\battle_rifle\\battle_rifle".into(), class: Class::TwoHand };
+        let magnum = Weapon { name: "magnum".into(), tag: "objects\\weapons\\pistol\\magnum\\magnum".into(), class: Class::OneHand };
+        play.bench.weapons = vec![rifle.clone(), magnum];
+        play.bench.equipped = Some(rifle);
+        let hold = Hold { support_in_m: 0.18, support_out_m: 0.42, shoulder: [0.05, -0.12, -0.08], damping_cutoff_hz: 1.6, damping_beta: 0.7 };
+        play.bench.sets.insert(Class::TwoHand, Pair { a: hold, b: hold, active: Slot::A });
+    }
+    let (w, hgt) = (1280u32, 720u32);
+    let body = vr_body(w, hgt);
+    let wide = vr_render(w, hgt, [0.0, 1.62, 0.0], 0.08, -0.03, 78.0, |_, _, _, c| c);
+    let still = |rgba: &[u8]| {
+        crate::play::picture::Picture::still(crate::play::picture::Frame {
+            width: w,
+            height: hgt,
+            rgba: rgba.to_vec(),
+            number: 1,
+            tick: Some(1),
+            present: 1,
+            rev: 1,
+        })
+    };
+
+    // Headset: the workspace turns the eye stream on; the left eye at the
+    // lens's centre, with Performance.
+    h.frames(&mut app, 4).unwrap();
+    fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
+    shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
+    assert!(on_vr(&h), "still on the VR workspace after pairing");
+    show(View::LeftEye, Tab::Hold);
+    shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
+    app.pairing.picture = Some(still(&body));
+    show(View::Body, Tab::Body);
+    shot(&mut h, &mut app, &dir, "vr-3-body-body");
+    app.pairing.picture = Some(still(&wide));
+    h.studio.play.play.editor.keys.listening = Some(crate::play::vr_keys::SLOTS[1].id.to_owned());
+    show(View::Wide, Tab::Controls);
+    shot(&mut h, &mut app, &dir, "vr-4-wide-controls");
+    h.studio.play.play.editor.keys.listening = None;
+    show(View::Headset, Tab::Settings);
+    shot(&mut h, &mut app, &dir, "vr-5-headset-settings");
+    open_test_pose(true);
+    show(View::Headset, Tab::Performance);
+    shot(&mut h, &mut app, &dir, "vr-6-test-pose");
+    open_test_pose(false);
+    h.step(&mut app, &Step::Click("###vr-status".into(), Button::Left)).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-7-connection");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    h.step(&mut app, &Step::Click("###vr-rec".into(), Button::Left)).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-8-rec");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+
+    drop(game);
     drop(turn);
 }

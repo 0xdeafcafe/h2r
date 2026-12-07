@@ -44,6 +44,8 @@
 //!   with the Halo 3 engine extension (docs/engine/sim-objects/devices.md).
 //! - [`arsenal`]: weapons and equipment, with their projectiles and damage
 //!   effects, as Halo 2 tags (docs/games/h3/weapons.md).
+//! - [`glyphs`]: pickup glyphs for the weapons, drawn from their render
+//!   models and markers (docs/platform/input/button-icons.md).
 //! - [`hud`]: a `chdt` HUD as Halo 2 `nhdt` widgets (docs/games/h3/hud.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
 //!   items as a Halo 2 `scnr` (docs/games/h3/scenario.md).
@@ -69,6 +71,7 @@ pub mod decals;
 pub mod devices;
 pub mod effects;
 pub mod geometry;
+pub mod glyphs;
 pub mod hud;
 pub mod lighting;
 pub mod materials;

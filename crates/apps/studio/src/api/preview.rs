@@ -181,10 +181,6 @@ impl Preview {
         self.advance(app);
         let result = match app.preview_route(doc).map_err(|why| err(code::REFUSED, why))? {
             Route::Paired(plan) => self.preview(app, &P(&plan.params())),
-            Route::Variant => {
-                let variant = app.preview_variant().map_err(|why| err(code::REFUSED, why))?;
-                super::game_link::enqueue(app, Request::StartOwnVariant(variant))
-            }
             Route::Rules => {
                 let (params, hash) = reload_params(&app.rules.text, app.rules.mode)
                     .map_err(|why| err(code::REFUSED, why))?;

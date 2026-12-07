@@ -180,6 +180,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::encounters::Encounters));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    // Films & Screenshots: the owner's films and screenshots, and the film
+    // player (docs/apps/studio/films.md).
+    api.register(Box::new(super::films::Films));
     // menu.read and menu.set: the main menu's screens as elements, edited
     // through the UI Screens tool (docs/apps/studio/main-menu.md).
     api.register(Box::new(super::menu::Menu));
@@ -204,6 +207,8 @@ pub fn register(api: &mut Api) {
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
+    // Asset makers: make one like this, make with code.
+    api.register(Box::new(super::asset_maker::AssetMaker));
     // review.*: work left for the owner's verdict in the Review panel
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));
@@ -298,6 +303,9 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
+    // New lines: a character's clone says a line the disc lacks, the Chat
+    // writes it, Keep adds it to the package (app::new_line).
+    api.register(Box::new(super::voice_newline::VoiceNewLine));
     // map.new: File > New map, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));

@@ -1,489 +1,598 @@
-//! The VR editor page: six sections as icon tabs under the test scene
-//! (docs/apps/studio/vr-editor.md; `play::vr_editor`).
+//! The VR workspace, **Engine → VR** (docs/apps/studio/game-view.md,
+//! "Enable VR"; the calls in `play::vr_editor`).
 //!
 //! ```text
-//!  VR   [Test scene · Content stage…]
-//!  (sliders Graphics)(eye)(users)(crosshair)(command)(disc)       icon_tabs
-//!  ┌────────────────────────────────────────────────────────┐
-//!  │ the open section: its picture, then the controls under │
-//!  └────────────────────────────────────────────────────────┘
+//!  VR  Scene ▾  [Start VR test]        (● Headset · USB · 72 Hz ▾) (● Rec ▾) (Screenshot ▾)
+//!  ─────────────────────────────────────────────────────────────────────────────────────
+//!  View: Headset | Left eye | Body | Wide       │ Performance  Hold  Body  Controls  Settings
+//!  ┌───────────────────────────────────────┐   │ the open tab
+//!  │ one picture, fitted                   │   │
+//!  └───────────────────────────────────────┘   │
+//!  one muted line: what the picture is         │ ▸ Test pose
 //! ```
 //!
-//! Every value is a switch, a segmented control, a picker or a bar (design
-//! standards, rule 1). The headset and body pictures are the game's own.
-use std::cell::{Cell, RefCell};
+//! The canvas shows one picture at a time, never the two eyes side by side:
+//! **Headset** is the left eye cut to the lens's centre, **Left eye** the
+//! whole eye, **Body** the third-person orbit (drag to walk round, wheel to
+//! come closer) and **Wide** the game's own flat picture.
+use std::cell::Cell;
 use std::time::Instant;
 
-use dear_imgui_rs::{MouseButton, Ui};
-use serde_json::json;
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
 
 use crate::app::App;
-use crate::play::grip::{CM_PER_UNIT, Outcome};
 use crate::play::pair::Request as R;
 use crate::play::vr::VrOp;
 use crate::play::vr_bench::{BenchOp, Orbit, OrbitPatch};
-use crate::play::vr_editor::{EditorOp, KeysOp, RecordOp, Row, RowKind, STREAM_FPS};
-use crate::play::vr_keys::{self, INPUTS, SLOTS};
-use crate::theme::{self, ValueBar, icon};
-use crate::ui::controls::{self, Mark};
+use crate::play::vr_editor::{EditorOp, plain_words};
+use crate::play::vr_perf::Metric;
+use crate::theme::{self, Fonts, ValueBar};
+use crate::ui::controls::{self, Dot};
 use crate::viewport::Gpu;
 
-thread_local! {
-    /// The section that is open (an index of [`SECTIONS`]).
-    static SECTION: Cell<usize> = const { Cell::new(0) };
-    /// A bar being dragged: the setting and the value it shows, sent when it is let go.
-    static DRAG: RefCell<Option<(String, f32)>> = const { RefCell::new(None) };
+/// What the canvas shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum View {
+    Headset,
+    LeftEye,
+    Body,
+    Wide,
 }
 
-const SECTIONS: [(Mark, &str); 6] = [
-    (Mark::Font(icon::SLIDERS), "Graphics"),
-    (Mark::Font(icon::EYE), "Headset"),
-    (Mark::Font(icon::USERS), "Body"),
-    (Mark::Font(icon::CROSSHAIR), "Hold"),
-    (Mark::Font(icon::COMMAND), "Keys"),
-    (Mark::Font(icon::DISC), "Record"),
-];
+impl View {
+    const ALL: [View; 4] = [View::Headset, View::LeftEye, View::Body, View::Wide];
 
-const BAR: f32 = 200.0;
+    fn label(self) -> &'static str {
+        match self {
+            View::Headset => "Headset",
+            View::LeftEye => "Left eye",
+            View::Body => "Body",
+            View::Wide => "Wide",
+        }
+    }
+
+    fn eyes(self) -> bool {
+        matches!(self, View::Headset | View::LeftEye)
+    }
+}
+
+/// The inspector's open tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tab {
+    Performance,
+    Hold,
+    Body,
+    Controls,
+    Settings,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [Tab::Performance, Tab::Hold, Tab::Body, Tab::Controls, Tab::Settings];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Performance => "Performance",
+            Tab::Hold => "Hold",
+            Tab::Body => "Body",
+            Tab::Controls => "Controls",
+            Tab::Settings => "Settings",
+        }
+    }
+}
+
+thread_local! {
+    static VIEW: Cell<View> = const { Cell::new(View::Headset) };
+    static TAB: Cell<Tab> = const { Cell::new(Tab::Performance) };
+    /// The view the stream or the body camera was last set for.
+    static SET_FOR: Cell<Option<View>> = const { Cell::new(None) };
+}
+
+/// Show `view` in the canvas: a weapon picked on **Hold** shows the body.
+pub(super) fn show_view(view: View) {
+    VIEW.with(|v| v.set(view));
+}
+
+/// Open `view` and `tab` (the frame shots).
+#[cfg(test)]
+pub(crate) fn show(view: View, tab: Tab) {
+    VIEW.with(|v| v.set(view));
+    TAB.with(|t| t.set(tab));
+}
+
+/// The inspector's width, and the column its labels take.
+pub(super) const INSPECTOR_W: f32 = 372.0;
+pub(super) const LABEL_W: f32 = 128.0;
+/// The gap between the canvas and the inspector.
+const GAP: f32 = 20.0;
+/// How much of the left eye **Headset** keeps about the lens's centre.
+const LENS: f32 = 0.72;
 
 impl super::PlayUi {
-    /// The sections and the open one's controls.
-    pub(super) fn vr_editor(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        let open = SECTION.with(Cell::get).min(SECTIONS.len() - 1);
-        if let Some(i) = controls::icon_tabs(ui, "vr-editor-section", &SECTIONS, open) {
-            SECTION.with(|s| s.set(i));
-        }
-        match SECTION.with(Cell::get).min(SECTIONS.len() - 1) {
-            0 => self.vr_graphics(ui),
-            1 => self.vr_headset(ui, gpu),
-            2 => self.vr_body(ui, app, gpu),
-            3 => self.vr_hold(ui, app, gpu),
-            4 => self.vr_keys(ui),
-            _ => self.vr_record(ui),
-        }
-        let e = &self.play.editor;
-        if !e.line.is_empty() {
-            if e.error {
-                ui.text_colored(theme::WARN, &e.line);
-            } else {
-                controls::readout(ui, &e.line, None);
-            }
-        }
+    /// The whole workspace: the header, the canvas and the inspector.
+    pub(super) fn vr_workspace(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &Fonts) {
+        self.vr_header(ui, app, fonts);
+        let [w, h] = ui.content_region_avail();
+        let inspector = INSPECTOR_W.min((w * 0.5).max(260.0));
+        let canvas = (w - inspector - GAP).max(160.0);
+        ui.child_window("##vr-canvas").size([canvas, h]).build(ui, || self.vr_canvas(ui, app, gpu));
+        ui.same_line_with_spacing(0.0, GAP);
+        let [x, y] = ui.cursor_screen_pos();
+        theme::paint().add_line([x - GAP * 0.5, y], [x - GAP * 0.5, y + h], theme::RULE).build();
+        ui.child_window("##vr-inspector").size([inspector, h]).build(ui, || self.vr_inspector(ui, app, fonts));
     }
 
-    fn vr_empty(&self, ui: &Ui, why: &str) {
-        controls::readout(ui, why, None);
-    }
+    // Header -----------------------------------------------------------
 
-    // Graphics ---------------------------------------------------------
+    fn vr_header(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+        let [x0, y0] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0];
+        let h = theme::control_h();
+        {
+            let _title = ui.push_font(fonts.title);
+            let th = ui.text_line_height();
+            ui.set_cursor_screen_pos([x0, y0 + ((h - th) * 0.5).round()]);
+            ui.text("VR");
+        }
+        ui.set_cursor_screen_pos([ui.item_rect_max()[0] + 16.0, y0]);
+        self.vr_scene_menu(ui, app);
+        ui.same_line_with_spacing(0.0, 8.0);
+        self.vr_start(ui, app);
 
-    fn vr_graphics(&mut self, ui: &Ui) {
-        if !self.play.is_paired() {
-            return self.vr_empty(ui, "Pair a game to edit its Video settings");
-        }
-        if self.play.editor.graphics.rows.is_empty() {
-            let why = if self.play.editor.graphics.reading { "Reading the game's Video settings" } else { "The game lists no Video settings" };
-            return self.vr_empty(ui, why);
-        }
-        for row in self.play.editor.graphics.rows.clone() {
-            self.graphics_row(ui, &row);
-        }
-    }
-
-    fn graphics_row(&mut self, ui: &Ui, row: &Row) {
-        let id = format!("vr-gfx-{}", row.key);
-        let off = row.locked.is_some();
-        let set = |this: &mut Self, value: serde_json::Value| {
-            this.play.request(R::VrEditor(EditorOp::Graphics(Some((row.key.clone(), value)))));
-        };
-        let _off = ui.begin_disabled_with_cond(off);
-        match &row.kind {
-            RowKind::Bool => {
-                let on = row.value.as_bool().unwrap_or(false);
-                if controls::switch(ui, &row.label, &id, on) {
-                    set(self, json!(!on));
-                }
-            }
-            RowKind::Choice(choices) => {
-                ui.text_colored(theme::DIM, &row.label);
-                ui.same_line();
-                let labels: Vec<&str> = choices.iter().map(|(.., l)| l.as_str()).collect();
-                let at = choices.iter().position(|(n, ..)| row.value.as_i64() == Some(*n)).unwrap_or(0);
-                if choices.len() <= 4 {
-                    if let Some(i) = controls::segmented(ui, &labels, &id, at) {
-                        set(self, json!(choices[i].0));
-                    }
-                } else {
-                    if controls::picker(ui, row.shown().as_str(), &id) {
-                        ui.open_popup(&id);
-                    }
-                    if let Some(_p) = ui.begin_popup(&id) {
-                        for (i, (n, _, label)) in choices.iter().enumerate() {
-                            if ui.selectable_config(format!("{label}##{id}-{i}")).selected(i == at).build() {
-                                set(self, json!(n));
-                            }
-                        }
-                    }
-                }
-            }
-            RowKind::Int { min, max, steps } => {
-                ui.text_colored(theme::DIM, &row.label);
-                ui.same_line();
-                let now = row.value.as_i64().unwrap_or(*min);
-                if (2..=5).contains(&steps.len()) {
-                    let labels: Vec<&str> = steps.iter().map(|(_, l)| l.as_str()).collect();
-                    let at = steps.iter().position(|(n, _)| *n == now);
-                    if let Some(i) = controls::segmented(ui, &labels, &id, at.unwrap_or(usize::MAX)) {
-                        set(self, json!(steps[i].0));
-                    }
-                } else {
-                    self.graphics_bar(ui, row, &id, (*min as f32, *max as f32), now as f32);
-                }
-            }
-            RowKind::Resolution => {
-                ui.text_colored(theme::DIM, &row.label);
-                ui.same_line();
-                controls::readout(ui, &format!("{} (Settings > Video)", row.shown()), None);
-            }
-        }
-        drop(_off);
-        if !row.help.is_empty() {
-            ui.set_item_tooltip(&row.help);
-        }
-        let note = match (&row.locked, row.pending, row.apply.as_str()) {
-            (Some(by), ..) => Some(format!("set by {by} for this run")),
-            (_, true, "next_map") => Some("takes hold at the next map".into()),
-            (_, true, _) => Some("takes hold at the next launch".into()),
-            _ => None,
-        };
-        if let Some(note) = note {
-            ui.same_line();
-            ui.text_disabled(note);
-        }
-    }
-
-    /// A whole number on a bar: sent when the bar is let go, not along the drag.
-    fn graphics_bar(&mut self, ui: &Ui, row: &Row, id: &str, (lo, hi): (f32, f32), now: f32) {
-        let mut v = DRAG.with(|d| d.borrow().as_ref().filter(|(k, _)| *k == row.key).map(|(_, v)| *v)).unwrap_or(now);
-        let bar = ValueBar { label: "", lo, hi, decimals: 0, unit: "" };
-        if controls::value_bar(ui, id, &mut v, BAR, bar) {
-            DRAG.with(|d| *d.borrow_mut() = Some((row.key.clone(), v.round())));
-        }
-        let held = ui.is_item_active();
-        let send = DRAG.with(|d| {
-            let mut d = d.borrow_mut();
-            match d.as_ref() {
-                Some((k, v)) if *k == row.key && !held => {
-                    let v = *v;
-                    *d = None;
-                    Some(v)
-                }
-                _ => None,
-            }
-        });
-        if let Some(v) = send {
-            self.play.request(R::VrEditor(EditorOp::Graphics(Some((row.key.clone(), json!(v as i64))))));
-        }
-    }
-
-    // Headset ----------------------------------------------------------
-
-    fn vr_headset(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
-        if !self.play.is_paired() {
-            return self.vr_empty(ui, "Pair a game to see through the headset");
-        }
-        let on = self.play.vr.on();
-        if !on {
-            self.vr_empty(ui, "The headset service is off: enable VR to see through the headset");
-            if controls::action_off(ui, "Enable VR", "vr-editor-enable", self.play.vr.busy().then_some("Waiting for the game")) {
-                self.play.request(R::Vr(VrOp::Enable { lan: false }));
-            }
-            return;
-        }
-        let stream = self.play.editor.stream;
-        if controls::switch(ui, "Stream", "vr-editor-stream", stream.on) {
-            self.play.request(R::VrEditor(EditorOp::Stream { on: Some(!stream.on), fps: None }));
-        }
+        let (pill, dot, tip) = self.vr_pill(app);
+        let gap = 6.0;
+        let right = controls::dot_menu_width(ui, &pill)
+            + gap
+            + controls::dot_menu_width(ui, "Rec")
+            + gap
+            + theme::menu_button_width(ui, "Screenshot", false);
         ui.same_line();
-        let mut fps = stream.fps;
-        let bar = ValueBar { label: "Rate", lo: STREAM_FPS.0, hi: STREAM_FPS.1, decimals: 0, unit: "per s" };
-        if controls::value_bar(ui, "vr-editor-fps", &mut fps, 140.0, bar) {
-            self.play.request(R::VrEditor(EditorOp::Stream { on: None, fps: Some(fps) }));
+        let at = (x0 + width - right).max(ui.cursor_screen_pos()[0] + 8.0);
+        ui.set_cursor_screen_pos([at, y0]);
+        if let Some(_list) = controls::dot_menu(ui, &pill, "vr-status", tip, dot) {
+            self.vr_connection(ui);
         }
-        let shown = self.play.vr.shot.as_ref().and_then(|s| self.game_view.vr_shot(s, gpu).map(|t| (t, s.size)));
-        match shown {
-            Some((tex, [w, h])) => {
-                let wide = ui.content_region_avail()[0].max(64.0);
-                ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
-                ui.text_disabled(format!("Both eyes, {w}x{h}{}", if stream.on { format!(", frame {}", stream.frames) } else { String::new() }));
-            }
-            None if stream.on => self.vr_empty(ui, "Waiting for the first frame from the headset"),
-            None => self.vr_empty(ui, "Stream is off: switch it on to watch the headset's eyes"),
+        ui.same_line_with_spacing(0.0, gap);
+        let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
+        if let Some(_list) = controls::dot_menu(ui, "Rec", "vr-rec", "Record the headset's motion and replay it", rec) {
+            self.vr_rec_menu(ui);
         }
+        ui.same_line_with_spacing(0.0, gap);
+        let mut take_wide = self.play.vr.on()
+            && !self.play.vr.busy()
+            && !ui.io().want_text_input()
+            && ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS)
+            && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::F12, false);
+        let mut wide = self.play.vr.wide();
+        if let Some(_list) = controls::menu(ui, "Screenshot", "vr-screenshot", "Save what the game draws for the headset (F12: a wide shot)") {
+            take_wide |= self.vr_screenshot_menu(ui, &mut wide);
+        }
+        self.play.vr.set_wide(wide);
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.play.vr.flush_wide();
+        }
+        if take_wide {
+            let settings = self.play.vr.wide();
+            self.play.request(R::Vr(VrOp::CaptureWide(settings)));
+        }
+        let y = y0 + h + 10.0;
+        theme::paint().add_line([x0, y], [x0 + width, y], theme::RULE).build();
+        ui.set_cursor_screen_pos([x0, y + 12.0]);
+        ui.dummy([0.0, 0.0]);
     }
 
-    // Body -------------------------------------------------------------
-
-    /// The game's own picture, fitted to the width, as a rectangle to
-    /// orbit by: the pixels and whether the pointer is on it.
-    fn vr_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) -> Option<bool> {
-        let picture = app.pairing.picture.as_mut()?;
-        picture.poll(Instant::now());
-        let tex = self.game_view.upload(picture, gpu)?;
-        let frame = picture.frame()?;
-        let (w, h) = (frame.width as f32, frame.height as f32);
-        let wide = ui.content_region_avail()[0].clamp(64.0, 640.0);
-        ui.image(tex, [wide, wide * h / w.max(1.0)]);
-        Some(ui.is_item_hovered())
+    /// The status pill's words, its dot and its tooltip.
+    fn vr_pill(&self, app: &App) -> (String, Dot, &'static str) {
+        let hollow = |colour| Dot { colour, filled: false, framed: true };
+        if !self.play.displayed_link(app).paired {
+            return ("No game".into(), hollow(theme::DIM), "Start a VR test to run the game");
+        }
+        let Some(s) = self.play.vr.status.as_ref().filter(|s| s.on) else {
+            return ("VR off".into(), hollow(theme::DIM), "The game's headset service is off");
+        };
+        let p = &s.perf;
+        let connected = p.transport.route.is_some() || p.transport.client_fps.is_some();
+        if !connected {
+            let colour = if self.play.vr.error { theme::WARN } else { theme::DIM };
+            return ("No headset".into(), hollow(colour), "VR is on and waiting for a headset");
+        }
+        let mut words = vec!["Headset".to_owned(), route(s).to_owned()];
+        if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
+            words.push(format!("{hz:.0} Hz"));
+        }
+        if let Some(fps) = p.transport.client_fps.or(p.frames.headset_fps).or(p.frames.stream_fps) {
+            words.push(format!("{fps:.0} fps"));
+        }
+        if let Some(ms) = Metric::Latency.of(s) {
+            words.push(format!("{ms:.0} ms"));
+        }
+        let colour = if self.play.vr.error { theme::WARN } else { theme::OK };
+        (words.join(" · "), Dot { colour, filled: true, framed: true }, "The headset's connection")
     }
 
-    fn orbit_bars(&mut self, ui: &Ui) {
-        let o = self.play.bench.orbit;
-        let (mut az, mut dist, mut height) = (o.azimuth_deg, o.distance_m, o.height_m);
-        let mut patch = OrbitPatch::default();
-        let bars = [
-            ("Around", &mut az, -180.0, 180.0, 0, "deg", 0),
-            ("Distance", &mut dist, Orbit::DISTANCE.0, Orbit::DISTANCE.1, 1, "m", 1),
-            ("Height", &mut height, Orbit::HEIGHT.0, Orbit::HEIGHT.1, 1, "m", 2),
-        ];
-        for (label, v, lo, hi, decimals, unit, i) in bars {
-            let bar = ValueBar { label, lo, hi, decimals, unit };
-            if controls::value_bar(ui, &format!("vr-orbit-{i}"), v, BAR, bar) {
-                match i {
-                    0 => patch.azimuth_deg = Some(*v),
-                    1 => patch.distance_m = Some(*v),
-                    _ => patch.height_m = Some(*v),
+    /// The pill's list: how the headset is connected, and VR on or off.
+    fn vr_connection(&mut self, ui: &Ui) {
+        ui.dummy([300.0, 0.0]);
+        let paired = self.play.is_paired();
+        let status = self.play.vr.status.clone();
+        let on = status.as_ref().is_some_and(|s| s.on);
+        let row = |name: &str, value: &str| {
+            ui.text_colored(theme::DIM, name);
+            ui.same_line_with_pos(110.0);
+            ui.text(value);
+        };
+        theme::group_header(ui, "Connection");
+        match &status {
+            Some(s) if s.on => {
+                let p = &s.perf;
+                let connected = p.transport.route.is_some() || p.transport.client_fps.is_some();
+                row("Headset", &if connected { format!("Connected over {}", route(s)) } else { "Not connected".into() });
+                if let Some(hz) = p.transport.client_display_hz.or(p.frames.display_hz) {
+                    row("Display", &format!("{hz:.0} Hz"));
                 }
-            }
-        }
-        if patch != OrbitPatch::default() {
-            self.play.request(R::Bench(BenchOp::Orbit(patch)));
-        }
-    }
-
-    /// Drag on the picture to walk round, wheel to come closer.
-    fn orbit_drag(&mut self, ui: &Ui) {
-        let o = self.play.bench.orbit;
-        let [dx, dy] = ui.io().mouse_delta();
-        let mut patch = OrbitPatch::default();
-        if ui.is_mouse_down(MouseButton::Left) && (dx != 0.0 || dy != 0.0) {
-            patch.azimuth_deg = Some(o.azimuth_deg - dx * 0.4);
-            patch.height_m = Some(o.height_m + dy * 0.01);
-        }
-        let wheel = ui.io().mouse_wheel();
-        if wheel != 0.0 {
-            patch.distance_m = Some(o.distance_m * (1.0 - wheel * 0.08));
-        }
-        if patch != OrbitPatch::default() {
-            self.play.request(R::Bench(BenchOp::Orbit(patch)));
-        }
-    }
-
-    fn vr_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        if !self.play.is_paired() {
-            return self.vr_empty(ui, "Pair a game to see your character from outside");
-        }
-        let mirror = self.play.bench.mirror;
-        if controls::switch(ui, "Body view", "vr-editor-mirror", mirror) {
-            self.play.request(R::Bench(BenchOp::Mirror(!mirror)));
-        }
-        ui.set_item_tooltip("A camera that follows the player round the body; it takes the game's view");
-        if !mirror {
-            return self.vr_empty(ui, "Body view is off: switch it on to orbit your character");
-        }
-        match self.vr_picture(ui, app, gpu) {
-            Some(true) => self.orbit_drag(ui),
-            Some(false) => {}
-            None => self.vr_empty(ui, "Waiting for the game's picture"),
-        }
-        self.orbit_bars(ui);
-    }
-
-    // Hold -------------------------------------------------------------
-
-    fn vr_hold(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        if !self.play.is_paired() {
-            return self.vr_empty(ui, "Pair a game to see how you hold a weapon");
-        }
-        let label = self.play.bench.equipped.as_ref().map_or("Weapon".to_owned(), |w| w.name.clone());
-        if controls::picker(ui, &label, "vr-hold-weapon") {
-            ui.open_popup("vr-hold-weapons");
-        }
-        ui.set_item_tooltip("Give the player a weapon from content/vr/grips and show how it is held");
-        if let Some(_p) = ui.begin_popup("vr-hold-weapons") {
-            if self.play.bench.weapons.is_empty() {
-                controls::readout(ui, "No grips found in content/vr", None);
-            }
-            for w in self.play.bench.weapons.clone() {
-                let picked = self.play.bench.equipped.as_ref().is_some_and(|e| e.name == w.name);
-                if ui.selectable_config(format!("{}  {}##vh-{}", w.name, w.class.name(), w.name)).selected(picked).build() {
-                    self.play.request(R::VrEditor(EditorOp::Weapon(w.name)));
-                    if !self.play.bench.mirror {
-                        self.play.request(R::Bench(BenchOp::Mirror(true)));
-                    }
+                if let (Some(w), Some(h)) = (p.encoding.eye_width, p.encoding.eye_height) {
+                    let codec = p.encoding.codec.as_deref().unwrap_or("video").to_ascii_uppercase();
+                    row("Picture", &format!("{codec}, {w} × {h} each eye"));
                 }
+                row("Pose", if s.pose_held { "Held" } else { "None yet" });
+                row("Port", &s.port.map_or("-".into(), |p| p.to_string()));
+                row("Game process", &s.pid.to_string());
             }
+            _ => row("Headset", if paired { "VR is off" } else { "No game is running" }),
         }
-        if self.play.bench.mirror {
-            if self.vr_picture(ui, app, gpu) == Some(true) {
-                self.orbit_drag(ui);
+        if !self.play.vr.usb.is_empty() {
+            row("Cable", &plain_words(&self.play.vr.usb));
+        }
+        ui.dummy([0.0, 4.0]);
+        let busy = self.play.vr.busy();
+        let off = if !paired { Some("Start a VR test first") } else if busy { Some("Waiting for the game") } else { None };
+        if on {
+            if controls::action_off(ui, "Turn VR off", "vr-disable", off) {
+                self.play.request(R::Vr(VrOp::Disable));
             }
         } else {
-            self.vr_empty(ui, "Pick a weapon to see it held");
-        }
-        self.hold_contact(ui, app);
-    }
-
-    /// The right hand's contact on the weapon, in centimetres: the grip tag's
-    /// own value, sent to the game while the edit lease allows and saved to
-    /// the tag's file.
-    fn hold_contact(&mut self, ui: &Ui, app: &mut App) {
-        if !self.play.grip.is_open() {
-            return;
-        }
-        ui.text_colored(theme::DIM, "Right hand contact");
-        let mut cm = self.play.grip.contact_cm();
-        let half = cm.iter().map(|v| super::super::props::window(*v, 25.0)).fold(0.0, f32::max);
-        let mut moved = false;
-        let mut held = false;
-        for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, 4.0);
+            if controls::action_off(ui, "Turn VR on", "vr-enable", off) {
+                self.play.request(R::Vr(VrOp::Enable { lan: false }));
             }
-            let bar = ValueBar { label: axis, lo: -half, hi: half, decimals: 1, unit: "cm" };
-            moved |= controls::value_bar(ui, &format!("vr-hold-{axis}"), &mut cm[i], 96.0, bar);
-            held |= ui.is_item_active();
-        }
-        if moved {
-            self.play.grip_drag(app, cm.map(|c| c / CM_PER_UNIT));
-        } else if !held {
-            self.play.grip_end_drag(app);
-        }
-        if controls::action_off(ui, "Undo", "vr-hold-undo", (!self.play.grip.can_undo()).then_some("Nothing to undo")) {
-            self.play.grip_undo(app);
-        }
-        ui.same_line();
-        if controls::action_off(ui, "Save to the grip tag", "vr-hold-save", (!self.play.grip.dirty()).then_some("Nothing to save")) {
-            match self.play.grip_save() {
-                Ok(path) => app.info(format!("grip saved to {}", path.display())),
-                Err(why) => app.error(format!("grip: {why}")),
-            }
-        }
-        match self.play.grip.outcome() {
-            Outcome::Local(why) => ui.text_disabled(format!("Not in the game: {why}")),
-            Outcome::Sent => ui.text_disabled("Sending"),
-            Outcome::Applied(g) => ui.text_disabled(format!("In the game: generation {g}")),
-            Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
-        }
-        if let Some(why) = self.play.grip_preview_blocked(app) {
-            ui.text_disabled(why);
-        }
-    }
-
-    // Keys -------------------------------------------------------------
-
-    fn vr_keys(&mut self, ui: &Ui) {
-        let listening = self.play.editor.keys.listening.clone();
-        for slot in SLOTS {
-            let input = self.play.editor.keys.map.get(slot.id).and_then(vr_keys::input);
-            let changed = self.play.editor.keys.map.changed(slot.id);
-            ui.text_colored(if changed { theme::TEXT } else { theme::DIM }, slot.name);
-            ui.set_item_tooltip(slot.does);
-            ui.same_line_with_pos(170.0);
-            let waiting = listening.as_deref() == Some(slot.id);
-            let label = if waiting { "Press a button".to_owned() } else { input.map_or("None".into(), |i| i.name.to_owned()) };
-            if controls::action(ui, &label, &format!("vr-key-{}", slot.id)) {
-                let op = if waiting { KeysOp::Cancel } else { KeysOp::Listen(slot.id.to_owned()) };
-                self.play.request(R::VrEditor(EditorOp::Keys(op)));
-            }
-            ui.set_item_tooltip(if waiting { "Click to stop listening" } else { "Click, then press the button on the controller" });
             ui.same_line();
-            if controls::picker(ui, "List", &format!("vr-key-pick-{}", slot.id)) {
-                ui.open_popup(&format!("vr-key-list-{}", slot.id));
+            if controls::action_off(ui, "Over LAN", "vr-enable-lan", off) {
+                self.play.request(R::Vr(VrOp::Enable { lan: true }));
             }
-            ui.set_item_tooltip("Choose the input from a list");
-            if let Some(_p) = ui.begin_popup(&format!("vr-key-list-{}", slot.id)) {
-                for i in INPUTS {
-                    let taken = self.play.editor.keys.map.slot_of(i.id).and_then(vr_keys::slot).map_or(String::new(), |s| format!("  {}", s.name));
-                    let picked = input.is_some_and(|c| c.id == i.id);
-                    if ui.selectable_config(format!("{}{taken}##{}-{}", i.name, slot.id, i.id)).selected(picked).build() {
-                        self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Bind { slot: slot.id.to_owned(), input: i.id.to_owned() })));
-                    }
-                }
-            }
-            if changed {
-                ui.same_line();
-                if controls::action(ui, "Reset", &format!("vr-key-reset-{}", slot.id)) {
-                    self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Reset(Some(slot.id.to_owned())))));
-                }
-            }
-        }
-        let keys = &self.play.editor.keys;
-        let (factory, dirty) = (keys.map.is_factory(), keys.dirty());
-        if controls::action_off(ui, "Reset all", "vr-keys-reset", factory.then_some("Every key is on the headset's own")) {
-            self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Reset(None))));
-        }
-        ui.same_line();
-        if controls::action_off(ui, "Save", "vr-keys-save", (!dirty).then_some("Nothing to save")) {
-            self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Save)));
-        }
-        if self.play.editor.keys.applied == Some(false) {
-            ui.text_disabled("The game does not take a key map live yet: Save keeps it in content/vr/bindings.yaml");
+            ui.set_item_tooltip("Turn VR on for a headset on the same network, with no cable");
         }
     }
 
-    // Record -----------------------------------------------------------
-
-    fn vr_record(&mut self, ui: &Ui) {
-        if !self.play.is_paired() {
-            return self.vr_empty(ui, "Pair a game to record and replay the headset's motion");
-        }
-        if let Some(s) = &self.play.editor.record.status {
-            controls::readout(ui, &format!("The game holds {:.0} s of motion, {} samples", s.span_s, s.samples), None);
-        }
-        if controls::action(ui, "Save the last minutes", "vr-record-save") {
+    /// **● Rec**: the game's ring of headset motion, the recordings and the replay.
+    fn vr_rec_menu(&mut self, ui: &Ui) {
+        use crate::play::vr_bench::SourceMode;
+        use crate::play::vr_editor::RecordOp;
+        ui.dummy([320.0, 0.0]);
+        let paired = self.play.is_paired();
+        theme::group_header(ui, "Headset motion");
+        let held = self.play.editor.record.status.as_ref().map(|s| (s.span_s, s.samples));
+        let line = match held {
+            Some((span, n)) if n > 0 => format!("The game holds the last {span:.0} s of motion"),
+            Some(_) => "Nothing recorded yet: the game keeps motion while a headset is on".into(),
+            None if paired => "Refresh to see what the game holds".into(),
+            None => "Start a VR test to record the headset".into(),
+        };
+        controls::readout(ui, &line, None);
+        let off = (!paired).then_some("Start a VR test first");
+        if controls::action_off(ui, "Save the last minutes", "vr-record-save", off) {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Save(None))));
         }
         ui.same_line();
-        if controls::action(ui, "Refresh", "vr-record-refresh") {
+        if controls::action_off(ui, "Refresh", "vr-record-refresh", off) {
             self.play.request(R::VrEditor(EditorOp::Record(RecordOp::Status)));
             self.play.request(R::Vr(VrOp::Recordings));
         }
+        theme::group_header(ui, "Recordings");
         let file = self.play.bench.file.clone().or_else(|| self.play.vr.picked.clone());
-        if controls::picker(ui, file.as_deref().unwrap_or("Recording"), "vr-record-file") {
-            self.play.request(R::Vr(VrOp::Recordings));
-            ui.open_popup("vr-record-files");
+        if self.play.vr.recordings.is_empty() {
+            controls::readout(ui, "No recordings yet", None);
         }
-        if let Some(_p) = ui.begin_popup("vr-record-files") {
-            if self.play.vr.recordings.is_empty() {
-                controls::readout(ui, "No recordings yet", None);
-            }
-            for f in self.play.vr.recordings.clone() {
-                let line = format!("{}  {:.0} s##vrf-{}", f.name, f.span_s, f.name);
-                if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).build() {
-                    self.play.vr.picked = Some(f.name.clone());
-                    self.play.bench.file = Some(f.name);
-                }
+        for f in self.play.vr.recordings.clone() {
+            let line = format!("{}  ·  {:.0} s##vr-rec-{}", f.name, f.span_s, f.name);
+            if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).build() {
+                self.play.vr.picked = Some(f.name.clone());
+                self.play.bench.file = Some(f.name);
             }
         }
         let mut speed = self.play.bench.speed as f32;
-        let bar = ValueBar { label: "Speed", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
-        if controls::value_bar(ui, "vr-record-speed", &mut speed, 160.0, bar) {
-            self.play.request(R::Bench(BenchOp::Source {
-                mode: crate::play::vr_bench::SourceMode::Replay,
-                file: None,
-                speed: Some(f64::from(speed)),
-            }));
+        let bar = ValueBar { label: "", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
+        if controls::value_row(ui, "vr-rec-speed", "Speed", &mut speed, bar, 80.0) {
+            self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(speed)) }));
         }
-        let playing = self.play.bench.playing;
-        let off = file.is_none().then_some("Pick a recording first");
-        if !playing {
-            if controls::action_off(ui, "Replay", "vr-record-play", off) {
+        if self.play.bench.playing {
+            if controls::action(ui, "Stop replay", "vr-rec-stop") {
+                self.play.request(R::Bench(BenchOp::Stop));
+            }
+        } else {
+            let off = if !paired { Some("Start a VR test first") } else { file.is_none().then_some("Pick a recording first") };
+            if controls::action_off(ui, "Replay", "vr-rec-play", off) {
                 self.play.request(R::Bench(BenchOp::Play { file: None, speed: None }));
             }
-        } else if controls::action(ui, "Stop replay", "vr-record-stop") {
-            self.play.request(R::Bench(BenchOp::Stop));
         }
-        ui.text_disabled("A replay moves the headset, body and hold views as the headset did");
+        if let Some(r) = &self.play.vr.replay {
+            controls::readout(ui, &format!("Aim was off by {:.2}° on average, {:.2}° at most", r.aim.mean_deg, r.aim.max_deg), None);
+        }
     }
+
+    /// The Screenshot list: a wide shot from the head's centre eye (a
+    /// fisheye by default, one picture, no lens split), the eyes as the
+    /// headset draws them, and the wide shot's settings, which are kept.
+    /// Returns whether the wide shot was picked.
+    fn vr_screenshot_menu(&mut self, ui: &Ui, wide: &mut crate::play::vr::WideSettings) -> bool {
+        use agent_proto_vr::Projection;
+        ui.dummy([220.0, 0.0]);
+        let off = !self.play.vr.on() || self.play.vr.busy();
+        let take = ui.selectable_config(format!("Wide shot ({})##vr-shot-wide", wide.projection.name())).disabled(off).build();
+        for (label, view) in [("Both eyes", "eyes"), ("Left eye", "left"), ("Right eye", "right")] {
+            if ui.selectable_config(format!("{label}##vr-shot-{view}")).disabled(off).build() {
+                self.play.request(R::Vr(VrOp::Capture(view.into())));
+            }
+        }
+        if off {
+            controls::readout(ui, "Turn VR on to take a screenshot", None);
+        } else if let Some(shot) = &self.play.vr.shot {
+            let name = shot.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            controls::readout(ui, &format!("Last: {name}"), None);
+            ui.set_item_tooltip(shot.path.display().to_string());
+        }
+        ui.separator();
+        ui.text_disabled("Wide shot");
+        ui.set_next_item_width(220.0);
+        ui.slider_config("Field of view (deg)##vr-wide-fov", 90.0, wide.projection.max_fov_deg()).build(&mut wide.fov_deg);
+        if let Some(_combo) = theme::combo(ui, "Projection", wide.projection.name(), 160.0) {
+            for p in Projection::ALL {
+                if ui.selectable_config(p.name()).selected(p == wide.projection).build() {
+                    wide.projection = p;
+                }
+            }
+        }
+        let size = format!("{} x {}", wide.size[0], wide.size[1]);
+        if let Some(_combo) = theme::combo(ui, "Size", &size, 160.0) {
+            for s in crate::play::vr::WIDE_SIZES {
+                if ui.selectable_config(format!("{} x {}", s[0], s[1])).selected(s == wide.size).build() {
+                    wide.size = s;
+                }
+            }
+        }
+        theme::checkbox(ui, "Level horizon##vr-wide-level", &mut wide.level);
+        theme::checkbox(ui, "HUD in the picture##vr-wide-hud", &mut wide.hud);
+        take
+    }
+
+    // Canvas -----------------------------------------------------------
+
+    fn vr_canvas(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        let view = VIEW.with(Cell::get);
+        let labels: Vec<&str> = View::ALL.iter().map(|v| v.label()).collect();
+        let at = View::ALL.iter().position(|v| *v == view).unwrap_or(0);
+        let [x0, y0] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0];
+        let h = theme::control_h();
+        let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
+        theme::paint().add_text([x0, ty], theme::DIM, "View");
+        ui.set_cursor_screen_pos([x0 + ui.calc_text_size("View")[0] + 10.0, y0]);
+        if let Some(i) = controls::segmented(ui, &labels, "vr-view", at) {
+            VIEW.with(|v| v.set(View::ALL[i]));
+        }
+        let view = VIEW.with(Cell::get);
+        self.vr_view_follows(view);
+        if let Some(size) = self.vr_source_size(app, view) {
+            let w = ui.calc_text_size(&size)[0];
+            theme::paint().add_text([x0 + width - w, ty], theme::FAINT, &size);
+        }
+        ui.set_cursor_screen_pos([x0, y0 + h + 10.0]);
+        ui.dummy([0.0, 0.0]);
+        let line_h = ui.text_line_height_with_spacing();
+        let [w, h] = ui.content_region_avail();
+        let area = [w, (h - line_h - 8.0).max(80.0)];
+        self.vr_picture(ui, app, gpu, view, area);
+        ui.dummy([0.0, 2.0]);
+        let (line, problem) = self.vr_state_line(app, view);
+        if problem {
+            let [x, y] = ui.cursor_screen_pos();
+            theme::paint().add_circle([x + 4.0, y + ui.text_line_height() * 0.5], 3.0, theme::WARN).filled(true).build();
+            ui.set_cursor_screen_pos([x + 14.0, y]);
+        }
+        controls::readout(ui, &line, None);
+    }
+
+    /// The stream is on while an eye is shown, and the body camera while
+    /// the body is: switching the view switches them, once.
+    fn vr_view_follows(&mut self, view: View) {
+        if SET_FOR.with(Cell::get) == Some(view) || !self.play.is_paired() {
+            return;
+        }
+        if view.eyes() && !self.play.vr.on() {
+            return;
+        }
+        SET_FOR.with(|s| s.set(Some(view)));
+        let stream = self.play.editor.stream.on;
+        if view.eyes() && !stream && self.play.can_stream_eyes() {
+            self.play.request(R::VrEditor(EditorOp::Stream { on: Some(true), fps: None }));
+        } else if !view.eyes() && stream {
+            self.play.request(R::VrEditor(EditorOp::Stream { on: Some(false), fps: None }));
+        }
+        let mirror = self.play.bench.mirror;
+        if (view == View::Body) != mirror {
+            self.play.request(R::Bench(BenchOp::Mirror(view == View::Body)));
+        }
+    }
+
+    /// The shown picture's size in plain words, for the corner.
+    fn vr_source_size(&self, app: &App, view: View) -> Option<String> {
+        if view.eyes() {
+            let shot = self.play.vr.shot.as_ref()?;
+            let [w, h] = shot.size;
+            let w = if shot.view == "eyes" { w / 2 } else { w };
+            return Some(format!("{w} × {h} each eye"));
+        }
+        let f = app.pairing.picture.as_ref()?.frame()?;
+        Some(format!("{} × {}", f.width, f.height))
+    }
+
+    /// The texture for `view`, its part to show and its aspect.
+    fn vr_texture(&mut self, app: &mut App, gpu: &mut Gpu<'_>, view: View) -> Option<(TextureId, [f32; 2], [f32; 2], f32)> {
+        if view.eyes() {
+            let shot = self.play.vr.shot.as_ref()?;
+            let tex = self.game_view.vr_shot(shot, gpu)?;
+            let [w, h] = shot.size.map(|v| v.max(1) as f32);
+            // A two-eye shot is the left eye then the right.
+            let eye_w = if shot.view == "eyes" { 0.5 } else { 1.0 };
+            let (u0, u1, v0, v1) = match view {
+                View::Headset => {
+                    let m = (1.0 - LENS) * 0.5;
+                    (eye_w * m, eye_w * (1.0 - m), m, 1.0 - m)
+                }
+                _ => (0.0, eye_w, 0.0, 1.0),
+            };
+            let aspect = (w * (u1 - u0)) / (h * (v1 - v0));
+            return Some((tex, [u0, v0], [u1, v1], aspect));
+        }
+        let picture = app.pairing.picture.as_mut()?;
+        picture.poll(Instant::now());
+        let tex = self.game_view.upload(picture, gpu)?;
+        let f = picture.frame()?;
+        Some((tex, [0.0, 0.0], [1.0, 1.0], f.width as f32 / f.height.max(1) as f32))
+    }
+
+    /// The one picture, fitted inside `area`, on a dark well; with none, a
+    /// title and a line in the well. Drag and wheel orbit the body.
+    fn vr_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, view: View, area: [f32; 2]) {
+        let [x, y] = ui.cursor_screen_pos();
+        let (_, hovered, held) = theme::press_box(ui, "##vr-picture", area);
+        let end = [x + area[0], y + area[1]];
+        {
+            let dl = theme::paint();
+            dl.add_rect([x, y], end, theme::VIEWPORT_BG).rounding(6.0).filled(true).build();
+            dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::HAIRLINE).rounding(6.0).build();
+        }
+        match self.vr_texture(app, gpu, view) {
+            Some((tex, uv0, uv1, aspect)) => {
+                let inset = 1.0;
+                let (aw, ah) = (area[0] - 2.0 * inset, area[1] - 2.0 * inset);
+                let (pw, ph) = if aw / ah > aspect { (ah * aspect, ah) } else { (aw, aw / aspect) };
+                ui.set_cursor_screen_pos([x + inset + (aw - pw) * 0.5, y + inset + (ah - ph) * 0.5]);
+                ui.image_config(tex, [pw.floor(), ph.floor()]).uv0(uv0).uv1(uv1).build();
+            }
+            None => {
+                let (title, line) = self.vr_empty_words(app, view);
+                let glyph = if view.eyes() { theme::icon::EYE } else { theme::icon::USERS };
+                ui.set_cursor_screen_pos([x, y]);
+                theme::empty_well(ui, glyph, title, line, area[1]);
+            }
+        }
+        if view == View::Body && self.play.is_paired() {
+            self.vr_orbit(ui, hovered, held);
+        }
+        ui.set_cursor_screen_pos([x, end[1]]);
+        ui.dummy([area[0], 0.0]);
+    }
+
+    /// What the empty well says for `view`.
+    fn vr_empty_words(&self, app: &App, view: View) -> (&'static str, &'static str) {
+        if !self.play.displayed_link(app).paired {
+            return ("No game is running", "Pick a scene and start a VR test.");
+        }
+        match view {
+            View::Headset | View::LeftEye if !self.play.vr.on() => ("VR is off", "Turn VR on from the headset menu above."),
+            View::Headset | View::LeftEye if !self.play.can_stream_eyes() => ("No headset picture", "This game build doesn't draw the eyes for Studio."),
+            View::Headset | View::LeftEye => ("Waiting for the headset's eyes", "The first frame is on its way."),
+            View::Body => ("Waiting for the body camera", "The game's picture comes with its next frame."),
+            View::Wide => ("Waiting for the game's picture", "It comes with the game's next frame."),
+        }
+    }
+
+    /// A drag on the body walks round it; the wheel comes closer.
+    fn vr_orbit(&mut self, ui: &Ui, hovered: bool, held: bool) {
+        let o = self.play.bench.orbit;
+        let mut patch = OrbitPatch::default();
+        let [dx, dy] = ui.io().mouse_delta();
+        if held && ui.is_mouse_down(MouseButton::Left) && (dx != 0.0 || dy != 0.0) {
+            patch.azimuth_deg = Some(wrap_deg(o.azimuth_deg - dx * 0.4));
+            patch.height_m = Some((o.height_m + dy * 0.01).clamp(Orbit::HEIGHT.0, Orbit::HEIGHT.1));
+        }
+        let wheel = ui.io().mouse_wheel();
+        if hovered && wheel != 0.0 {
+            patch.distance_m = Some((o.distance_m * (1.0 - wheel * 0.08)).clamp(Orbit::DISTANCE.0, Orbit::DISTANCE.1));
+        }
+        if patch != OrbitPatch::default() {
+            self.play.request(R::Bench(BenchOp::Orbit(patch)));
+        }
+        if hovered {
+            ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeAll));
+        }
+    }
+
+    /// The canvas's one line, and whether it names a problem.
+    fn vr_state_line(&self, app: &App, view: View) -> (String, bool) {
+        if let Some(line) = self.vr_scene_line() {
+            return line;
+        }
+        for (line, error) in [
+            (&self.play.editor.line, self.play.editor.error),
+            (&self.play.vr.line, self.play.vr.error),
+            (&self.play.bench.line, self.play.bench.error),
+        ] {
+            if error && !line.is_empty() {
+                return (plain_words(line), true);
+            }
+        }
+        if !self.play.displayed_link(app).paired {
+            return ("Nothing is running. Start a VR test to see the headset, the body and the numbers.".into(), false);
+        }
+        let stream = self.play.editor.stream;
+        let line = match view {
+            View::Headset | View::LeftEye if !self.play.vr.on() => "VR is off in this game.".into(),
+            View::Headset => format!("The left eye at the lens's centre, as the headset shows it · {:.0} frames a second here", stream.fps),
+            View::LeftEye => format!("The whole left eye, lens edges included · {:.0} frames a second here", stream.fps),
+            View::Body => {
+                let o = self.play.bench.orbit;
+                format!(
+                    "Drag to walk round, scroll to come closer · {:.0}° round, {:.1} m away, {:.1} m up",
+                    o.azimuth_deg, o.distance_m, o.height_m
+                )
+            }
+            View::Wide => "The game's own picture, as a flat screen shows it.".into(),
+        };
+        (line, false)
+    }
+
+    // Inspector --------------------------------------------------------
+
+    fn vr_inspector(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+        let tab = TAB.with(Cell::get);
+        let names: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
+        let at = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0);
+        if let Some(i) = controls::section_tabs(ui, "vr-tab", &names, at) {
+            TAB.with(|t| t.set(Tab::ALL[i]));
+        }
+        let tab = TAB.with(Cell::get);
+        let foot = self.vr_pose_height();
+        let h = (ui.content_region_avail()[1] - foot).max(80.0);
+        ui.child_window("##vr-tab-body").size([0.0, h]).build(ui, || match tab {
+            Tab::Performance => self.vr_perf(ui, app, fonts),
+            Tab::Hold => self.vr_hold(ui, app),
+            Tab::Body => self.vr_body(ui),
+            Tab::Controls => self.vr_controls(ui),
+            Tab::Settings => self.vr_settings(ui),
+        });
+        self.vr_test_pose(ui);
+    }
+}
+
+/// How the headset reaches the game, in two words.
+fn route(s: &agent_proto_vr::VrStreamStatus) -> &'static str {
+    match s.perf.transport.route.as_deref().map(str::to_ascii_lowercase) {
+        Some(r) if r.contains("usb") || r.contains("adb") => "USB",
+        Some(r) if r.contains("lan") || r.contains("wifi") || r.contains("wi-fi") || r.contains("tcp") => "LAN",
+        _ if s.lan => "LAN",
+        _ => "USB",
+    }
+}
+
+fn wrap_deg(d: f32) -> f32 {
+    (d + 180.0).rem_euclid(360.0) - 180.0
 }

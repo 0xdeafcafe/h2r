@@ -2204,6 +2204,61 @@ fn growth_is_refused_when_the_metadata_does_not_end_the_file() {
     assert_eq!(s.block(BlockKind::NetgameFlags).entry(0), flags.entry(0));
 }
 
+/// A session over the fixture whose header `+0x1c` is `meta` (so the map
+/// starts with that much of its type's tag memory used).
+fn session_with_tag_memory_used(name: &str, meta: Option<u32>) -> (crate::Session, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("scenario-edit-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("fixture.map");
+    let mut b = fixture_at_end();
+    if let Some(m) = meta {
+        put(&mut b, 0x1c, m);
+    }
+    std::fs::write(&path, b).unwrap();
+    let mut ed = crate::Session::new();
+    ed.open(MapSource::file(&path)).unwrap();
+    (ed, dir)
+}
+
+#[test]
+fn a_full_block_grows_within_the_tag_memory_by_default() {
+    let (mut ed, dir) = session_with_tag_memory_used("grow-room", None);
+    assert!(ed.allow_growth());
+    let room = ed.growth_room().expect("the fixture's cache type has a limit");
+    assert!(room > 0x100000, "{room}");
+    let capacity = ed.scenario().unwrap().block(BlockKind::Weapons).capacity();
+    // Fill the block, then go one past its source: it grows.
+    while ed.scenario().unwrap().block(BlockKind::Weapons).len() < capacity {
+        ed.add_entry(BlockKind::Weapons, Some(0)).unwrap();
+    }
+    assert_eq!(ed.add_refusal(BlockKind::Weapons), None);
+    ed.add_entry(BlockKind::Weapons, Some(0)).unwrap();
+    assert_eq!(ed.scenario().unwrap().block(BlockKind::Weapons).len(), capacity + 1);
+    let used = ed.tag_memory().unwrap();
+    assert_eq!(used.appended, 0x1000, "one page appended for the copy");
+    assert_eq!(used.room(), room - 0x1000);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn growing_is_refused_only_past_the_tag_memory() {
+    let limit = map::writer::max_metadata_size(map::CacheType::Multiplayer).unwrap();
+    // Room for less than the copy of the block, and not a page more.
+    let (mut ed, dir) = session_with_tag_memory_used("grow-out", Some(limit - 0x10));
+    let room = ed.growth_room().unwrap();
+    assert_eq!(room, 0x10);
+    let capacity = ed.scenario().unwrap().block(BlockKind::Weapons).capacity();
+    while ed.scenario().unwrap().block(BlockKind::Weapons).len() < capacity {
+        ed.add_entry(BlockKind::Weapons, Some(0)).unwrap();
+    }
+    // Within the source size nothing is needed; past it, the copy does not fit.
+    assert_eq!(ed.add_refusal(BlockKind::Weapons), Some(crate::session::GROWTH_REFUSAL));
+    let err = ed.add_entry(BlockKind::Weapons, Some(0)).unwrap_err();
+    assert_eq!(err.to_string(), format!("refused: {}", crate::session::GROWTH_REFUSAL));
+    assert_eq!(ed.scenario().unwrap().block(BlockKind::Weapons).len(), capacity);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn panel_delete_and_duplicate() {
     let dir = std::env::temp_dir().join(format!("scenario-edit-panel-ar-{}", std::process::id()));
@@ -2212,10 +2267,11 @@ fn panel_delete_and_duplicate() {
     std::fs::write(&path, fixture_at_end()).unwrap();
     let mut ed = crate::Session::new();
     ed.open(MapSource::file(&path)).unwrap();
-    // Full blocks refuse to grow until growth is allowed.
+    // With growing turned off, full blocks refuse to grow.
+    ed.set_allow_growth(false);
     assert_eq!(
         ed.add_refusal(BlockKind::Weapons),
-        Some(crate::session::GROWTH_REFUSAL)
+        Some(crate::session::GROWTH_OFF)
     );
     assert!(ed.add_entry(BlockKind::Weapons, Some(0)).is_err());
     ed.remove_entry(BlockKind::Weapons, 0).unwrap();
@@ -2924,6 +2980,7 @@ fn a_clamped_sky_texture_is_not_repeated() {
             name: "test_sky".into(),
             mesh: sky_box_at(5.0, [0.5, 1.25]),
             clear: [0.0; 3],
+            parts: Vec::new(),
         }),
         ..Scene::default()
     };
@@ -2980,6 +3037,7 @@ fn a_detail_map_multiplies_the_base_map_at_its_scale() {
                 name: "test_sky".into(),
                 mesh: sky_box_look(5.0, [0.25, 0.5], &look),
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };
@@ -3023,6 +3081,7 @@ fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
             name: "test_sky".into(),
             mesh: sky_box(5.0),
             clear: [0.0; 3],
+            parts: Vec::new(),
         }),
         ..Scene::default()
     };
@@ -3115,6 +3174,7 @@ fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
                 name: "test_sky".into(),
                 mesh,
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };
@@ -3163,7 +3223,7 @@ fn hiding_scene_transparency_keeps_cutouts() {
                 ..Scene::default()
             };
             if sky {
-                scene.sky = Some(SceneSky { name: "test".into(), mesh, clear: [0.0; 3] });
+                scene.sky = Some(SceneSky { name: "test".into(), mesh, clear: [0.0; 3], parts: Vec::new() });
             } else {
                 scene.world = mesh;
             }
@@ -3241,6 +3301,7 @@ fn a_cloud_layer_is_covered_by_its_mask() {
                 name: "test_sky".into(),
                 mesh,
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };

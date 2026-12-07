@@ -214,9 +214,11 @@ Voices are assets, and making a line is part of editing a sound.
 - **A dialogue sound has a Lines pane.** The sound document is the
   waveform and the mouth curve with a **Lines** pane under the face
   preview (`ui/voices/lines.rs` `sound_pane`). The pane is the batch's
-  rows whose target is this sound (`App::sound_lines`). **New line** adds
-  a row with the sound as its target and the voice the sound's path maps
-  to (`App::sound_new_line`, one row per sound); **Say** says it; the
+  rows whose target is this sound (`App::sound_lines`) and, above them, the
+  **New line** draft (`ui/voices/new_line.rs`, [voice-cloning.md](voice-cloning.md),
+  "New lines"): voice picker with states, setup progress, the scene, **Write
+  with Chat**, **Generate** (three takes), **Play**, **Keep**. A row with the
+  sound as its target (`App::sound_new_line`, one row per sound) **Say**s; the
   said line draws its waveform under the original's on the same axis
   (`app::voice_batch::axis_columns`: the original fills the pane, a longer
   line is cut where the axis ends) with its levels in words. A voice that
@@ -311,8 +313,9 @@ changed document to the target. The package document builds and
 publishes it.
 
 **An announcer line in a cloned voice.** Browser > Sounds > the line.
-**New line** in its Lines pane; type the text; **Say**; compare the two
-waveforms; **Save**; **In game**. A voice that is not set up says so in
+**New line** in its Lines pane; pick the voice (set it up once); type the
+text or **Write with Chat**; **Generate**; **Play** the takes; **Keep** one;
+**In game**. A voice that is not set up says so in
 the row, and its link opens the voice document's Setup.
 
 **A game type.** Browser > Game types > **New script...** opens the
@@ -381,7 +384,7 @@ nothing unbuilt and run together.
 |---|---|---|---|---|---|
 | FL0 (built) | **Ways to Voices**: the editors and Voices in the command bar; a line for a sound | S | nothing | `app/commands.rs`, `app/voices.rs`, `app.rs`, `ui/sound.rs` | `go_to_anything_finds_every_voice_and_every_editor`; `a_sound_starts_one_line_row_that_targets_it` |
 | FL1 (built) | **The link table**: `app/links.rs`, `asset.links`; tag references by role, packages of a tag, variant and script, sound and voice, package and items | M | nothing | `app/links.rs` (new), `api/assets.rs`, `api/tests/links_tests.rs` (new) | on an invented map and package: a weapon lists its model under Model and its sound under Sounds; the model lists the weapon under Used by; a variant lists its script and the script the variant; a tag an edit line touches lists the package; a sound under an invented character's path lists that voice |
-| FL2 (built) | **The document header**: the strip on every surface, with the trail, the origin, the edit target, **Links** and **Open with** drawn from FL1 | M | FL1 | `ui/doc_header.rs` (new), `ui.rs`, `ui/tags.rs`, `ui/variants.rs`, `ui/playlists.rs`, `ui/ui_screens.rs`, `ui/hud.rs`, `ui/textures.rs`, `headless.rs` | each kind's document draws the header at 1000 by 420 with no stray child window; the header's text for an invented weapon names its package and its roles; following a link and going Back returns the first tab with its selection |
+| FL2 (built) | **The document header**: the strip on every surface, with the trail, the origin, the edit target, **Links** and **Open with** drawn from FL1 | M | FL1 | `ui/doc_header.rs` (new), `ui.rs`, `ui/tags.rs`, `ui/playlists.rs`, `ui/ui_screens.rs`, `ui/hud.rs`, `ui/textures.rs`, `headless.rs` | each kind's document draws the header at 1000 by 420 with no stray child window; the header's text for an invented weapon names its package and its roles; following a link and going Back returns the first tab with its selection |
 | FL3 (built) | **Command bar search**: the rows of `asset.list` for every root, packages and items, and every menu command | S | nothing | `app/commands.rs`, `ui/palette.rs`, `api/ui_screens.rs`, `app/tests.rs` | with no map open, a query finds a tag of an invented tree, a package, an item and a command, each under its kind; running each opens its document |
 | FL4 (built) | **Items open**: item rows open the editor of what they build; the **Game types** and **Playlists** kinds; script and variant tabs with `item:` ids | M | FL2 | `app/assets.rs`, `ui/browser.rs`, `app/shell.rs`, `app/rules_edit.rs`, `ui.rs`, `api/shell.rs` | a double-click on an invented package's `rules`, `variant`, `sound` and `edits` items opens the script editor, the variant's settings, the sound editor and the edited tag; `shell.open {asset: "item:..."}` leaves the same tabs |
 | FL5 (built) | **Voices as documents**: `Doc::Voice`, the **Voices** kind, the voice document (Setup, Lines), the sound document's Lines pane with the two waveforms; the floating window and **View > Voices** removed | M | FL2, FL4 | `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (voice editor panes), `ui/sound.rs`, `app/shell.rs`, `app/assets.rs`, `app/voice_batch.rs`, `api/voice_clone.rs` | with the fake sidecar: the Voices kind lists every character with its dataset state; a line said from an invented sound's Lines pane is a row whose target is that sound and whose levels draw under the original's; a voice with no dataset opens on Setup |

@@ -196,7 +196,8 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     };
     let n = weapons(&app);
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    // Full block, growth off: refused with the reason.
+    // Full block, growth off (it is on by default): refused with the reason.
+    app.dispatch(Action::SetAllowGrowth(false));
     app.dispatch(Action::Duplicate);
     assert!(matches!(app.status(), Some(Status::Error(_))));
     assert_eq!(weapons(&app), n);
@@ -283,193 +284,6 @@ fn the_log_is_bounded_and_suggests_save_names() {
     assert_eq!(app.suggested_save_name(), "untitled.map");
 }
 
-// ---------- game variants ----------
-
-use variants::save::{CONTENT_TYPES, SaveStore, XbeNames};
-
-/// A variant editor over the fallback schema with a save store under the
-/// temp dir and made-up XBE names (so new variants can be saved).
-fn with_variant_store(app: &mut App, t: &Temp) {
-    let names = XbeNames {
-        file_names: (0..CONTENT_TYPES).map(|i| format!("t{i}")).collect(),
-        labels: (0..CONTENT_TYPES).map(|i| format!("L{i}")).collect(),
-    };
-    let store = SaveStore::new(t.0.join("saves"), Some(names));
-    app.variants = Some(VariantEditor::new(
-        variants::Schema::fallback(),
-        Some(store),
-    ));
-    app.variants_for = Some(None);
-}
-
-#[test]
-fn the_variant_tool_builds_from_the_fallback_and_undoes_through_actions() {
-    let t = Temp::new("variants");
-    let mut app = app_with(&t);
-    app.dispatch(Action::SetTool(ToolKind::Variants));
-    assert_eq!(app.tool, ToolKind::Variants);
-    assert!(app.variants.is_some());
-    assert!(
-        app.log()
-            .iter()
-            .any(|l| l.status.text().contains("built-in setting model"))
-    );
-    app.dispatch(Action::NewVariant(GameType::Slayer));
-    assert!(
-        app.tool_dirty(ToolKind::Variants),
-        "a never-saved variant is unsaved"
-    );
-    let start = app.variants.as_ref().unwrap().current().unwrap().name();
-    // Typing a name is one undo step.
-    for n in ["M", "My", "Mine"] {
-        app.dispatch(Action::SetVariantName(n.into()));
-    }
-    assert_eq!(app.title(), "Mine * - h2-editor");
-    assert!(app.can_undo());
-    app.dispatch(Action::Undo);
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().name(),
-        start
-    );
-    assert!(!app.can_undo() && app.can_redo());
-    app.dispatch(Action::Redo);
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().name(),
-        "Mine"
-    );
-    // A setting change through its action, then revert.
-    let e = app.variants.as_ref().unwrap();
-    let v = e.current().unwrap();
-    // An on/off setting on the type's pages, toggled.
-    let (id, was, other) = e
-        .schema()
-        .pages_for(v.game_type())
-        .iter()
-        .flat_map(|p| p.settings.clone())
-        .find_map(|id| {
-            use variants::record::Kind;
-            let kind = variants::record::field(id)?.kind;
-            let on_off = matches!(kind, Kind::Bit16(_) | Kind::Bit32(_) | Kind::Bool8);
-            let was = v.get(id)?;
-            on_off.then_some((id, was, 1 - was))
-        })
-        .expect("an on/off setting");
-    app.dispatch(Action::SetSetting(id, other));
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().get(id),
-        Some(other)
-    );
-    app.dispatch(Action::Undo);
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().get(id),
-        Some(was)
-    );
-    // The extras are settings rows, then undo.
-    let before = app.variants.as_ref().unwrap().current().unwrap().ext();
-    app.dispatch(Action::SetVariantRow("gravity".into(), 50));
-    let after = app.variants.as_ref().unwrap().current().unwrap().ext();
-    assert_eq!(after.gravity, 50);
-    assert_eq!(after.script, before.script);
-    app.dispatch(Action::Undo);
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().ext(),
-        before
-    );
-    // The other weapons are their own action, then undo.
-    let id = variants::ext_weapons::TABLE[0].id;
-    app.dispatch(Action::SetVariantWeapon(true, id));
-    let after = app.variants.as_ref().unwrap().current().unwrap().ext();
-    assert_eq!((after.primary, after.secondary), (0, id));
-    assert_eq!(after.script, before.script);
-    app.dispatch(Action::Undo);
-    assert_eq!(
-        app.variants.as_ref().unwrap().current().unwrap().ext(),
-        before
-    );
-}
-
-#[test]
-fn docked_variants_keep_the_map_in_front_through_a_replacement_prompt() {
-    let t = Temp::new("docked-variants");
-    let mut app = app_with(&t);
-    app.dispatch(Action::OpenSource(t.map("example", &fixture::fixture())));
-    let new = |ty| Action::InLevelPanel(Box::new(Action::NewVariant(ty)));
-    app.dispatch(new(GameType::Slayer));
-    assert_eq!(app.front_doc(), Some(Doc::Map));
-    assert!(app.tabs().iter().any(|tab| tab.doc == Doc::Variant));
-    app.dispatch(Action::SetVariantName("Keep me".into()));
-    app.dispatch(new(GameType::Ctf));
-    assert_eq!(app.pending_tool(), Some(ToolKind::Variants));
-    app.resolve(Answer::Cancel);
-    assert_eq!(app.variants.as_ref().unwrap().current().unwrap().name(), "Keep me");
-    app.dispatch(new(GameType::Ctf));
-    app.resolve(Answer::Discard);
-    assert_eq!(app.variants.as_ref().unwrap().current().unwrap().game_type(), GameType::Ctf);
-    assert_eq!(app.front_doc(), Some(Doc::Map));
-}
-
-#[test]
-fn unsaved_variants_hold_a_switch_and_save_from_the_prompt() {
-    let t = Temp::new("variants-guard");
-    let mut app = app_with(&t);
-    with_variant_store(&mut app, &t);
-    app.dispatch(Action::SetTool(ToolKind::Variants));
-    app.dispatch(Action::NewVariant(GameType::Slayer));
-    app.dispatch(Action::SetVariantName("Keep me".into()));
-    // Another new variant would drop it: held.
-    app.dispatch(Action::NewVariant(GameType::Ctf));
-    assert_eq!(app.pending(), Some(&Action::NewVariant(GameType::Ctf)));
-    assert_eq!(app.pending_tool(), Some(ToolKind::Variants));
-    app.resolve(Answer::Cancel);
-    assert!(app.pending().is_none());
-    app.dispatch(Action::NewVariant(GameType::Ctf));
-    app.resolve(Answer::Save);
-    assert!(app.pending().is_none());
-    let e = app.variants.as_ref().unwrap();
-    assert_eq!(e.saved().len(), 1, "saved first");
-    assert_eq!(e.saved()[0].contents.variant.name(), "Keep me");
-    assert_eq!(
-        e.current().unwrap().game_type(),
-        GameType::Ctf,
-        "then went on"
-    );
-    // Discarding drops the new one.
-    app.dispatch(Action::OpenVariant(Origin::Saved(e.saved()[0].dir.clone())));
-    assert!(app.pending().is_some());
-    app.resolve(Answer::Discard);
-    let e = app.variants.as_ref().unwrap();
-    assert_eq!(e.current().unwrap().name(), "Keep me");
-    assert!(!app.tool_dirty(ToolKind::Variants));
-    // Delete the save.
-    app.dispatch(Action::DeleteVariant);
-    assert!(app.variants.as_ref().unwrap().saved().is_empty());
-}
-
-#[test]
-fn variants_export_and_import_as_portable_files() {
-    let t = Temp::new("variants-portable");
-    let mut app = app_with(&t);
-    with_variant_store(&mut app, &t);
-    app.dispatch(Action::NewVariant(GameType::King));
-    app.dispatch(Action::SetVariantName("Shared".into()));
-    let file = t.0.join("shared.h2variant");
-    app.dispatch(Action::ExportVariant(file.clone()));
-    assert!(file.is_file());
-    app.dispatch(Action::SaveVariant);
-    assert!(!app.tool_dirty(ToolKind::Variants));
-    app.dispatch(Action::ImportVariantFile(file));
-    let e = app.variants.as_ref().unwrap();
-    assert_eq!(e.origin(), Some(&Origin::New));
-    assert_eq!(e.current().unwrap().name(), "Shared");
-    assert_eq!(e.current().unwrap().game_type(), GameType::King);
-    // Another import would drop the unsaved one: held; garbage is then an
-    // error.
-    app.dispatch(Action::ImportVariantText("not a variant".into()));
-    assert_eq!(app.pending_tool(), Some(ToolKind::Variants));
-    app.resolve(Answer::Discard);
-    assert!(app.status().unwrap().is_error());
-}
-
 // ---------- playlists ----------
 
 fn hopper_file(t: &Temp) -> PathBuf {
@@ -520,10 +334,9 @@ fn playlists_open_edit_undo_and_save_through_actions() {
 }
 
 #[test]
-fn playlist_entries_take_and_hand_over_variants() {
+fn playlist_entries_take_variants() {
     let t = Temp::new("playlists-variants");
     let mut app = app_with(&t);
-    with_variant_store(&mut app, &t);
     app.dispatch(Action::OpenHopper(hopper_file(&t)));
     let v = hopper_edit::fixture::good_variant("Linked");
     app.dispatch(Action::SetEntryVariant(0, 1, Box::new(v.clone())));
@@ -532,35 +345,20 @@ fn playlist_entries_take_and_hand_over_variants() {
     assert_ne!(app.hoppers.entry_variant(0, 1).unwrap(), v, "one undo step");
     app.dispatch(Action::Redo);
     // A variant the game would reject is refused and logged.
-    let bad = GameVariant::blank(GameType::Territories);
+    let bad = GameVariant::blank(variants::GameType::Territories);
     app.dispatch(Action::SetEntryVariant(0, 0, Box::new(bad)));
     assert!(app.status().unwrap().is_error());
-    // Edit in the variant tool: a new, unsaved copy there.
-    app.dispatch(Action::EditEntryVariant(0, 1));
-    assert_eq!(app.tool, ToolKind::Variants);
-    let e = app.variants.as_ref().unwrap();
-    assert_eq!(e.origin(), Some(&Origin::New));
-    assert_eq!(e.current().unwrap().name(), "Linked");
-    assert!(!e.current().unwrap().builtin_flag());
 }
 
 #[test]
 fn quitting_asks_about_each_tool_with_unsaved_edits() {
     let t = Temp::new("quit-all");
     let mut app = app_with(&t);
-    with_variant_store(&mut app, &t);
     app.dispatch(Action::NewDefaultHopper);
     assert_eq!(app.tool, ToolKind::Playlists);
     app.hoppers.edit(|h| h[0].title = "Changed".into());
-    app.dispatch(Action::NewVariant(GameType::Slayer));
     app.dispatch(Action::Quit);
-    assert_eq!(app.pending_tool(), Some(ToolKind::Variants));
-    app.resolve(Answer::Discard);
-    assert_eq!(
-        app.pending_tool(),
-        Some(ToolKind::Playlists),
-        "then the next"
-    );
+    assert_eq!(app.pending_tool(), Some(ToolKind::Playlists));
     assert!(!app.should_quit());
     app.resolve(Answer::Discard);
     assert!(app.pending().is_none() && app.should_quit());
@@ -1128,9 +926,9 @@ fn go_to_anything_finds_every_voice_and_every_editor() {
     // Each editor has a command in Go to anything.
     let editors = palette(&app, "open editor:");
     assert_eq!(editors.total(Kind::Command), Surface::EDITORS.len());
-    let variants = palette(&app, "open editor game variants").entries.remove(0);
-    app.dispatch(variants.action);
-    assert_eq!(app.surface(), Surface::Variants);
+    let playlists = palette(&app, "open editor playlists").entries.remove(0);
+    app.dispatch(playlists.action);
+    assert_eq!(app.surface(), Surface::Playlists);
 }
 
 #[test]
@@ -1259,7 +1057,7 @@ fn go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open()
     let scenario = palette_entry(&found, Kind::Tag, "fixture");
     let package = palette_entry(&found, Kind::Package, "Map kit");
     let item = palette_entry(&found, Kind::Item, "tags/map_kit.weap.yaml");
-    let command = palette_entry(&found, Kind::Command, "Open editor: Map");
+    let command = palette_entry(&found, Kind::Command, "Open editor: Scenario");
 
     // Running the command opens its editor.
     app.dispatch(command.action);
@@ -1410,14 +1208,13 @@ fn an_items_double_click_opens_the_editor_of_what_it_builds() {
     assert!(app.rules.opened);
     assert_eq!(app.doc_id(Doc::Rules), "item:items:0");
     assert_eq!(app.doc_title(Doc::Rules), "hill.rules");
-    assert_eq!(app.doc_tool(Doc::Rules), ToolKind::Variants);
+    assert_eq!(app.doc_tool(Doc::Rules), ToolKind::Playlists);
 
-    // The `variant` item of the same script opens the variant's
-    // settings, as a tab of the item.
+    // The `variant` item of the same script opens the script editor too,
+    // as a tab of the item.
     app.dispatch(open("item:items:1"));
-    assert_eq!(app.front_doc(), Some(Doc::Variant));
-    assert!(app.variants.as_ref().is_some_and(|e| e.current().is_some()));
-    assert_eq!(app.doc_id(Doc::Variant), "item:items:1");
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    assert_eq!(app.doc_id(Doc::Rules), "item:items:1");
 
     // The `sound` item opens the `snd!` it builds in the sound editor.
     app.dispatch(open("item:items:2"));
@@ -1454,36 +1251,17 @@ fn an_items_double_click_opens_the_editor_of_what_it_builds() {
         app.status()
     );
 
-    // The script and the variant keep their item ids after the other
-    // items opened.
-    assert_eq!(app.doc_id(Doc::Rules), "item:items:0");
-    assert_eq!(app.doc_id(Doc::Variant), "item:items:1");
+    // The script keeps its item id after the other items opened.
+    assert_eq!(app.doc_id(Doc::Rules), "item:items:1");
 }
 
-/// A variant opened another way loses the item id: the tab answers its
-/// tool name again, and the item id comes back only from the item.
+/// A script opened from the starters loses the item id: the tab answers
+/// its tool name again, and the item id comes back only from the item.
 #[test]
-fn a_variant_opened_another_way_answers_no_item() {
-    let t = Temp::new("items-variant-replaced");
+fn a_script_opened_another_way_answers_no_item() {
+    let t = Temp::new("items-script-replaced");
     let mut app = items_app(&t);
-    app.dispatch(Action::OpenAsset {
-        asset: "item:items:1".into(),
-        map: None,
-    });
-    assert_eq!(app.doc_id(Doc::Variant), "item:items:1");
-    let new_variant = Action::NewVariant(variants::GameType::Slayer);
-    app.dispatch(new_variant.clone());
-    assert_eq!(app.pending(), Some(&new_variant));
-    assert_eq!(app.doc_id(Doc::Variant), "item:items:1");
-    app.resolve(Answer::Discard);
-    assert_eq!(
-        app.doc_id(Doc::Variant),
-        "variant",
-        "the new variant is no item's"
-    );
-
-    // A script opened from the starters answers no item any more: the
-    // editor holds no file, and the tab's id says so.
+    // The editor holds no file, and the tab's id says so.
     app.dispatch(Action::OpenAsset {
         asset: "item:items:0".into(),
         map: None,

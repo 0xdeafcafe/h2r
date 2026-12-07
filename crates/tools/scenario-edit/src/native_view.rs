@@ -288,6 +288,21 @@ pub struct NativeLoad {
     /// as `layer N: material M: cause` with how many: found when it binds
     /// its sets and when it first draws them ([`NativeLoad::parts_refused`]).
     gpu_refused: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
+    /// The world as the game builds it (`native_render::level_world`):
+    /// what the Game mode draws, through the game's world programs.
+    /// `None` for a load built from images.
+    game: Option<Arc<native_render::level_world::GameWorld>>,
+    /// Our bake of the BSP as the game's loader takes it
+    /// (`level_light::relight::level_bake`; [`NativeLoad::take_bake`]):
+    /// the Game mode binds it, else the no-bake path.
+    bake: Option<native_render::level_world::Baked>,
+    /// What [`NativeLoad::take_bake`] found: the source (`bundle`,
+    /// `stale`, `retail`) and why, for `view.stats`.
+    bake_note: Option<(String, String)>,
+    /// The BSP's structure checksum, which its bake is keyed by.
+    checksum: Option<u32>,
+    /// The scenario's BSP index it was read from.
+    index: Option<usize>,
 }
 
 /// The base look's programs by key ([`base_look::base_programs`]).
@@ -321,22 +336,30 @@ fn base_passes_of(
 }
 
 /// Each material's base-look samplers ([`base_look::BaseSamplers`]) from
-/// the game's own layer-3 passes in `layers`: the base map's stage states
+/// the game's own layer-3 passes (`game`'s programs, compiled as the
+/// game's world load compiles them; else the passes `layers` compiled for
+/// the Shader tab): the base map's stage states
 /// where the material's pass samples its base-map bitmap (`base_bitmaps`),
 /// the lightmap's where it samples its page, and for a material whose
 /// pass did not compile the page's states most layer-3 passes of the BSP
 /// sample with (the game's filtering of the same pages).
 pub fn base_samplers(
-    layers: &NativeLayers,
+    layers: Option<&NativeLayers>,
+    game: Option<&native_render::level_world::GameWorld>,
     base_bitmaps: &HashMap<u16, TagId>,
 ) -> Box<dyn Fn(u16) -> base_look::BaseSamplers> {
     use tags::shader::StageStates;
     let mut own: HashMap<u16, base_look::BaseSamplers> = HashMap::new();
     let mut pages: Vec<(StageStates, usize)> = Vec::new();
-    let mut materials: Vec<_> = layers.layer3.data.programs.iter().collect();
-    materials.sort_by_key(|(m, _)| **m);
-    for (&m, programs) in materials {
-        let Some(p) = programs.first().map(|p| &p.program) else { continue };
+    let mut materials: Vec<(u16, &native_render::program::MaterialProgram)> = match game {
+        Some(g) => g.programs.iter().map(|(&m, p)| (m, p)).collect(),
+        None => layers
+            .and_then(|l| l.layer3.as_ref())
+            .map(|l3| l3.data.programs.iter().filter_map(|(&m, ps)| Some((m, &ps.first()?.program))).collect())
+            .unwrap_or_default(),
+    };
+    materials.sort_by_key(|(m, _)| *m);
+    for (m, p) in materials {
         let at = |want: &dyn Fn(Stage) -> bool| {
             (0..4)
                 .find(|&n| p.dims[n].is_some() && want(p.stages[n]))
@@ -407,18 +430,25 @@ impl NativeLoad {
                 _ => None,
             });
         let mut pages = HashMap::new();
+        // The game's pages carry their mip chains (`native_world_glue::load_ready`).
+        let mut game_pages = HashMap::new();
         for k in loaded.world.lightmap_keys() {
-            let image = bitmap
-                .as_ref()
-                .and_then(|b| b.images.get(usize::from(k.page)))
-                .zip(load::page_palette(&loaded.palettes, k).ok())
-                .and_then(|(image, palette)| {
-                    load::decode_lightmap(image, palette, files, false).ok()
-                });
-            if let Some(image) = image {
+            let mut decoded = |mips| {
+                bitmap
+                    .as_ref()
+                    .and_then(|b| b.images.get(usize::from(k.page)))
+                    .zip(load::page_palette(&loaded.palettes, k).ok())
+                    .and_then(|(image, palette)| load::decode_lightmap(image, palette, files, mips).ok())
+            };
+            if let Some(image) = decoded(false) {
                 pages.insert(k, image);
             }
+            if let Some(image) = decoded(true) {
+                game_pages.insert(k, image);
+            }
         }
+        // Layers 1, 5, 7, 8, 15 and 20; layer 3 is the game's world below
+        // (its own compile is the Shader tab's alone).
         let layers = NativeLayers::read_for_scene(
             map,
             files,
@@ -429,14 +459,30 @@ impl NativeLoad {
             &loaded.per_vertex_placements,
             0.0,
             palette,
+            false,
+        );
+        // The game's world, compiled and kept as the game's load keeps it.
+        let game = native_render::level_world::GameWorld::read(
+            map,
+            files,
+            index,
+            loaded.world.clone(),
+            &loaded.shaders,
+            loaded.lightmap_bitmap.is_some(),
+            &loaded.per_vertex_placements,
+            game_pages,
+            &mut ScenePalette::decoder(palette),
         );
         let mut out = Self::new(loaded.bsp, loaded.world, base, pages);
         // The base look samples as the game's own passes do.
-        let samplers = base_samplers(&layers, &base_bitmaps);
+        let samplers = base_samplers(Some(&layers), Some(&game), &base_bitmaps);
         out.base_passes = base_passes_of(&out.world, &*samplers);
         out.base_bitmaps = base_bitmaps;
         out.layers = Some(Arc::new(layers));
+        out.game = Some(Arc::new(game));
         out.stats.failed_sections = loaded.failed_sections;
+        out.checksum = Some(loaded.checksum);
+        out.index = Some(index);
         out.lightmap_error = loaded.lightmap_error;
         Ok(out)
     }
@@ -479,7 +525,62 @@ impl NativeLoad {
             base_passes,
             base_unbound: Default::default(),
             gpu_refused: Default::default(),
+            game: None,
+            bake: None,
+            bake_note: None,
+            checksum: None,
+            index: None,
         }
+    }
+
+    /// Takes BSP `index`'s bake (`level`, its map) as the game's world
+    /// load does (`level_light::relight::level_bake` over `checkout` and
+    /// the data `root`; docs/engine/native-render/world/level-world.md,
+    /// "Our bake"): the bundle of the BSP's state, else a stale one of its
+    /// structure, else none, with the live bounce beside it. Returns
+    /// whether the bake the Game mode binds changed (a new upload is due).
+    pub fn take_bake<R: Read + Seek>(
+        &mut self,
+        level: &mut Map<R>,
+        index: usize,
+        checkout: &std::path::Path,
+        root: Option<&std::path::Path>,
+    ) -> bool {
+        let (true, Ok(index), Some(checksum)) = (self.game.is_some(), u16::try_from(index), self.checksum) else { return false };
+        let picked = level_light::relight::level_bake(level, index, checksum, checkout, root, false);
+        let note = (picked.chosen.source.name().to_owned(), picked.chosen.why.clone());
+        let state = |b: &Option<native_render::level_world::Baked>| {
+            b.as_ref().map(|b| (b.bundle.manifest.state_hash, b.live.as_ref().map(|l| l.state_hash)))
+        };
+        let baked = picked.into_baked();
+        let changed = state(&baked) != state(&self.bake);
+        self.bake = baked;
+        self.bake_note = Some(note);
+        changed
+    }
+
+    /// [`Self::take_bake`] for the BSP this load read, from `roots`.
+    pub fn retake_bake<R: Read + Seek>(&mut self, level: &mut Map<R>, roots: &crate::session::BakeRoots) -> bool {
+        match self.index {
+            Some(index) => self.take_bake(level, index, &roots.checkout, Some(&roots.data)),
+            None => false,
+        }
+    }
+
+    /// The bake the Game mode binds ([`Self::take_bake`]).
+    pub fn bake(&self) -> Option<&native_render::level_world::Baked> {
+        self.bake.as_ref()
+    }
+
+    /// Where the bake came from (`bundle`, `stale`, `retail`) and why,
+    /// once [`Self::take_bake`] ran.
+    pub fn bake_note(&self) -> Option<(&str, &str)> {
+        self.bake_note.as_ref().map(|(a, b)| (a.as_str(), b.as_str()))
+    }
+
+    /// The world as the game builds it, when the load was read from a map.
+    pub fn game(&self) -> Option<&native_render::level_world::GameWorld> {
+        self.game.as_deref()
     }
 
     /// The parts the viewport's world leaves out on the GPU, as `layer N:
@@ -503,13 +604,16 @@ impl NativeLoad {
         }
     }
 
-    /// What `lighting` draws: in the Game mode the parts only layer 3
-    /// draws (no base map) count as drawn, not left out.
+    /// What `lighting` draws: in the Game mode the game's world's parts.
     pub fn stats(&self, lighting: Lighting) -> NativeStats {
         let mut s = self.stats;
-        let own = self.layer3_only(lighting).len();
-        s.draws += own;
-        s.untextured = s.untextured.saturating_sub(own);
+        if let Some(g) = self.game().filter(|_| lighting == Lighting::Game) {
+            let all = s.draws + s.untextured;
+            s.draws = g.world.draws.len();
+            s.batches = g.world.batches.len();
+            s.materials = g.programs.len();
+            s.untextured = all.saturating_sub(s.draws);
+        }
         s
     }
 
@@ -523,35 +627,24 @@ impl NativeLoad {
         &self.world
     }
 
-    /// The parts `lighting` draws with their layer-3 pass (the Game mode
-    /// only) that the drawn world leaves out (no base map, or a lit part
-    /// with no page): counted in the stats and picked as drawn. Their
-    /// index ranges are in the drawn world's buffers (a filter keeps every
-    /// vertex and index).
-    fn layer3_only(&self, lighting: Lighting) -> Vec<&native_render::world::WorldDraw> {
-        let Some(l) = self.layers().filter(|_| lighting == Lighting::Game) else {
-            return Vec::new();
-        };
-        let drawn: std::collections::HashSet<(Owner, u8)> =
-            self.world.draws.iter().map(|d| (d.owner, d.part)).collect();
-        base_parts(self, l.plans.get(&BASE_LAYER))
-            .into_iter()
-            .filter(|(d, k)| matches!(k, PassKey::Layer3(_)) && !drawn.contains(&(d.owner, d.part)))
-            .map(|(d, _)| d)
-            .collect()
+    /// The world `lighting` draws: the game's in the Game mode (its
+    /// vertices and indices are the load's), the base look's else.
+    fn drawn(&self, lighting: Lighting) -> &World {
+        match self.game().filter(|_| lighting == Lighting::Game) {
+            Some(g) => &g.world,
+            None => &self.world,
+        }
     }
 
     /// The triangles `lighting` draws in world space, for picking with the
-    /// same ray code as the editor's world ([`crate::geometry::surface`]):
-    /// the drawn world's and, in the Game mode, the parts only layer 3
-    /// draws. What is picked is what is seen.
+    /// same ray code as the editor's world ([`crate::geometry::surface`]).
+    /// What is picked is what is seen.
     pub fn triangles(&self, lighting: Lighting) -> Vec<crate::geometry::Tri> {
         use crate::geometry::{cross, normalize, sub};
-        let w = &self.world;
+        let w = self.drawn(lighting);
         let at = |i: u32| w.vertices.get(i as usize).map(|v| v.position);
         w.draws
             .iter()
-            .chain(self.layer3_only(lighting))
             .flat_map(|d| {
                 let start = d.first_index as usize;
                 let end = start + d.index_count as usize;
@@ -589,10 +682,11 @@ pub const PLANNED_LAYERS: [u8; 6] = [1, 5, 7, 8, 20, layers_load::TRANSPARENT_LA
 /// disc's scene palette for stage bitmaps at stages 0..2 when supplied.
 /// Each layer is planned with no game
 /// (`layers_load::plan_without_game` at the requested render time).
-/// Layer 3 is loaded with its own translated
-/// passes too (`layers_load::load_layer3`, planned by
-/// `layers_load::plan_layer3`), drawn in the Game mode in the base look's
-/// set ([`base_parts`]).
+/// A map's load reads no layer 3 of its own: its Game mode draws the
+/// game's world (`level_world::GameWorld`). The Shader tab's preview
+/// loads layer 3 with its own translated passes
+/// (`layers_load::load_layer3`, planned by `layers_load::plan_layer3`)
+/// for its one material.
 pub struct NativeLayers {
     view: LayersView,
     /// The world's draws and placements before the base-map filter: a
@@ -600,9 +694,9 @@ pub struct NativeLayers {
     world: World,
     images: StageImages,
     /// Layer 3 with its own translated passes
-    /// (`layers_load::load_layer3`), which the Game mode draws in place of
-    /// the base look; its plan is in `plans` under 3.
-    layer3: layers_load::Layer3,
+    /// (`layers_load::load_layer3`), read for the Shader tab's preview
+    /// alone; its plan is in `plans` under 3 then.
+    layer3: Option<layers_load::Layer3>,
     plans: BTreeMap<u8, StaticLayer>,
 }
 
@@ -630,7 +724,7 @@ impl NativeLayers {
         unlit_bsp: bool,
         time: f64,
     ) -> Self {
-        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, &[], time, None)
+        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, &[], time, None, true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -644,6 +738,7 @@ impl NativeLayers {
         per_vertex_placements: &[bool],
         time: f64,
         palette: Option<&ScenePalette>,
+        with_layer3: bool,
     ) -> Self {
         let world = World {
             draws: world.draws.clone(),
@@ -665,20 +760,22 @@ impl NativeLayers {
             Some(&GAME_VIEW_GIVEN),
         );
         // Layer 3's cubes and volumes (engine texture 1's normalization
-        // map) beside the layers' own.
-        let layer3 = layers_load::load_layer3(
-            map,
-            files,
-            shaders,
-            &world,
-            pages,
-            &mut images,
-            &mut view.layered,
-            &mut decoder,
-            unlit_bsp,
-            per_vertex_placements,
-            Some(&GAME_VIEW_GIVEN),
-        );
+        // map) beside the layers' own, for the Shader tab.
+        let layer3 = with_layer3.then(|| {
+            layers_load::load_layer3(
+                map,
+                files,
+                shaders,
+                &world,
+                pages,
+                &mut images,
+                &mut view.layered,
+                &mut decoder,
+                unlit_bsp,
+                per_vertex_placements,
+                Some(&GAME_VIEW_GIVEN),
+            )
+        });
         let mut plans: BTreeMap<u8, StaticLayer> = PLANNED_LAYERS
             .into_iter()
             .map(|layer| {
@@ -686,8 +783,10 @@ impl NativeLayers {
                 (layer, plan)
             })
             .collect();
-        let three = layer3_with_producers(&layer3, time, &plans[&1], view.layers.get(&1));
-        plans.insert(layers_load::LAYER_3, three);
+        if let Some(layer3) = &layer3 {
+            let three = layer3_with_producers(layer3, time, &plans[&1], view.layers.get(&1));
+            plans.insert(layers_load::LAYER_3, three);
+        }
         Self {
             view,
             world,
@@ -861,6 +960,9 @@ pub struct NativeWorld {
     /// The view's fog block, from which the translated passes' fog ramps
     /// `c[12..17]` are made for the camera ([`NativeWorld::set_view_fog`]).
     view_fog: ViewFog,
+    /// The game's world's parts, when this world draws it
+    /// (`level_world::GameWorldDraw`); `None` draws the base look.
+    game_parts: Option<Vec<(Owner, u8)>>,
 }
 
 /// Each part's bounds centre, the layered draws' and the transparents',
@@ -887,98 +989,33 @@ fn part_centres(world: &World) -> HashMap<(Owner, u8), [f32; 3]> {
 const BASE_LAYER: u8 = 3;
 
 /// The parts `load`'s base-look set draws, in the world's draw order,
-/// each with what it draws: with `layer3` (the Game mode), a part its
-/// material's layer-3 pass takes draws that pass, from the world before
-/// the base-map filter; every other part of the drawn world draws its
-/// material's base look, lit or not.
-pub fn base_parts<'a>(
-    load: &'a NativeLoad,
-    layer3: Option<&StaticLayer>,
-) -> Vec<(&'a native_render::world::WorldDraw, PassKey)> {
-    let base_key = |d: &native_render::world::WorldDraw| PassKey::Base {
-        material: d.material,
-        lit: d.lightmap.is_some(),
-    };
-    let (Some(layer3), Some(layers)) = (layer3, load.layers()) else {
-        return load.world.draws.iter().map(|d| (d, base_key(d))).collect();
-    };
-    let own: HashMap<_, _> = layer3.parts.iter().map(|&(k, (_, _, _, slot))| (k, slot)).collect();
-    let drawn: std::collections::HashSet<(Owner, u8)> =
-        load.world.draws.iter().map(|d| (d.owner, d.part)).collect();
-    layers
-        .world
+/// each with its material's base look, lit or not.
+pub fn base_parts(load: &NativeLoad) -> Vec<(&native_render::world::WorldDraw, PassKey)> {
+    load.world
         .draws
         .iter()
-        .filter_map(|d| {
-            let k = (d.owner, d.part);
-            if let Some(&slot) = own.get(&k) {
-                Some((d, PassKey::Layer3(slot)))
-            } else {
-                drawn.contains(&k).then(|| (d, base_key(d)))
-            }
-        })
+        .map(|d| (d, PassKey::Base { material: d.material, lit: d.lightmap.is_some() }))
         .collect()
 }
 
-/// `load`'s base look in `lighting` as translated passes
-/// ([`NativeLoad::base_passes`], [`base_parts`]): each draw's base map
-/// (the mode's), times its lightmap page (the mode's, white where the
-/// mode has none or the page did not decode) or white when unlit; in the
-/// Game mode a part its material's own layer-3 pass takes draws that pass
-/// instead, with the layer-3 plan's sampled constants. A part whose own
-/// pass does not bind falls back to its base look; a part that binds
-/// neither is left out and named ([`DrawnLayer::refused`]), and the rest
-/// still draw. The cause when the passes did not compile or no part
-/// binds.
+/// `load`'s base look in `lighting` (an editor view: Flat, Lightmap only,
+/// Collision) as translated passes ([`NativeLoad::base_passes`],
+/// [`base_parts`]): each draw's base map (the mode's), times its
+/// lightmap page (the mode's, white where the mode has none or the page
+/// did not decode) or white when unlit. A part that does not bind is left
+/// out and named ([`DrawnLayer::refused`]), and the rest still draw. The
+/// cause when the passes did not compile or no part binds. The Game mode
+/// draws the game's world instead ([`NativeLoad::game`]).
 fn base_set(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     load: &NativeLoad,
     lighting: Lighting,
-    bound_producers: &HashSet<(Owner, u8)>,
 ) -> Result<(native_render::fog_gpu::FogSet, DrawnLayer), String> {
     let base = load.base_passes.as_ref().map_err(Clone::clone)?;
-    let layers = load.layers().filter(|_| lighting == Lighting::Game);
-    let layer3 = layers.map(|l| &l.layer3);
-    let mut chosen = base_parts(load, layers.and_then(|l| l.plans.get(&BASE_LAYER)));
+    let chosen = base_parts(load);
+    let (set, keys, parts) = base_upload(device, queue, load, lighting, base, &chosen)?;
     let mut refused = BTreeMap::new();
-    chosen.retain_mut(|(d, key)| {
-        let PassKey::Layer3(slot) = *key else { return true };
-        let samples_target = layer3.and_then(|l| l.data.programs.get(&slot))
-            .is_some_and(|passes| passes.iter().any(|p| p.program.texaccum_stages().contains(&true)));
-        if !samples_target || bound_producers.contains(&(d.owner, d.part)) {
-            return true;
-        }
-        *refused.entry(format!("layer 3: material {}: the part's layer-1 writer did not bind", d.material))
-            .or_default() += 1;
-        *key = PassKey::Base { material: d.material, lit: d.lightmap.is_some() };
-        base.contains_key(key)
-    });
-    let mut set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
-    // A part its own layer-3 pass did not bind draws its base look.
-    let mut fell_back = 0usize;
-    for (d, key) in chosen.iter_mut() {
-        if let PassKey::Layer3(_) = *key {
-            let fallback = PassKey::Base {
-                material: d.material,
-                lit: d.lightmap.is_some(),
-            };
-            if !set.0.draws_part(d.owner, d.part) && base.contains_key(&fallback) {
-                *key = fallback;
-                fell_back += 1;
-            }
-        }
-    }
-    if fell_back > 0 {
-        set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
-    }
-    let (set, keys, parts) = set;
-    if fell_back > 0 {
-        refused.insert(
-            "layer 3: own pass did not bind, base look drawn in its place".to_owned(),
-            fell_back,
-        );
-    }
     let mut selected = Vec::with_capacity(parts.len());
     for &((owner, part), (_, _, _, slot)) in &parts {
         if set.draws_part(owner, part) {
@@ -986,14 +1023,11 @@ fn base_set(
             continue;
         }
         let what = match keys.key(slot) {
-            Some(PassKey::Layer3(m)) => format!("material {m} (own pass)"),
             Some(PassKey::Base { material, .. }) => format!("material {material} (base look)"),
-            None => format!("slot {slot}"),
+            _ => format!("slot {slot}"),
         };
         *refused
-            .entry(format!(
-                "layer 3: {what}: its images, page or rigid program did not bind"
-            ))
+            .entry(format!("layer 3: {what}: its images, page or rigid program did not bind"))
             .or_default() += 1;
     }
     if selected.is_empty() {
@@ -1003,26 +1037,11 @@ fn base_set(
         .iter()
         .map(|&(_, (_, _, _, m))| (m, (shaders::psh::fog::Fog::OFF, [0.0; 4])))
         .collect();
-    // The layer-3 plan's sampled constants, by the set's slots.
-    let mut constants = native_render::fog_gpu::LayerSamples::new();
-    if let Some(plan) = load
-        .layers()
-        .filter(|_| lighting == Lighting::Game)
-        .and_then(|l| l.plans.get(&layers_load::LAYER_3))
-    {
-        for (slot, key) in keys.keys().iter().enumerate() {
-            if let PassKey::Layer3(m) = key
-                && let Some(c) = plan.constants.get(m)
-            {
-                constants.insert(slot as u16, c.clone());
-            }
-        }
-    }
     Ok((
         set,
         DrawnLayer {
             layer: BASE_LAYER,
-            constants,
+            constants: native_render::fog_gpu::LayerSamples::new(),
             selected,
             fogs,
             names: Some(keys),
@@ -1041,7 +1060,6 @@ fn base_upload(
     load: &NativeLoad,
     lighting: Lighting,
     base: &BasePasses,
-    layer3: Option<&layers_load::Layer3>,
     chosen: &[(&native_render::world::WorldDraw, PassKey)],
 ) -> Result<(native_render::fog_gpu::FogSet, SetKeys, Vec<layers_load::Part>), String> {
     // Each part's key, through the set's slots (`FogSet` keys by `u16`).
@@ -1051,24 +1069,12 @@ fn base_upload(
     for &(d, key) in chosen {
         let slot = keys.slot(key)?;
         if let std::collections::hash_map::Entry::Vacant(entry) = programs.entry(slot) {
-            let passes = match key {
-                PassKey::Base { .. } => base.get(&key),
-                PassKey::Layer3(m) => layer3.and_then(|l| l.data.programs.get(&m)),
-            };
-            entry.insert(passes.ok_or("a part has no pass")?.clone());
+            entry.insert(base.get(&key).ok_or("a part has no pass")?.clone());
         }
-        parts.push((
-            (d.owner, d.part),
-            (d.first_index, d.index_count, d.lightmap, slot),
-        ));
+        parts.push(((d.owner, d.part), (d.first_index, d.index_count, d.lightmap, slot)));
     }
-    let stage_images = load.layers().map(|l| &l.images);
     let white = Image::solid([255; 4]);
-    let no_layered = HashMap::new();
-    // A layer-3 pass's cube or volume stage (engine texture 1's
-    // normalization map, `layers_load::load_layer3`).
-    let layered = load.layers().map_or(&no_layered, |l| &l.view.layered);
-    let set = native_render::fog_gpu::FogSet::with_layered(
+    let set = native_render::fog_gpu::FogSet::new(
         device,
         queue,
         &load.world,
@@ -1077,19 +1083,9 @@ fn base_upload(
         &mut |s| match s {
             Stage::Host(HostStage::White) => Some(white.clone()),
             Stage::Host(HostStage::BaseMap(m)) => load.base.get(&m).map(|i| lighting.base(i)),
-            // A layer-3 pass's own stage image.
-            Stage::Bitmap { bitmap, image } => stage_images?.get(&(bitmap, image)).cloned(),
-            Stage::Empty | Stage::Lightmap | Stage::Engine(_) => None,
+            Stage::Bitmap { .. } | Stage::Empty | Stage::Lightmap | Stage::Engine(_) => None,
         },
-        &mut |k| {
-            Some(
-                load.pages
-                    .get(&k)
-                    .and_then(|i| lighting.page(i))
-                    .unwrap_or_else(|| white.clone()),
-            )
-        },
-        layered,
+        &mut |k| Some(load.pages.get(&k).and_then(|i| lighting.page(i)).unwrap_or_else(|| white.clone())),
     );
     Ok((set, keys, parts))
 }
@@ -1191,23 +1187,42 @@ impl NativeWorld {
         load: &NativeLoad,
         lighting: Lighting,
     ) -> Self {
-        let mut gpu = GpuWorld::new(
-            device,
-            queue,
-            load.world.clone(),
-            &mut |m| load.base.get(&m).map(|i| lighting.base(i)),
-            &mut |k| load.pages.get(&k).and_then(|i| lighting.page(i)),
-        );
+        // The Game mode is the game's world (`level_world::GameWorld`):
+        // its programs under the bundle scope, the sky's sun, the cascades.
+        // A world none of whose materials compile (an invented level with
+        // no templates) draws the base look, named in `view.stats`.
+        let mut refused = BTreeMap::new();
+        let game = load.game().filter(|g| lighting == Lighting::Game && !g.programs.is_empty());
+        let (mut gpu, game_parts) = match game {
+            Some(g) => {
+                let (gpu, sky) = g.upload(device, queue, load.bake.as_ref());
+                for (why, n) in g.refused.iter().chain(&sky) {
+                    *refused.entry(format!("layer 3: {why}")).or_default() += n;
+                }
+                (gpu, Some(g.parts.clone()))
+            }
+            None => {
+                if lighting == Lighting::Game && load.game.is_some() {
+                    let _ = load.base_unbound.set("the game's world compiles no material: the base look is drawn".to_owned());
+                }
+                let gpu = GpuWorld::new(
+                    device,
+                    queue,
+                    load.world.clone(),
+                    &mut |m| load.base.get(&m).map(|i| lighting.base(i)),
+                    &mut |k| load.pages.get(&k).and_then(|i| lighting.page(i)),
+                );
+                (gpu, None)
+            }
+        };
         // The layers are the game's look: the other modes draw the base
-        // look alone. They draw only over the translated base look, whose
-        // depth is theirs.
+        // look alone.
         let mut layers = Vec::new();
-        let mut bound_producers = HashSet::new();
         if let Some(l) = load
             .layers()
-            .filter(|_| lighting == Lighting::Game && load.base_passes.is_ok())
+            .filter(|_| lighting == Lighting::Game && (game_parts.is_some() || load.base_passes.is_ok()))
         {
-            // Layer 3 draws in the base look's set ([`base_set`]).
+            // Layer 3 is the game's world above.
             for (&layer, plan) in l.plans.iter().filter(|(k, _)| **k != BASE_LAYER) {
                 let Some(set) = layers_load::upload_static(
                     &l.view,
@@ -1233,18 +1248,6 @@ impl NativeWorld {
                         .entry(format!("layer {layer}: engine textures: {why}"))
                         .or_default() += 1;
                 }
-                if layer == 1 {
-                    bound_producers.extend(set.selected.iter().copied());
-                    let depth = crate::render::DEPTH_FORMAT;
-                    let stencil = PassStencil::from_device(&native_render::object_state::structure_stencil(0), depth);
-                    let refused = gpu.layer_refused_stencil(
-                        layer, device, ACCUMULATION.format.native(), depth,
-                        &set.selected, &plan.constants, &stencil,
-                    );
-                    for (key, _, _) in refused {
-                        bound_producers.remove(&key);
-                    }
-                }
                 let centres = if layer == layers_load::TRANSPARENT_LAYER {
                     part_centres(&l.world)
                 } else {
@@ -1261,12 +1264,13 @@ impl NativeWorld {
                 });
             }
         }
-        let base = match base_set(device, queue, load, lighting, &bound_producers) {
-            Ok((set, drawn)) => {
+        let base = match game_parts.is_none().then(|| base_set(device, queue, load, lighting)) {
+            None => None,
+            Some(Ok((set, drawn))) => {
                 gpu.set_layer(BASE_LAYER, set);
                 Some(drawn)
             }
-            Err(why) => {
+            Some(Err(why)) => {
                 // Named in `view.stats` ([`NativeLoad::base_fallback`]).
                 if load.base_passes.is_ok() {
                     let _ = load.base_unbound.set(why);
@@ -1282,7 +1286,6 @@ impl NativeWorld {
             }
         }
         base_of.values_mut().for_each(|v| v.sort_unstable());
-        let mut refused = BTreeMap::new();
         for l in base.iter().chain(&layers) {
             add_counts(&mut refused, l.refused.clone());
         }
@@ -1299,7 +1302,44 @@ impl NativeWorld {
             refused: Arc::clone(&load.gpu_refused),
             checked: false,
             view_fog: ViewFog::NONE,
+            game_parts,
         }
+    }
+
+    /// The game's world `game` alone (no layers, no base look), as the
+    /// Game mode draws its layer 3: for a host or a test that holds a
+    /// [`native_render::level_world::GameWorld`] of its own.
+    pub fn from_game(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        game: &native_render::level_world::GameWorld,
+        bake: Option<&native_render::level_world::Baked>,
+    ) -> Self {
+        let (gpu, sky) = game.upload(device, queue, bake);
+        let mut refused = BTreeMap::new();
+        for (why, n) in game.refused.iter().chain(&sky) {
+            *refused.entry(format!("layer 3: {why}")).or_default() += n;
+        }
+        Self {
+            bsp: TagId::NULL,
+            gpu,
+            lighting: Lighting::Game,
+            pool: Default::default(),
+            accumulation: None,
+            base: None,
+            layers: Vec::new(),
+            base_of: HashMap::new(),
+            refused: Arc::new(std::sync::Mutex::new(refused)),
+            checked: false,
+            view_fog: ViewFog::NONE,
+            game_parts: Some(game.parts.clone()),
+        }
+    }
+
+    /// Whether this world draws the game's world programs (the Game mode
+    /// of a map whose materials compile).
+    pub fn draws_game_world(&self) -> bool {
+        self.game_parts.is_some()
     }
 
     /// Whether some material's base map came from `bitmap`.
@@ -1493,7 +1533,7 @@ impl NativeWorld {
         clear_pass(&mut encoder, color, depth, clear);
         let drawn = Self::record_all(
             worlds, device, queue, &mut encoder, &arena, color, color_format, depth,
-            depth_format, size, &view, camera.eye(),
+            depth_format, size, &view, camera.eye(), native_render::Lighting::Retail,
             |w| editor_view_inputs(&view, extent, &w.view_fog),
         );
         let patches = arena.upload_commands(queue);
@@ -1527,11 +1567,12 @@ impl NativeWorld {
         size: [u32; 2],
         camera: &RenderCamera,
         inputs: &ViewInputs,
+        lighting: native_render::Lighting,
     ) -> usize {
         let arena = self.pool.begin();
         let drawn = Self::record_all(
             std::slice::from_mut(self), device, queue, encoder, &arena, color, color_format,
-            depth, depth_format, size, camera, camera.position, |_| inputs.clone(),
+            depth, depth_format, size, camera, camera.position, lighting, |_| inputs.clone(),
         );
         // The patches go to the queue ahead of the frame's encoder, which
         // the frame graph submits after its stages record.
@@ -1558,12 +1599,13 @@ impl NativeWorld {
         size: [u32; 2],
         camera: &RenderCamera,
         inputs: &ViewInputs,
+        lighting: native_render::Lighting,
     ) -> usize {
         let Some(first) = worlds.first() else { return 0 };
         let arena = first.pool.begin();
         let drawn = Self::record_phase(
             worlds, phase, device, queue, encoder, &arena, color, color_format, depth, depth_format,
-            size, camera, camera.position, |_| inputs.clone(),
+            size, camera, camera.position, lighting, |_| inputs.clone(),
         );
         let patches = arena.upload_commands(queue);
         queue.submit(patches);
@@ -1592,11 +1634,12 @@ impl NativeWorld {
         size: [u32; 2],
         view: &RenderCamera,
         eye: [f32; 3],
+        lighting: native_render::Lighting,
         inputs_of: impl Fn(&Self) -> ViewInputs,
     ) -> usize {
         Self::record_phase(
             worlds, Phase::All, device, queue, encoder, arena, color, color_format, depth, depth_format,
-            size, view, eye, inputs_of,
+            size, view, eye, lighting, inputs_of,
         )
     }
 
@@ -1614,6 +1657,7 @@ impl NativeWorld {
         size: [u32; 2],
         view: &RenderCamera,
         eye: [f32; 3],
+        lighting: native_render::Lighting,
         inputs_of: impl Fn(&Self) -> ViewInputs,
     ) -> usize {
         let Some(first) = worlds.first() else { return 0 };
@@ -1663,7 +1707,9 @@ impl NativeWorld {
                     l.layer, &mut uploads, &inputs, &l.fogs, &l.constants, guest,
                 );
             }
-            world.gpu.prepare(&mut uploads, view, viewport, DEPTH_RULE);
+            if world.game_parts.is_none() {
+                world.gpu.prepare(&mut uploads, view, viewport, DEPTH_RULE);
+            }
         }
 
         // Mode 1 (0x0002be36). The section switch at 0x0004d6b5 takes
@@ -1681,7 +1727,21 @@ impl NativeWorld {
             }
         }
         for world in &mut *worlds {
-            if let Some(b) = &world.base {
+            if let Some(parts) = &world.game_parts {
+                // The game's world stage's draw (`level_world::GameWorldDraw`):
+                // its packets under the Lighting row, its sun frame.
+                let draw = native_render::level_world::GameWorldDraw { parts, camera: view, stencil: structure.clone(), time: None };
+                let on = native_render::level_world::On { uploads: arena, device, queue, color, depth, depth_format, size: extent };
+                let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
+                let inputs = inputs_of(world);
+                match draw.encoded(&mut world.gpu, &on, (color_format, depth_format), lighting, &inputs, texaccum) {
+                    Ok(encoded) => (encoded.commands)(encoder),
+                    Err(why) => {
+                        *world.refused.lock().unwrap_or_else(|e| e.into_inner())
+                            .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;
+                    }
+                }
+            } else if let Some(b) = &world.base {
                 world.gpu.encode_layer_stencil(BASE_LAYER, device, encoder, color, color_format,
                     depth, depth_format, extent, &b.selected, &b.constants, &structure);
             } else {

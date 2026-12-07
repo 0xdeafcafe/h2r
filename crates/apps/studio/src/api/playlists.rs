@@ -163,13 +163,25 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     format!("playlist {h} has no entry {e}"),
                 ));
             }
-            app.ensure_variants();
-            let v = app
-                .variants
-                .as_ref()
-                .and_then(|e| e.current())
-                .cloned()
-                .ok_or_else(|| err(code::NO_DOCUMENT, "no variant is open in the variant tool"))?;
+            // The entry plays a rules script: the one open in the script
+            // editor, or a starter by name (rules.get's starters).
+            let script = p.str("script")?;
+            let source = if script == "open" {
+                app.rules.text.clone()
+            } else {
+                crate::app::rules_edit::find_starter(script)
+                    .map(|(_, src)| src.to_string())
+                    .ok_or_else(|| {
+                        err(
+                            code::INVALID_PARAMS,
+                            format!("no built-in or example script named {script} (rules.get's starters), or \"open\""),
+                        )
+                    })?
+            };
+            let ir = rules::compile(&source)
+                .map_err(|why| err(code::REFUSED, format!("the script does not build: {why}")))?;
+            let v = variants::portable::record_for_named(&ir, &ir.header.name, &[])
+                .map_err(|why| err(code::REFUSED, why.to_string()))?;
             run(app, Action::SetEntryVariant(h, e, Box::new(v.clone())))?;
             Ok(json!({ "variant": v.name() }))
         }

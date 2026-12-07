@@ -174,6 +174,91 @@ impl Row {
     }
 }
 
+/// Where a VR setting sits on the workspace's **Settings** tab
+/// (docs/apps/studio/game-view.md, "Enable VR"). Rows that are not VR
+/// settings are not shown there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingGroup {
+    Picture,
+    Comfort,
+    Input,
+}
+
+impl SettingGroup {
+    pub const ALL: [SettingGroup; 3] = [SettingGroup::Picture, SettingGroup::Comfort, SettingGroup::Input];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingGroup::Picture => "Picture",
+            SettingGroup::Comfort => "Comfort",
+            SettingGroup::Input => "Input",
+        }
+    }
+
+    /// The group of a setting's key, or `None` for a row that is not about VR
+    /// (skulls, the HUD, the flat picture).
+    pub fn of(key: &str) -> Option<SettingGroup> {
+        let vr = key.starts_with("vr.") || key.contains(".vr_") || key.starts_with("vr_");
+        if !vr {
+            return None;
+        }
+        let words = |list: &[&str]| list.iter().any(|w| key.contains(w));
+        Some(if words(&["resolution", "supersample", "foveat", "refresh", "sharpen", "bitrate", "codec"]) {
+            SettingGroup::Picture
+        } else if words(&["on_headset", "hand", "bind", "trigger", "stick", "grip", "input"]) {
+            SettingGroup::Input
+        } else {
+            SettingGroup::Comfort
+        })
+    }
+}
+
+/// A VR line in the editor's words (design-standards.md, "Editor words"):
+/// no method names, no `VR frame:` prefixes, the known causes said plainly.
+pub fn plain_words(line: &str) -> String {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("no headset pose") {
+        return "No headset is sending its pose. Put the headset on, or send a test pose.".into();
+    }
+    if lower.contains("not paired") || lower.contains("pair with a game") {
+        return "No game is running. Start a VR test first.".into();
+    }
+    if lower.contains("dropped the sample as stale") {
+        return "The game skipped a pose that arrived late.".into();
+    }
+    if lower.contains("does not offer") || lower.contains("method not found") || lower.contains("unknown method") {
+        return "This game build can't do that.".into();
+    }
+    let mut rest = line.trim();
+    for prefix in ["VR editor:", "VR:"] {
+        if let Some(r) = rest.strip_prefix(prefix) {
+            rest = r.trim();
+        }
+    }
+    // `VR frame: …`, `VR capture: …`: a call's name before the colon.
+    if let Some(r) = rest.strip_prefix("VR ")
+        && let Some((head, tail)) = r.split_once(':')
+        && !head.contains(' ')
+    {
+        rest = tail.trim();
+    }
+    let kept: Vec<&str> = rest.split(';').map(str::trim).filter(|c| !c.is_empty() && !names_a_method(c)).collect();
+    let text = if kept.is_empty() { "The game didn't answer.".to_owned() } else { kept.join("; ") };
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => text,
+    }
+}
+
+/// Whether a clause names an agent method (`vr.pose.set`).
+fn names_a_method(clause: &str) -> bool {
+    clause.split_whitespace().any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        w.split('.').count() >= 2 && w.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+    })
+}
+
 /// The Video settings the editor edits in place.
 #[derive(Default)]
 pub struct Graphics {
@@ -278,6 +363,11 @@ impl State {
 }
 
 impl Play {
+    /// Whether the game draws the headset's eyes for the workspace's picture.
+    pub fn can_stream_eyes(&self) -> bool {
+        self.is_paired() && self.has_method(method::VR_CAPTURE)
+    }
+
     fn editor_blocked(&self, name: &str) -> Option<String> {
         if !self.is_paired() {
             return Some("not paired".into());
@@ -595,6 +685,26 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_tab_keeps_vr_rows_in_their_groups() {
+        assert_eq!(SettingGroup::of("graphics.vr_resolution"), Some(SettingGroup::Picture));
+        assert_eq!(SettingGroup::of("vr.world_scale"), Some(SettingGroup::Comfort));
+        assert_eq!(SettingGroup::of("vr.on_headset"), Some(SettingGroup::Input));
+        for flat in ["graphics.fov", "skulls.iron", "hud.halo3_style", "graphics.lighting"] {
+            assert_eq!(SettingGroup::of(flat), None, "{flat}");
+        }
+    }
+
+    #[test]
+    fn vr_lines_read_in_the_editors_words() {
+        let frame = plain_words("VR frame: no headset pose is held; post one with vr.pose.set");
+        assert!(!frame.contains("vr.pose.set") && !frame.starts_with("VR frame"), "{frame}");
+        assert!(frame.starts_with("No headset"), "{frame}");
+        assert_eq!(plain_words("VR capture: the eye ring is empty; see vr.stream.status"), "The eye ring is empty");
+        assert_eq!(plain_words("VR editor: not paired"), "No game is running. Start a VR test first.");
+        assert_eq!(plain_words("VR on, port 8771"), "VR on, port 8771");
+    }
 
     #[test]
     fn a_row_reads_what_the_game_lists() {

@@ -18,6 +18,11 @@ wgpu = "30"
 scenario-edit = { path = "../../tools/scenario-edit" }
 map.workspace = true
 assets.workspace = true
+# The invented program of the parity test (tests/studio_game_parity.rs).
+shaders = { path = "../../formats/shaders" }
+# The parity test's invented bake (tests/studio_game_parity.rs).
+level-packs.workspace = true
+content-hash.workspace = true
 
 [lints]
 workspace = true

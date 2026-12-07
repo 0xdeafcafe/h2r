@@ -106,7 +106,7 @@ fn every_check_runs_into_one_list_worst_first() {
     assert_eq!(
         r["counts"],
         json!({"error": 1, "warning": 1, "note": 1, "total": 3,
-               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0, "stage": 0, "shaders": 0}})
+               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0, "stage": 0, "shaders": 0, "encounters": 0}})
     );
     assert_eq!(
         r["ran"],
@@ -119,7 +119,8 @@ fn every_check_runs_into_one_list_worst_first() {
                {"area": "hud", "check": "hud.check", "why": "no map is open in the HUD tool"},
                {"area": "markers", "why": "no check is registered for markers"},
                {"area": "stage", "why": "no check is registered for stage"},
-               {"area": "shaders", "why": "no check is registered for shaders"}])
+               {"area": "shaders", "why": "no check is registered for shaders"},
+               {"area": "encounters", "why": "no check is registered for encounters"}])
     );
 }
 

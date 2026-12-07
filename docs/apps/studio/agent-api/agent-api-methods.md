@@ -45,8 +45,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
 | `map` | `new {name, kind?, replace?}`: File > New map, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
 | `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
-| `variant` | `list`, `get` (with `script`), `set {setting \| option, value}`, `rename`, `copy`, `export`, `import`, `delete` |
-| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant` |
+| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
@@ -144,26 +143,6 @@ Notes on some:
   game, with the game paused (the call answers on its next tick) or with a
   game that does not list `hs.eval`. The Scripts tab's expression box sends
   the same call.
-- **Variants of a script.** `doc.open {variant: {script: <starter>}}` (a
-  `rules.get` starter's name, or `open` for the script in the script
-  window) opens a new, unsaved variant of it: the record
-  `variants::portable::record_for` builds. `variant.get`'s `script` is
-  `null` for a record naming none, `{prefix, found: false}` when the
-  editor lacks the script, else `{name, about, scoring_carrier, options,
-  quick}`: each option has `index`, `name`, `label`, `description`,
-  `kind` (`bool`, `int`, `enum`), `value`, `text`, `default` and `quick`,
-  and each `quick` row `label`, `option` and `text`. `variant.set
-  {option, value}` sets one option by its name in the script (a bool as
-  0 or 1, an enum's value as its position from the option's low end); a
-  run of edits to one option is one `doc.undo` step. An unknown option
-  or a value out of range is `INVALID_PARAMS`, a built-in `REFUSED`.
-- **Suggested map variants.** `variant.maps` lists this machine's map
-  variants a game variant may suggest (`{map, name, base, variant,
-  source}`, by map and name). `variant.export {path, maps: [variant id]}`
-  writes a version-2 file whose `maps` are those, in that order, and
-  answers how many; an id not on the list is `INVALID_PARAMS`, and more than
-  eight, or a record that names a script, is refused by name. Without `maps` the file is
-  the version-1 text.
 - **Game type scripts.** `rules.*` drive the one script the Game type
   script window shows (`app/rules_edit.rs`). Each answers its state:
   `title`, `path`, `dirty`, `problems` (each `line`, `col` from 1,

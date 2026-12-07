@@ -138,7 +138,7 @@ in the engine names its game.
 
 | Level | Its tag sun | What follows the day |
 |---|---|---|
-| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle the level has no live sun and the day moves nothing | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
+| Halo 1 (Blood Gulch) | the bundle's sun (`ProgramSet::sun_direction`): the sky's light the game's bake takes, so Lightmaps Rebaked; with no bundle, the sun its sky names (the no-bake path, [dynamic-live-gi.md](dynamic-live-gi.md), "No bake") | as a Halo 2 level: cascades, solve, sky tint, fog, clouds |
 | Halo 3 (Valhalla, Guardian) | the sky's sun (`ShaderFamily::to_sun`, `h3_render::lights::sky_sun`) | the cascades and the clouds (`GpuWorld::note_light`); the painted sky, the fog and the clouds' tint from the tag's sun when no bundle solve holds an authored one (`gpu.rs` `sun_frame`); the texels and the atmosphere through the family's day words (`h3_render::day`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md), "Day and night") |
 
 The sky tint's pass (`fs_sky_tint`) runs after every sky of the view,
@@ -167,6 +167,7 @@ hour, then held) and `time_of_day_get`
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
 | The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
 | The sky choice | `EnvDoc::sky` (`original`, `3d`) in the map's environment file; `day_cycle::sky_3d`; the 3D sky is an option ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md)) |
+| The 3D sky's bodies | the level's own ring, planet and moon read from its sky model (`EnvDoc::bodies`, `sky_light::sky3d`); `sky_bodies` places them, `fs_sky_bodies` draws them, `sky_bodies::eclipse` dims the sun behind them, only under the 3D sky |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |
 | `edit.set`, `edit.batch` on `wrld:sky\world` | a live edit of the world, in force at the next frame |
 

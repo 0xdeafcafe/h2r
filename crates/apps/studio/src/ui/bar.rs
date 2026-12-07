@@ -180,11 +180,11 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
 
 /// What the Content menu holds: the maps, the game types (a variant, its
 /// rules script, a playlist of them) which work on any map so their editors
-/// open on their own, the strings and the games installed, then the tag
-/// views and the fonts below a rule.
+/// open on their own, the strings, the games installed and the films and
+/// screenshots, then the tag views and the fonts below a rule.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Maps, game types, strings, games and tags: content for every map", || {
+    let picked = controls::rich_menu(ui, "Content", "bar-content", "Maps, game types, strings, games, films and tags: content for every map", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
@@ -193,6 +193,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
             bar_row("text").row(),
             bar_row("games").current(app.frame.home).row(),
+            bar_row("films").current(!app.frame.home && films_shown(app)).row(),
             MenuRow::Rule,
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
@@ -208,6 +209,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
+        Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a
             // starter or a file.
@@ -220,6 +222,14 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
         _ => {}
     }
+}
+
+/// Films & Screenshots is in front: its browser, player or viewer.
+fn films_shown(app: &App) -> bool {
+    matches!(
+        app.frame.chain.current().map(|l| &l.address),
+        Some(crate::app::graph::Address::Other { kind, .. }) if crate::app::films::is_kind(kind)
+    )
 }
 
 /// What the Engine menu holds: the game's own parts and the views of the
@@ -287,7 +297,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
             && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
         {
             rows.push(
-                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to map", "Back to the open level's scenario")
+                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to scenario", "Back to the open level's scenario")
                     .row(),
             );
         }

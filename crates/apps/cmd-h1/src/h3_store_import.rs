@@ -53,6 +53,7 @@ use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
 
+use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
@@ -387,7 +388,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         store.forget_sources().map_err(|e| anyhow!("{e}"))?;
     }
     let shared = Shared { globals: &globals, particle_shaders: particle_shaders.as_deref(), root: &root, version: &version, stale };
-    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, stem, say));
+    let mut glyphs = WeaponGlyphs::start(r.data, r.force);
+    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, &mut glyphs, stem, say));
+    glyphs.finish(say)?;
     for m in &maps {
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
@@ -441,7 +444,7 @@ struct Shared<'a> {
 
 /// One map of the import. `Err` when the map cannot start (the disc lacks
 /// it, it does not open): the caller names it and goes on to the next.
-fn import_map(r: &Request, shared: &Shared, store: &mut Store, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
+fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
     let Shared { globals, particle_shaders, root, version, stale } = *shared;
     let open_image = || File::open(r.iso).map(BufReader::new);
     let source = source_of(stem);
@@ -451,12 +454,20 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, stem: &str, say: 
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
     if !r.force && !stale && store.source_done(source.kind, &sha, version) {
+        // Imported already, the map's weapons are still drawn when the
+        // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
+        if glyphs.wants_imported_maps()
+            && let Ok(mut set) = disc::open_set(open_image, &source.stem)
+        {
+            glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
+        }
         let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
         say(line.line());
         return Ok(line);
     }
     let mut set = disc::open_set(open_image, &source.stem)
         .with_context(|| format!("opening {} and its shared maps", source.stem))?;
+    glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
     bitmaps(store, &source, &mut set, &mut report)?;

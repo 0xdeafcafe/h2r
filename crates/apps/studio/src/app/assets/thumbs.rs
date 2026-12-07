@@ -91,14 +91,14 @@ impl App {
                 let text = format!("{}:{}", fourcc_text(key.group), key.path);
                 let tag = tag_api::find_tag(self.shown_tags(), &text).ok_or_else(|| {
                     NoPicture(format!(
-                        "{text} is not in the open map: a bitmap's picture is read from a map that holds it"
+                        "{text} is not in the open scenario: a bitmap's picture is read from a map that holds it"
                     ))
                 })?;
                 let pic = self.bitmap_picture(tag, 0).map_err(Failed)?;
                 Ok(shrink(&pic, THUMB_EDGE))
             }
             _ => Err(NoPicture(
-                "only a bitmap tag of the open map and a package's PNG bitmap item have a thumbnail so far"
+                "only a bitmap tag of the open scenario and a package's PNG bitmap item have a thumbnail so far"
                     .to_owned(),
             )),
         }

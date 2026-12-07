@@ -560,6 +560,7 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
             (s, 1.0, Some(s.map(|c| -c)))
         }
     };
+    let visible = native_render::sky_bodies::eclipse(sun, visible);
     let light = day_cycle::light_of(sun, visible, moon, night, night.strength_on(world));
     let elevation = day_cycle::angles(sun).1.to_degrees();
     let tag_elevation = day_cycle::angles(tag).1.to_degrees();
@@ -744,6 +745,8 @@ fn put(app: &mut App) -> Sent {
         }
         CycleKind::Scripted => sent.param(e, PERIOD_PARAM, None),
     }
+    // The map's sky: the original, or the 3D sky and its bodies.
+    super::sky3d::put(&doc);
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
     sent
@@ -761,7 +764,7 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let env = &mut app.pairing.environment;
     let kind = env.draft.kind;
     match kind {
-        CycleKind::Scripted => return Err("this map's sun is its script's (cycle scripted)".into()),
+        CycleKind::Scripted => return Err("this scenario's sun is its script's (cycle scripted)".into()),
         CycleKind::Cycle => {
             env.draft.start_hour = hour;
             env.cycle_from = Some((Instant::now(), hour));
@@ -805,7 +808,7 @@ pub struct Dragged {
 /// ([`reset_sun`]). Refused for a scripted map.
 pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
     if app.pairing.environment.draft.kind == CycleKind::Scripted {
-        return Err("this map's sun is its script's (cycle scripted)".into());
+        return Err("this scenario's sun is its script's (cycle scripted)".into());
     }
     if !(yaw.is_finite() && pitch.is_finite()) {
         return Err("yaw and pitch are degrees".into());
@@ -853,7 +856,7 @@ pub fn reset_sun(app: &mut App) -> Result<Option<Sent>, String> {
 pub fn set_playing(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
     let env = &mut app.pairing.environment;
     if env.draft.kind == CycleKind::Scripted {
-        return Err("this map's sun is its script's (cycle scripted)".into());
+        return Err("this scenario's sun is its script's (cycle scripted)".into());
     }
     let hour = env.hour_now(Instant::now());
     super::environment_undo::note_draft(app);
@@ -944,6 +947,7 @@ pub fn json(app: &mut App, now: Instant) -> Value {
     let world_tag = crate::app::world_tag::json(app);
     let tag = tag_sun(app).map(|(d, _)| d);
     let shown = preview_now(app, now);
+    let sky = crate::app::sky3d::json(app);
     let env = &app.pairing.environment;
     let hour = env.hour_now(now);
     let pose = sun_cycle::pose(hour);
@@ -977,6 +981,7 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "cloud_cover": cover.map(|(c, _)| c),
         "clouds": clouds,
         "world_tag": world_tag,
+        "sky": sky,
         "speeds": speeds.iter().map(|(n, m)| json!({"name": n, "period_minutes": m})).collect::<Vec<_>>(),
         "presets": PRESETS.iter().map(|(n, h)| json!({"name": n, "hour": h})).collect::<Vec<_>>(),
         "panels": panels,

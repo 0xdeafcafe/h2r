@@ -25,7 +25,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::{Action, App, Surface, ToolKind, tag_api, tag_browse, tag_tree};
+use super::{Action, App, ToolKind, tag_api, tag_browse, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -344,8 +344,6 @@ pub enum Target {
 pub enum FileDrop {
     /// A source file that becomes a package item.
     Item(DropKind),
-    /// A portable game variant.
-    Variant,
     /// A map, a disc image or a folder: it opens as the source.
     Source,
     /// Not imported: why.
@@ -362,7 +360,10 @@ impl FileDrop {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
         match ext.as_deref() {
-            Some("h2variant") => FileDrop::Variant,
+            Some("h2variant") => FileDrop::Refused(
+                "game types are .rules scripts: drop the .rules file, or port the variant with `h2 variants port`"
+                    .into(),
+            ),
             Some("map" | "iso") | None => FileDrop::Source,
             Some("obj") => FileDrop::Refused(
                 "Studio has no .obj importer: a model item is a YAML description beside its atlas \
@@ -376,7 +377,7 @@ impl FileDrop {
             ),
             Some(other) => FileDrop::Refused(format!(
                 "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
-                 .h2variant, a .map, a disc image or a folder of maps"
+                 .map, a disc image or a folder of maps"
             )),
         }
     }
@@ -386,7 +387,6 @@ impl FileDrop {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
         match self {
             FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
-            FileDrop::Variant => Ok(format!("open {name} as a new game variant")),
             FileDrop::Source => Ok(format!("open {name} as the source")),
             FileDrop::Refused(why) => Err(why.clone()),
         }
@@ -582,7 +582,7 @@ pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry
         .iter()
         .find(|t| t.group == group && t.name == path)
         .ok_or_else(|| {
-            format!("{path} is not in the open map: a tag is placed and referenced where it lives")
+            format!("{path} is not in the open scenario: a tag is placed and referenced where it lives")
         })
 }
 
@@ -750,7 +750,7 @@ impl App {
     // --- Copy ---
 
     fn copy_placements(&self) -> Result<Clip, String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let all = self.session.selection();
         if all.is_empty() {
             return Err("select a placement to copy".into());
@@ -884,7 +884,7 @@ impl App {
     }
 
     fn select_placements(&mut self, list: &[(BlockKind, usize)]) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if list.is_empty() {
             return Err("no placement was named".into());
         }
@@ -962,13 +962,13 @@ impl App {
         if !at.iter().all(|x| x.is_finite()) {
             return Err("the paste point is not a finite position".into());
         }
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let here = self.session.map_name();
         let mut counts: Vec<(BlockKind, usize)> = Vec::new();
         for o in objects {
             let def = scenario_edit::layout::block(o.block);
             if o.entry.len() != def.stride as usize {
-                return Err(format!("the copied {} is not laid out as this map's are", def.label));
+                return Err(format!("the copied {} is not laid out as this scenario's are", def.label));
             }
             if def.role(Role::PaletteIndex).is_some() && o.map.as_deref() != here {
                 return Err(format!(
@@ -988,8 +988,8 @@ impl App {
             }
             let b = s.block(kind);
             let len = b.len() + adding;
-            if !self.session.allow_growth() && len > b.capacity() {
-                return Err(scenario_edit::GROWTH_REFUSAL.to_owned());
+            if let Some(why) = self.session.kind_growth_refusal(kind, len) {
+                return Err(why.to_owned());
             }
             if scenario_edit::layout::block(kind).max_count.is_some_and(|m| len > m) {
                 return Err("the block is at the engine's entry limit".into());
@@ -1377,7 +1377,7 @@ impl App {
     /// The block and slot a tag is placed by: a palette that lists it,
     /// else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if let Some((kind, i)) = self.palette_slot(t.id)
             && let Ok(i) = i16::try_from(i)
         {
@@ -1401,7 +1401,7 @@ impl App {
     }
 
     fn reorder_refusal(&self, kind: BlockKind, from: usize, to: usize) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let def = scenario_edit::layout::block(kind);
         let n = s.block(kind).len();
         if from >= n || to >= n {
@@ -1433,7 +1433,7 @@ impl App {
     /// one slot. One undo step.
     fn move_entry(&mut self, kind: BlockKind, from: usize, to: usize) -> Result<String, String> {
         self.reorder_refusal(kind, from, to)?;
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let block = s.block(kind);
         let n = block.len();
         let lo = from.min(to);
@@ -1538,7 +1538,7 @@ impl App {
         let preview = self.bring_preview_take(&pkg, key, &from, maps)?;
         self.bring_write(&preview)?;
         Ok(format!(
-            "copied {} into {map} from {from}, in {pkg}; it is This map's once {pkg} is applied",
+            "copied {} into {map} from {from}, in {pkg}; it is This scenario's once {pkg} is applied",
             tag_tree::leaf(&key.path)
         ))
     }
@@ -1562,7 +1562,7 @@ impl App {
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
                 if self.foreign_tag(asset).is_some() =>
             {
-                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open map")?;
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
                 let map = self.loaded_map().ok_or("no level is open")?;
                 Ok(format!(
                     "copies {} into {map} ({}); drop it again to use it once {map} holds it",
@@ -1655,10 +1655,6 @@ impl App {
                             file: file.clone(),
                             package: package.clone(),
                         }),
-                        FileDrop::Variant => {
-                            self.run(Action::ImportVariantFile(file.clone()));
-                            self.run(Action::Show(Surface::Variants));
-                        }
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }
@@ -1676,7 +1672,7 @@ impl App {
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
                 let (kind, by) = self.place_slot(t)?;
-                let s = self.session.scenario().ok_or("no map is open")?;
+                let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
                 match by {
                     PlaceBy::Palette(i) => {
@@ -1769,9 +1765,6 @@ impl App {
             FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
                 .into_iter()
                 .find(|t| self.tool_dirty(*t)),
-            FileDrop::Variant => {
-                self.tool_dirty(ToolKind::Variants).then_some(ToolKind::Variants)
-            }
             FileDrop::Item(_) | FileDrop::Refused(_) => None,
         })
     }
@@ -1984,7 +1977,7 @@ mod tests {
         assert_eq!(of("boing.wav"), FileDrop::Item(DropKind::Sound));
         assert_eq!(of("icon.PNG"), FileDrop::Item(DropKind::Bitmap));
         assert_eq!(of("pogo.yaml"), FileDrop::Item(DropKind::Model));
-        assert_eq!(of("slayer pro.h2variant"), FileDrop::Variant);
+        assert!(matches!(of("slayer pro.h2variant"), FileDrop::Refused(_)));
         assert_eq!(of("lockout.map"), FileDrop::Source);
         assert_eq!(of("halo2.iso"), FileDrop::Source);
         assert_eq!(of("/games/maps"), FileDrop::Source);

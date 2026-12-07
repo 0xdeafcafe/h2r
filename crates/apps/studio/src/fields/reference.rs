@@ -22,7 +22,7 @@ use crate::theme;
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
 /// Why Open and Import are off on a reference to a tag the map lacks.
-pub const MISSING: &str = "The tag it names is not in this map.";
+pub const MISSING: &str = "The tag it names is not in this scenario.";
 /// Why Import is off where no file dialog can open.
 pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or with tag.import.";
 

@@ -360,7 +360,7 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         }
         fr.changed(ui, c, key(("description", sel)));
         ui.spacing();
-        entries_table(ui, h, view, sel, &mut fr, actions);
+        entries_table(ui, h, view, sel, &mut fr);
         let errors = model::errors(view.baseline, hoppers);
         if !errors.is_empty() {
             ui.separator();
@@ -400,7 +400,6 @@ fn entries_table(
     view: &EditView<'_>,
     sel: usize,
     fr: &mut Frame,
-    actions: &mut Vec<Action>,
 ) {
     let chances = model::chances(h);
     let n = h.records.len();
@@ -452,7 +451,7 @@ fn entries_table(
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
             share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
             ui.table_next_column();
-            row_tools(ui, i, n, sel, &mut op, actions);
+            row_tools(ui, i, n, &mut op);
         }
     }
     let add_item = ToolItem::new(Mark::Font(icon::PLUS), "playlist-add-entry", "Add an entry (a copy of the last one)")
@@ -501,13 +500,8 @@ fn entries_table(
     }
 }
 
-/// An entry's tools: edit its variant, move it, duplicate it, remove it.
-fn row_tools(ui: &Ui, i: usize, n: usize, sel: usize, op: &mut Option<RowOp>, actions: &mut Vec<Action>) {
-    let edit = ToolItem::new(Mark::Font(icon::PENCIL_RULER), "playlist-entry-edit", "Edit in the variant tool (opens a copy)");
-    if controls::icon_tool(ui, &edit) {
-        actions.push(Action::EditEntryVariant(sel, i));
-    }
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+/// An entry's tools: move it, duplicate it, remove it.
+fn row_tools(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
     if chevron_tool(ui, "playlist-entry-up", "Move up", theme::Chevron::Up, i == 0) {
         *op = Some(RowOp::Up(i));
     }
@@ -722,6 +716,17 @@ pub fn inspector(
     }
 }
 
+/// Pick a `.h2variant` file to load into the picker.
+fn import_dialog(dialogs: bool) -> Option<PathBuf> {
+    if !dialogs {
+        return None;
+    }
+    rfd::FileDialog::new()
+        .set_title("Load a game variant")
+        .add_filter("Game variant", &[variants::portable::EXTENSION])
+        .pick_file()
+}
+
 /// Loading `.h2variant` files into the picker and re-reading the saves.
 fn variant_files(
     ui: &Ui,
@@ -760,7 +765,7 @@ fn variant_files(
     let refresh = ToolItem::new(Mark::Font(icon::ROTATE), "playlist-variant-refresh", "Read the saved variants again");
     match controls::icon_toolbar(ui, &[[browse].as_slice(), [load, refresh].as_slice()]) {
         Some((0, _)) => {
-            if let Some(p) = super::variants::import_dialog(dialogs) {
+            if let Some(p) = import_dialog(dialogs) {
                 st.variant_path = p.display().to_string();
                 actions.push(Action::LoadVariantFile(p));
             }

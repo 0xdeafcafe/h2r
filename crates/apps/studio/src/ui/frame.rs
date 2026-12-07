@@ -340,7 +340,7 @@ fn bench_of(app: &App) -> Bench {
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
             app.surface(),
-            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
+            Surface::Textures | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
         ) && app.front_doc() != Some(Doc::Map);
     if tool {
         Bench::Tool
@@ -566,7 +566,7 @@ impl Studio {
                 }
                 Some(HomeExit::GameTypes) => {
                     self.workspace.home();
-                    super::bar::open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
+                    super::bar::open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
                 }
                 Some(HomeExit::Editor) => {
                     app.frame.home = false;
@@ -765,7 +765,7 @@ impl Studio {
         let r = match &bench {
             Bench::Link(link) if tags_column(app, link, r) => {
                 let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
-                let window = pinned(ui.window("Map tags###bench-map-tags"), column, WindowFlags::empty());
+                let window = pinned(ui.window("Scenario tags###bench-map-tags"), column, WindowFlags::empty());
                 window.build(|| {
                     let _compact = theme::density(ui, theme::Density::Compact);
                     self.map_tags_column(ui, app);
@@ -781,6 +781,19 @@ impl Studio {
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
+            return;
+        }
+        // Films & Screenshots draws its own head: the browser's search, the
+        // player's and the viewer's way back (`ui::films`).
+        if let Bench::Link(link) = &bench
+            && let Address::Other { kind, rest } = &link.address
+            && crate::app::films::is_kind(kind)
+        {
+            let (kind, rest) = (kind.clone(), rest.clone());
+            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+            window.build(|| {
+                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
+            });
             return;
         }
         if let Bench::Link(link) = &bench
@@ -1245,7 +1258,7 @@ impl Studio {
                     if controls::action(ui, "Edit geometry", "bsp-open-geometry") {
                         app.choose_level_tab(crate::app::level_tab::LevelTab::Geometry);
                     }
-                    ui.set_item_tooltip("The Map home's Geometry tool: pick an area in the viewport and edit its mesh");
+                    ui.set_item_tooltip("The Scenario home's Geometry tool: pick an area in the viewport and edit its mesh");
                 });
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
@@ -1294,11 +1307,11 @@ impl Studio {
             }
             (Address::Tag { .. }, "vr") => {
                 let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
                 let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
@@ -1484,7 +1497,7 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (_, Surface::Variants) | (Some(Doc::Rules), _) => self.variant_windows(ui, app, three, actions),
+            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1646,8 +1659,8 @@ fn bring_width(ui: &Ui) -> f32 {
 
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists | Surface::Textures),
-        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
+        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
         _ => false,
     }
 }

@@ -123,7 +123,7 @@ impl HudTool {
         Ok(n)
     }
     pub fn pick(&mut self, id: TagId) -> Result<()> {
-        let s = self.session.as_mut().context("open a map first")?;
+        let s = self.session.as_mut().context("open a scenario first")?;
         s.select(id)?;
         self.selected = None;
         self.redraw();

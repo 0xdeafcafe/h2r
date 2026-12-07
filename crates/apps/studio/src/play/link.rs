@@ -78,6 +78,9 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The film player's `theater.*` calls (`play::film`); the method's
+    /// short name.
+    Film(&'static str),
     /// A call the user asked for by hand.
     Other,
 }

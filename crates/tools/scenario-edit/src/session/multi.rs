@@ -221,8 +221,8 @@ impl Session {
             let b = s.block(kind);
             let adding = all.iter().filter(|e| e.0 == kind).count();
             let len = b.len() + adding;
-            if !self.allow_growth && len > b.capacity() {
-                return Some(GROWTH_REFUSAL);
+            if let Some(why) = self.kind_growth_refusal(kind, len) {
+                return Some(why);
             }
             if crate::layout::block(kind)
                 .max_count

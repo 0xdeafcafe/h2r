@@ -463,7 +463,7 @@ impl Apply<'_> {
                         }) => {
                             let &(id, g) = self.by_name.get(name).ok_or_else(|| {
                                 format!(
-                                    "{}: this map has no {name} (import it first: the map writer \
+                                    "{}: this scenario has no {name} (import it first: the map writer \
                                      does not add tags)",
                                     f.name
                                 )
@@ -624,13 +624,13 @@ pub fn import(
     }
     if !missing.is_empty() && !opts.skip_missing {
         return Err(format!(
-            "this map has no {}: the map writer replaces tags and does not add them (skip_missing \
+            "this scenario has no {}: the map writer replaces tags and does not add them (skip_missing \
              imports the rest)",
             missing.join(", ")
         ));
     }
     if plan.is_empty() {
-        return Err("nothing in the bundle to import into this map".into());
+        return Err("nothing in the bundle to import into this scenario".into());
     }
     let mut layouts: Vec<Arc<Layout>> = Vec::new();
     for &(k, id) in &plan {
@@ -766,12 +766,12 @@ impl App {
     ) -> Result<ImportReport, String> {
         if let Some(b) = self.browsing() {
             return Err(format!(
-                "{b} is browsed read-only: import into the open map (Back to the open map)"
+                "{b} is browsed read-only: import into the open scenario (Back to the open scenario)"
             ));
         }
         self.sync_tags();
         if !self.tags.is_open() {
-            return Err("open a map first: tags import into the map the Scenario tool has open".into());
+            return Err("open a scenario first: tags import into the map the Scenario tool has open".into());
         }
         let bundle = read(path)?;
         let build = self

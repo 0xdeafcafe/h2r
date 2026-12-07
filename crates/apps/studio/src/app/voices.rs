@@ -188,6 +188,8 @@ pub struct Voices {
     pub(crate) announcer_save: Option<(PathBuf, String)>,
     /// The pane of that document.
     pub pane: Pane,
+    /// The new lines being made, and the voices' one-time setups.
+    pub new_lines: super::new_line::NewLines,
 }
 
 impl Default for Voices {
@@ -219,6 +221,7 @@ impl Voices {
             doc: None,
             announcer_save: None,
             pane: Pane::default(),
+            new_lines: Default::default(),
         }
     }
 
@@ -230,6 +233,7 @@ impl Voices {
             jobs: std::mem::take(&mut self.jobs),
             next_job: self.next_job,
             batch: std::mem::take(&mut self.batch),
+            new_lines: std::mem::take(&mut self.new_lines),
             ..Voices::with_launcher(launcher)
         };
         self.clone.backend = backend;
@@ -242,6 +246,16 @@ impl Voices {
     /// Makes `b` the model that says and trains from now on.
     pub fn set_backend(&mut self, b: Backend) {
         self.clone.backend = b;
+    }
+
+    /// The local model is installed for the picked backend.
+    pub fn launcher_installed(&self) -> bool {
+        self.launcher.installed(self.clone.backend)
+    }
+
+    /// A job (install, transcribe or train) runs.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy().is_some()
     }
 
     fn busy(&self) -> Option<&Job> {
@@ -746,7 +760,7 @@ impl App {
     }
 
     /// Starts the job that transcribes `character`'s clips with no text.
-    fn start_asr(&mut self, character: &str) -> Result<u64, VoiceError> {
+    pub(crate) fn start_asr(&mut self, character: &str) -> Result<u64, VoiceError> {
         let l = self.voices.launcher.clone();
         let b = self.voices.backend();
         let manifest = self.voices_dir().join(character).join(dataset::MANIFEST);

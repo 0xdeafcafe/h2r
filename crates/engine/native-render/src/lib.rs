@@ -128,6 +128,10 @@ pub mod layer_items;
 pub mod layer_pass;
 #[cfg(feature = "gpu")]
 pub mod layers_load;
+#[cfg(feature = "gpu")]
+pub mod cutouts;
+#[cfg(feature = "gpu")]
+pub mod level_world;
 pub mod light_choice;
 #[cfg(feature = "gpu")]
 pub mod light_gpu;
@@ -244,6 +248,7 @@ pub mod showcase_gpu;
 #[cfg(feature = "gpu")]
 pub mod stage_images;
 pub mod sun_casters;
+pub mod sky_bodies;
 pub mod sun_live;
 pub mod sun_cycle;
 pub mod sun_tap;
@@ -267,6 +272,7 @@ pub mod atmosphere;
 #[cfg(feature = "gpu")]
 pub mod cloud_fog;
 pub mod cloud_shadow;
+pub mod nobake;
 #[cfg(feature = "gpu")]
 pub mod sky_visibility;
 pub mod text;

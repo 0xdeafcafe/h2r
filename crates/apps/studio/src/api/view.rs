@@ -26,6 +26,9 @@ pub struct Gpu {
     _census: mem_watch::gpu::DeviceRegistration,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
+    /// The context the game's renderer draws the level on
+    /// (`viewport::level::LevelView`), the same device.
+    pub(super) ctx: gfx::GfxContext,
 }
 
 impl Gpu {
@@ -37,8 +40,9 @@ impl Gpu {
         let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         Ok(Gpu {
             _census: gpu.watch_resources(),
-            device: gpu.device,
-            queue: gpu.queue,
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            ctx: gpu,
         })
     }
 }
@@ -332,7 +336,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     };
     super::docs::outside_git(&out)?;
     // A measuring picture is the level alone: no labels, no players.
-    let (width, height) = draw_with(gpu, app, &cam, size, &out, ortho.is_none(), bar)?;
+    let (width, height, picture) = draw_framed(gpu, app, &cam, size, &out, ortho.is_none(), bar)?;
     let _ = m::VIEW_SNAPSHOT;
     let bytes = std::fs::read(&out).map_err(|e| err(code::FAILED, format!("{}: {e}", out.display())))?;
     let mut reply = json!({
@@ -342,6 +346,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         "camera": camera_json(&cam),
         "renderer": RENDERER,
         "sha256": super::shader::sha256_hex(&bytes),
+        "picture": picture_json(picture.as_ref()),
     });
     if let Some(o) = ortho {
         reply["projection"] = json!("ortho");
@@ -398,6 +403,42 @@ pub(super) fn draw_with(
     marks: bool,
     bar: Option<(f32, f32)>,
 ) -> Result<(u32, u32), agent_proto::RpcError> {
+    draw_framed(gpu, app, cam, size, out, marks, bar).map(|(w, h, _)| (w, h))
+}
+
+/// What a snapshot's level frame drew (`picture` in `view.snapshot`):
+/// `game` when the level came from the game's renderer (the viewport's
+/// own path, `viewport::level::LevelView`), its stages in order, whether
+/// the sky stage ran and whether the worlds drew the game's world
+/// programs.
+fn picture_json(drawn: Option<&crate::viewport::level::Drawn>) -> Value {
+    match drawn {
+        None => json!({ "game": false }),
+        Some(d) => json!({
+            "game": true,
+            "stages": d.names,
+            "sky": d.names.contains(&"sky"),
+            "game_world": d.game_world,
+            "graph_stages": d.stages,
+            "draws": d.draws,
+            "passes": d.passes,
+            "ms": d.ms,
+        }),
+    }
+}
+
+/// [`draw_with`], with what the level frame drew: the level through the
+/// game's renderer as the viewport draws it (`viewport::level::LevelView`,
+/// the same stages, look and Lighting), the overlays over it.
+fn draw_framed(
+    gpu: &Gpu,
+    app: &mut App,
+    cam: &Camera,
+    size: [u32; 2],
+    out: &std::path::Path,
+    marks: bool,
+    bar: Option<(f32, f32)>,
+) -> Result<(u32, u32, Option<crate::viewport::level::Drawn>), agent_proto::RpcError> {
     let cam = *cam;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)
@@ -422,7 +463,22 @@ pub(super) fn draw_with(
     placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
-    vp.render(&gpu.device, &gpu.queue, &cam, size);
+    // The level as the viewport draws it: the game's frame, then the
+    // overlays over it; a map with no native world draws Studio's own.
+    let mut level = crate::viewport::level::LevelView::default();
+    let drawn = if crate::viewport::level::LevelView::applies(&vp) {
+        let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
+        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size).map(|b| {
+            let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
+            vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
+        })
+    } else {
+        None
+    };
+    if drawn.is_none() {
+        vp.render(&gpu.device, &gpu.queue, &cam, size);
+    }
+    let picture = level.drawn.clone();
     placements.record_frame(app, &vp);
     let texture = vp
         .color_texture()
@@ -438,7 +494,7 @@ pub(super) fn draw_with(
     }
     crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    Ok((texture.width(), texture.height()))
+    Ok((texture.width(), texture.height(), picture))
 }
 
 /// A scale bar `length` pixels long, 6 high, white with a black edge, 16
@@ -647,6 +703,7 @@ pub fn native_stats(app: &App) -> Value {
                 "parts_refused": l.parts_refused(),
                 "lightmap_error": l.lightmap_error,
                 "base_look": base_look_stats(l),
+                "bake": bake_stats(l),
                 "layers": layer_stats(l),
             })
         })
@@ -687,6 +744,21 @@ fn base_look_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
         None => json!({ "translated": true, "fallback": null, "layers_off": false }),
         Some(why) => json!({ "translated": false, "fallback": why, "layers_off": true }),
     }
+}
+
+/// Our bake of a BSP as the Game mode binds it (`NativeLoad::take_bake`,
+/// the game's `level_light::relight::level_bake`): where it came from
+/// (`bundle`, `stale`, `retail`) and why, the bundle's state hash and
+/// whether its live bounce is there. Null when no bake was looked for.
+fn bake_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
+    let Some((source, why)) = load.bake_note() else { return Value::Null };
+    let bake = load.bake();
+    json!({
+        "source": source,
+        "why": why,
+        "state": bake.map(|b| b.bundle.manifest.state_hash.to_string()),
+        "live_bounce": bake.is_some_and(|b| b.live.is_some()),
+    })
 }
 
 /// One BSP's world layers 1, 3, 5, 7, 8, 15 and 20 (`NativeLayers`): the

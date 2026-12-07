@@ -303,10 +303,11 @@ pub fn selection_sphere(&self) -> Option<(Vec3, f32)>
   (`surface_hit`, `add_entry_at`). Each is one undo step. A refused
   action is greyed out with its reason on hover.
 - **Growth:** adding to a block that is full (as many entries as the
-  source) would grow it. That is off by default: the engine's limit is
-  not established (§6), so add works only in the room a removal made.
-  `set_allow_growth(true)` (the editor's **Edit > Allow growing full
-  blocks**) turns it on.
+  source) grows it, out of the map's tag memory (§6, "Tag memory"). It is
+  on by default and refused only when the map has no tag memory left.
+  `set_allow_growth(false)` (the editor's **Edit > Allow growing full
+  blocks**, on) turns it off, and then add works only in the room a
+  removal made.
 - **Inspector:** each typed field with its offset and evidence (hover);
   vectors and numbers as drag values, palette index and item as
   searchable pickers, flags as checkboxes. With several selected, the
@@ -511,22 +512,39 @@ equipment.
 block and the limit (`refused: the Netgame equipment block is at the
 engine's entry limit (255 entries)`).
 
-**Why growth is off by default.** The loader (`0x1228f0`) places the
-metadata at `base + (+0x1c) - (+0x18)`, so growing both by the same amount
-keeps every tag where it was. It allocates `+0x1c` from the low end of the
-physical arena (`0x38e4000` bytes at `0x61000`, retail's `0x12b400` arena
-grown by 8 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and fails only
-when that crosses the arena's high cursor (`0x12296c`). After the load,
-`0x12c1e0` gives every page still free to one pool (handed to `0x13d8b0`,
-probably the texture and geometry cache, S). So growth comes out of that
-pool, and the real limit is how much headroom the high side leaves. That
-was not measured statically. The writer bounds `+0x1c` by the largest
-value any retail map of the same cache type has (multiplayer `0x62c000`),
-which that pool is known to tolerate on a retail arena, plus the 8 MiB the
-arena grows by; on the owner's disc that leaves every multiplayer map at
-least 8 MiB. Whether
-`0x13d8b0` degrades with a smaller pool is open. Measuring
-`[0x4e6440] - [0x4e642c]` after a load in the runtime would settle it.
+**Tag memory.** The loader (`0x1228f0`) places the metadata at
+`base + (+0x1c) - (+0x18)`, so growing both by the same amount keeps every
+tag where it was. It allocates `+0x1c` from the low end of the physical
+arena (`0x38e4000` bytes at `0x61000`, retail's `0x12b400` arena grown by
+8 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and
+fails only when that crosses the arena's high cursor (`0x12296c`). After the
+load, `0x12c1e0` gives every page still free to one pool (handed to
+`0x13d8b0`, probably the texture and geometry cache, S). Growth comes out of
+that pool, so the arena's 8 MiB growth (`map::arena::GROWTH`) is the
+headroom: `map::writer::max_metadata_size(cache_type)` is the largest `+0x1c`
+any retail map of the type has plus those 8 MiB, which keeps the pool at
+least retail's worst case. The runtime reserves the grown arena, so a map
+whose `+0x1c` is under that bound loads without a reload step.
+
+The session holds that budget ([`Session::tag_memory`], [`TagMemory`]): the
+limit for the map's type, the map's `+0x1c` as opened, and what the edits
+append (`Changes::appended_bytes`: a copy of each grown block, tag move and
+string, rounded to a page). Growing is on by default and is refused only
+when the copy does not fit in what is left:
+
+| Edit | Checked |
+|---|---|
+| Add, duplicate, paste, scatter, volume add, BSP link | before (`add_refusal`, `kind_growth_refusal`), and after in `Session::apply`, which undoes an op that overran |
+| Encounters edits (Fill, order areas, add squad), data resize | after, in `Session::apply` |
+| Tag editor, recordings and script growth | the setter puts the old state back when the new one overruns |
+| Redo | undone again when other growth has used the room since |
+
+Past the budget the message is `GROWTH_REFUSAL` ("the map is out of tag
+memory"); with Edit > Allow growing full blocks turned off by the owner it is
+`GROWTH_OFF`. Nothing waits for a reload: a grown block is part of the
+edited map's metadata and reaches the game the way every other edit does
+(section 5). The save still checks the writer's bound
+(`MapEditor::append_metadata`), so a map can never be written past it.
 
 The disc test `disc_add_and_remove_round_trip` (ignored by default) adds
 a netgame equipment entry and removes a weapon on every multiplayer map,
@@ -557,7 +575,8 @@ grow in guest memory after the load.
   repository's writers and the game-side volume view, not on the
   engine's readers (§2, "Trigger volumes, kill triggers and BSP
   switches").
-- The engine's real headroom for a larger `+0x1c`, and whether the pool
-  that loses it degrades (§6). Until then growth is off by default.
+- Whether the pool `0x13d8b0` runs well when a map uses all of the
+  growth headroom (§6, "Tag memory"). Measuring
+  `[0x4e6440] - [0x4e642c]` after a load in the runtime would settle it.
 - A campaign checkpoint saved before an edit holds runtime placement
   indices that a removal invalidates; only fresh loads are safe.

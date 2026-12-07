@@ -12,6 +12,12 @@
 //! - A source Studio cannot import at all: one dimmed card with why.
 //! - The disc or folder the user opened by hand, when the disc folder does
 //!   not hold it, lists under **Opened**.
+//!
+//! A level is one row per game and file stem, however many sources hold it
+//! (the disc and its installed copy, Map Pack and disc, H1 PC and Custom
+//! Edition, the opened source and the scanned one): [`judge`] keeps the best
+//! source and names the others in the row's `also`.
+use std::hash::Hash;
 use std::path::PathBuf;
 
 use cmd_import::{Game, Install, Kind, Status};
@@ -21,6 +27,7 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::content_sources::{opens, source_id};
+use super::store_levels::store_game;
 use super::map_cards::{Card, MapEntry};
 
 /// The registry with every game's finder: the composition root's one
@@ -53,8 +60,11 @@ pub enum What {
     Open(OpenWith),
     /// A source to import: its id ([`source_id`]) and the verb.
     Import { id: String, verb: &'static str },
+    /// A level of a source not imported yet: the click imports the source
+    /// and opens the level when the import ends.
+    ImportOpen { id: String, open: OpenWith },
     /// A level of an installed source Studio cannot read; why.
-    Locked(&'static str),
+    Locked(String),
     /// A source nothing can import; why.
     Unsupported(&'static str),
     /// A package under `<data>/maps`, by key.
@@ -81,6 +91,157 @@ pub struct Entry<'a> {
     /// A package's directory, for its picture.
     pub package_dir: Option<String>,
     pub tip: Option<String>,
+    /// The source's edition (`Xbox`, `PC`, `Opened`), for "also on".
+    pub edition: String,
+    /// How good a source this is, best first ([`rank_of`]); a level's other
+    /// sources fold into the lowest.
+    pub rank: u8,
+    /// The editions of the other sources that hold this level.
+    pub also: Vec<String>,
+}
+
+impl Entry<'_> {
+    /// The card's tooltip: its own words, then where else the level is.
+    pub fn tooltip(&self) -> Option<String> {
+        let own = match &self.what {
+            What::Locked(why) => Some(why.clone()),
+            What::Unsupported(why) => Some((*why).to_owned()),
+            _ => self.tip.clone(),
+        };
+        let also = (!self.also.is_empty()).then(|| format!("also on: {}", self.also.join(", ")));
+        match (own, also) {
+            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+/// How good a source of a level is, best first: an installed one opens
+/// fastest, a disc folder next, then a map the user opened by hand; a level
+/// Studio cannot read comes after any that it can.
+pub fn rank_of(installed: bool, opened_by_hand: bool, locked: bool) -> u8 {
+    let base = if installed {
+        0
+    } else if opened_by_hand {
+        2
+    } else {
+        1
+    };
+    base + if locked { 4 } else { 0 }
+}
+
+/// What [`judge`] says of one candidate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// The row to show, with the indices of the others it stands for.
+    Keep(Vec<usize>),
+    /// Folded into another row.
+    Drop,
+}
+
+/// Merge candidates (identity, rank) that name one level: the lowest rank
+/// is kept (the first of equals), the rest drop. The result lines up with
+/// `items`. Used by the picker and by Cmd+K.
+pub fn judge<K: Eq + Hash>(items: &[(K, u8)]) -> Vec<Verdict> {
+    let mut best: std::collections::HashMap<&K, usize> = std::collections::HashMap::new();
+    for (i, (k, rank)) in items.iter().enumerate() {
+        best.entry(k).and_modify(|b| {
+            if *rank < items[*b].1 {
+                *b = i;
+            }
+        }).or_insert(i);
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, (k, _))| {
+            if best[k] != i {
+                return Verdict::Drop;
+            }
+            Verdict::Keep(items.iter().enumerate().filter(|(j, (o, _))| *j != i && o == k).map(|(j, _)| j).collect())
+        })
+        .collect()
+}
+
+impl OpenWith {
+    /// The game and lower-case file stem this opens: one level whichever
+    /// source it comes from.
+    pub fn identity(&self) -> (Game, String) {
+        match self {
+            Self::Content { kind, map, .. } => (kind.game(), map.to_ascii_lowercase()),
+            Self::Select(stem) => (Game::Halo2, stem.to_ascii_lowercase()),
+            Self::SelectHalo1(stem) => (Game::Halo1, stem.to_ascii_lowercase()),
+        }
+    }
+
+    /// The action that opens the level.
+    pub fn action(self) -> super::Action {
+        match self {
+            Self::Content { kind, path, map } => super::Action::OpenContent { kind, path, map },
+            Self::SelectHalo1(stem) => super::Action::SelectHalo1Map(stem),
+            Self::Select(stem) => super::Action::SelectMap(stem),
+        }
+    }
+}
+
+impl Tab<'_> {
+    /// One row per level: the levels of this tab's groups that share a file
+    /// stem fold into the best source's row, which keeps the first picture
+    /// any of them has and names the others in `also`. Groups left empty go.
+    pub fn merge_duplicates(&mut self) {
+        let mut flat: Vec<(usize, usize)> = Vec::new();
+        for (g, group) in self.groups.iter().enumerate() {
+            for (n, e) in group.entries.iter().enumerate() {
+                if matches!(e.what, What::Open(_) | What::Locked(_)) && !e.stem.is_empty() {
+                    flat.push((g, n));
+                }
+            }
+        }
+        let items: Vec<(String, u8)> = flat.iter().map(|&(g, n)| {
+            let e = &self.groups[g].entries[n];
+            (e.stem.to_ascii_lowercase(), e.rank)
+        }).collect();
+        let verdicts = judge(&items);
+        let mut gone: Vec<(usize, usize)> = Vec::new();
+        for (i, v) in verdicts.iter().enumerate() {
+            match v {
+                Verdict::Drop => gone.push(flat[i]),
+                Verdict::Keep(others) if !others.is_empty() => {
+                    let from: Vec<(String, bool, Option<&std::sync::Arc<super::map_pack::Picture>>, bool)> = others
+                        .iter()
+                        .map(|&j| {
+                            let o = &self.groups[flat[j].0].entries[flat[j].1];
+                            (o.edition.clone(), o.current, o.picture, o.card.is_some())
+                        })
+                        .collect();
+                    let (g, n) = flat[i];
+                    let e = &mut self.groups[g].entries[n];
+                    for (edition, current, picture, _) in from {
+                        if !e.also.contains(&edition) && edition != e.edition {
+                            e.also.push(edition);
+                        }
+                        e.current |= current;
+                        if e.picture.is_none() {
+                            e.picture = picture;
+                        }
+                    }
+                }
+                Verdict::Keep(_) => {}
+            }
+        }
+        for g in 0..self.groups.len() {
+            let drop: Vec<usize> = gone.iter().filter(|(gg, _)| *gg == g).map(|&(_, n)| n).collect();
+            if drop.is_empty() {
+                continue;
+            }
+            let mut n = 0;
+            self.groups[g].entries.retain(|_| {
+                n += 1;
+                !drop.contains(&(n - 1))
+            });
+        }
+        self.groups.retain(|g| !g.entries.is_empty());
+    }
 }
 
 /// Cards under one label (`Xbox · Campaign`).
@@ -164,6 +325,9 @@ impl App {
 
     /// The level currently shown from the source `kind` at `path`.
     fn level_is_current(&self, kind: Kind, path: &std::path::Path, stem: &str) -> bool {
+        if let Some(game) = store_game(kind) {
+            return self.store_loaded.as_deref() == Some(game.map_name(stem).as_str());
+        }
         if !self.source_is_open(kind, path) {
             return false;
         }
@@ -245,6 +409,9 @@ impl App {
                     picture: None,
                     package_dir: None,
                     tip: Some(f.path.display().to_string()),
+                    edition: f.edition.to_owned(),
+                    rank: u8::MAX,
+                    also: Vec::new(),
                 });
             }
             let head: Vec<_> = head.into_iter().filter(|e| looks(e, &f.edition.to_lowercase())).collect();
@@ -261,13 +428,31 @@ impl App {
                     .filter(|l| l.mode == mode)
                     .map(|l| {
                         let (title, card) = self.level_name(kind, &f.path, &l.stem);
-                        let what = match opens(kind) {
-                            Ok(()) => What::Open(OpenWith::Content { kind, path: f.path.clone(), map: l.stem.clone() }),
-                            Err(why) => What::Locked(why),
+                        let open = OpenWith::Content { kind, path: f.path.clone(), map: l.stem.clone() };
+                        // A level of the tag store opens when imported; a
+                        // card that cannot says so in its second line.
+                        let (what, note) = match (store_game(kind), opens(kind)) {
+                            (_, Err(why)) => (What::Locked(why.to_owned()), None),
+                            (Some(game), Ok(())) if !self.store_holds(game, &l.stem) => {
+                                if state == "installing" {
+                                    (What::Locked("Importing now; the level can be opened when it is done".into()), Some("importing"))
+                                } else {
+                                    (What::ImportOpen { id: id.clone(), open }, Some("import to open"))
+                                }
+                            }
+                            _ => (What::Open(open), None),
+                        };
+                        let locked = matches!(what, What::Locked(_));
+                        let tip = match &what {
+                            What::ImportOpen { .. } => Some("Not imported yet: this imports the source, then opens the level".to_owned()),
+                            _ => card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
                         };
                         Entry {
                             id: format!("here-{}-{tag}-{}", f.slug, l.stem),
-                            line: format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                            line: match note {
+                                Some(note) => format!("{}.map \u{b7} {note}", l.stem),
+                                None => format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                            },
                             title,
                             stem: l.stem.clone(),
                             mode,
@@ -276,7 +461,10 @@ impl App {
                             card,
                             picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
                             package_dir: None,
-                            tip: card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
+                            tip,
+                            edition: f.edition.to_owned(),
+                            rank: rank_of(state == "installed", false, locked),
+                            also: Vec::new(),
                         }
                     })
                     .filter(|e| looks(e, ""))
@@ -314,6 +502,9 @@ impl App {
                         picture: m.card.and_then(|c| c.picture.as_ref()),
                         package_dir: None,
                         tip: m.card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
+                        edition: "Opened".to_owned(),
+                        rank: rank_of(false, true, false),
+                        also: Vec::new(),
                     })
                     .filter(|e| looks(e, ""))
                     .collect();
@@ -322,6 +513,9 @@ impl App {
                     tab.groups.push(Group { label: format!("Opened \u{b7} {}", mode.label()), entries });
                 }
             }
+        }
+        for tab in &mut tabs {
+            tab.merge_duplicates();
         }
         tabs.retain(|t| !t.groups.is_empty());
         // Content: the packages under `<data>/maps`.
@@ -349,6 +543,9 @@ impl App {
                     picture: self.package_picture(&p.dir),
                     package_dir: Some(p.dir.clone()),
                     tip: p.description.clone().filter(|d| !d.is_empty()),
+                    edition: "Package".to_owned(),
+                    rank: 0,
+                    also: Vec::new(),
                 }
             })
             .filter(|e| looks(e, &e.package_dir.clone().unwrap_or_default().to_lowercase()))

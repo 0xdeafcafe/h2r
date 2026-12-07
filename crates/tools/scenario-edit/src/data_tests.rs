@@ -196,6 +196,7 @@ fn the_session_refuses_growth_while_it_is_off_and_undoes_a_resize() {
     std::fs::write(&path, with_data()).unwrap();
     let mut ed = crate::Session::new();
     ed.open(MapSource::file(&path)).unwrap();
+    ed.set_allow_growth(false);
 
     assert_eq!(ed.data_refusal(pair(), 9), Some(DATA_GROWTH_REFUSAL));
     assert!(ed.resize_data(pair(), vec![0; 9], "strings").is_err());

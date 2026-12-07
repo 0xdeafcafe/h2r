@@ -338,7 +338,7 @@ impl Session {
         let admission = crate::replication_admission::FEATURE;
         let (mode, header, speed, seeking, paused, play) = if let Some(r) = replay {
             ensure!(record.is_none(), "cannot record and replay the same boot");
-            ensure!((0.25..=4.).contains(&r.speed), "speed must be 0.25 to 4");
+            ensure!(agent_proto::theater::SPEED_RANGE.contains(&r.speed), "speed must be 0.25 to 8");
             // A film plays from its game start; a film without one is
             // refused, never played some other way.
             let play = film_play::Play::open(&r.path)?.context(NO_GAME_START)?;

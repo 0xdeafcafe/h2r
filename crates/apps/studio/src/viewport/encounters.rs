@@ -271,6 +271,37 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
             dl.add_text([c[0] + 10.0, c[1] - 18.0], theme::TEXT, q.name());
         }
     }
+    // The checks' findings that have a place: a ring round each.
+    if let Some(findings) = app.encounter_findings_current() {
+        for f in findings {
+            let colour = match f.severity {
+                enc::Severity::Error => theme::ERROR,
+                enc::Severity::Warning => theme::WARN,
+                enc::Severity::Info => continue,
+            };
+            if let Some(at) = f.at.and_then(screen) {
+                dl.add_circle(at, 9.0, colour).thickness(1.5).build();
+            }
+        }
+    }
+    // The paired game's actors (Live AI): a disc where each stands, its
+    // behaviour beside it, and a line to what it is looking at.
+    if app.encounters.live.is_on() {
+        let snap = app.encounters.live.snapshot();
+        for a in &snap.actors {
+            let Some(p) = a.position else { continue };
+            let Some(at) = screen(p) else { continue };
+            let mine = squad.is_some() && a.squad == squad;
+            if let Some(b) = a.focus_position.and_then(screen) {
+                dl.add_line(at, b, theme::WARN).thickness(1.0).build();
+            }
+            dl.add_circle(at, 5.0, spawn_colour()).filled(true).build();
+            dl.add_circle(at, 5.0, if mine { theme::TEXT } else { theme::SHADOW }).thickness(1.5).build();
+            if let Some(b) = &a.behavior {
+                dl.add_text([at[0] + 8.0, at[1] - 7.0], if mine { theme::TEXT } else { theme::FAINT }, b);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

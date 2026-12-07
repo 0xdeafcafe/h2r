@@ -177,6 +177,26 @@ impl App {
         self.start_image(input, None, false, Some(brief))
     }
 
+    /// `n` candidates of one request as one batch (a set of "make one like
+    /// this"): the first starts the batch, the rest join it. Each is a job
+    /// of its own, steered by `brief` when there is one.
+    pub fn image_generate_set(
+        &mut self,
+        input: GenInput,
+        n: usize,
+        brief: Option<reference_kit::brief::Stamp>,
+    ) -> Result<Vec<u64>, String> {
+        let mut ids = Vec::with_capacity(n);
+        for _ in 0..n {
+            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone()) {
+                Ok(id) => ids.push(id),
+                Err(e) if ids.is_empty() => return Err(e),
+                Err(e) => return Err(format!("candidates {ids:?} started; the rest could not: {e}")),
+            }
+        }
+        Ok(ids)
+    }
+
     pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {
         self.start_image(input, Some(mask), false, None)
     }

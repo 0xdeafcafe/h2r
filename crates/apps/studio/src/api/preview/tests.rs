@@ -727,47 +727,6 @@ mod switch {
     }
 
     #[test]
-    fn document_preview_starts_the_own_game_with_the_unsaved_variant() {
-        use crate::play::pair::Request;
-
-        let game = Game::start("variant");
-        let t = Temp::new("pv-variant");
-        let mut app = app_with_tags(&game, &t);
-        let mut link = crate::play::Play::new().link_view(&app);
-        link.can_play = true;
-        app.pairing.link = Some(link.into());
-        app.rules.new_blank();
-        app.dispatch(Action::NewVariantFromScript(app.rules.text.clone()));
-        app.dispatch(Action::SetVariantName("Invented preview".into()));
-        app.dispatch(Action::OpenDoc(Doc::Variant));
-        let mut api = Api::new();
-
-        // The header and menu both send PreviewInGame through the same
-        // document request as the API.
-        assert_eq!(click(&mut api, &mut app, Some(Doc::Variant)), None);
-        let [Request::StartOwnVariant(from_button)] = app.pairing.requests.as_slice() else {
-            panic!("expected a variant start, got {:?}", app.pairing.requests);
-        };
-        let bundle = variants::portable::read(from_button).unwrap();
-        let actual = bundle.variant().unwrap();
-        let expected = app.variants.as_ref().unwrap().current().unwrap();
-        assert_eq!(actual.bytes(), expected.bytes());
-        assert_eq!(actual.name(), "Invented preview");
-        assert!(bundle.ir().unwrap().is_some());
-        let header_request = app.pairing.requests.pop().unwrap();
-        assert!(app.preview.focus_game);
-        app.preview.focus_game = false;
-
-        assert_eq!(
-            api.call(&mut app, m::GAME_PREVIEW, json!({})).unwrap(),
-            json!({"requested": true}),
-        );
-        assert_eq!(app.pairing.requests, [header_request]);
-        assert!(app.preview.focus_game);
-        assert!(game.calls("sim.give").is_empty());
-    }
-
-    #[test]
     fn a_script_without_an_own_game_queues_a_carrier_and_a_reload() {
         use crate::play::pair::Request;
 

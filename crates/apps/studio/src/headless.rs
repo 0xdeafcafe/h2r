@@ -695,6 +695,71 @@ mod tests {
         assert!(status["picture"]["age_ms"].as_u64().is_some_and(|ms| ms >= 6000), "{status}");
     }
 
+    /// The picture is shown byte for byte: a flat frame of a known sRGB
+    /// value reaches the screen as that value, through the texture and the
+    /// renderer's sRGB handling (`GammaMode::Srgb` on an sRGB target).
+    #[cfg(unix)]
+    #[test]
+    fn the_game_picture_reaches_the_screen_byte_exact() {
+        use crate::app::world::Source;
+        use crate::play::picture::Picture;
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+        use agent_proto::sim::SessionKind;
+        use std::time::Instant;
+
+        let Some((_turn, mut h)) = headless() else {
+            return;
+        };
+        let mut app = App::new();
+        let temp = Temp::new("game-pixels");
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("game-pixels", "example", SessionKind::Local);
+        fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+        for value in [13u8, 64, 120, 187, 255] {
+            let path = temp.0.join(format!("pixels-{value}.ring"));
+            let writer = Ring::create(&path, (8, 8)).unwrap();
+            let opened = Opened {
+                id: 1,
+                transport: Transport::Ring,
+                path: Some(path.clone()),
+                size: [8, 8],
+                format: "rgba8".into(),
+                fps: 60,
+            };
+            let mut pixels = vec![value; 8 * 8 * 4];
+            pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+            writer.publish(
+                SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
+                &pixels,
+            );
+            app.pairing.picture =
+                Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, Instant::now()));
+            app.frame.world.asked = Source::Game;
+            let (shot, _) = h.capture(&mut app, 3).unwrap();
+            let mut seen = std::collections::HashMap::<[u8; 3], usize>::new();
+            for p in shot.chunks_exact(4) {
+                *seen.entry([p[0], p[1], p[2]]).or_default() += 1;
+            }
+            // The picture is a square in the World's pane, letterboxed
+            // (its frame is 8 by 8): the pane's own panel colour round it
+            // can outnumber it, so the picture's colour is looked up, not
+            // the most common one. A washed-out picture has none.
+            let exact = seen.get(&[value; 3]).copied().unwrap_or(0);
+            let (top, count) = seen
+                .iter()
+                .filter(|(c, _)| **c != [35; 3])
+                .max_by_key(|(_, n)| **n)
+                .map(|(c, n)| (*c, *n))
+                .unwrap();
+            assert!(
+                exact > 10_000,
+                "the stored {value} is shown as {top:?} ({count} px), {exact} px of it exact"
+            );
+        }
+    }
+
     /// Run mission puts the game's picture where the map is, in the World;
     /// there is no Pop out and no separate game window to open, and Stop
     /// gives the World back to the map.
@@ -776,13 +841,13 @@ mod tests {
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
-            let log_len = app.log().len();
+            // (The same refusal twice in a row is one log line, so the
+            // status line is what shows it.)
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::F5, 1))
                 .unwrap();
-            assert!(app.log().len() > log_len);
             assert!(
                 app.status()
-                    .is_some_and(|s| s.text().contains("open a map"))
+                    .is_some_and(|s| s.text().contains("open a scenario"))
             );
         }
 
@@ -830,9 +895,9 @@ mod tests {
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
         // Left and Right move to the neighbour, and wrap past the ends.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-variants") && !has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-variants"));
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -844,7 +909,6 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (ToolKind::UiScreens, ["screens-list", "screens-preview", "screens-inspector"]),
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
@@ -1228,7 +1292,6 @@ mod tests {
         for tool in [
             ToolKind::Scenario,
             ToolKind::Tags,
-            ToolKind::Variants,
             ToolKind::Playlists,
             ToolKind::UiScreens,
             ToolKind::Hud,
@@ -1364,7 +1427,6 @@ mod tests {
     /// editor showed an empty box. Skipped without a wgpu adapter.
     #[test]
     fn the_script_editor_shows_its_text() {
-        use crate::ToolKind;
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("script-editor");
         let mut app = App::new();
@@ -1372,8 +1434,8 @@ mod tests {
         // The script is a Bench document; at the default 75 % Here the
         // Bench is too narrow for its three columns, so the centre (the
         // text) has no width. Here at 20 % gives the Bench the window.
-        app.dispatch(Action::SetTool(ToolKind::Variants));
         app.rules.open_starter("slayer").unwrap();
+        app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
         crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         let (rgba, [w, hgt]) = h.capture(&mut app, 6).unwrap();
         assert_eq!(app.rules.text, ::rules::builtin::SLAYER, "the buffer holds the script");

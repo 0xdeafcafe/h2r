@@ -61,6 +61,14 @@ pub struct CloudTag {
     /// Why the package or the source could not be read.
     pub problem: Option<String>,
     key: (String, u64, Option<PathBuf>),
+    /// When the item's source was last written, as read: a change on disk
+    /// (a yaml edited by hand) is read again by the next [`find`].
+    stamp: Option<std::time::SystemTime>,
+}
+
+/// When `item`'s source file was last written.
+fn stamp_of(item: Option<&Item>) -> Option<std::time::SystemTime> {
+    std::fs::metadata(item?.file()).and_then(|m| m.modified()).ok()
 }
 
 impl CloudTag {
@@ -87,6 +95,7 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     let key = (map.clone(), app.session.world_rev(), dir.clone());
     if let Some(t) = &app.pairing.environment.clouds_tag
         && t.key == key
+        && t.stamp == stamp_of(t.item.as_ref())
     {
         return Ok(t.clone());
     }
@@ -124,7 +133,8 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
             }
         }
     });
-    let t = CloudTag { map, doc, item, saved, built, problem, key };
+    let stamp = stamp_of(item.as_ref());
+    let t = CloudTag { map, doc, item, saved, built, problem, key, stamp };
     app.pairing.environment.clouds_tag = Some(t.clone());
     Ok(t)
 }

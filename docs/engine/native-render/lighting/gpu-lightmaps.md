@@ -156,7 +156,7 @@ The game's side:
 
 | Step | Where | Does |
 |---|---|---|
-| Load | `game::relight::load_bundle`, at BSP load | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, no transfer, a sun not a unit vector): retail, named once. With none drawn, Lighting Dynamic draws the live sky term through the same arm (`ProgramSet::install_sky`, [dynamic-live-gi.md](dynamic-live-gi.md)) |
+| Load | `level_light::relight::level_bake`, at BSP load | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, no transfer, a sun not a unit vector): retail, named once. With none drawn, Lighting Dynamic draws the live sky term through the same arm (`ProgramSet::install_sky`, [dynamic-live-gi.md](dynamic-live-gi.md)) |
 | Compile | `native_render::program::bundle_scope` around the world's programs | a lit pass's lightmap stage takes the arm; a pass whose lightmap fetch is not a plain projective one is refused by name, as under the split |
 | Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, the first sun's `shade` `Rg8Unorm` (one black texel for a page with none), every mip, and the page's two arm blocks with its crop. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Refused when a lightmap page the world samples did not decode. A lit part with no native program, or in a section that did not read, draws nothing under any source (the gap `draw_scene` names), so it holds no install back; the relight review and the sky term install on the same rule. A refused bundle draws nowhere: `lighting.state` gives `installed: false` and `refused`, and the load logs a warning |
 | Draw | `ProgramSet::lit_batch_pick` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page. Each world pass counts its draws of lightmapped parts by the source it bound (`bundle_world::DRAWN`), which `lighting.state` gives as `drawn` |
@@ -413,7 +413,7 @@ At BSP load the game takes the first that holds:
    game re-bakes ("Live preview and the progressive re-bake");
 3. the retail lightmap, with the reason logged once.
 
-`game::relight::load_bundle` does this by the hash `lightmap_state::expected_state` takes from the loaded map (of several bundles of the state: the highest tier, then the newest; no hash: the newest, stale); `lightmap_state::loaded` records it for `lighting.state`.
+`level_light::relight::level_bake` does this by the hash `lightmap_state::expected_state` (in `level_light`) takes from the loaded map (of several bundles of the state: the highest tier, then the newest; no hash: the newest, stale); `lightmap_state::loaded` records it for `lighting.state`.
 
 A patch that moves the sun changes the hash, so a package from Live makes
 its maps stale on every machine and each re-bakes on its own GPU.
@@ -472,7 +472,7 @@ the bake is `h2 lighting lightmaps` in a background child process.
   so its boot to the game's files reuses the built module. A lab job runs
   one of those. A game with no `BakeEnv` refuses with the commands to run
   by hand.
-- **Retail while baking.** `relight::load_bundle` answers `retail` with
+- **Retail while baking.** `relight::level_bake` answers `retail` with
   `why: baking: retail lightmaps until done` for a BSP the running bake
   holds (`rebake_job::holds_retail`), so no bundle is installed and
   Lighting Dynamic takes its no-bundle path for it. The active BSP's
@@ -677,7 +677,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 - **FrameScene.** The view's sky light (direction, colour, power) beside
   the sky index dynamic-lighting.md adds. The row and the bundle are
   parameters of the render thread, so the scene's hash does not know them.
-- **Loaders.** `game::relight::load_bundle` loads the bundle at BSP load,
+- **Loaders.** `level_light::relight::level_bake` loads the bundle at BSP load,
   by the state hash.
 
 ## Rules and limits
