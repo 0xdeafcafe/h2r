@@ -169,13 +169,10 @@ fn a_tag_of_another_level_opens_once_that_level_lands() {
     let mut app = folder_app(&t);
     app.dispatch(Action::SelectMap("alpha".into()));
     app.wait_loads();
-    let scenario = app
-        .session
-        .source_identity()
-        .map(|(_, path)| path.to_owned())
-        .expect("the open level's scenario path");
+    // The invented map's scenario tag (its header leaves the scenario
+    // path empty, so `source_identity` has none to give).
     app.dispatch(Action::OpenAsset {
-        asset: format!("tag:scnr:{}", scenario.replace('\\', "/")),
+        asset: "tag:scnr:levels/test/fixture".into(),
         map: Some("beta".into()),
     });
     assert!(app.loads.busy(), "beta loads first");
