@@ -157,11 +157,14 @@ assets is skipped with a named gap.
 ### The agent during a load
 
 `session.status` is answered on the connection's thread while a load is
-running (`load_progress` not idle) and the connection has no request of its
-own queued, from the state last published at a boundary (`at` is that
-boundary's). Other core methods (`session.*` reads of the game,
-`load.timeline`) run on the game thread and wait until the frame ends.
-Connection reads (`load.progress`, `host.*`) do not wait.
+running (`load_progress` not idle), whatever that connection has queued,
+from the state last published at a boundary (`at` is that boundary's, with
+`phase` `loading`) and the load's stage as `load`. Methods registered with
+`Agent::refuse_while_loading` (those that need the loaded level) are
+refused at once with `LOADING`. Other core methods (`session.*` reads of
+the game, `load.timeline`) run on the game thread and wait until the load
+ends. Connection reads (`load.progress`, `host.*`) do not wait
+([agent-api-session.md](../../../extensions/agent/agent-api-session.md#during-a-map-load)).
 
 ## Not verified
 

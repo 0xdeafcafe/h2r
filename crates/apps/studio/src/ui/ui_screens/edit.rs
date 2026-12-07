@@ -537,34 +537,93 @@ pub fn selected(
     }
 }
 
-/// The widget list: each widget of the screen shown; hover lights it in
-/// the picture, click selects it.
+/// The element list: each widget of the screen shown with its text, its
+/// top left in UI units and the bitmap it draws
+/// (`app::ui_screens::menu::Element`); hover lights it in the picture,
+/// click selects it. A retail screen's model scenes follow: listed, and
+/// outlined on the picture, not rendered (docs/apps/studio/main-menu.md).
 pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Action>) {
+    use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableRowFlags};
     st.list_hot = None;
-    let Some(view) = app.ui_screens.edit_view().cloned() else {
+    let elements = app.ui_screens.menu_elements();
+    if elements.is_empty() {
         ui.text_disabled("Nothing drawn.");
         return;
-    };
+    }
     let selected = app.ui_screens.edit.selected.clone();
-    for w in &view.widgets {
-        let label = match &w.kind {
-            Kind::Text { text, .. } => {
-                let short: String = text.chars().take(24).collect();
-                format!("{}  {short}", w.id)
+    let flags = theme::table_flags().flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X);
+    if let Some(_table) = ui.begin_table_with_flags("##ui-elements", 4, flags) {
+        ui.table_setup_column("Element", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Text", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+        ui.table_setup_column("At", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(84.0)));
+        ui.table_setup_column("Bitmap", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
+        let head = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+        ui.table_headers_row();
+        drop(head);
+        for e in &elements {
+            ui.table_next_row_with_flags(TableRowFlags::NONE, 22.0);
+            ui.table_next_column();
+            let label = if e.alpha == 0 { format!("{} (hidden)", e.id) } else { e.id.clone() };
+            if ui
+                .selectable_config(format!("{label}##ui-w-{}", e.id))
+                .selected(selected.as_deref() == Some(e.id.as_str()))
+                .build()
+            {
+                actions.push(Action::UiEdit(EditAction::Select(Some(e.id.clone()))));
             }
-            Kind::Art { .. } => w.id.clone(),
-            Kind::Scene3d { name } => format!("{}  3D: {name}", w.id),
-        };
-        if ui
-            .selectable_config(format!("{label}##ui-w-{}", w.id))
-            .selected(selected.as_deref() == Some(w.id.as_str()))
-            .build()
-        {
-            actions.push(Action::UiEdit(EditAction::Select(Some(w.id.clone()))));
+            if ui.is_item_hovered() {
+                st.list_hot = Some(e.id.clone());
+            }
+            ui.table_next_column();
+            let text = e.text.as_deref().unwrap_or("");
+            let room = ui.content_region_avail()[0];
+            ui.text(super::super::controls::fit_text(ui, text, room));
+            if !text.is_empty() {
+                ui.set_item_tooltip(text);
+            }
+            ui.table_next_column();
+            let [x, y] = e.position();
+            ui.text_disabled(format!("{x}, {y}"));
+            ui.set_item_tooltip(format!("top left {x}, {y}; size {} by {} UI units", e.size()[0], e.size()[1]));
+            ui.table_next_column();
+            match &e.bitmap {
+                Some((tag, image)) => {
+                    let name = tag.rsplit('\\').next().unwrap_or(tag);
+                    let room = ui.content_region_avail()[0];
+                    ui.text_disabled(super::super::controls::fit_text(ui, &format!("{name} #{image}"), room));
+                    ui.set_item_tooltip(format!("{tag}, image {image}"));
+                }
+                None => ui.text_disabled(""),
+            }
         }
-        if ui.is_item_hovered() {
-            st.list_hot = Some(w.id.clone());
-        }
+    }
+    let Some(extras) = app.ui_screens.menu_extras().cloned() else {
+        return;
+    };
+    ui.spacing();
+    if extras.scenes.is_empty() {
+        ui.text_disabled("No model scenes on this screen.");
+    }
+    for s in &extras.scenes {
+        let [top, left, bottom, right] = s.viewport;
+        ui.text(format!("{} scene.{} (pane {})", icon::MOUNTAIN, s.index, s.pane));
+        ui.text_disabled(format!(
+            "objects {}; camera {:.2}, {:.2}, {:.2}; fov {:.1}; viewport {top}, {left}, {bottom}, {right}",
+            if s.objects.is_empty() { "none".to_owned() } else { s.objects.join(", ") },
+            s.camera[0],
+            s.camera[1],
+            s.camera[2],
+            s.fov,
+        ));
+    }
+    if !extras.scenes.is_empty() {
+        ui.text_disabled("The picture outlines a scene's viewport; its 3D objects draw in the game only.");
+    }
+    if !extras.background.is_empty() {
+        ui.text_disabled(format!(
+            "Under it: the game shell background ({} bitmaps) and the menu scenario's 3D scene, drawn in the game.",
+            extras.background.len()
+        ));
     }
 }
 

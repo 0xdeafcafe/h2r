@@ -13,7 +13,7 @@ detail: 1.0
 cloud_type: 0.7
 style: 0.8
 curl: 1.5
-shape_size: 3900.0
+shape_size: 3000.0
 detail_size: 450.0
 weather_size: 24000.0
 sun_tint: [1.0, 0.92, 0.82]

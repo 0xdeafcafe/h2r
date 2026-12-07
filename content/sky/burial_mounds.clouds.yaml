@@ -21,10 +21,10 @@ wind: [2.5, 1.0]
 detail: 0.85
 cloud_type: 0.2
 style: 0.7
-stretch: 1.95
+stretch: 1.5
 curl: 0.7
 full_res: false
-shape_size: 3250.0
+shape_size: 2500.0
 detail_size: 400.0
 weather_size: 20000.0
 sun_tint: [1.0, 0.75, 0.55]

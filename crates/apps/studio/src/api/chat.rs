@@ -178,9 +178,10 @@ fn approve(app: &mut App, p: &P) -> Reply {
 }
 
 /// What the model is told of Studio each turn: how to work, the tools by
-/// task with a how-to for each everyday flow ([`FLOWS`]), then Studio now
-/// (the scope, the front document, the view and its aim, the selection
-/// and the pairing).
+/// task with a how-to for each everyday flow ([`FLOWS`]), the getting-started
+/// guide built from the repo's Studio skills ([`crate::ai::guide`]), then
+/// Studio now (the scope, the front document, the view and its aim, the
+/// selection and the pairing).
 pub(crate) fn system_prompt(context: &str) -> String {
     format!(
         "You drive h2 Studio, the content editor, for its owner. Your tools are Studio's own \
@@ -194,7 +195,8 @@ pub(crate) fn system_prompt(context: &str) -> String {
          fix the arguments and call again once or twice. If it still fails, or the owner's ask \
          cannot be done, say so plainly in one line: what failed and why. Never claim a step \
          you did not see succeed, and never place or change something else in its stead \
-         without saying so.\n\n{FLOWS}\n\nStudio now:\n{context}"
+         without saying so.\n\n{FLOWS}\n\n{}\n\nStudio now:\n{context}",
+        crate::ai::guide::guide()
     )
 }
 
@@ -350,6 +352,10 @@ impl Api {
             Ok((method, _)) if method.starts_with("chat.") => {
                 Err("the chat's own methods are not tools".to_owned())
             }
+            Ok((method, _)) if tools::OWNER_ONLY.contains(&method.as_str()) => Err(format!(
+                "{method} is the owner's verdict, not a tool: put the work up with review.add and \
+                 tell the owner what to open"
+            )),
             Ok((method, params)) => {
                 app.info(format!("Chat called {method}"));
                 self.call(app, &method, params).map_err(|e| {

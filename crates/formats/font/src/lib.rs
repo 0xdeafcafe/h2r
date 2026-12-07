@@ -19,6 +19,7 @@ use std::fmt;
 
 pub mod arrows;
 pub mod coverage;
+pub mod edit;
 pub mod encode;
 pub mod gear;
 pub mod icons;

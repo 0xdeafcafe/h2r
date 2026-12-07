@@ -103,10 +103,14 @@ fn status_is_answered_between_slices_when_the_game_is_not_ticking() {
     assert_eq!(v["result"]["controller"], false);
 }
 
+fn activating() -> Option<LoadState> {
+    Some(LoadState { stage: "activate".into(), fraction: 0.45, elapsed_ms: 1200 })
+}
+
 #[test]
-fn status_is_answered_at_once_during_a_load_and_keeps_its_place_in_line() {
+fn status_is_answered_at_once_during_a_load_even_behind_a_queued_call() {
     let a = Agent::new();
-    a.set_load_probe(|| true);
+    a.set_load_probe(activating);
     let (c, rx) = client(&a);
     // No boundary is reached: the connection's own thread answers.
     ask(&a, c, 1, method::STATUS, Value::Null);
@@ -115,19 +119,60 @@ fn status_is_answered_at_once_during_a_load_and_keeps_its_place_in_line() {
     assert_eq!(v["result"]["protocol"], PROTOCOL);
     assert_eq!(v["result"]["controller"], false);
     assert_eq!(v["result"]["at"]["phase"], "loading");
-    // With a request of the connection's own queued, the status takes its
-    // place in the queue as it does outside a load.
+    assert_eq!(v["result"]["load"]["stage"], "activate");
+    assert_eq!(v["result"]["load"]["elapsed_ms"], 1200);
+    // A call of the connection's own already waits for the load. The
+    // status still goes out at once: held behind that call, the client
+    // could not tell a load from a hung game (Studio's link starved so).
     ask(&a, c, 2, method::WORLD_COUNT, Value::Null);
     ask(&a, c, 3, method::STATUS, Value::Null);
+    assert_eq!(next(&rx)["id"], 3, "the status passes the waiting read");
     none(&rx);
     a.between_slices(&mut Fake::default(), 5);
-    // The queued world read goes first at the slice, then the status.
-    assert_eq!(next(&rx)["id"], 2, "the queued read first");
-    assert_eq!(next(&rx)["id"], 3, "answered at the slice");
-    // Another connection with nothing queued gets its answer at once.
+    assert_eq!(next(&rx)["id"], 2, "the read is answered once the game reaches a boundary");
+    // Another connection gets its answer at once too.
     let (other, other_rx) = client(&a);
     ask(&a, other, 9, method::STATUS, Value::Null);
     assert_eq!(next(&other_rx)["id"], 9);
+}
+
+#[test]
+fn a_method_that_needs_the_level_is_refused_at_once_during_a_load() {
+    let a = Agent::new();
+    a.add_method("render.view", Access::Read, |_| Ok(json!({"ok": true})));
+    a.refuse_while_loading("render.view");
+    let loading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let probe = loading.clone();
+    a.set_load_probe(move || probe.load(std::sync::atomic::Ordering::Relaxed).then(activating).flatten());
+    let (c, rx) = client(&a);
+    // No boundary is reached, and still the refusal comes back.
+    ask(&a, c, 1, "render.view", json!({}));
+    let v = next(&rx);
+    assert_eq!(v["id"], 1);
+    assert_eq!(v["error"]["code"], code::LOADING);
+    assert_eq!(v["error"]["data"]["stage"], "activate");
+    assert!(v["error"]["message"].as_str().unwrap().contains("activate, 45%"), "{v}");
+    // A method that does not need the level still waits for a boundary.
+    ask(&a, c, 2, method::WORLD_COUNT, Value::Null);
+    none(&rx);
+    // A load that still reaches boundaries (a copy over many slices)
+    // answers the method there, so it is not refused.
+    a.between_slices(&mut Fake::default(), 5);
+    assert_eq!(next(&rx)["id"], 2);
+    ask(&a, c, 3, "render.view", json!({}));
+    none(&rx);
+    a.between_slices(&mut Fake::default(), 6);
+    let v = next(&rx);
+    assert_eq!(v["id"], 3);
+    assert_eq!(v["result"]["ok"], true);
+    // Once the load ends, the method is answered as before.
+    loading.store(false, std::sync::atomic::Ordering::Relaxed);
+    // With no load, the status carries no load state.
+    ask(&a, c, 4, method::STATUS, Value::Null);
+    a.between_slices(&mut Fake::default(), 7);
+    let v = next(&rx);
+    assert_eq!(v["id"], 4);
+    assert!(v["result"].get("load").is_none(), "{v}");
 }
 
 #[test]

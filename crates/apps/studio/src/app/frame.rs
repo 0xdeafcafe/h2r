@@ -95,6 +95,8 @@ impl NodeType {
                 // A package's Plan bench is of the block-out too (blockout.md).
                 "brush" | "plan" => Self::BRUSH,
                 "reference" => Self::REFERENCE,
+                // The Font editor (`font:Fonts`): fonts are text's.
+                "font" => Self::TEXT,
                 _ => Self::GAME,
             },
         }

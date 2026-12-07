@@ -371,6 +371,11 @@ impl Launch {
         if let Some(d) = &self.map_dir {
             env.push(("H2_MAP_DIR".to_owned(), d.display().to_string()));
         }
+        if self.editor {
+            // The game is Studio's: it ends when this process goes
+            // (docs/apps/studio/game-view.md, "Own mode").
+            env.push((agent_proto::editor::PARENT_ENV.to_owned(), std::process::id().to_string()));
+        }
         (self.h2.clone(), args, env)
     }
 
@@ -392,7 +397,7 @@ impl Launch {
         out.join(" ")
     }
 
-    pub fn spawn(&self, log: &Path) -> std::io::Result<std::process::Child> {
+    pub fn spawn(&self, log: &Path) -> std::io::Result<OwnedChild> {
         let (prog, args, env) = self.command();
         let out = std::fs::File::create(log)?;
         let err = out.try_clone()?;
@@ -403,6 +408,42 @@ impl Launch {
             .stdout(out)
             .stderr(err)
             .spawn()
+            .map(OwnedChild)
+    }
+}
+
+/// A game Studio started. It is the editor's: dropping it (Studio quits,
+/// the game is stopped or replaced) kills and reaps the process, and the
+/// game watches for Studio's own end ([`agent_proto::editor::PARENT_ENV`])
+/// for a quit that never drops it.
+#[derive(Debug)]
+pub struct OwnedChild(pub std::process::Child);
+
+impl From<std::process::Child> for OwnedChild {
+    fn from(child: std::process::Child) -> Self {
+        OwnedChild(child)
+    }
+}
+
+impl std::ops::Deref for OwnedChild {
+    type Target = std::process::Child;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for OwnedChild {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+        }
+        let _ = self.0.wait();
     }
 }
 
@@ -654,6 +695,7 @@ mod tests {
             "{line}"
         );
         assert!(!args.iter().any(|a| a == "--editor"));
+        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not Studio's");
         let l = Launch { map_dir: None, ..l };
         assert!(!l.command().2.iter().any(|(k, _)| k == "H2_MAP_DIR"));
     }
@@ -680,6 +722,7 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
         assert_eq!(args.iter().filter(|a| *a == "--level").count(), 1);
         assert!(env.contains(&("H2_AGENT".into(), "/c/editor-1-1.sock".into())));
+        assert!(env.contains(&(agent_proto::editor::PARENT_ENV.into(), std::process::id().to_string())));
         assert!(l.shell_line().ends_with(" --editor --no-audio"));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
@@ -688,6 +731,16 @@ mod tests {
             "--game-variant".into(),
             "/scratch/invented.h2variant".into(),
         ]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_owned_game_ends_it() {
+        let child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        drop(OwnedChild::from(child));
+        // SAFETY: signal 0 only checks that the process exists; it was reaped.
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the game outlived its owner");
     }
 
     #[test]

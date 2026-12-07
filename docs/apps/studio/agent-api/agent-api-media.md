@@ -485,7 +485,8 @@ make: undoable (`doc.undo`) and logged (the Log shows `Chat called
 |---|---|---|
 | Session | `ai/session.rs` | History, the one model step in flight, the queued calls, the approval they hold for, usage. Owns no `App`; the worker only streams events back |
 | Driver | `api/chat.rs` | `Api::step_chat`, run between frames by the API's frame hook: takes the panel's requests, reads the model's answer, runs one queued call through `Api::call`, starts the next step once every call has its result |
-| Tools | `ai/tools.rs` | `chat_tools`: every built method but `chat.*`: the everyday flows' methods first (`FLOWS`), then the shared core, then the shown scope's namespaces, cut to 128 (OpenAI's limit). `session.methods` lists the rest |
+| Tools | `ai/tools.rs` | `chat_tools`: every built method but `chat.*` and the owner's verdicts (`OWNER_ONLY`): the everyday flows' methods first (`FLOWS`), then the shared core, then the shown scope's namespaces (in a level, the skills' `map`, `plan`, `blockout`, `reference`, `concept` and `look` first), cut to 128 (OpenAI's limit). `session.methods` lists the rest |
+| Guide | `ai/guide.rs` | `guide`: the getting-started text and the repo's Studio skills, compiled in with `include_str!` and condensed |
 | Panel, model | `ui/chat.rs`, `ai/chat.rs` | The history, call rows with their failures and pictures, approval row and input; `H2_CHAT_MODEL`, default `gpt-6.2-sol` ([switches](../../../runtime/switches.md)) |
 
 Each step sends the history under one system message (`system_prompt`,
@@ -496,6 +497,8 @@ Each step sends the history under one system message (`system_prompt`,
 | Rules | Calls are the owner's commands; read before writing; approval; a failed call's `{"error": {code, message}}` is read, the arguments fixed and the call tried again, and a step that still fails is said plainly; nothing is placed or changed in another's stead unasked |
 | Tools by task (`FLOWS`) | Where the owner looks (`view.aim`, `view.camera`), find content (`tag.search`), place (`place.scatter`, `scenario.*`, `doc.undo`), time of day and sky (`env.*`, `clouds.*`), check and review (`check.run`, `playtest.static`, `view.snapshot`) |
 | How to | The everyday asks, below |
+| Getting started (`ai/guide.rs`) | What Studio is; that a skill's `h2 studio <method> '<json>'` is a call of that tool; `session.methods`, `NOT_YET`, the error codes and that a `REFUSED` is an answer; held calls are the chat's approval; long work answers with an id and is polled on its `.result`; the owner's verdicts stay the owner's (stop at `review.add`, never `confirm: true`); a big ask runs the skills' workflows in order and stops at the first verdict. Then the skills below |
+| Skills | `.claude/skills/` `h2-studio-agent`, `h2-blockout`, `h2-art-bible`, `h2-concepts-look`, `h2-studio-content` and the Studio sections of `h2-rules` ("Edit it in Studio, reload it into a game", "Pitfalls"), each without its frontmatter, its socket and report sections, and with links cut to their text (`condense`). A skill edit reaches the chat at the next build |
 | Studio now | The shown scope, the front document, the map, the camera (eye, heading, pitch), the aim point and what it is on, the selected placements (all from `view.aim`), the selection and the game pairing |
 
 | Ask | What the model does |
@@ -504,6 +507,14 @@ Each step sends the history under one system message (`system_prompt`,
 | "change the time to evening" | `env.set {time: "evening"}`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0, or a clock. With no game paired, `save: true`, which asks first |
 | "more cloudy" | `env.set`'s cloud parameter when `env.get` lists one, else `clouds.params` then `clouds.set {name: coverage}` about 0.2 up or down |
 | "review player spawns" | `scenario.list {block: starting_locations}`, `playtest.static`, `check.run`, a `view.snapshot` of each spawn (at most 8); answers with the count, each spawn and its findings, the totals and what to fix first |
+
+Any other ask, however big ("make a new multiplayer map, small island,
+forerunner structure, 2v2 ctf, monsoon/forest vibes"), has no code path
+of its own: the model works it out from the guide and its tools.
+`plan.accept`, `look.accept`, `concept.settle`, `review.resolve`,
+`image.accept`, `image.apply`, `package.enable` and `package.export` are
+never tools; the model stages the work, calls `review.add` and tells the
+owner what to open.
 
 A send takes at most 24 steps; past that the turn stops with an error.
 A tool result is cut to 6000 characters. A failed call's result is
@@ -541,7 +552,9 @@ refused call; the next send clears it. Tests
 (`api/tests/chat_tests.rs`) run the fake chat provider and drive the
 frames by hand; the flow tests (`place_ten_where_the_owner_looks`,
 `change_the_time_to_evening`, `review_player_spawns`) script the model
-of each ask and check the calls it made and what they changed.
+of each ask and check the calls it made and what they changed;
+`a_big_ask_gets_the_skills_guide_and_their_tools` checks the guide and
+the tools a big ask is sent.
 
 ## Content checks
 

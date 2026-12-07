@@ -387,6 +387,7 @@ restores that count. Before adoption, `activation` is zero and
 | 5 | `SHUTDOWN` | the server is stopping |
 | 6 | `INTERRUPTED` | a `session.step` ended early |
 | 7 | `BUSY` | `state.save` or `state.load` never found a quiescent boundary; `data.blockers` says what stayed live |
+| 9 | `LOADING` | a map load is running and the method needs the loaded level; refused at once, `data` is the load's `{stage, fraction, elapsed_ms}`; ask again once `session.status` has no `load` |
 | 11 | `REFUSED` (`agent_proto::sim::REFUSED`) | the running session, placement or map cannot support the requested edit |
 
 **Connections.** A client that half-closes (`nc -N`) still gets answers to

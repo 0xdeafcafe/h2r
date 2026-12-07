@@ -15,6 +15,8 @@ draw host text, `hud-edit` and `h1-objects` to read and write fonts, and
 - `src/lib.rs`: the file layout, parser and glyph decoder.
 - `src/raster.rs`: `render`, `RenderOptions`, `Bitmap`.
 - `src/encode.rs`: font writer.
+- `src/edit.rs`: the kerning table, a unit's metrics and the italic
+  shear (Studio's Font editor, docs/apps/studio/fonts.md).
 - `src/patch.rs`, `src/mod_marks.rs`: patching a font file and the marks
   that identify one of ours.
 - `src/gear.rs`, `src/icons/`: the button and gear icon glyphs.

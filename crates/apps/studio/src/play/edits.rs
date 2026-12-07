@@ -203,6 +203,12 @@ impl Play {
             Ok(v) => v,
             Err(e) => {
                 self.session = None;
+                // Refused while the game loads its level: asked again at the
+                // first status after the load.
+                if e.code == agent_proto::code::LOADING {
+                    self.edits.session_reason = Some(e.message);
+                    return;
+                }
                 if e.code == agent_proto::code::UNAVAILABLE
                     && (self.reload_copy.is_some()
                         || (self.waiting == Waiting::Launch && self.pending_spawn.is_some()))
@@ -362,7 +368,12 @@ impl Play {
         };
         match self.map_match(app) {
             MapMatch::Different => return Some(format!("the game runs {}, the editor has {open}", self.map().unwrap_or("?"))),
-            MapMatch::Unknown => return Some("waiting for the game's map name".into()),
+            MapMatch::Unknown => {
+                return Some(match self.game_load() {
+                    Some(load) => format!("the game is loading {open} ({})", load.describe()),
+                    None => "waiting for the game's map name".into(),
+                });
+            }
             MapMatch::Same => {}
         }
         match pair::map_match(app, self.edits.name.as_deref()) {

@@ -422,6 +422,11 @@ pub mod code {
     pub const BUSY: i64 = 7;
     /// A conditional tag batch disagreed with the loaded bytes.
     pub const MISMATCH: i64 = 8;
+    /// A map load is running and the method needs the loaded level: asked
+    /// again once the load ends (`session.status` says when). `data` is the
+    /// load's [`crate::LoadState`]. Refused at once, without waiting for the
+    /// game's thread.
+    pub const LOADING: i64 = 9;
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -600,6 +605,32 @@ pub struct Status {
     pub controller: bool,
     /// Whether any connection holds control.
     pub claimed: bool,
+    /// A map load is running: the game's thread is inside it and reaches no
+    /// boundary until it ends. This answer comes from the connection's own
+    /// thread, `at` is the last boundary's with `phase` `loading`, and
+    /// methods that need the level are refused with [`code::LOADING`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<LoadState>,
+}
+
+/// Where a running map load is (`session.status`'s `load`, a
+/// [`code::LOADING`] refusal's `data`): the host's own progress through it
+/// (`load.progress` has the full record).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoadState {
+    /// `copy`, `activate` or `sets`.
+    pub stage: String,
+    /// 0 to 1, never falling within one load.
+    pub fraction: f32,
+    /// Since the load began.
+    pub elapsed_ms: u64,
+}
+
+impl LoadState {
+    /// `activate, 45%`.
+    pub fn describe(&self) -> String {
+        format!("{}, {:.0}%", self.stage, self.fraction.clamp(0.0, 1.0) * 100.0)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

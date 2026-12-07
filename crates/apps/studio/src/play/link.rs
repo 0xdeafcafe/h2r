@@ -338,10 +338,14 @@ fn run(
                     method: call.method,
                     result: result.map_err(|e| match e {
                         CallError::Rpc(e) => e,
-                        e if e.is_timeout() => agent_proto::RpcError::new(
-                            agent_proto::code::UNAVAILABLE,
-                            format!("no answer in {:?}; the game is busy", options.call_timeout),
-                        ),
+                        e if e.is_timeout() => {
+                            let mut e = agent_proto::RpcError::new(
+                                agent_proto::code::UNAVAILABLE,
+                                format!("no answer in {:?}; the game is busy", options.call_timeout),
+                            );
+                            e.data = Some(serde_json::json!({"timeout": true}));
+                            e
+                        }
                         e => agent_proto::RpcError::new(
                             agent_proto::code::UNAVAILABLE,
                             e.to_string(),
@@ -403,6 +407,11 @@ fn clear_leases(client: &mut Client, close: Close) {
     if let Some(done) = close.done {
         let _ = done.send(());
     }
+}
+
+/// A call's answer that is the link's own timeout, not the game's refusal.
+pub(super) fn timed_out(e: &agent_proto::RpcError) -> bool {
+    e.data.as_ref().is_some_and(|d| d["timeout"] == true)
 }
 
 /// An error that means the connection is gone (not a refused request).

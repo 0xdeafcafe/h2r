@@ -153,6 +153,22 @@ offsets and alpha blending. Not implemented: markup escapes, tab stops, alignmen
 tokens, icons, and the per-draw scale factor the engine
 multiplies into every metric (`1.0` here). Control units below 0x20 are skipped.
 
+## Editing
+
+`font::patch::apply` gives units new bitmaps; `font::edit` changes the rest.
+Studio's Font editor ([fonts.md](../../apps/studio/fonts.md)) and its `font.*`
+methods use both.
+
+| Edit | Code | What changes |
+|---|---|---|
+| Glyph pixels | `patch::apply` | the record in place when the unit owns it, else a new record; the new stream is appended and the old one left unused |
+| Metrics | `edit::set_metrics` | advance, `x_offset`, `y_offset`: in place when the unit owns its record, else a record of its own with the same pixels; a shared record with no pixels (record 0) is refused |
+| Kerning | `edit::set_kerning` | the whole table: count `+0x20`, pairs `+0x24` (unused slots zeroed), first-unit bit set `+0x1a4`; at most 96 pairs, no unit 0, no repeated pair |
+| Italic | `edit::shear`, `edit::italic` | each row moves `slant` pixels right per row above the baseline (`y_offset`), resampled; `x_offset` takes the left edge's move and the advance gives it back, so the pen steps as before |
+
+Every edit appends, so a font edited many times grows by the streams it
+replaced. A sheared glyph wider than 128 pixels is refused.
+
 ## Glyph cache texture
 
 How the engine draws text, from the disassembly (**E**):

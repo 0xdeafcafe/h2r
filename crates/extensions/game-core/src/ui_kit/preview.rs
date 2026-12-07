@@ -670,6 +670,35 @@ impl Disc {
         self.screens.borrow().as_ref()?.get(&id).cloned()
     }
 
+    /// The screen tag named `tag` in `mainmenu.map` (case blind), decoded
+    /// as the disc has it: its panes' blocks, model scenes and preloaded
+    /// bitmaps. `None` when the map has no such screen or it does not
+    /// decode. Studio's Main menu lens reads the parts the picture does
+    /// not draw (model scenes) from it.
+    pub fn retail_screen(&self, tag: &str) -> Option<tui::Screen> {
+        let mut m = self.map.borrow_mut();
+        let id = m
+            .tags()
+            .iter()
+            .find(|t| {
+                t.group == tui::SCREEN
+                    && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(tag))
+            })?
+            .id;
+        let mut src = MapSource::new(&mut m);
+        match src.decode_tag(id).ok()?.tag {
+            UiTag::Screen(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The path of the tag `r` names in `mainmenu.map`, if it resolves.
+    pub fn tag_name(&self, r: tui::TagRef) -> Option<String> {
+        let id = r.id?;
+        let m = self.map.borrow();
+        m.tags().iter().find(|t| t.id == id)?.name.clone()
+    }
+
     /// The image `a` names.
     pub fn art(&self, a: &Art) -> Option<Image> {
         let (r, image) = self.art_ref(a)?;
