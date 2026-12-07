@@ -252,7 +252,7 @@ sealed scene at a tick, not whatever was last presented.
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
@@ -471,7 +471,14 @@ Live, no Theater film and no telemetry, on the map's bytes Studio wrote
 `--bots` leaves that worker for the first mount: `sim.mount {mounted: true}`
 starts it for the level (`sim_mount::defers_bot_nav`, `on_next_mount`).
 Its visibility grids were the single largest cost of the level's load, and
-a game at rest runs no bot. `load.timeline`'s `launch` reads the boot phase
+a game at rest runs no bot. The background lighting rebuild (the scan and
+the bakes, `auto_rebake::wait_for_play`) waits for the same first mount, as
+it competes with the first frames and nothing at rest reads its bakes.
+Theater's film, Live, telemetry and the host lobby start nothing in an
+editor game (`editor mode records no film`, the Live flags refused, no
+upload config); Forge's and Firefight's hooks are in the hook plan, which
+is built once, and start work only when a Forge session or a Firefight
+round does. `load.timeline`'s `launch` reads the boot phase
 by phase, up to `first level frame`.
 
 `game.settings {live_world}` turns the start at rest off (on by default,

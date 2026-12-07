@@ -84,8 +84,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
   paused, for the next Play), `live_world` (default true: opening a map
-  starts its game at rest for the Render view, [game-view.md](../game-view.md#the-game-at-rest))
-  and `spawn` (`auto`, `level`, `resume`, `camera` or
+  starts its game at rest for the Render view, [game-view.md](../game-view.md#the-game-at-rest)),
+  `game_audio` (default false: the own game opens its audio device; a game
+  at rest starts again with the change) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
