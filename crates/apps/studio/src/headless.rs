@@ -2286,7 +2286,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             assert!(
-                bar.first().is_some_and(|i| i.label.ends_with("###bar-studio")),
+                bar.first().is_some_and(|i| i.label.ends_with("##bar-studio")),
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );

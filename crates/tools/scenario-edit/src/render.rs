@@ -143,7 +143,7 @@ pub struct HostedBase<'a> {
 mod day_light;
 mod gameplay_batches;
 
-pub use day_light::{DayLight, ratio as day_ratio};
+pub use day_light::{DayLight, live as day_live, ratio as day_ratio};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and

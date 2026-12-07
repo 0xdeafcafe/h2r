@@ -1013,7 +1013,8 @@ mod tests {
                 let [yaw, pitch] = angles_of(icon);
                 assert!(close(dir_of([yaw, pitch]), icon), "{kind:?} {hour}: {yaw} {pitch}");
                 assert!(close(sky_light::sun::to_sun(yaw.to_radians(), pitch.to_radians()), icon));
-                // Studio's daylight preview lights from it, and shades the wall facing it brighter.
+                // Studio's daylight preview lights from it, and the wall facing it takes the more light (not the
+                // greater ratio over the bake: the bake lights the walls by the tag's sun).
                 let p = preview(&world, &night, tag, SunAt::Hour(hour), 1.0, None).expect("a time of day previews");
                 assert_eq!((p.to_sun, p.to_light), (icon, icon), "{kind:?} {hour}");
                 let day = scenario_edit::render::DayLight { to_light: p.to_light, light: p.light, tag_to_sun: tag, ambient: p.ambient, sky: p.sky };
@@ -1023,7 +1024,7 @@ mod tests {
                     let toward = [flat[0] / len, flat[1] / len, 0.0];
                     let away = toward.map(|c| -c);
                     assert!(
-                        scenario_edit::render::day_ratio(&day, toward)[0] > scenario_edit::render::day_ratio(&day, away)[0],
+                        scenario_edit::render::day_live(&day, toward)[0] > scenario_edit::render::day_live(&day, away)[0],
                         "{kind:?} {hour}: the wall facing the icon is the brighter"
                     );
                 }
