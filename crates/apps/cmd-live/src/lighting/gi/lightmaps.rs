@@ -644,7 +644,7 @@ fn bake_one(
         state_hash,
     };
     let live_line = match write_live_bounce(&live) {
-        Ok(Some(n)) => format!("\n  live bounce: {n} surfels"),
+        Ok(Some(said)) => format!("\n  live bounce: {said}"),
         Ok(None) => "\n  live bounce: none (no sun)".to_string(),
         Err(e) => {
             eprintln!("{name} BSP {bsp_index}: live bounce not written: {e:#}");
@@ -782,8 +782,9 @@ struct LiveInputs<'a> {
 /// bounce"): the transport's surfels lit by the bundle's first sun, which
 /// is the transport's sun of the same scenario sky and light. `None`, and
 /// a file of the same name removed, for a bundle with no sun. Gives the
-/// surfels written.
-fn write_live_bounce(l: &LiveInputs) -> Result<Option<usize>> {
+/// log's account of it: the surfels, the texel gathers and the share of
+/// the gathers' rays that met a surfel (live-bounce.md, "Gathers").
+fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
     let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
     let Some(sun) = l.sun else {
         let _ = std::fs::remove_file(&path);
@@ -809,7 +810,15 @@ fn write_live_bounce(l: &LiveInputs) -> Result<Option<usize>> {
     )
     .map_err(anyhow::Error::msg)?;
     made.write(&path).with_context(|| format!("write {}", path.display()))?;
-    Ok(Some(made.surfels.len()))
+    let gathers = made.gather_count();
+    let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
+    let empty = (0..gathers as u32).filter(|&g| made.gather(g).is_empty()).count();
+    Ok(Some(format!(
+        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels",
+        made.surfels.len(),
+        made.gather_words.len(),
+        100.0 * on_surfels / gathers.max(1) as f32
+    )))
 }
 
 /// Whether a cached transport was traced for the `receivers` this BSP
