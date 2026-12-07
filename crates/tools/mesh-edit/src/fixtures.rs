@@ -274,3 +274,28 @@ pub fn cube_source(size: f32) -> Source {
     }
     s
 }
+
+/// A tree standing on a floor, as a level holds a prop: a 3 by 3 `grid`
+/// of cells of side 1 with its middle cell (face 4) extruded up twice, 1
+/// each time, into a trunk of two rows of four sides and a top. The tree's
+/// faces (every face above the floor, sorted) and its top face. Its rim,
+/// where the trunk meets the floor, is the middle cell's four edges.
+pub fn tree_on_grid() -> (Mesh, Vec<crate::FaceId>, crate::FaceId) {
+    use crate::op::MeshOp;
+    use crate::select::{SelectHow, SelectMode};
+    let mut m = grid(3, 3, 1.0);
+    let ops = [
+        MeshOp::Mode { mode: SelectMode::Face },
+        MeshOp::Select { ids: vec![4], how: SelectHow::Set },
+        MeshOp::ExtrudeFaces { offset: [0.0, 0.0, 1.0] },
+        MeshOp::ExtrudeFaces { offset: [0.0, 0.0, 1.0] },
+        MeshOp::SelectNone,
+    ];
+    m.apply_all(&ops).expect("tree");
+    let tree: Vec<crate::FaceId> = m.face_ids().filter(|&f| m.face_center(f)[2] > 0.0).collect();
+    let top = *tree
+        .iter()
+        .max_by(|a, b| m.face_center(**a)[2].total_cmp(&m.face_center(**b)[2]))
+        .expect("a top");
+    (m, tree, top)
+}
