@@ -501,8 +501,8 @@ row "Lighting"):
 | Evolved | the same with `evolved`, live |
 | Dynamic | the same with `dynamic`, live |
 
-The choice is the session's (`Engine::lighting`, `Engine::choose_lighting`) and
-applies to each game Studio starts: the pump sends a live choice once per
+The choice starts at Dynamic (`App::new`), is the session's
+(`Engine::lighting`, `Engine::choose_lighting`) and applies to each game Studio starts: the pump sends a live choice once per
 launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A game
 Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents

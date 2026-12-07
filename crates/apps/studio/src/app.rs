@@ -1077,7 +1077,13 @@ impl App {
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
-            pairing: Default::default(),
+            // Studio's game starts under Dynamic lighting (the live sun, the
+            // day cycle, the clouds); the World's Lighting menu changes it.
+            pairing: {
+                let mut p = crate::play::pair::Bridge::default();
+                p.engine.lighting = Some(crate::play::engine::Lighting::Dynamic);
+                p
+            },
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
