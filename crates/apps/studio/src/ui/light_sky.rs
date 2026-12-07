@@ -87,6 +87,15 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     t.found()
 }
 
+/// **Open the Clouds editor**: the layer in 3D, its styles and its
+/// handles (`super::clouds_editor`).
+pub(super) fn editor_button(ui: &Ui, app: &mut App) {
+    if controls::action(ui, "Open the Clouds editor", "sky-clouds-editor") {
+        clouds::open_editor(app);
+    }
+    ui.set_item_tooltip("The clouds drawn in 3D: pick a style, drag the layer and its handles");
+}
+
 /// A row a cloud field, coverage first, each a tag edit.
 pub(super) fn cloud_rows(ui: &Ui, app: &mut App, st: &mut SkyTagsUi) -> Option<String> {
     let mut said = None;

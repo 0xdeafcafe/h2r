@@ -5,7 +5,7 @@
 # is docs/engine/native-render/post/clouds.md, "The cloud tag". Lengths are
 # world units, angles degrees as stored (not radians).
 # applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tag_store).
-group clds 0x11c align 4 title="Clouds" applies=frame
+group clds 0x124 align 4 title="Clouds" applies=frame
   0x0 f32 coverage default=0.35 unit=fraction doc="The share of the sky that is cloud, 0 (clear) to 1 (overcast)." -- D
   0x4 f32 altitude default=600 unit=world_units doc="The layer's base, world z." -- D
   0x8 f32 thickness default=450 unit=world_units doc="The layer's depth above its base, above 0." -- D
@@ -66,3 +66,4 @@ group clds 0x11c align 4 title="Clouds" applies=frame
   0x110 f32 paint_grain default=0 doc="The painting's full-resolution grain at the composite, 0 (off) to 2." -- D
   0x114 block painted_clouds 0x8 align 4 title=shader doc="The sky model's painted cloud layers the volumetric layer crossfades with." -- D matched to the sky model's parts by datum (sky_clouds::lists_painted)
     0x0 tagref shader groups=shad doc="A painted cloud layer's shader." -- D
+  0x11c f32[2] offset default=0,0 axes=x|y unit=world_units doc="Where the weather stands at time 0: the layer slid across the ground; the wind's drift adds to it." -- D

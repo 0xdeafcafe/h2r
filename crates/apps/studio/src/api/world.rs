@@ -101,6 +101,22 @@ const CLOUDS_SAVE: MethodDef = def(
     r#"{"write":true}"#,
 );
 
+const CLOUDS_STYLE: MethodDef = def(
+    m::CLOUDS_STYLE,
+    "Put a cloud style on the map's `clds` tag, as a Clouds editor tile does (docs/apps/studio/clouds-editor.md, \"Styles\"): `name` one of cumulus, cumulonimbus (the tile Nimbus), stratus, stratocumulus, altocumulus, cirrus, overcast, clear. A style sets the layer's shape (cover, base, depth, density, cloud type, billows or wisps, towers or decks, stretch, curl, detail, softness, its noise tiles and the cirrus); it keeps the light, the wind, the offset and the reach. One undo step; a tag edit (live on a paired game through edit.batch) while the open map holds the tag, else kept over the source; `clouds.save` writes it. Without `name`, the styles. REFUSED with no level open and no game paired, or on a map with no `clds` tag; INVALID_PARAMS for another name",
+    r#"{"name?":"string"}"#,
+    r#"{"style":"string|null","wrote":"tag|draft|null","layer":"{field:number}|null","styles":"[{name,label,about}]"}"#,
+    r#"{"name":"cumulus"}"#,
+);
+
+const CLOUDS_RENDER: MethodDef = def(
+    m::CLOUDS_RENDER,
+    "Write the Clouds editor's 3D picture of the map's cloud layer as a PNG (docs/apps/studio/clouds-editor.md, \"The picture\"): the game's own cloud march over a plain sky, lit by the map's sun at the hour (else the layer's own), from the editor's camera orbiting the slab's middle above the origin (`yaw` and `pitch` in degrees, `zoom` a share of the framing; default the editor's), still after its settling frames. `style` draws a style over the layer without putting it on the tag. `path` the PNG (never into a Git checkout); `size` [w,h] (default [960,540]). `cloud_share` is the share of pixels the clouds changed from the plain sky. NO_GPU with no renderer: nothing else stands in. REFUSED with no level open and no game paired, or on a map with no `clds` tag",
+    r#"{"path":"string","size?":"[w,h]","yaw?":"number","pitch?":"number","zoom?":"number","style?":"string"}"#,
+    r#"{"path":"string","width":"integer","height":"integer","sun":"[x,y,z]","camera":"{position,forward,fov_deg}","style":"string|null","cloud_share":"number"}"#,
+    r#"{"path":"$OUT/clouds.png","size":[96,54]}"#,
+);
+
 const LIGHT_PARAMS: MethodDef = def(
     m::LIGHT_PARAMS,
     "The Environment tool's dials (docs/apps/studio/light-lens.md): every parameter the paired game's `render.param` lists and no others, in groups `sun` (drawn as the Sun strip, `world.sun`), `lightmaps`, `bounce`, `clouds` and `other`, each `{name, label, value, set, about, control}`: `value` the set one, else the game's (a cloud field's from the layer in force), `control` `{kind: slider, min, max}` (widened to take the value), `switch` or `choice` with its `choices`. Also the Sun strip (`sun`), the lighting choice, and the cloud layer's `map`, `source`, `path` and why Save to map cannot run (`save`, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false)",
@@ -132,6 +148,8 @@ impl Provider for WorldApi {
             CLOUDS_PARAMS,
             CLOUDS_SET,
             CLOUDS_SAVE,
+            CLOUDS_STYLE,
+            CLOUDS_RENDER,
             SKY_LIGHT_SAVE,
             LIGHT_PARAMS,
             LIGHT_SET,
@@ -151,6 +169,8 @@ impl Provider for WorldApi {
             m::CLOUDS_PARAMS => Some(clouds_params(app)),
             m::CLOUDS_SET => Some(clouds_set(app, &p)),
             m::CLOUDS_SAVE => Some(clouds_save(app, &p)),
+            m::CLOUDS_STYLE => Some(clouds_style(app, &p)),
+            // `clouds.render` needs the API's GPU: `Api::clouds_render`.
             m::SKY_LIGHT_SAVE => Some(sky_light_save(app, &p)),
             m::LIGHT_PARAMS => Some(light_params(app)),
             m::LIGHT_SET => Some(light_set(app, &p)),
@@ -337,6 +357,92 @@ fn clouds_save(app: &mut App, p: &P) -> Reply {
     v["written"] = json!(write);
     v["shared_with"] = json!(shared);
     Ok(v)
+}
+
+/// The styles, for `clouds.style`'s answer.
+fn styles_json() -> Value {
+    Value::Array(
+        crate::app::clouds_style::STYLES
+            .iter()
+            .map(|s| json!({"name": s.name, "label": s.label, "about": s.about}))
+            .collect(),
+    )
+}
+
+/// The shape fields of `layer`, by name.
+fn shape_json(layer: &sky_clouds::SkyClouds) -> Value {
+    let mut out = serde_json::Map::new();
+    for f in crate::app::clouds_style::SHAPE {
+        out.insert(f.to_owned(), json!(layer.field(f)));
+    }
+    Value::Object(out)
+}
+
+/// `clouds.style`: a style put on the map's layer.
+fn clouds_style(app: &mut App, p: &P) -> Reply {
+    use crate::app::clouds_style;
+    let Some(name) = p.opt_str("name")? else {
+        return Ok(json!({"style": null, "wrote": null, "layer": null, "styles": styles_json()}));
+    };
+    if clouds_style::style(name).is_none() {
+        return Err(err(code::INVALID_PARAMS, format!("no cloud style {name:?}: one of {}", clouds_style::names().join(", "))));
+    }
+    let wrote = clouds_style::apply(app, name).map_err(|why| err(code::REFUSED, why))?;
+    let layer = clouds::find(app).ok().and_then(|t| clouds::now(app, &t));
+    Ok(json!({
+        "style": name,
+        "wrote": if wrote == clouds::Wrote::Tag { "tag" } else { "draft" },
+        "layer": layer.as_ref().map(shape_json),
+        "styles": styles_json(),
+    }))
+}
+
+/// `clouds.render`: the Clouds editor's picture as a PNG.
+pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Reply {
+    use crate::app::{clouds_render, clouds_style, clouds_view};
+    let out = std::path::PathBuf::from(p.str("path")?);
+    super::docs::outside_git(&out)?;
+    let size = super::view::size_param(p, [960, 540])?;
+    let style = p.opt_str("style")?;
+    let styled = match style {
+        Some(name) => Some(clouds_style::style(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("no cloud style {name:?}: one of {}", clouds_style::names().join(", ")))
+        })?),
+        None => None,
+    };
+    let t = clouds::find(app).map_err(|why| err(code::REFUSED, why))?;
+    let base = clouds::now(app, &t)
+        .filter(|_| t.found())
+        .ok_or_else(|| err(code::REFUSED, format!("{} has no clds tag: clouds.save {{add: true}} makes one", t.map)))?;
+    let layer = styled.map_or(base, |s| clouds_style::styled(&base, s));
+    let mut orbit = clouds_view::Orbit::default();
+    if let Some(y) = p.opt_f32("yaw")? {
+        orbit.yaw = y.to_radians();
+    }
+    if let Some(pt) = p.opt_f32("pitch")? {
+        orbit.pitch = pt.to_radians().clamp(-1.45, 1.45);
+    }
+    if let Some(z) = p.opt_f32("zoom")? {
+        orbit.zoom = z.clamp(0.15, 4.0);
+    }
+    let sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun);
+    let camera = clouds_view::camera(&layer, &orbit, size);
+    let rgba = clouds_render::render_png(&gpu.device, &gpu.queue, &layer, sun, &camera, size, &out).map_err(|why| err(code::FAILED, why))?;
+    let sky = clouds_render::sky_colour(sun[2]).map(|c| (c * 255.0).round());
+    let changed = rgba
+        .chunks(4)
+        .filter(|px| (0..3).any(|i| (f64::from(px[i]) - sky[i]).abs() > 6.0))
+        .count();
+    let share = changed as f64 / (rgba.len() / 4).max(1) as f64;
+    Ok(json!({
+        "path": out,
+        "width": size[0],
+        "height": size[1],
+        "sun": sun,
+        "camera": {"position": camera.position, "forward": camera.forward, "fov_deg": clouds_view::FOV_DEG},
+        "style": style,
+        "cloud_share": share,
+    }))
 }
 
 /// `sky_light.save`: the same for the sky light's item.

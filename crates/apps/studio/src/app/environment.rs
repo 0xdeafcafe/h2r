@@ -202,6 +202,9 @@ pub struct EnvState {
     /// What of the sky the viewport last picked (the sun handle, the sky,
     /// the clouds), for the inspector's Sky panels.
     pub picked: Option<SkyPick>,
+    /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
+    /// `app::clouds::open_editor`).
+    pub clouds_editor: bool,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,

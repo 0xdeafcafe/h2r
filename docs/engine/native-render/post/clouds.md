@@ -81,7 +81,7 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 
 `light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Delta Halo's broken deck and every veil layer leave over 30% of the columns of a weather tile clear and have no cloud below the base, and a veil's cloudy columns are see-through (their mean optical depth under its full column's): `decks_and_towers_leave_gaps_and_a_deck_covers_more` (the CPU's noise, which also holds a deck layer's cover and optical depth over the same layer as towers') and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile, `the_opacity_sets_a_full_columns_depth` the opacity's density.
 
-The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. The weather map and the shape drift with `wind`; the detail drifts half as fast again.
+The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. The weather map and the shape drift with `wind` from the tag's `offset`; the detail drifts half as fast again.
 
 ### The light
 
@@ -202,7 +202,7 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 
 | Group | Title | Root | Path by convention | Effect |
 |---|---|---|---|---|
-| `clds` | Clouds | 0x11c bytes, align 4 | `sky\clouds` | `applies=frame` |
+| `clds` | Clouds | 0x124 bytes, align 4 | `sky\clouds` | `applies=frame` |
 | `wrld` | World | 0x20 bytes, align 4 | `sky\world` | `applies=frame` |
 
 **How the game finds them.** At a map's first BSP, `native_world_glue`'s `load_bsp` calls `game_render::sky_tags::ensure`, which calls `game_core::sky_tag_store::find`. That scans the guest's tag index (`TAG_INDEX`, `TAG_ENTRIES`) for the first tag of each group, whatever its path, reads the roots and puts them in force (`sky_tags::install`): the layer with `sky_clouds::set`, its painted layers with `sky_clouds::set_painted`, the world with `day_cycle::set_world`. A second tag of a group is named in `problems` and left out. A map's `sky ` tag cannot point at either, because a Halo 2 tag has no field for an extension, so the link is that a map holds one of each.
@@ -296,6 +296,9 @@ A field left out keeps its default. Two maps that share a layer but not a sky mo
 | 0x10c | `paint_opaque_share` | f32 | 0 to 0.3 | | 0.05 |
 | 0x110 | `paint_grain` | f32 | 0 to 2 | | 0 |
 | 0x114 | `painted_clouds` | block of 8 bytes | `shader`: a `shad` tagref | | empty |
+| 0x11c | `offset` | f32[2] | any | world units | 0, 0 |
+
+`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). The Clouds editor's volume drag sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). A root built before `offset` ends at the painted block (`MIN_SIZE`, 0x11c). `read_root` and `sky_tag_store::read_clouds` read such a root with `offset` at 0.
 
 The ranges are `SkyClouds::check`'s; a root that fails it does not go in force. The `wrld` root:
 

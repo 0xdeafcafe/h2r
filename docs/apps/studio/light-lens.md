@@ -273,6 +273,7 @@ the world). Studio reads and writes them as tag data, in two places:
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
 | **Save clouds…**, **Save world…**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it after the review; off with the reason when nothing changed or no item takes the map. A source shared with other maps changes theirs too, and the head line says which |
+| **Open the Clouds editor**, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
 | **Add clouds**, **Add world**, `clouds.save {add}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; the map takes it from its next build |
 | The time bar's Real time | the world's day length (`environment::speeds`) |
 

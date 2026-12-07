@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use map::TagId;
 use serde_json::{Value, json};
 use sky_clouds::SkyClouds;
-use sky_clouds::tag::{FLAGS, LAYOUT, PAINTED_BLOCK, SIZE};
+use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
 
 use crate::app::App;
 use crate::app::environment as env;
@@ -32,6 +32,9 @@ use crate::play::look::SavePlan;
 /// The cloud field that is the cover: the share of the sky that is cloud,
 /// 0 clear to 1 overcast.
 pub const COVERAGE: &str = sky_light::environment::COVERAGE;
+
+/// The `clds` group's tag word.
+pub const GROUP: map::FourCC = map::FourCC(sky_clouds::tag::GROUP);
 
 /// The game's parameter of a cloud field.
 pub fn param_of(field: &str) -> String {
@@ -110,6 +113,13 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     Ok(t)
 }
 
+/// Opens the Clouds editor's window (`ui::clouds_editor`): the
+/// Environment tool's Clouds group, the inspector's Clouds panel and a
+/// click on the clouds in the viewport.
+pub fn open_editor(app: &mut App) {
+    app.pairing.environment.clouds_editor = true;
+}
+
 /// Forgets what [`find`] read, so the next call reads the package again.
 pub fn forget(app: &mut App) {
     app.pairing.environment.clouds_tag = None;
@@ -140,7 +150,7 @@ pub fn layer_of(root: &[u8]) -> SkyClouds {
 /// else the source's with the draft's fields over it.
 pub fn now(app: &App, t: &CloudTag) -> Option<SkyClouds> {
     if let Some(id) = t.doc {
-        return sky_tags::root(&app.tags, id, SIZE).map(|r| layer_of(&r));
+        return sky_tags::root_upto(&app.tags, id, SIZE).map(|r| layer_of(&r));
     }
     let mut c = t.saved?;
     for (k, v) in &app.pairing.environment.draft.clouds {
@@ -170,29 +180,50 @@ pub enum Wrote {
 /// Refused for a field no layer has, a value the layer cannot run on
 /// (`SkyClouds::check`), or a map with no `clds` tag.
 pub fn set_field(app: &mut App, field: &str, value: Option<f32>, begin: bool) -> Result<Wrote, String> {
-    if let Some(v) = value {
-        if !v.is_finite() {
-            return Err(format!("clouds.{field} is a number"));
-        }
-        if field == COVERAGE && !(0.0..=1.0).contains(&v) {
-            return Err("clouds.coverage is 0 (clear) to 1 (overcast)".into());
+    set_fields(app, &[(field, value)], &format!("clouds {field}"), begin)
+}
+
+/// [`set_field`] of several fields at once, as one edit (`label` names
+/// its undo step): a style, or a handle that moves two fields.
+pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, begin: bool) -> Result<Wrote, String> {
+    for (field, value) in fields {
+        if let Some(v) = value {
+            if !v.is_finite() {
+                return Err(format!("clouds.{field} is a number"));
+            }
+            if *field == COVERAGE && !(0.0..=1.0).contains(v) {
+                return Err("clouds.coverage is 0 (clear) to 1 (overcast)".into());
+            }
         }
     }
     let t = find(app)?;
     let before = now(app, &t).ok_or_else(|| none(&t))?;
-    let target = match value {
-        Some(v) => v,
-        None => t.saved.unwrap_or_default().field(field).ok_or_else(|| format!("no cloud field {field:?}"))?,
-    };
     let mut after = before;
-    if !after.set_field(field, target) {
-        return Err(format!("no cloud field {field:?} (sky_clouds::FIELDS names them)"));
+    for (field, value) in fields {
+        let target = match value {
+            Some(v) => *v,
+            None => t.saved.unwrap_or_default().field(field).ok_or_else(|| format!("no cloud field {field:?}"))?,
+        };
+        if !after.set_field(field, target) {
+            return Err(format!("no cloud field {field:?} (sky_clouds::FIELDS names them)"));
+        }
     }
-    after.check().map_err(|e| format!("clouds.{field}: {e}"))?;
+    let named: Vec<&str> = fields.iter().map(|f| f.0).collect();
+    after.check().map_err(|e| format!("clouds {}: {e}", named.join(", ")))?;
     if begin {
         app.pairing.environment.cloud_undo.push(before);
     }
-    put(app, &t, after, &format!("clouds {field}"), begin)
+    put(app, &t, after, label, begin)
+}
+
+/// Puts a whole layer in force as one edit (a style, `clouds.style`),
+/// checked first.
+pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, String> {
+    layer.check().map_err(|e| format!("{label}: {e}"))?;
+    let t = find(app)?;
+    let before = now(app, &t).ok_or_else(|| none(&t))?;
+    app.pairing.environment.cloud_undo.push(before);
+    put(app, &t, layer, label, true)
 }
 
 /// The cloud cover, 0 clear to 1 overcast ([`set_field`] of `coverage`).
@@ -205,8 +236,18 @@ pub fn set_cover(app: &mut App, cover: Option<f32>, begin: bool) -> Result<Wrote
 fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) -> Result<Wrote, String> {
     let wrote = match t.doc {
         Some(id) => {
+            // Every field but the painted block's count and address; the
+            // fields after the block only where the tag has them (a map
+            // built before them takes them at their next build).
             let root = sky_clouds::tag::write_root(&layer);
-            sky_tags::write_root(app, id, CLDS, root[..PAINTED_BLOCK].to_vec(), label, begin)?;
+            let size = app.tags.tag(id).map_or(0, |e| e.size as usize);
+            let mut spans = vec![(0, root[..PAINTED_BLOCK].to_vec())];
+            if size >= SIZE {
+                spans.push((OFFSET, root[OFFSET..SIZE].to_vec()));
+            } else if layer.offset != [0.0, 0.0] {
+                return Err(format!("{}'s clds tag predates offset: build the map again to move the layer", t.map));
+            }
+            sky_tags::write_root_at(app, id, CLDS, &spans, label, begin)?;
             Wrote::Tag
         }
         None => Wrote::Draft,

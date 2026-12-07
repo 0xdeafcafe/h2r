@@ -84,6 +84,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     let mut said = None;
     theme::group_header(ui, Group::Clouds.label());
     if super::light_sky::clouds_head(ui, app, &mut said) {
+        super::light_sky::editor_button(ui, app);
         said = super::light_sky::cloud_rows(ui, app, &mut st.sky).or(said);
         tag_save_row(ui, app, st, Saving::Clouds);
     }

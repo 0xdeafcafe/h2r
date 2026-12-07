@@ -126,6 +126,14 @@ pub fn root(doc: &TagDoc, tag: TagId, len: usize) -> Option<Vec<u8>> {
     doc.read(tag, t.address, u32::try_from(len).ok()?)
 }
 
+/// The tag's root up to `len` bytes, or all of a shorter one (a tag built
+/// before its group's last fields).
+pub fn root_upto(doc: &TagDoc, tag: TagId, len: usize) -> Option<Vec<u8>> {
+    let t = doc.tag(tag)?;
+    let n = (t.size as usize).min(len);
+    doc.read(tag, t.address, u32::try_from(n).ok()?)
+}
+
 /// The merge key of one gesture's writes to the group's tag: a drag's
 /// frames merge into one undo step.
 fn merge_key(group: Group) -> u64 {
@@ -139,6 +147,13 @@ fn merge_key(group: Group) -> u64 {
 /// (docs/apps/studio/realtime-edits.md); the game puts the tag in force at
 /// its next frame (`game_core::sky_tag_store::written`).
 pub fn write_root(app: &mut App, tag: TagId, group: Group, bytes: Vec<u8>, label: &str, begin: bool) -> Result<(), String> {
+    write_root_at(app, tag, group, &[(0, bytes)], label, begin)
+}
+
+/// [`write_root`] of several spans of the root, each `(offset, bytes)`,
+/// as one undo step (the spans skip what is not written, such as a
+/// block's count and address).
+pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, Vec<u8>)], label: &str, begin: bool) -> Result<(), String> {
     if app.browsing().is_some() {
         return Err(crate::app::tag_browse::BROWSING.to_owned());
     }
@@ -146,7 +161,10 @@ pub fn write_root(app: &mut App, tag: TagId, group: Group, bytes: Vec<u8>, label
     if begin {
         app.tags.seal();
     }
-    app.tags.write(TagWrite { tag, address, bytes, label: label.to_owned(), merge: Some(merge_key(group)) })?;
+    for (at, bytes) in spans {
+        let at = u32::try_from(*at).map_err(|_| "a span past the root".to_owned())?;
+        app.tags.write(TagWrite { tag, address: address + at, bytes: bytes.clone(), label: label.to_owned(), merge: Some(merge_key(group)) })?;
+    }
     app.push_tag_patches();
     Ok(())
 }

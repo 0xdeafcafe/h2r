@@ -191,6 +191,7 @@ fn clouds_panel(ui: &Ui, app: &mut App, st: &mut SkyUi) -> Option<String> {
     if !light_sky::clouds_head(ui, app, &mut said) {
         return said;
     }
+    light_sky::editor_button(ui, app);
     let live = app.pairing.published.is_some() && clouds::find(app).is_ok_and(|t| t.doc.is_some());
     controls::readout(
         ui,

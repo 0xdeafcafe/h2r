@@ -196,3 +196,48 @@ fn env_world_edits_the_wrld_tag_and_real_time_follows_its_day() {
     assert_eq!(text, "# a ring\nfields:\n  kind: ring\n  flags: [own_day_length]\n  day_length_hours: 2.0\n");
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world": {"latitude": 10.0}}))), code::INVALID_PARAMS, "a latitude means nothing on a ring");
 }
+
+/// `clouds.style` puts a style on the map's `clds` tag (refused on a map
+/// with none; an unknown name is named), the save writes its shape into
+/// the source, and `clouds.render` draws the layer in 3D as a PNG whose
+/// clouds change the plain sky (skipped with no GPU).
+#[test]
+fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
+    let t = Temp::new("env-cloud-style");
+    let (mut app, mut api) = ready(&t);
+    let sky = sky_package(&t, &mut app);
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_STYLE, json!({"name": "cumulus"}))), code::REFUSED, "no clds tag");
+    let out = t.0.join("clouds.png");
+    let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
+    assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
+    let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(8), "{v}");
+    assert_eq!(v["styles"][1]["label"], "Nimbus");
+
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_STYLE, json!({"name": "mammatus"}))), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({"name": "cumulonimbus"}));
+    assert_eq!((v["style"].clone(), v["wrote"].clone()), (json!("cumulonimbus"), json!("draft")), "the open map holds no clds tag yet: {v}");
+    assert_eq!((v["layer"]["cloud_type"].clone(), v["layer"]["thickness"].clone()), (json!(1.0), json!(3600.0)), "{v}");
+    let e = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(e["cloud_cover"], json!(0.5), "{e}");
+
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"write": true}));
+    let text = std::fs::read_to_string(sky.join("tags/example.clds.yaml")).unwrap();
+    for line in ["  cloud_type: 1.0\n", "  thickness: 3600.0\n", "  coverage: 0.5\n"] {
+        assert!(text.contains(line), "{line:?} in {text}");
+    }
+    let (saved, _) = sky_clouds::tag::read_source(&text).unwrap();
+    assert_eq!(crate::app::clouds_style::matching(&saved), Some("cumulonimbus"));
+
+    let r = match api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54], "pitch": 25.0})) {
+        Err(e) if e.code == code::NO_GPU => return,
+        r => r.unwrap_or_else(|e| panic!("{e}")),
+    };
+    assert_eq!((r["width"].clone(), r["height"].clone()), (json!(96), json!(54)), "{r}");
+    assert!(out.exists());
+    assert!(r["cloud_share"].as_f64().is_some_and(|s| s > 0.01), "the clouds show: {r}");
+    let clear = call(&mut api, &mut app, m::CLOUDS_RENDER, json!({"path": t.0.join("clear.png"), "size": [96, 54], "style": "clear"}));
+    assert!(clear["cloud_share"].as_f64().is_some_and(|s| s < r["cloud_share"].as_f64().unwrap()), "clear draws less: {clear}");
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "style": "mammatus"}))), code::INVALID_PARAMS);
+}

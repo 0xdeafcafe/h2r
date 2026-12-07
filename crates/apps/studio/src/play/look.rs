@@ -193,6 +193,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
             "thickness" => (10.0, 3000.0),
             "density" => (0.001, 0.5),
             "wind.x" | "wind.y" => (-20.0, 20.0),
+            "offset.x" | "offset.y" => (-30000.0, 30000.0),
             "stretch" | "streak" | "cirrus_stretch" => (1.0, 16.0),
             "curl" | "bounce" => (0.0, 2.0),
             "shape_size" => (100.0, 8000.0),
