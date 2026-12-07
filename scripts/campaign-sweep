@@ -1,17 +1,28 @@
 #!/bin/zsh
-# Play each campaign level unpaced with god mode on for a while and
-# collect what goes wrong: a crash, how far the sim got (map ticks and
-# their rate), and the named gaps. The player walks forward firing and
-# turning, so the level's AI, weapons, effects and scripts run.
+# Play each campaign level unpaced with god mode on, a Clanker brain
+# playing the player's seat along the level's own route, and collect what
+# goes wrong: a crash, how far the sim got (map ticks and their rate), how
+# far the route got, and the named gaps. The level's waypoints come from
+# its scripts (`campaign.route`: the trigger volumes they wait on, in
+# order); `player.bot {on, route}` walks them along the nav mesh and
+# fights the level's AI on the way (docs/extensions/agent/agent-api-sim.md,
+# "player.bot", "campaign.route").
 #
 #   scripts/campaign-sweep [out-dir] [level ...]
 #       CAMPAIGN_SECONDS (default 240) wall seconds per level
+#       CAMPAIGN_SAMPLE (default 10) seconds between progress samples
+#       H2_DATA: the data root whose store the levels load (default the
+#       game's own); point it at a fresh `h2 import halo1` for halo1
+#       CAMPAIGN_SET (default halo2): the levels with none named:
+#       `halo2`, `halo1` (the converted a10 .. d40) or `all`
 #       CAMPAIGN_TIER (default clang, at H2_OPT=2 with the shared object
 #       cache): the module the levels run on; `fast` for a quick check
 #
-# Writes <out>/summary.tsv, one log per level and <out>/gaps.txt (every
-# distinct gap and panic line over all levels, by count). One game at a
-# time: refuses while another runs (docs/dev/build-speed.md, "Boot check").
+# Writes <out>/summary.tsv, one log and one <level>.progress.tsv (the
+# brain's route sampled every CAMPAIGN_SAMPLE seconds) per level, and
+# <out>/gaps.txt (every distinct gap and panic line over all levels, by
+# count). One game at a time: refuses while another runs
+# (docs/dev/build-speed.md, "Boot check").
 set -u
 root=$(git rev-parse --show-toplevel)
 cd $root
@@ -20,8 +31,18 @@ image=/Volumes/Builds/h2recomp/image
 out=${1:-${RUSH_KEEP:-$TMPDIR}/campaign-$(date +%m%d-%H%M)}
 shift 2>/dev/null
 levels=("$@")
-(( ${#levels} )) || levels=(01a_tutorial 01b_spacestation 03a_oldmombasa 03b_newmombasa 04a_gasgiant 04b_floodlab 05a_deltaapproach 05b_deltatowers 06a_sentinelwalls 06b_floodzone 07a_highcharity 07b_forerunnership 08a_deltacliffs 08b_deltacontrol)
+halo2=(01a_tutorial 01b_spacestation 03a_oldmombasa 03b_newmombasa 04a_gasgiant 04b_floodlab 05a_deltaapproach 05b_deltatowers 06a_sentinelwalls 06b_floodzone 07a_highcharity 07b_forerunnership 08a_deltacliffs 08b_deltacontrol)
+halo1=(a10 a30 a50 b30 b40 c10 c20 c40 d20 d40)
+if (( ! ${#levels} )); then
+  case ${CAMPAIGN_SET:-halo2} in
+    halo2) levels=($halo2) ;;
+    halo1) levels=($halo1) ;;
+    all) levels=($halo2 $halo1) ;;
+    *) echo "campaign-sweep: CAMPAIGN_SET is halo2, halo1 or all" >&2; exit 2 ;;
+  esac
+fi
 secs=${CAMPAIGN_SECONDS:-240}
+sample=${CAMPAIGN_SAMPLE:-10}
 mkdir -p $out
 if pgrep -f "h2 pla[y] |h2 sim ru[n] " >/dev/null; then
   echo "campaign-sweep: a game is running; not starting one beside it" >&2
@@ -34,13 +55,53 @@ export H2_AGENT=${TMPDIR:-/tmp}/campaign-agent.sock
 cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
 target/play/h2 build $iso --tier $H2_TIER --out $image 2>&1 | tail -1
 h2=target/play/h2
+data=(); [ -n "${H2_DATA:-}" ] && data=(--data $H2_DATA)
 num() { print -r -- $1 | grep -o "\"$2\": *[0-9]*" | head -1 | grep -o '[0-9]*$' }
+# Fields of an `h2 agent` reply (JSON on stdin), tab-separated: each
+# argument is a dotted path into the result; a missing one prints `-`.
+fields() {
+  python3 -c '
+import json, sys
+text = sys.stdin.read()
+try:
+    v = json.loads(text[text.index("{"):])
+except ValueError:
+    v = {}
+v = v.get("result", v)
+def at(path):
+    x = v
+    for k in path.split("."):
+        x = x.get(k) if isinstance(x, dict) else None
+    return "-" if x is None else str(x).lower() if isinstance(x, bool) else str(x)
+print("\t".join(at(p) for p in sys.argv[1:]))
+' "$@"
+}
+# `player.bot`'s params: on, with the route `campaign.route` gave (JSON on
+# stdin), each waypoint by its trigger volume's index.
+bot_params() {
+  python3 -c '
+import json, sys
+text = sys.stdin.read()
+try:
+    v = json.loads(text[text.index("{"):])
+except ValueError:
+    v = {}
+v = v.get("result", v)
+route = [{"trigger": e["index"]} for e in v.get("route", [])]
+p = {"on": True}
+if route:
+    p["route"] = route
+print(json.dumps(p))
+'
+}
 sum=$out/summary.tsv
-print -r -- $'level\tstate\tmap_ticks\tticks_per_s\tlast_map\tgaps\tfirst_panic' > $sum
+print -r -- $'level\tstate\tmap_ticks\tticks_per_s\tlast_map\treached\ttotal\tskipped\treplans\tdeaths\tbot\tgaps\tfirst_panic' > $sum
 for level in $levels; do
   log=$out/$level.log
+  prog=$out/$level.progress.tsv
+  print -r -- $'secs\tmap_ticks\ton\tindex\treached\ttotal\tskipped\treplans\tdeaths\tstuck_ticks\ttarget\tdistance' > $prog
   rm -f $H2_AGENT
-  $h2 play $iso --tier $H2_TIER --out $image --level $level --unpaced >$log 2>&1 &
+  $h2 play $iso --tier $H2_TIER --out $image --level $level $data --unpaced >$log 2>&1 &
   pid=$!
   state=no-player
   for _ in $(seq 1 120); do
@@ -49,30 +110,37 @@ for level in $levels; do
     $h2 agent player.mark '{"slot":0}' 2>/dev/null | grep -q '"pos"' && { state=playing; break; }
     sleep 1
   done
-  ticks=- rate=- map=-
+  ticks=- rate=- map=- reached=- total=- skipped=- replans=- deaths=- bot=-
   if [ $state = playing ]; then
     $h2 agent cheat.set '{"name":"god","value":true}' >/dev/null 2>&1
     $h2 agent cheat.set '{"name":"infinite_ammo","value":true}' >/dev/null 2>&1
+    $h2 agent campaign.route > $out/$level.route.json 2>&1
+    params=$(bot_params < $out/$level.route.json)
+    $h2 agent player.bot "$params" > $out/$level.bot.json 2>&1
     s=$($h2 agent session.status 2>/dev/null); t0=$(num "$s" map_ticks); w0=$SECONDS
-    end=$((SECONDS + secs)); turn=1
+    end=$((SECONDS + secs))
     while (( SECONDS < end )); do
       kill -0 $pid 2>/dev/null || { state=exited-in-play; break; }
       grep -q "panicked at" $log && { state=crash-in-play; break; }
-      turn=$((-turn))
-      $h2 agent input.pad '{"steps":[{"left":[0,1],"right":['$turn',0],"rt":1.0,"ticks":20},{"left":[0,1],"rt":1.0,"lt":1.0,"ticks":280},{}]}' >/dev/null 2>&1
-      sleep 10
+      sleep $sample
+      t=$(num "$($h2 agent session.status 2>/dev/null)" map_ticks)
+      row=$($h2 agent player.bot 2>/dev/null | fields on route.index route.reached route.total route.skipped route.replans route.deaths route.stuck_ticks route.target route.distance)
+      print -r -- "$((SECONDS - w0))	${t:--}	$row" >> $prog
     done
     s=$($h2 agent session.status 2>/dev/null)
     ticks=$(num "$s" map_ticks)
     map=$(print -r -- $s | grep -o '"map": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
     [ -n "$ticks" ] && [ -n "$t0" ] && (( SECONDS > w0 )) && rate=$(( (ticks - t0) / (SECONDS - w0) ))
+    IFS=$'\t' read -r reached total skipped replans deaths bot <<< \
+      "$($h2 agent player.bot 2>/dev/null | fields route.reached route.total route.skipped route.replans route.deaths off)"
+    [ "$bot" = - ] && bot=on
   fi
   kill $pid 2>/dev/null
   wait $pid 2>/dev/null
   gaps=$(grep -c 'ERROR gap\|WARN gap' $log)
   panic=$(grep -A1 -m1 'panicked at' $log | tail -1 | cut -c1-140)
-  print -r -- "$level	$state	${ticks:--}	$rate	${map:--}	$gaps	${panic:--}" >> $sum
-  print -r -- "$level: $state ticks ${ticks:--} (${rate}/s) gaps $gaps"
+  print -r -- "$level	$state	${ticks:--}	$rate	${map:--}	${reached:--}	${total:--}	${skipped:--}	${replans:--}	${deaths:--}	${bot:--}	$gaps	${panic:--}" >> $sum
+  print -r -- "$level: $state ticks ${ticks:--} (${rate}/s) route ${reached:--}/${total:--} skipped ${skipped:--} gaps $gaps"
 done
 rm -f $H2_AGENT
 grep -h 'gap:\|panicked at' $out/*.log | sed -E 's/0x[0-9a-f]+/0x_/g' | sort | uniq -c | sort -rn > $out/gaps.txt

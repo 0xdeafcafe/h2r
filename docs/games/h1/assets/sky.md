@@ -109,14 +109,14 @@ Halo 1 paints its clouds on the sky model: a `schi` of two maps, a cloud
 mask drawn once over the dome, then a cloud picture tiled over it
 (`Recipe::Clouds`), the tile scrolled by a slide. The import reads that
 shader on the level's first sky (the sky every converted cluster draws) and
-writes a `sky-clouds` document
-([clouds.md](../../../engine/native-render/post/clouds.md), "The content
-item") to `<data>/tags/halo1/levels/<stem>/clouds.yaml`
+writes a `sky-clouds` document (`SkyClouds` as YAML;
+[clouds.md](../../../engine/native-render/post/clouds.md), "The cloud
+tag") to `<data>/tags/halo1/levels/<stem>/clouds.yaml`
 (`h1_convert::sky_clouds::document`, `h1_store::Store::put_level_clouds`).
 A sky without such a shader gets no file, and the level draws no
-volumetric clouds. The game loads the file at the map's first BSP when no
-`content/sky` item names the map (`game_core::sandbox::level_clouds`,
-`sky_clouds_package::ensure`); `h2 agent render.clouds` shows which layer is
+volumetric clouds. The game loads the file at the map's first BSP when the
+map has no `clds` tag (`game_core::sandbox::level_clouds`,
+`game_render::sky_tags::ensure`); `h2 agent render.clouds` shows which layer is
 in force and where it came from.
 
 ```text

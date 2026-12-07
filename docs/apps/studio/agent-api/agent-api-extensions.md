@@ -348,7 +348,7 @@ the window and the API stay one path.
   geometry mode it opens the area); `area.mode {mode?}` reads or sets
   `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
   makes. docs/tools/mesh-edit/modeling.md, "Picking an area".
-- **BSP geometry.** `api/bsp_mesh.rs`: the BSP tab's edit mode on the
+- **BSP geometry.** `api/bsp_mesh.rs`: the Geometry tool's edit mode on the
   level's own geometry. `bsp.mesh.pick {origin, dir, mode?, extend?}` is a
   click in the World (it opens the cluster it meets); `bsp.mesh.select`
   takes `mode?` and one of `ids` (with `op`), `all`, `none`, `invert`,

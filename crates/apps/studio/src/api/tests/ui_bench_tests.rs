@@ -3,7 +3,7 @@
 //! an edit changes the PNG `ui.render` writes.
 
 use boot::ui_kit::inject::settings::{self, SettingsDoc};
-use content::package::{Kind, Manifest};
+use ::content::package::{Kind, Manifest};
 
 use super::super::stage_checks::Picture;
 use super::*;

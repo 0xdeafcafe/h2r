@@ -2,7 +2,7 @@
 
 Status: Slices 1-3 built, untested. Slice 1, Bright Dynamic ("Slice 1: Bright Dynamic"); slice 2, Atmosphere ("Slice 2: Atmosphere"); slice 3, Volumetrics ("Haze and shafts": the froxel grid, sun shafts, lamp volumes, attached lights in the solve, the VR grid, the aerial haze and cloud shadows from slice 2). Tests are written but not yet run, nothing is seen on screen and no cost is measured.
 Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 5, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slice 2: `native-render/src/atmosphere.rs` and `atmosphere.wgsl` (the model on the CPU, the sky SH and `k'`, the four LUTs, the aerial seam and `offer_to_volumes`, the `sky.*`, `atmo.*` and `fog.aerial` dials), `cloud_shadow.rs` (the map, its schedule, its seam, `uv_rows` and `offer_to_volumes`), `clouds.wgsl`'s `fs_cloud_shadow`, `shaders::psh` `CLOUD_SHADOW_WGSL` and `xps_lm_sun_tint`, `live_bounce.wgsl`'s `sky_scale`, `SunBlock::tinted`, `live_bounce::{request_converged, live_ambient_at, set_lamps_live}`, `game-render/src/render_agent.rs` (`gi: "converged"`) and `relight.rs` (`at_live`). The `sky-light` content item beside `sky-clouds` (`crates/platform/sky-light`, `crates/extensions/game-render/src/sky_light_package.rs`, `crates/tools/workspace/src/sky_light.rs`; Studio's Save in `play/look.rs`; tests `sky_light::tests`, `sky_light_package::tests`, `play::look::tests`, `api::tests::world_tests`). Slice 3: `crates/engine/native-render/src/volumes.rs` (the grid, blocks, dials, seams, status), `volumes.wgsl` (inject, integrate, apply), `volumes_gpu.rs` (textures, pipelines, encode), `frame_graph/volumes.rs` (the stage), `live_bounce/attached.rs` (attached lights' slots and cubes), `local_shadows.rs` (`cube_face_at`), `clouds.rs` and `clouds.wgsl` (`fs_composite` keeps its shafts to the sky), `game-render/src/lightmap_state.rs` (`lighting.state`'s `volumes`), `studio/src/ui/light.rs` (the Volumetrics group); tests in `volumes.rs`, `live_bounce/attached.rs`, `frame_graph/volumes.rs`, `live_bounce.rs`, `cloud_shadow.rs` (`uv_rows`), `level-packs/src/live_bounce/tests.rs` (`Schedule::stir`), `hot_glue/tests.rs` and `look.rs`.
-Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials", `gi.live` 0 the A/B.
+Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials".
 
 Lighting Dynamic with no baked ambient: every texel's light is solved
 from the live sun, the sky, every emitter and two to three bounces, and
@@ -19,6 +19,33 @@ The three Lighting values draw a level's ambient three ways:
 | Retail | the game's own pages | retail |
 | Evolved | our bake, its first sun's bounce moved with the live sun: `max(0, baked + E_live - E_ref)` | [live-bounce.md](live-bounce.md) |
 | Dynamic | our bounce only: no baked ambient | this page |
+
+## What Dynamic draws
+
+Dynamic draws the live bounce, the atmosphere and the sky ambient, and
+nothing from a baked lightmap page. `live_bounce::mode()` is `Live` under
+Dynamic whatever the params (there is no `gi.live`; `gi.bounce` and
+`gi.bounce.view` do not bring a baked ambient back), and `rebake_job` holds
+no BSP on retail pages while Dynamic is drawn.
+
+### Before the bounce exists
+
+The bounce needs the bundle's `.h2lb`, which `h2 lighting lightmaps`
+writes beside a bundle that has a sun (`write_live_bounce`; a bundle of
+the state already on disc but with no `.h2lb` is baked again, not kept).
+The game starts that bake itself, once a BSP, when Dynamic is drawn and the
+active BSP has none (`game_render::dynamic_prep`, the rebake's child
+process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
+not live, why). Until the file loads, Dynamic's arm of a bundle page
+(`program::BundleBatches::layers`, arm 1) binds a flat sky ambient
+(`bundle_world::FLAT_SKY_AMBIENT`) and zero vector and sun layers in place
+of the baked ones: the live sun from the cascades plus the sky ambient, no
+bounce. The world reloads in place when the bake ends and the bounce comes
+in. The Halo 3 level bake writes the `.h2lb` through the same
+`write_live_bounce` ([lighting.md](../../../games/h3/lighting.md), "Our
+bake"), so Dynamic's automatic rebake gives a converted level its bounce.
+A BSP with no bundle of ours, and a converted level before its bake, are
+the lighting session's render path, not described here.
 
 Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 ("Evidence labels"). Every cost is an **Estimate** until the lab sheet
@@ -133,7 +160,7 @@ the map gives the colour.
 
 A map with no sky light (22 of 91 skies, **V**, live-gi.md) and a sealed
 cluster take no sky term. A map's `sky-light` item (in `content/sky`,
-beside its `sky-clouds` item) can set the atmosphere's Rayleigh and Mie
+beside its `clds` and `wrld` tags) can set the atmosphere's Rayleigh and Mie
 scale, ground albedo and `a`; with no item the defaults are Earth's from
 the paper, tinted as above.
 
@@ -383,9 +410,9 @@ after the attached lights' 10 to 12.
 ### Dials
 
 Each is a `render.param` (`game-core/src/hot_glue.rs`), so the Studio
-Light lens lists it ([light-lens.md](../../../apps/studio/light-lens.md):
+Environment tool lists it ([light-lens.md](../../../apps/studio/light-lens.md):
 "the lens lists every parameter the game lists"); `studio/src/play/look.rs`
-gives `gi.live`, `gi.exposure.auto`, `vol.on` and `vol.vr` a switch and
+gives `gi.exposure.auto`, `vol.on` and `vol.vr` a switch and
 `gi.view` a choice, and draws the `vol.*` dials as the Volumetrics group
 and the `sky.*`, `atmo.*` and `fog.aerial` dials as the Sky and
 atmosphere group. The `gi.*` dials act under Dynamic; a change restarts a
@@ -396,7 +423,6 @@ into the item.
 
 | Group | Param (default) | Does | Built |
 |---|---|---|---|
-| Live GI | `gi.live` (1) | 0 draws Evolved's ambient (`baked + E_live - E_ref`) under Dynamic, for an A/B | yes |
 | | `gi.sky` (1.5) | the sky term's strength, on texels and surfels | yes |
 | | `gi.bounces` (3, at most 8), `gi.bounce.gain` (1) | bounce passes a burst; the bounce colour's scale, held under 0.95 | yes |
 | | `gi.lamps` (2), `gi.glow` (2) | placed lights' and glowing materials' strength | yes |
@@ -434,7 +460,7 @@ the cloud map's last redraw are not in it.
 ## Slices
 
 Three slices, one lane each, in order. Every slice ends with a lab sheet of
-close-ups in three columns: Retail, Evolved (or `gi.live 0`), Dynamic with
+close-ups in three columns: Retail, Evolved, Dynamic with
 the slice, at the authored sun and turned 90 degrees, with `profile.gpu` at
 4K. The sheets' pinned cameras: Coagulation under base A's ramp, the cliff
 foot in shade, base A's corridor and lower floor, the field; 05a's landing
@@ -442,7 +468,7 @@ zone; a 03a street and interior.
 
 | | Slice | Builds | Close-ups on the sheet | Passes when |
 |---:|---|---|---|---|
-| 1 | Bright Dynamic (built) | `gi.live`; sky visibility in `.h2lb` v3; `E_sky` and `D_sky` from each cluster's fitted sky as a flat dome; lamp taps and footprints, lightmaps-only lights too; glow materials of the BSP as emitters at their fitted scale; the fill as an emitter; burst and trickle with `gi.bounces` and `gi.bounce.gain`; the baked key, auto exposure, the shoulder, the floor; the dials; `ambient` no longer read under Dynamic | ramp shade, cliff foot, base A's corridor, a 03a interior; the cliff under a turned sun at frames 1, 3 and settled; each camera at `sun.time` 0.1, 0.3, 0.5 | shade is sky-blue, not black; the corridor reads as Retail's and `gi.lamps 0` darkens its pools and their bounce only; frame 3 within 5% of settled; each cluster's mean within 10% of Retail at the authored sun; nothing clips flat |
+| 1 | Bright Dynamic (built) | sky visibility in `.h2lb` v3; `E_sky` and `D_sky` from each cluster's fitted sky as a flat dome; lamp taps and footprints, lightmaps-only lights too; glow materials of the BSP as emitters at their fitted scale; the fill as an emitter; burst and trickle with `gi.bounces` and `gi.bounce.gain`; the baked key, auto exposure, the shoulder, the floor; the dials; `ambient` no longer read under Dynamic | ramp shade, cliff foot, base A's corridor, a 03a interior; the cliff under a turned sun at frames 1, 3 and settled; each camera at `sun.time` 0.1, 0.3, 0.5 | shade is sky-blue, not black; the corridor reads as Retail's and `gi.lamps 0` darkens its pools and their bounce only; frame 3 within 5% of settled; each cluster's mean within 10% of Retail at the authored sun; nothing clips flat |
 | 2 | Atmosphere (built) | the three LUTs, sky SH, `tint` and `sky.authored`, `k'`; `E_sky` through the bent cone, then with quadratic sky SH; the cloud shadow map (ground shadows in `xps_sun_lit`, surfels and sky cover read it); aerial haze in the grid, `atmo.scale`'s fit, the fog blend and live fog colour; sky repaint; live bump vectors; glow's live function values and the lamps' live colour and state; pages in view first, `gi: "converged"` captures, objects on the live texel; the `sky-light` item and Save | a sun sweep strip; shade colour at noon and dusk; Coagulation's field and Delta Halo's lake from above; Coagulation end to end; Delta Halo's far shore; a bumped wall under a turned sun | at the authored sun slice 2 equals slice 1 within 2/255; cloud shadows drift with the wind and match the clouds overhead; far cliffs take the sky's colour; with `fog.aerial` 0 the fog is retail's |
 | 3 | Volumetrics (built) | the froxel grid's sun shafts and apply pass; lamp volumes; attached lights into the solve (cubes); the VR grid and its numbers | 05a's forest; base A's doorway into the sun; under a cloud gap; a dark corridor with the flashlight; a plasma shot past a wall | beams in true depth with the sun off screen, no bands at 64 slices; the cone is visible in the air; the wall lights and goes dark ticks later |
 

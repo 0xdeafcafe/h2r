@@ -1,0 +1,204 @@
+//! The Model tab's CPU pictures (docs/apps/studio/model-tab.md, "View"):
+//! Shaded and Wireframe from the posed model's skinned vertices, and the
+//! bone and marker overlays `anim.sample` draws into its PNG. The window
+//! uploads the same pictures; only Textured needs the GPU.
+
+use scenario_edit::geometry::{self, Camera};
+
+use super::{Posed, project};
+
+/// The shaded surface's grey before the light (sRGB 0..1).
+const SURFACE: [f32; 3] = [0.78, 0.77, 0.74];
+/// The wire's colour.
+pub const WIRE: [u8; 4] = [200, 200, 200, 255];
+/// Bones and joints: the design standards' light colour.
+pub const BONE: [u8; 4] = [240, 228, 66, 255];
+/// Markers: the collision family's colour, distinct from the bones.
+pub const MARKER: [u8; 4] = [204, 121, 167, 255];
+
+/// An RGBA picture with a depth per pixel.
+pub struct Canvas {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    depth: Vec<f32>,
+}
+
+impl Canvas {
+    /// A picture of `size` filled with `background` (sRGB 0..1).
+    pub fn new(size: [u32; 2], background: [f64; 3]) -> Self {
+        let (w, h) = (size[0].max(1), size[1].max(1));
+        let px = background.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let rgba = (0..w * h).flat_map(|_| [px[0], px[1], px[2], 255]).collect();
+        Self::over([w, h], rgba)
+    }
+
+    /// Drawing over a picture already made (the GPU's textured one).
+    pub fn over(size: [u32; 2], rgba: Vec<u8>) -> Self {
+        let n = (size[0] * size[1]) as usize;
+        Self {
+            width: size[0],
+            height: size[1],
+            rgba,
+            depth: vec![f32::INFINITY; n],
+        }
+    }
+
+    fn blend(&mut self, x: i32, y: i32, c: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return;
+        }
+        let at = (y as usize * self.width as usize + x as usize) * 4;
+        let a = f32::from(c[3]) / 255.0;
+        for k in 0..3 {
+            let under = f32::from(self.rgba[at + k]);
+            self.rgba[at + k] = (under + (f32::from(c[k]) - under) * a).round() as u8;
+        }
+        self.rgba[at + 3] = 255;
+    }
+
+    /// A filled triangle: corners in pixels with their depth, nearer wins.
+    pub fn triangle(&mut self, p: [[f32; 3]; 3], c: [u8; 3]) {
+        let edge = |a: [f32; 3], b: [f32; 3], x: f32, y: f32| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+        let area = edge(p[0], p[1], p[2][0], p[2][1]);
+        if area.abs() < 1e-6 || !area.is_finite() {
+            return;
+        }
+        let lo = |k: usize| p.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min).floor().max(0.0) as i32;
+        let hi = |k: usize, max: u32| p.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max).ceil().min(max as f32 - 1.0) as i32;
+        let (x0, x1, y0, y1) = (lo(0), hi(0, self.width), lo(1), hi(1, self.height));
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let w0 = edge(p[1], p[2], fx, fy) / area;
+                let w1 = edge(p[2], p[0], fx, fy) / area;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                let z = w0 * p[0][2] + w1 * p[1][2] + w2 * p[2][2];
+                let at = y as usize * self.width as usize + x as usize;
+                if z >= self.depth[at] {
+                    continue;
+                }
+                self.depth[at] = z;
+                self.blend(x, y, [c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+
+    /// A one-pixel line between two points in pixels, over everything.
+    pub fn line(&mut self, a: [f32; 2], b: [f32; 2], c: [u8; 4]) {
+        let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().clamp(1.0, 8192.0) as i32;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let x = a[0] + (b[0] - a[0]) * t;
+            let y = a[1] + (b[1] - a[1]) * t;
+            self.blend(x.floor() as i32, y.floor() as i32, c);
+        }
+    }
+
+    /// A filled disc of radius `r` pixels, over everything.
+    pub fn dot(&mut self, at: [f32; 2], r: f32, c: [u8; 4]) {
+        let r2 = r * r;
+        let reach = r.ceil() as i32;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                if (dx * dx + dy * dy) as f32 <= r2 {
+                    self.blend(at[0].floor() as i32 + dx, at[1].floor() as i32 + dy, c);
+                }
+            }
+        }
+    }
+
+    /// How many pixels differ from `background`: what the model covers.
+    pub fn covered(&self, background: [f64; 3]) -> usize {
+        scenario_edit::native_view::preview::covered(&self.rgba, background)
+    }
+}
+
+/// The posed model's triangles on `canvas` seen by `camera`: lit grey
+/// faces lit from the eye, or with `wire` their edges alone.
+pub fn surface(canvas: &mut Canvas, posed: &Posed, camera: &Camera, wire: bool) {
+    let model = &posed.piece.model.model;
+    let (w, h) = (canvas.width as f32, canvas.height as f32);
+    let aspect = w / h;
+    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, &posed.nodes)).collect();
+    let screen: Vec<Option<[f32; 3]>> = world
+        .iter()
+        .map(|&p| project(camera, aspect, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]))
+        .collect();
+    let forward = camera.forward();
+    for tri in model.indices.chunks_exact(3) {
+        let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        let (Some(Some(pa)), Some(Some(pb)), Some(Some(pc))) = (screen.get(a), screen.get(b), screen.get(c)) else {
+            continue;
+        };
+        if wire {
+            canvas.line([pa[0], pa[1]], [pb[0], pb[1]], WIRE);
+            canvas.line([pb[0], pb[1]], [pc[0], pc[1]], WIRE);
+            canvas.line([pc[0], pc[1]], [pa[0], pa[1]], WIRE);
+            continue;
+        }
+        let n = geometry::normalize(geometry::cross(
+            geometry::sub(world[b], world[a]),
+            geometry::sub(world[c], world[a]),
+        ));
+        // A headlight: faces toward the eye bright, edge-on ones dark.
+        let light = 0.25 + 0.75 * geometry::dot(n, forward).abs().min(1.0);
+        let light = if light.is_finite() { light } else { 0.25 };
+        let grey = SURFACE.map(|s| (s * light * 255.0).round().clamp(0.0, 255.0) as u8);
+        canvas.triangle([*pa, *pb, *pc], grey);
+    }
+}
+
+/// The bones (each node to its parent, joints as dots) and the markers
+/// (dots) over `canvas`.
+pub fn overlays(canvas: &mut Canvas, posed: &Posed, camera: &Camera, bones: bool, markers: bool) {
+    let (w, h) = (canvas.width as f32, canvas.height as f32);
+    let aspect = w / h;
+    let px = |uv: [f32; 2]| [uv[0] * w, uv[1] * h];
+    if bones {
+        for (a, b) in super::bones(posed, camera, aspect) {
+            canvas.line(px(a), px(b), BONE);
+        }
+        for j in super::joints(posed, camera, aspect) {
+            canvas.dot(px(j), 2.0, BONE);
+        }
+    }
+    if markers {
+        for (_, at) in super::marker_points(posed, camera, aspect) {
+            canvas.dot(px(at), 3.0, MARKER);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearer_triangle_wins_whatever_the_order() {
+        let mut c = Canvas::new([8, 8], [0.0; 3]);
+        let tri = |z: f32| [[0.0, 0.0, z], [8.0, 0.0, z], [0.0, 8.0, z]];
+        c.triangle(tri(1.0), [200, 0, 0]);
+        c.triangle(tri(2.0), [0, 200, 0]);
+        assert_eq!(&c.rgba[..3], &[200, 0, 0]);
+        let mut c = Canvas::new([8, 8], [0.0; 3]);
+        c.triangle(tri(2.0), [0, 200, 0]);
+        c.triangle(tri(1.0), [200, 0, 0]);
+        assert_eq!(&c.rgba[..3], &[200, 0, 0]);
+        // The far corner of the square is outside the triangle.
+        let last = (8 * 8 - 1) * 4;
+        assert_eq!(&c.rgba[last..last + 3], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn a_line_and_a_dot_cover_what_they_should() {
+        let mut c = Canvas::new([10, 10], [0.0; 3]);
+        c.line([0.5, 5.5], [9.5, 5.5], [255, 255, 255, 255]);
+        assert_eq!(c.covered([0.0; 3]), 10);
+        c.dot([2.5, 2.5], 1.0, [255, 0, 0, 255]);
+        assert!(c.covered([0.0; 3]) > 10);
+    }
+}

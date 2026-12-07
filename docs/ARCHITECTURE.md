@@ -217,7 +217,7 @@ the workspace checks are in
 | `input` | platform | Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp | [input.md](platform/input/input.md) | done, foundation only |
 | `input-hands` | platform | The headset's hands for h2recomp: the controller poses, hand aim, admission, commands, gestures, the headset pad backend (docs/platform/input/input.md) | [input.md](platform/input/input.md) |  |
 | `material-look` | platform | Per-material look dials as data a content package's material-look item sets (docs/engine/native-render/material-look.md) | [material-look.md](engine/native-render/material-look.md) |  |
-| `sky-clouds` | platform | A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md) | [clouds.md](engine/native-render/post/clouds.md) |  |
+| `sky-clouds` | platform | A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md) | [clouds.md](engine/native-render/post/clouds.md) |  |
 | `sky-light` | platform | A map's atmosphere and sky-light dials as data a content package's sky-light item sets (docs/engine/native-render/lighting/dynamic-live-gi.md) | [dynamic-live-gi.md](engine/native-render/lighting/dynamic-live-gi.md) |  |
 | `sound-clips` | platform | The one sound decoder: a snd! permutation to PCM, with a keyed clip cache and chunk streaming |  |  |
 | `voice` | platform | The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md) | [live-voice.md](platform/voice/live-voice.md) |  |

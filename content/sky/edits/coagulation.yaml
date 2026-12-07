@@ -1,0 +1,10 @@
+# Coagulation's and Beaver Creek's painted cloud layer on their `clds` tag
+# (docs/engine/native-render/post/clouds.md, "The painted clouds"): the two
+# maps share the sky model whose `coag_cloudcover` the multiplayer layer
+# crossfades with. The other maps that take the multiplayer layer have not
+# the shader, so the list is added here, on these two only.
+- tag: 'clds:sky\clouds'
+  block:
+    - {path: painted_clouds, op: add}
+  set:
+    - {path: 'painted_clouds[0].shader', value: 'shad:scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover'}

@@ -246,7 +246,7 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
 
-/// A job in the level editor. Its blue underline follows the active job.
+/// A tool of the Map home. Its blue underline follows the tool shown.
 pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool) -> bool {
     let label = format!("{}###level-tab-{}", tab.short_label(), tab.label());
     let clicked = theme::level_tab(ui, &label, selected, Some(theme::type_glyph::level_tab(tab)));
@@ -258,34 +258,15 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
 pub(super) const LEVEL_OVERFLOW: &str = "»";
 
 pub(super) fn level_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
-    overflow(ui, "level-tabs-overflow", "More level editors", active_inside, true)
+    overflow(ui, "level-tabs-overflow", "More map tools", active_inside)
 }
 
-/// A view of the level (a lens) in the row under the level tabs: its
-/// glyph, its name and the neutral underline while it is the one shown.
-pub(super) fn lens_tab(ui: &Ui, text: &str, glyph: &str, selected: bool) -> bool {
-    let label = format!("{text}###scenario-view-option-{text}");
-    let clicked = theme::tab_button(ui, &label, selected, false, Some((glyph, theme::DIM)));
-    record(Kind::Tab, &label);
-    ui.set_item_tooltip(format!("{text} view"));
-    clicked
-}
-
-/// The lens row's » for the lenses that do not fit.
-pub(super) fn lens_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
-    overflow(ui, "scenario-view-overflow", "More level views", active_inside, false)
-}
-
-/// A tab row's trailing » that lists the tabs that did not fit; `level`
-/// takes the level tabs' blue underline, else the neutral one.
-fn overflow<'ui>(ui: &'ui Ui, id: &str, tip: &str, active_inside: bool, level: bool) -> Option<PopupToken<'ui>> {
+/// The tool row's trailing » that lists the tabs that did not fit, with
+/// the row's blue underline while the tool shown is among them.
+fn overflow<'ui>(ui: &'ui Ui, id: &str, tip: &str, active_inside: bool) -> Option<PopupToken<'ui>> {
     let label = format!("{LEVEL_OVERFLOW}###{id}");
     let popup = format!("##{id}-list");
-    let clicked = if level {
-        theme::level_tab(ui, &label, active_inside, None)
-    } else {
-        theme::tab_button(ui, &label, active_inside, false, None)
-    };
+    let clicked = theme::level_tab(ui, &label, active_inside, None);
     if clicked {
         ui.open_popup(&popup);
     }
@@ -905,7 +886,7 @@ mod tests {
                 ..d(Kind::Menu, "Open level###chain-here-menu", "##document-tabs")
             },
             d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
-            d(Kind::Tab, "All patches (0)###drawer-patches", "##drawer-row"),
+            d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
             d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
             d(Kind::Readout, "EDITS GO TO scratch", "##bench-head"),
         ];

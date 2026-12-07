@@ -23,7 +23,8 @@
 //! [`mode`] picks what the pages hold from the Lighting value the walk
 //! draws ([`note_lighting`]) and the `gi.*` params: `gi.bounce` 0 puts the
 //! bundle's `ambient` back, `gi.bounce.view` 1 draws the sun's bounce
-//! alone, and `gi.live` 0 draws Evolved's ambient under Dynamic, for an A/B.
+//! alone. Dynamic is always [`Mode::Live`]: no param draws a baked ambient
+//! under it.
 //!
 //! Under Dynamic the relight also takes the frame's attached lights
 //! ([`attached`]: four, each through its own depth cube), and each plan
@@ -83,9 +84,6 @@ const WGSL: &str = include_str!("live_bounce.wgsl");
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// `gi.bounce.view`: 0 drawn, 1 the live bounce alone.
 static VIEW: AtomicU32 = AtomicU32::new(0);
-/// `gi.live`: 1 Bright Dynamic under Dynamic (the default), 0 Evolved's
-/// ambient under Dynamic.
-static LIVE: AtomicBool = AtomicBool::new(true);
 /// The walk draws Lighting Dynamic ([`note_lighting`]).
 static DYNAMIC: AtomicBool = AtomicBool::new(false);
 /// The display frames walked ([`note_frame`]).
@@ -154,12 +152,6 @@ pub fn set_view(v: f32) {
 
 pub fn view() -> f32 {
     VIEW.load(Ordering::Relaxed) as f32
-}
-
-/// `gi.live`: under 0.5 Dynamic draws Evolved's ambient (the baked one
-/// with the sun's bounce moved), for a sheet's A/B.
-pub fn set_live(v: f32) {
-    LIVE.store(!(v < 0.5), Ordering::Relaxed);
 }
 
 /// `gi.sky`: the sky term's strength, 0 to 8.
@@ -254,7 +246,9 @@ pub fn mode() -> Mode {
         Mode::Off
     } else if VIEW.load(Ordering::Relaxed) == 1 {
         Mode::Alone
-    } else if DYNAMIC.load(Ordering::Relaxed) && LIVE.load(Ordering::Relaxed) {
+    } else if DYNAMIC.load(Ordering::Relaxed) {
+        // Dynamic never draws a baked ambient page: no param puts one back
+        // (dynamic-live-gi.md, "What Dynamic draws").
         Mode::Live
     } else {
         Mode::Drawn
@@ -1591,9 +1585,9 @@ mod tests {
         note_lighting(true);
         assert_eq!(mode(), Mode::Live, "Dynamic: Bright Dynamic");
         assert!(exposure().is_some());
-        set_live(0.0);
-        assert_eq!(mode(), Mode::Drawn, "gi.live 0: Evolved's ambient under Dynamic");
-        set_live(1.0);
+        // `gi.bounce` and the bounce view never put a baked ambient under Dynamic back.
+        set_view(0.0);
+        assert_eq!(mode(), Mode::Live, "Dynamic is live whatever the params");
         set_view(1.0);
         assert_eq!(mode(), Mode::Alone);
         set_enabled(0.0);

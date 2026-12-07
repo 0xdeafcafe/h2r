@@ -362,6 +362,9 @@ pub fn with_endpoint<S: xapi::Storage>(
     crate::player_bot::install(&agent);
     // HaloScript state: the threads and globals of the running scenario.
     agent::hs_state::install(&agent);
+    // The campaign level's waypoints from its scripts (campaign_route.rs,
+    // docs/extensions/agent/agent-api-sim.md, "campaign.route").
+    agent::campaign_route::install(&agent);
     // On the game thread: the sampler's main target.
     crate::sampling::set_game_thread();
     let mut listeners = Vec::new();
@@ -938,7 +941,7 @@ pub fn add_host_methods(agent: &agent::Agent) {
         }
         // `sky_light`: the map's sky light and atmosphere item in force with
         // the session's dials, for Studio's Save to map.
-        let mut state = crate::sky_clouds_package::state();
+        let mut state = game_render::sky_tags::state();
         if let Some(o) = state.as_object_mut() {
             o.insert("sky_light".into(), crate::sky_light_package::state());
             o.insert("material_look".into(), crate::material_look_package::state());

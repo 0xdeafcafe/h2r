@@ -98,6 +98,11 @@ pub fn class_of(text: &str) -> Result<u8, String> {
         .ok_or_else(|| format!("{t:?} is not a sound class: one of {}", class_names()))
 }
 
+/// The name of class `n` (`snd!` +2), if it has one.
+pub fn class_name(n: u8) -> Option<&'static str> {
+    class::H2_NAMES.get(usize::from(n)).copied().flatten()
+}
+
 /// Every class name, for an error.
 pub fn class_names() -> String {
     class::H2_NAMES
@@ -123,13 +128,33 @@ pub fn target_rate(rate: u32) -> (u8, u32) {
 
 /// Resample and encode `clip`.
 pub fn encode(clip: &Clip) -> Result<Encoded, String> {
+    encode_at(clip, target_rate(clip.rate), clip.channels)
+}
+
+/// Encode `clip` at the rate `(code, hz)` with `out_channels` (1 or 2): a
+/// mono clip is doubled to stereo when asked, a stereo one is never mixed
+/// down.
+fn encode_at(clip: &Clip, (rate_code, rate): (u8, u32), out_channels: u16) -> Result<Encoded, String> {
     if !(1..=2).contains(&clip.channels) {
         return Err(format!("{} channels: a sound is mono or stereo", clip.channels));
     }
     if clip.rate == 0 || clip.frames() == 0 {
         return Err("the clip is empty".into());
     }
-    let (rate_code, rate) = target_rate(clip.rate);
+    if out_channels < clip.channels || out_channels > 2 {
+        return Err(format!("{} channels cannot be written as {out_channels}", clip.channels));
+    }
+    let doubled;
+    let clip = if out_channels > clip.channels {
+        doubled = Clip {
+            channels: 2,
+            rate: clip.rate,
+            pcm: clip.pcm.iter().flat_map(|&s| [s, s]).collect(),
+        };
+        &doubled
+    } else {
+        clip
+    };
     let channels = usize::from(clip.channels);
     let pcm: Vec<i16> = if clip.rate == rate {
         clip.pcm.clone()
@@ -226,5 +251,115 @@ pub fn install(cx: &mut Cx<'_>, path: &str, clip: &Clip, class: u8) -> Result<()
             }
         }
     }
+    Ok(())
+}
+
+/// One permutation of a sound written over a sound of the map
+/// ([`replace`]): its name, samples, gain (dB, the permutation's `+4`),
+/// skip fraction (0 to 1) and mouth curve (30 Hz aperture bytes; empty for
+/// an unvoiced line).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub name: String,
+    pub clip: Clip,
+    pub gain_db: f64,
+    pub skip_fraction: f64,
+    pub mouth: Vec<u8>,
+}
+
+/// The format every part of a replaced sound is written in: the rate the
+/// fastest part needs ([`target_rate`]), stereo when any part is.
+fn shared_format(parts: &[Part]) -> ((u8, u32), u16) {
+    let rate = parts.iter().map(|p| p.clip.rate).max().unwrap_or(0);
+    let channels = parts.iter().map(|p| p.clip.channels).max().unwrap_or(1);
+    (target_rate(rate), channels)
+}
+
+/// The sound `parts` make, one pitch range of one permutation per part,
+/// over `old`, the `snd!` bytes it replaces: its flags and class are kept
+/// (`class` names another), its playback and scale rows are copied from
+/// `gestalt` so its gain, pitch and distances stay, and its rate,
+/// encoding, compression and length are the parts'. Its promotion, custom
+/// playback and other pitch ranges are not kept.
+pub fn replacement(
+    old: &[u8],
+    gestalt: &SoundGestalt,
+    parts: &[Part],
+    class: Option<u8>,
+) -> Result<ConvertedSound, String> {
+    use h1_assets::sounds::gestalt::blocks;
+    if old.len() < snd::LEN {
+        return Err(format!("the sound it replaces is {} bytes, not a snd!", old.len()));
+    }
+    if parts.is_empty() {
+        return Err("a replaced sound needs one permutation at least".into());
+    }
+    let (rate, channels) = shared_format(parts);
+    let encoded = parts
+        .iter()
+        .map(|p| encode_at(&p.clip, rate, channels).map_err(|e| format!("{}: {e}", p.name)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut sound = converted(&parts[0].name, class.unwrap_or(old[snd::CLASS]), &encoded[0]);
+    sound.header[snd::FLAGS..snd::FLAGS + 2].copy_from_slice(&old[snd::FLAGS..snd::FLAGS + 2]);
+    let longest = encoded
+        .iter()
+        .map(|e| e.frames as u64 * 1000 / u64::from(e.rate))
+        .max()
+        .unwrap_or(0);
+    sound.header[snd::MAX_PLAY_TIME..snd::MAX_PLAY_TIME + 4]
+        .copy_from_slice(&(longest as u32).to_le_bytes());
+    let playback = usize::from(u16::from_le_bytes([old[snd::PLAYBACK], old[snd::PLAYBACK + 1]]));
+    if playback < gestalt.count(blocks::PLAYBACKS) {
+        sound.playback.copy_from_slice(gestalt.element(blocks::PLAYBACKS, playback));
+    }
+    let scale = usize::from(old[snd::SCALE]);
+    if scale != 0xff && scale < gestalt.count(blocks::SCALES) {
+        sound.scale.copy_from_slice(gestalt.element(blocks::SCALES, scale));
+    }
+    let range = &mut sound.ranges[0];
+    range.permutations.clear();
+    for (part, e) in parts.iter().zip(&encoded) {
+        let millis = e.frames as u64 * 1000 / u64::from(e.rate);
+        range.permutations.push(PermutationOut {
+            name: part.name.clone(),
+            skip_fraction: (part.skip_fraction.clamp(0.0, 1.0) * 32767.0).round() as i16,
+            gain: part.gain_db.round().clamp(-128.0, 127.0) as i8,
+            time_ms: u16::try_from(millis).unwrap_or(u16::MAX),
+            mouth: part.mouth.clone(),
+            chunks: e.adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
+        });
+    }
+    Ok(sound)
+}
+
+/// Write `parts` over the map's `snd!` at `path`, in place: the tag keeps
+/// its datum, so everything that names it plays the new samples. Its rows
+/// join the gestalt as an added sound's do ([`install`]); the old rows and
+/// raw stay where they were, unused. See [`replacement`] for what is kept.
+pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>) -> Result<(), String> {
+    let key = Cx::key(SND, path);
+    let id = cx.replace_in_place(&key)?;
+    cx.touch(id)?;
+    let old = cx.read_block(id)?.bytes;
+    let gestalt = SoundGestalt::from_set(cx.set).map_err(|e| format!("the map's sound gestalt: {e}"))?;
+    let sound = replacement(&old, &gestalt, parts, class)?;
+    let ugh = SoundGestalt::slot(cx.set).and_then(|slot| {
+        let slot = &cx.set.slots[slot];
+        Some((slot.tag.as_ref()?.id, slot.name.clone()))
+    });
+    if let Some((ugh, _)) = &ugh {
+        cx.touch(*ugh)?;
+    }
+    let ids = install_sounds(cx.set, vec![(key.path.clone(), sound)])
+        .map_err(|e| format!("replacing sound {key}: {e}"))?;
+    if ids.first() != Some(&id) {
+        return Err(format!("replacing sound {key}: the sound was written to another tag"));
+    }
+    cx.note_changed(&key);
+    if let Some((_, Some(name))) = ugh {
+        cx.note_changed(&TagKey::new(UGH, name));
+    }
+    let hash = crate::hash::tag_hash(cx.set, id).ok_or("the replaced sound is not in the map")?;
+    cx.note_replaced(&key, hash);
     Ok(())
 }

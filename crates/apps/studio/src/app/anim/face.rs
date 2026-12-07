@@ -18,6 +18,14 @@
 //! `lip_sync_release_weight` are not applied: the weight is the tick's
 //! byte as stored. An overlay that lives in an inherited graph is refused
 //! by name, not followed.
+//!
+//! **No `talk` (Schematic).** A graph with no `talk` overlay but a node
+//! named like `jaw` drives that node instead: a turn of up to
+//! [`JAW_OPEN`] about its local y axis, scaled by the weight. Nothing in
+//! the game is known to do this; the axis and the angle are guesses, and
+//! [`Drive::Jaw`] says so. With neither, `sound.face` is refused; the
+//! lipsync face ([`App::face_pose_with`] with `still`) draws the face
+//! unmoved and says why ([`Drive::None`]).
 
 use map::TagId;
 use tags::anim::AnimationGraph;
@@ -148,9 +156,69 @@ pub fn mouth_weight(curve: &[u8], ms: u64) -> FaceWeight {
     }
 }
 
+/// The largest turn the schematic jaw drive gives the jaw, radians (20°).
+pub const JAW_OPEN: f32 = 0.349_065_85;
+
+/// What moves the mouth.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Drive {
+    /// The graph's `talk` overlay, frame zero, by the weight: the game's.
+    Talk,
+    /// An animation named in `talk`'s place.
+    Overlay,
+    /// No `talk`: the node of this name turned by the weight (schematic).
+    Jaw(String),
+    /// Nothing found to move the mouth: the face is drawn unmoved.
+    None,
+}
+
+impl Drive {
+    /// `talk`, `overlay`, `jaw` or `none`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Talk => "talk",
+            Self::Overlay => "overlay",
+            Self::Jaw(_) => "jaw",
+            Self::None => "none",
+        }
+    }
+
+    /// Whether the game is not known to drive a mouth this way.
+    pub fn schematic(&self) -> bool {
+        matches!(self, Self::Jaw(_))
+    }
+}
+
+/// The node the schematic jaw drive turns: one named `jaw` (any case),
+/// else the first whose name holds `jaw`.
+pub fn jaw_node(names: &[Option<String>]) -> Option<usize> {
+    let lower = |n: &Option<String>| n.as_deref().map(str::to_ascii_lowercase);
+    names
+        .iter()
+        .position(|n| lower(n).is_some_and(|n| n.trim() == "jaw"))
+        .or_else(|| names.iter().position(|n| lower(n).is_some_and(|n| n.contains("jaw"))))
+}
+
+/// An overlay of `nodes` nodes that turns node `jaw` by [`JAW_OPEN`] about
+/// its local y axis; blended by the weight it opens the jaw that far. A
+/// `jaw` past the nodes gives an overlay that moves nothing.
+pub fn jaw_overlay(nodes: usize, jaw: usize) -> Pose {
+    let mut pose = Pose {
+        nodes: vec![NodeTransform::default(); nodes],
+    };
+    if let Some(n) = pose.nodes.get_mut(jaw) {
+        let (s, c) = (JAW_OPEN * 0.5).sin_cos();
+        n.rotation = [0.0, s, 0.0, c];
+        n.has_rotation = true;
+    }
+    pose
+}
+
 /// A face posed: what was found and the pose.
 #[derive(Clone)]
 pub struct FacePose {
+    /// What moves the mouth.
+    pub drive: Drive,
     /// The overlay posed: where the lookup found it (`mode:class:type:talk`),
     /// or the animation named in its place.
     pub talk: String,
@@ -164,20 +232,6 @@ pub struct FacePose {
 type ObjectKey = super::GraphKey;
 
 impl App {
-    /// The objects the face preview offers: the shown map's bipeds, by
-    /// name.
-    pub fn face_objects(&self) -> Vec<(TagId, String)> {
-        let mut out: Vec<_> = self
-            .shown_tags()
-            .tags()
-            .iter()
-            .filter(|t| t.group.0 == *b"bipd")
-            .map(|t| (t.id, t.name.clone()))
-            .collect();
-        out.sort_by(|a, b| a.1.cmp(&b.1));
-        out
-    }
-
     /// The animation graph `object`'s model names, read once per object.
     pub fn face_graph(&mut self, object: TagId) -> Result<TagId, AnimError> {
         let key: ObjectKey = self.anim_graph_key(object);
@@ -218,6 +272,19 @@ impl App {
         weight: f32,
         overlay: Option<usize>,
     ) -> Result<FacePose, AnimError> {
+        self.face_pose_with(object, weight, overlay, false)
+    }
+
+    /// [`Self::face_pose`]; with no `talk` the schematic jaw drive, and
+    /// with neither (and `still`) the face unmoved in place of the
+    /// refusal (module docs).
+    pub fn face_pose_with(
+        &mut self,
+        object: TagId,
+        weight: f32,
+        overlay: Option<usize>,
+        still: bool,
+    ) -> Result<FacePose, AnimError> {
         let graph = self.face_graph(object)?;
         self.ensure_anim(graph)?;
         let mut files = self
@@ -247,7 +314,14 @@ impl App {
                     ))
                 })
         };
-        let (talk_index, talk) = match overlay {
+        // What drives the mouth: the animation named, else `talk`, else
+        // (schematic) a jaw node, else (with `still`) nothing.
+        enum Source {
+            Clip(usize),
+            Jaw(usize),
+            Still,
+        }
+        let (source, talk, drive) = match overlay {
             Some(i) => {
                 let name = loaded.animation_names.get(i).cloned().ok_or_else(|| {
                     AnimError::Refused(format!(
@@ -255,27 +329,51 @@ impl App {
                         loaded.graph.animations.len()
                     ))
                 })?;
-                (i, name)
+                (Source::Clip(i), name, Drive::Overlay)
             }
-            None => {
-                let e = find(&loaded.tree, LOOKUP, TALK, true).ok_or_else(|| {
-                    AnimError::Refused(format!(
+            None => match find(&loaded.tree, LOOKUP, TALK, true) {
+                Some(e) => (Source::Clip(own(e, "talk overlay")?), e.path(), Drive::Talk),
+                None => {
+                    let refusal = format!(
                         "{}: no {TALK} overlay at {m}:{c}:{t} or any:any:any",
                         loaded.name,
                         m = LOOKUP[0],
                         c = LOOKUP[1],
                         t = LOOKUP[2],
-                    ))
-                })?;
-                (own(e, "talk overlay")?, e.path())
-            }
+                    );
+                    match jaw_node(&loaded.node_names) {
+                        Some(j) => {
+                            let name = loaded.node_names[j].clone().unwrap_or_default();
+                            (Source::Jaw(j), format!("node {name} (schematic)"), Drive::Jaw(name))
+                        }
+                        None if still => {
+                            (Source::Still, format!("{refusal} and no jaw node"), Drive::None)
+                        }
+                        None => return Err(AnimError::Refused(refusal)),
+                    }
+                }
+            },
         };
         let base = match find(&loaded.tree, LOOKUP, IDLE, false) {
             Some(e) => Some((own(e, "idle")?, e.path())),
             None => None,
         };
+        let nodes = loaded.graph.nodes.len();
         // Frame zero of the overlay, as the game blends it.
-        let sample = loaded.sample_clip(talk_index, 0.0, &mut reader)?;
+        let (sample, summary_index) = match source {
+            Source::Clip(i) => (loaded.sample_clip(i, 0.0, &mut reader)?, i),
+            Source::Jaw(j) => (jaw_overlay(nodes, j), base.as_ref().map_or(0, |b| b.0)),
+            Source::Still => (
+                jaw_overlay(nodes, usize::MAX),
+                base.as_ref().map_or(0, |b| b.0),
+            ),
+        };
+        if summary_index >= loaded.graph.animations.len() {
+            return Err(AnimError::Refused(format!(
+                "{}: the graph has no animations to pose the face on",
+                loaded.name
+            )));
+        }
         let base_pose = match &base {
             Some((i, _)) => loaded.sample_clip(*i, 0.0, &mut reader)?,
             None => Pose {
@@ -288,7 +386,7 @@ impl App {
             0.0
         };
         let mut pose = loaded.pose(
-            loaded.summary(talk_index),
+            loaded.summary(summary_index),
             0.0,
             base_pose,
             Some((&sample, weight)),
@@ -299,7 +397,11 @@ impl App {
                 "no {IDLE} action: the overlay is on the model's rest pose"
             ));
         }
+        if drive == Drive::None {
+            pose.notes.push(format!("{talk}: the mouth does not move"));
+        }
         Ok(FacePose {
+            drive,
             talk,
             base: base.map(|(_, path)| path),
             weight,

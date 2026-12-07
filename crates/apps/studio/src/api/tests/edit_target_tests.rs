@@ -74,7 +74,7 @@ fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     assert_eq!(patch.id, "p-0001");
     assert_eq!(patch.tag, weap_ref(&window));
     // An edit made in an open level is that level's: the scope is on the patch.
-    assert_eq!(patch.maps, content::package::Maps::Names(vec!["example".into()]));
+    assert_eq!(patch.maps, ::content::package::Maps::Names(vec!["example".into()]));
     assert!(patch.on);
     assert_eq!(patch.set.len(), 1);
     assert_eq!(patch.set[0].path, "speed");
@@ -188,7 +188,7 @@ fn patches_of_tags_this_session_has_not_changed_stay() {
     let other = Patch::set(
         "p-0001",
         "weap:invented\\other",
-        content::package::Maps::Names(vec!["example".into()]),
+        ::content::package::Maps::Names(vec!["example".into()]),
         line,
     );
     app.patches_write("mine", &[other]).unwrap();

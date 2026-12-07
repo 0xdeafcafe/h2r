@@ -53,11 +53,14 @@ pub use sound_clips::{
 pub(crate) use sound_clips::Raw as raw;
 
 /// Feeds one clip's samples (interleaved stereo at the sink's rate) to a
-/// sink, keeping [`Self::TARGET_MS`] of them queued.
+/// sink, keeping [`Self::TARGET_MS`] of them queued. With a loop region it
+/// plays to the region's end and starts the region again until stopped.
 pub struct Playback {
     samples: Arc<[f32]>,
-    /// Frames handed to the sink.
+    /// Frames handed to the sink, as a place in the clip.
     at: usize,
+    /// The frames `[start, end)` that repeat, if any.
+    region: Option<(usize, usize)>,
 }
 
 impl Playback {
@@ -65,42 +68,76 @@ impl Playback {
 
     /// Start at frame `from` (clamped to the end).
     pub fn new(samples: Arc<[f32]>, from: usize) -> Self {
-        let at = from.min(samples.len() / 2);
-        Self { samples, at }
+        Self::looped(samples, from, None)
+    }
+
+    /// Start at frame `from`, repeating frames `region` (`[start, end)`,
+    /// clamped to the clip; an empty one does not loop).
+    pub fn looped(samples: Arc<[f32]>, from: usize, region: Option<(usize, usize)>) -> Self {
+        let frames = samples.len() / 2;
+        let region = region
+            .map(|(s, e)| (s.min(frames), e.min(frames)))
+            .filter(|(s, e)| s < e);
+        let at = from.min(region.map_or(frames, |r| r.1));
+        Self { samples, at, region }
     }
 
     pub fn frames(&self) -> usize {
         self.samples.len() / 2
     }
 
-    /// Every frame is with the sink (some may still be queued there).
+    fn end(&self) -> usize {
+        self.region.map_or(self.frames(), |r| r.1)
+    }
+
+    /// Every frame is with the sink (some may still be queued there). A
+    /// loop is never done.
     pub fn done(&self) -> bool {
-        self.at >= self.frames()
+        self.region.is_none() && self.at >= self.frames()
     }
 
     /// Top the sink's queue up; returns the frames written.
     pub fn feed(&mut self, sink: &mut dyn AudioSink) -> usize {
         let target = (u64::from(sink.sample_rate()) * u64::from(Self::TARGET_MS) / 1000) as usize;
-        let want = target
+        let mut want = target
             .saturating_sub(sink.queued_frames())
-            .min(sink.free_frames())
-            .min(self.frames() - self.at);
-        if want == 0 {
-            return 0;
+            .min(sink.free_frames());
+        let mut written = 0;
+        while want > 0 {
+            if self.at >= self.end() {
+                match self.region {
+                    Some((start, _)) => self.at = start,
+                    None => break,
+                }
+            }
+            let n = want.min(self.end() - self.at);
+            let put = sink.write(&self.samples[self.at * 2..(self.at + n) * 2]);
+            self.at += put;
+            written += put;
+            want -= put;
+            if put < n {
+                break;
+            }
         }
-        let n = sink.write(&self.samples[self.at * 2..(self.at + want) * 2]);
-        self.at += n;
-        n
+        written
     }
 
-    /// The frame being heard: those written, less those still queued.
+    /// The frame being heard: those written, less those still queued
+    /// (inside a loop, counted back round the region).
     pub fn position(&self, sink: &dyn AudioSink) -> usize {
-        self.at.saturating_sub(sink.queued_frames())
+        let queued = sink.queued_frames();
+        match self.region {
+            Some((start, end)) if self.at < start + queued && self.at >= start => {
+                let back = (start + queued - self.at) % (end - start);
+                if back == 0 { start } else { end - back }
+            }
+            _ => self.at.saturating_sub(queued),
+        }
     }
 }
 
 enum Cmd {
-    Play { samples: Arc<[f32]>, from: usize },
+    Play { samples: Arc<[f32]>, from: usize, region: Option<(usize, usize)> },
     Stop,
 }
 
@@ -234,9 +271,14 @@ impl Output {
     /// Play `samples` (stereo at [`Self::rate`]) from frame `from`,
     /// replacing what plays.
     pub fn play(&self, samples: Arc<[f32]>, from: usize) {
+        self.play_looped(samples, from, None);
+    }
+
+    /// [`Self::play`], repeating frames `region` until stopped.
+    pub fn play_looped(&self, samples: Arc<[f32]>, from: usize, region: Option<(usize, usize)>) {
         self.shared.position.store(from as u64, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
-        self.send(Cmd::Play { samples, from });
+        self.send(Cmd::Play { samples, from, region });
     }
 
     pub fn stop(&self) {
@@ -268,8 +310,8 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Arc<Shared>, mut sink: Box<dyn AudioSink
     let mut playback: Option<Playback> = None;
     loop {
         match rx.recv_timeout(Duration::from_millis(5)) {
-            Ok(Cmd::Play { samples, from }) => {
-                playback = Some(Playback::new(samples, from));
+            Ok(Cmd::Play { samples, from, region }) => {
+                playback = Some(Playback::looped(samples, from, region));
                 shared.playing.store(true, Ordering::Relaxed);
             }
             Ok(Cmd::Stop) => {
@@ -294,20 +336,29 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Arc<Shared>, mut sink: Box<dyn AudioSink
 }
 
 /// A sound's header and permutations, as `sound.read` lists them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SoundInfo {
     pub sample_rate: Option<u32>,
     pub encoding: String,
     pub compression: String,
     pub max_play_time_ms: u32,
+    /// The header's flags (`+0`) and class (`+2`).
+    pub flags: u16,
+    pub class: u8,
+    /// The gestalt's playback row the header names (gain, pitch,
+    /// distances), if it has one.
+    pub playback: Option<tags::sound::Playback>,
     /// Pitch ranges, each its permutations.
     pub ranges: Vec<Vec<PermInfo>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PermInfo {
     pub encoded_bytes: u32,
     pub chunks: usize,
+    /// The permutation's gain, dB, and skip fraction (0 to 1).
+    pub gain_db: i8,
+    pub skip_fraction: f32,
 }
 
 /// One permutation's row in the sound document: its size, its levels
@@ -382,6 +433,8 @@ pub struct Audition {
     now: Option<(TagId, usize, usize)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
     pub(super) mouth: super::sound_mouth::Edits,
+    /// The music editor's remixes and decoded pieces (`app::music`).
+    pub(super) music: super::music::Music,
 }
 
 impl Audition {
@@ -486,6 +539,9 @@ impl App {
             encoding: format!("{:?}", l.header.encoding),
             compression: format!("{:?}", l.header.compression),
             max_play_time_ms: l.header.max_play_time,
+            flags: l.header.flags,
+            class: l.header.class,
+            playback: l.gestalt.playbacks.get(usize::from(l.header.playback_index)).copied(),
             ranges: l
                 .sound
                 .ranges
@@ -496,6 +552,8 @@ impl App {
                         .map(|p| PermInfo {
                             encoded_bytes: p.encoded_size,
                             chunks: l.gestalt.chunks_of(p).len(),
+                            gain_db: p.gain_db(),
+                            skip_fraction: p.skip_fraction(),
                         })
                         .collect()
                 })
@@ -720,6 +778,60 @@ impl App {
             from_ms,
             output,
         })
+    }
+
+    /// Play a permutation from `from_ms`, repeating `region_ms` (`[start,
+    /// end)` in milliseconds of the clip) until stopped when given: the
+    /// Sound window's loop, and `sound.play`'s `loop`.
+    pub fn sound_play_region(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        from_ms: u64,
+        region_ms: Option<(u64, u64)>,
+    ) -> Result<Started, SoundError> {
+        let clip = self.sound_clip(id, range, permutation)?;
+        let out = self.audition.output()?;
+        let rate = out.rate();
+        let frame = |ms: u64| (ms.saturating_mul(u64::from(rate)) / 1000) as usize;
+        out.play_looped(
+            clip.stereo(rate).into(),
+            frame(from_ms),
+            region_ms.map(|(s, e)| (frame(s), frame(e))),
+        );
+        let output = out.name();
+        self.audition.now = Some((id, range, permutation));
+        Ok(Started {
+            frames: clip.frames(),
+            rate: clip.rate,
+            channels: clip.channels,
+            duration_ms: clip.duration_ms(),
+            from_ms,
+            output,
+        })
+    }
+
+    /// The output's rate, Hz, opening it if it is not open: what
+    /// [`Self::sound_play_stereo`] takes its samples at.
+    pub fn sound_output_rate(&mut self) -> Result<u32, SoundError> {
+        Ok(self.audition.output()?.rate())
+    }
+
+    /// Play interleaved stereo `samples` made at [`Self::sound_output_rate`]
+    /// (the music editor's mix) from frame `from`, repeating `region`
+    /// when given; the output's name.
+    pub fn sound_play_stereo(
+        &mut self,
+        samples: Arc<[f32]>,
+        from: usize,
+        region: Option<(usize, usize)>,
+    ) -> Result<&'static str, SoundError> {
+        let out = self.audition.output()?;
+        out.play_looped(samples, from, region);
+        let name = out.name();
+        self.audition.now = None;
+        Ok(name)
     }
 
     /// Plays a clip that is not a tag of the map (the Announcer panel's

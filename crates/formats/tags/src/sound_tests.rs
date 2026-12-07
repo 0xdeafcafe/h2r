@@ -346,3 +346,39 @@ fn a_mouth_span_names_the_curve_bytes_inside_the_resource() {
     let g = Gestalt::decode(&bytes, BASE).unwrap();
     assert_eq!(g.mouth_span(&h, &g.permutations[1], &mut Resource(resource)).unwrap(), None);
 }
+
+/// Block 0's playback rows: distances, gain, spread and pitch bounds at the
+/// offsets the engine reads; the invented gestalt has none.
+#[test]
+fn playback_rows_decode() {
+    assert!(Gestalt::decode(&gestalt_bytes(72), BASE).unwrap().playbacks.is_empty());
+    let mut b = gestalt_bytes(72);
+    let mut row = [0u8; PLAYBACK_LEN];
+    row[0..4].copy_from_slice(&1.5f32.to_le_bytes());
+    row[4..8].copy_from_slice(&30.0f32.to_le_bytes());
+    row[0x10..0x14].copy_from_slice(&(-3.0f32).to_le_bytes());
+    row[0x14..0x18].copy_from_slice(&2.0f32.to_le_bytes());
+    row[0x18..0x1a].copy_from_slice(&(-100i16).to_le_bytes());
+    row[0x1a..0x1c].copy_from_slice(&50i16.to_le_bytes());
+    let at = BASE + b.len() as u32;
+    b[BLOCK_PLAYBACKS * 8..BLOCK_PLAYBACKS * 8 + 4].copy_from_slice(&1u32.to_le_bytes());
+    b[BLOCK_PLAYBACKS * 8 + 4..BLOCK_PLAYBACKS * 8 + 8].copy_from_slice(&at.to_le_bytes());
+    b.extend_from_slice(&row);
+    let g = Gestalt::decode(&b, BASE).unwrap();
+    assert_eq!(
+        g.playbacks,
+        vec![Playback { distance: [1.5, 30.0], gain_db: -3.0, gain_range_db: 2.0, pitch_cents: [-100, 50] }]
+    );
+}
+
+/// A permutation's skip fraction (`+2`) and gain (`+4`), as the sound
+/// builder writes them.
+#[test]
+fn permutation_gain_and_skip_read_from_the_raw_bytes() {
+    let mut raw = [0u8; 8];
+    raw[2..4].copy_from_slice(&16384i16.to_le_bytes());
+    raw[4] = (-6i8) as u8;
+    let p = Permutation { raw, encoded_size: 0, first_chunk: 0, chunk_count: 0 };
+    assert_eq!(p.gain_db(), -6);
+    assert!((p.skip_fraction() - 0.5).abs() < 0.001);
+}

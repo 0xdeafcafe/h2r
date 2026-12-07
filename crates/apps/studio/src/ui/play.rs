@@ -255,7 +255,7 @@ impl PlayUi {
         }
     }
 
-    /// The Light lens's start (`ui::light`): the scenario's run action, a
+    /// The Environment tool's start (`ui::light`): the scenario's run action, a
     /// held preview released.
     pub(super) fn start_from_light(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
@@ -966,9 +966,10 @@ fn views_switch(ui: &Ui, app: &mut App) {
 /// each with its one line; each changes the game live. The choice
 /// is the session's (`Engine::choose_lighting`), applied to each game
 /// Studio starts.
-fn lighting_menu(ui: &Ui, app: &mut App) {
+pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
     use crate::play::engine::Lighting;
     let chosen = app.pairing.engine.lighting;
+    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting · {}", l.label()));
     if let Some(_list) = super::controls::menu(ui, &text, "world-lighting", "What kind of lighting the game draws with") {
         for l in Lighting::ALL {
@@ -977,6 +978,10 @@ fn lighting_menu(ui: &Ui, app: &mut App) {
             }
             ui.same_line();
             ui.text_disabled(l.blurb());
+        }
+        if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+            ui.separator();
+            super::controls::readout(ui, &line, warn.then_some(theme::WARN));
         }
         if chosen == Some(Lighting::Dynamic) {
             theme::section(ui, "Sun");
@@ -988,8 +993,7 @@ fn lighting_menu(ui: &Ui, app: &mut App) {
 /// The sun controls in the viewport's Lighting menu when the choice is
 /// Dynamic (docs/apps/studio/game-view.md, "Sun"): the time of day, a sweep
 /// and its speed, the yaw, pitch and strength, and Reset. Each change is
-/// left on `Engine::sun`; the pump sends one `render.sun` a frame. The
-/// level's Light lens draws the same strip (`ui::light`).
+/// left on `Engine::sun`; the pump sends one `render.sun` a frame.
 pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
     use crate::play::sun::{DAYS, PITCH_MAX, PITCH_MIN, SCALE_MAX};
     let sun = &mut app.pairing.engine.sun;
@@ -1078,7 +1082,7 @@ impl PlayUi {
         let p = &mut self.play;
         let mut action = None;
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
+            app.frame.drawer = Some(crate::app::frame::Drawer::Jobs);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             super::patches::section(ui, app);

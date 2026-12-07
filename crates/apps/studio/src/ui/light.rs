@@ -1,14 +1,22 @@
-//! The level's Light lens (docs/apps/studio/light-lens.md): the
-//! paired game's look as dials, tuned live. The Sun strip, the lightmap's
-//! multiplier and view, the live bounce, every cloud field and any other
-//! parameter the game lists, each a control of its kind
-//! (`play::look::Control`), with **Reset** once set. A dial moved is one
-//! `render.param` a frame (`Engine::set_param`, `Play::engine_pump`); the
-//! game draws it at its next frame. **Save to map…** shows the files the
-//! tuned clouds would change and writes them on **Write**.
+//! The Map home's Environment tool (docs/apps/studio/light-lens.md), in
+//! the order a user reaches for it. **Time and weather**: the hour and
+//! cycle the viewport's time bar sets, the sun's strength, Save, and the
+//! clouds. **Sky**: the atmosphere, the haze and shafts, the sun's path.
+//! **Lighting and bake**: the lighting choice, the lightmap and bounce
+//! dials, Bake and Recipe. **Power tools**, folded: the Quick row, A/B,
+//! the term views, any other parameter and the per-light inspector.
+//! The cloud layer is the map's `clds` tag, saved as a tag edit
+//! (docs/engine/native-render/post/clouds.md, "The cloud tag"); Save to
+//! map writes the sky light.
 //!
-//! With no game paired the lens says so and offers the scenario's run
-//! action, which starts one on the level.
+//! Each dial is a control of its kind (`play::look::Control`), with
+//! **Reset** once set. A dial moved is one `render.param` a frame
+//! (`Engine::set_param`, `Play::engine_pump`); the game draws it at its
+//! next frame. **Save to map…** shows the files the tuned clouds would
+//! change and writes them on **Write**.
+//!
+//! With no game paired the map's own settings (time, bake, recipe) still
+//! show, and the tool offers the scenario's run action for the live dials.
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
@@ -17,9 +25,9 @@ use crate::play::engine::Lighting;
 use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme;
 
-const SAVE_TITLE: &str = "Save clouds to map###light-save-review";
+const SAVE_TITLE: &str = "Save sky light to map###light-save-review";
 
-/// What the lens keeps between frames.
+/// What the tool keeps between frames.
 #[derive(Default)]
 pub struct LightUi {
     /// The save shown for review: its plan, or why there is none.
@@ -31,103 +39,129 @@ pub struct LightUi {
     ab: super::light_ab::AbUi,
 }
 
-/// What the lens asks of the window: start a game for the level.
+/// What the tool asks of the window: start a game for the level.
 pub enum Request {
     Start,
 }
 
-/// Draws the lens. `run` is the scenario's run action's name (`Start
-/// round`, `Run mission`) for the no-game state.
+/// Draws the tool, in the order a user reaches for it: time and weather,
+/// the sky, lighting and bake, then the power tools folded. `run` is the
+/// scenario's run action's name (`Start round`, `Run mission`) for the
+/// no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
-    super::light_env::draw(ui, app);
-    super::light_bake::draw(ui, app);
     let paired = app.pairing.published.is_some();
-    if !paired || !offered {
-        return no_game(ui, run, paired);
-    }
-    if app.pairing.engine.params.is_none() {
-        controls::readout(ui, "Waiting for the game's values", None);
-        return None;
-    }
-    super::light_ab::draw(ui, app, &mut st.ab);
-    let dials = look::dials(&app.pairing.engine);
+    let live = paired && offered && app.pairing.engine.params.is_some();
+    let dials = if live { look::dials(&app.pairing.engine) } else { Vec::new() };
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
+    let of = |group: Group| dials.iter().filter(|d| d.group == group).collect::<Vec<&Dial>>();
 
-    theme::section(ui, Group::Sun.label());
-    if dynamic {
-        super::play::sun_strip(ui, app);
+    // The game's lighting mode first: the live sun, day cycle and clouds
+    // need Dynamic; with or without a game, the choice waits for the next.
+    theme::section(ui, "Lighting");
+    super::play::lighting_menu(ui, app);
+    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    }
+    theme::section(ui, "Time and weather");
+    super::light_env::time(ui, app);
+    let asked = if !paired || !offered {
+        no_game(ui, run, paired)
     } else {
-        live_sun_off(ui, app);
-    }
-
-    for group in [Group::Lightmaps, Group::Bounce, Group::Volumes] {
-        let rows: Vec<&Dial> = dials.iter().filter(|d| d.group == group).collect();
-        if rows.is_empty() {
-            continue;
+        if !live {
+            controls::readout(ui, "Waiting for the game's values", None);
         }
-        theme::section(ui, group.label());
-        if group == Group::Bounce && !dynamic {
-            controls::readout(ui, "The live bounce draws under Lighting \u{b7} Dynamic", None);
-        }
-        if group == Group::Volumes && !dynamic {
-            controls::readout(ui, "The haze and shafts draw under Lighting \u{b7} Dynamic", None);
-        }
-        for d in rows {
+        None
+    };
+    if live {
+        theme::group_header(ui, Group::Clouds.label());
+        clouds_head(ui, app);
+        for d in of(Group::Clouds) {
             dial(ui, app, d);
         }
+        save_row(ui, app, st);
     }
 
-    let sky: Vec<&Dial> = dials.iter().filter(|d| d.group == Group::Atmosphere).collect();
-    if !sky.is_empty() {
-        theme::section(ui, Group::Atmosphere.label());
-        for d in sky {
-            dial(ui, app, d);
-        }
-    }
-
-    theme::section(ui, Group::Clouds.label());
-    clouds_head(ui, app);
-    for d in dials.iter().filter(|d| d.group == Group::Clouds) {
+    theme::section(ui, "Sky");
+    for d in of(Group::Atmosphere) {
         dial(ui, app, d);
     }
-    save_row(ui, app, st);
-
-    let other: Vec<&Dial> = dials.iter().filter(|d| d.group == Group::Other).collect();
-    if !other.is_empty()
-        && let Some(_node) =
-            theme::tree_node(ui, "light-other", Group::Other.label(), dear_imgui_rs::TreeNodeFlags::empty())
-    {
-        for d in other {
+    let haze = of(Group::Volumes);
+    if !haze.is_empty() {
+        theme::group_header(ui, Group::Volumes.label());
+        if !dynamic {
+            controls::readout(ui, "The haze and shafts draw under Lighting \u{b7} Dynamic", None);
+        }
+        for d in haze {
             dial(ui, app, d);
         }
     }
-    super::light_inspect::draw(ui, app);
+    if theme::fold(ui, "Sun path", !live) {
+        super::light_env::sun_path(ui, app);
+    }
+
+    theme::section(ui, "Lighting and bake");
+    if live {
+        if dynamic {
+            controls::readout(ui, "Lighting \u{b7} Dynamic: the sun, the bounce and the haze draw live", None);
+        } else {
+            live_sun_off(ui, app);
+        }
+        for group in [Group::Lightmaps, Group::Bounce] {
+            let rows = of(group);
+            if rows.is_empty() {
+                continue;
+            }
+            theme::group_header(ui, group.label());
+            if group == Group::Bounce && !dynamic {
+                controls::readout(ui, "The live bounce draws under Lighting \u{b7} Dynamic", None);
+            }
+            for d in rows {
+                dial(ui, app, d);
+            }
+        }
+    }
+    super::light_bake::draw(ui, app);
+
+    if live {
+        super::light_ab::keys(ui, app, &mut st.ab);
+        if theme::fold(ui, "Power tools", false) {
+            super::light_ab::draw(ui, app, &mut st.ab);
+            let other = of(Group::Other);
+            if !other.is_empty()
+                && let Some(_node) =
+                    theme::tree_node(ui, "light-other", Group::Other.label(), dear_imgui_rs::TreeNodeFlags::empty())
+            {
+                for d in other {
+                    dial(ui, app, d);
+                }
+            }
+            super::light_inspect::draw(ui, app);
+        }
+    }
     if let Some(note) = &app.pairing.engine.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
     save_dialog(ui, st);
-    None
+    asked
 }
 
-/// No game to tune: what the dials need and how to start one.
+/// No game to tune: what the live dials need and how to start one.
 fn no_game(ui: &Ui, run: &str, paired: bool) -> Option<Request> {
     if paired {
-        theme::section(ui, "This game lists no values");
-        ui.text_wrapped("The paired game offers no render values to tune (it answers no render.passes).");
+        controls::readout(ui, "The paired game offers no render values to tune (it answers no render.passes)", None);
         return None;
     }
-    theme::section(ui, "No game paired");
     ui.text_wrapped(
-        "Sun, atmosphere, fog, haze and shafts, clouds, live bounce and lightmap brightness are the running \
-         game's own dials, changed live while you look. Start a game on this level and they appear here.",
+        "Clouds, sky, haze, live bounce and lightmap brightness are the running game's own dials. Start a game \
+         on this level and they list here, changed live while you look.",
     );
     let start = controls::action(ui, run, "light-start");
     ui.set_item_tooltip("Starts the level in the World, as the scenario's run action does");
     start.then_some(Request::Start)
 }
 
-/// The Sun group while the lighting is not Dynamic: the live sun needs it.
+/// While the lighting is not Dynamic: the live sun needs it.
 fn live_sun_off(ui: &Ui, app: &mut App) {
     controls::readout(ui, "The live sun runs under Lighting \u{b7} Dynamic", None);
     if controls::action(ui, "Use Dynamic lighting", "light-dynamic") {
@@ -136,7 +170,8 @@ fn live_sun_off(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip(Lighting::Dynamic.blurb());
 }
 
-/// The cloud layer's map and the item it came from.
+/// The cloud layer's map and where it came from: the map's `clds` tag, a
+/// converted level's file, or nothing.
 fn clouds_head(ui: &Ui, app: &App) {
     let Some(layer) = app.pairing.engine.cloud_layer.as_ref() else {
         controls::readout(ui, "Waiting for the game's cloud layer", None);
@@ -144,9 +179,9 @@ fn clouds_head(ui: &Ui, app: &App) {
     };
     let map = layer["map"].as_str().unwrap_or("no map");
     let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-        (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
+        (Some("tag"), _) => format!("clds tag {}", layer["tag"].as_str().unwrap_or("?")),
         (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-        _ => "no item: this map draws no clouds".to_owned(),
+        _ => "no clds tag: this map draws no clouds".to_owned(),
     };
     controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
 }
@@ -231,7 +266,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Write the cloud and sky fields to this map's content/sky items; shows the change first",
+            "Write the sky and atmosphere fields to this map's content/sky item; shows the change first",
         );
     }
     if let Some(said) = &st.said {

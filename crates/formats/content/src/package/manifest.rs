@@ -166,19 +166,10 @@ pub enum Kind {
     /// Changes no map; the game reads the doc, and nothing the simulation
     /// reads is in it.
     VrTuning,
-    /// A map's volumetric cloud layer: a `sky-clouds` YAML, scoped to the
-    /// maps it names (docs/engine/native-render/post/clouds.md, "The
-    /// content item"). Changes no map; the game reads the doc.
-    SkyClouds,
     /// A map's sky light and atmosphere dials: a `sky-light` YAML, scoped
     /// to the maps it names (docs/engine/native-render/lighting/dynamic-live-gi.md,
     /// "Sky light"). Changes no map; the game reads the doc.
     SkyLight,
-    /// A map's world (a planet, a Halo ring or a fixed sky): a `sky-world`
-    /// YAML, scoped to the maps it names, which the day cycle moves the sun
-    /// by (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and
-    /// night"). Changes no map; the game reads the doc.
-    SkyWorld,
     /// Per-material look dials: a `material-look` YAML naming shader tags
     /// by path glob and how much more specular, reflective or glowing they
     /// draw under Lighting Evolved and Dynamic, scoped to the maps it
@@ -220,7 +211,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | SkyLight | SkyWorld | MaterialLook | Card | Lightmap => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

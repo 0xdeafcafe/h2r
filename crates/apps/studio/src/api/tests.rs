@@ -423,6 +423,27 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             app.audition.headless = true;
         }
+        m::SOUND_REPLACE => {
+            // The sound map and a half-second WAV to put in its place.
+            let map = t.path("sound.map");
+            std::fs::write(&map, super::sound::tests::sound_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            super::lsnd::tests::wav(&t.path("out/line.wav"), 500);
+        }
+        m::LSND_READ | m::LSND_SET | m::LSND_PLAY | m::LSND_SAVE => {
+            // The sound map with an invented looping sound over its sound.
+            let map = t.path("music.map");
+            std::fs::write(&map, super::lsnd::tests::music_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.audition.headless = true;
+        }
+        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO => {
+            // The voiced sound: permutation 0 has a mouth curve.
+            let map = t.path("mouth.map");
+            std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
         m::SOUND_MOUTH => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
@@ -890,9 +911,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The invented two-bone model and its graph, as pose.map; the
         // face preview's example poses its biped.
-        m::ANIM_LIST | m::ANIM_POSE | m::SOUND_FACE => {
+        m::ANIM_LIST | m::ANIM_POSE | m::SOUND_FACE | m::LIPSYNC_FACE => {
             let map = t.path("pose.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
+        // The Model tab's fixture: the two-bone model with a second
+        // permutation and an hlmt variant (api/anim/player_tests.rs).
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+            let map = t.path("model.map");
+            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
         }
         // The invented two-bone model and graph, with a document to
@@ -1298,9 +1326,12 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // No tag view is registered for a weapon: Fields is its only tab, and
+    // A weapon has Fields and the Model tab (docs/apps/studio/model-tab.md);
     // another tab is refused by name.
-    assert_eq!(alone["tabs"], json!([{"id": "fields", "label": "Fields"}]));
+    assert_eq!(
+        alone["tabs"],
+        json!([{"id": "fields", "label": "Fields"}, {"id": "model", "label": "Model"}])
+    );
     assert_eq!(alone["tab"], "fields");
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"}))),
@@ -1801,7 +1832,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Light lens dial, and a save reads the game's layer.
+                        // So does a Environment tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         | m::SKY_LIGHT_SAVE
@@ -6910,7 +6941,7 @@ fn card_render_one_level_from_the_store() {
     let level = std::env::var("H2_CARD_LEVEL").unwrap_or_else(|_| "bloodgulch".into());
     let out = std::env::temp_dir().join(format!("h2-card-{level}.png"));
     let mut app = App::new();
-    app.set_data_root(content::store::default_data_root());
+    app.set_data_root(::content::store::default_data_root());
     let mut api = Api::new();
     let r = call(
         &mut api,

@@ -51,6 +51,35 @@ impl Wave {
             .collect()
     }
 
+    /// A WAV or FLAC file of one or two channels ([`crate::flac`]), by its
+    /// first bytes, or why it is neither.
+    pub fn from_audio(bytes: &[u8]) -> Result<Wave, String> {
+        if crate::flac::is_flac(bytes) {
+            crate::flac::decode(bytes)
+        } else {
+            Self::from_wav(bytes)
+        }
+    }
+
+    /// The samples as 16-bit PCM at `rate` Hz, by linear interpolation
+    /// (the same rate is a copy). For previews and the editor's
+    /// waveforms; the build resamples with its own filter.
+    pub fn resampled(&self, rate: u32) -> Wave {
+        if rate == self.rate || rate == 0 || self.rate == 0 {
+            return self.clone();
+        }
+        let src: Vec<f32> = self.pcm.iter().map(|&s| f32::from(s) / 32768.0).collect();
+        let out = audio::resample::resample_linear(&src, usize::from(self.channels.max(1)), self.rate, rate);
+        Wave {
+            channels: self.channels,
+            rate,
+            pcm: out
+                .iter()
+                .map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
+                .collect(),
+        }
+    }
+
     /// A 16-bit PCM WAV of one or two channels, or why it is not one.
     pub fn from_wav(bytes: &[u8]) -> Result<Wave, String> {
         if bytes.starts_with(b"version https://git-lfs") {

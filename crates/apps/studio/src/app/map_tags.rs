@@ -1,48 +1,15 @@
-//! The level sidebar's switch and its Tags list (docs/apps/studio/frame.md,
-//! "Level sidebar"): beside the placements Hierarchy, every tag the open map
-//! holds ([`super::TagDoc`]), grouped by tag group. Type chips (multi-select,
+//! The Map home's Map tags list (docs/apps/studio/frame.md, "Map tags"):
+//! every tag the open map holds ([`super::TagDoc`]), its scenario among
+//! them, grouped by tag group. Type chips (multi-select,
 //! none is All) and words matched against the path narrow it; **Find uses**
 //! keeps only the tags that reach one tag (`tag_api::uses`). The window
-//! (`ui/sidebar_tags.rs`) and `chain.layout {sidebar, tags}` share this state.
+//! (`ui/sidebar_tags.rs`) and `chain.layout {tags}` share this state.
 use std::collections::{BTreeSet, HashSet};
 
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
 
 use super::tag_doc::TagEntry;
-
-/// What the level sidebar lists under the level facts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sidebar {
-    /// The scenario's placements by kind.
-    #[default]
-    Hierarchy,
-    /// The open map's tags by type.
-    Tags,
-}
-
-impl Sidebar {
-    pub const ALL: [Sidebar; 2] = [Sidebar::Hierarchy, Sidebar::Tags];
-
-    /// The id `chain.layout` reads and answers.
-    pub fn id(self) -> &'static str {
-        match self {
-            Sidebar::Hierarchy => "hierarchy",
-            Sidebar::Tags => "tags",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Sidebar::Hierarchy => "Hierarchy",
-            Sidebar::Tags => "Tags",
-        }
-    }
-
-    pub fn parse(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.id().eq_ignore_ascii_case(id))
-    }
-}
 
 /// A type chip: the groups it admits.
 #[derive(Debug, PartialEq, Eq)]
@@ -93,10 +60,9 @@ pub fn class(id: &str) -> Option<&'static Class> {
     CLASSES.iter().find(|c| c.id.eq_ignore_ascii_case(id))
 }
 
-/// The sidebar's switch and the Tags list's filters.
+/// The Map tags list's filters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapTags {
-    pub sidebar: Sidebar,
     /// The chips on, by [`Class::id`]; none on is All.
     pub classes: BTreeSet<&'static str>,
     /// Words that must all be in the tag's path.
@@ -304,8 +270,6 @@ mod tests {
         view.set_classes(["Weapon", "all", "sound"]).unwrap();
         assert_eq!(view.classes.iter().copied().collect::<Vec<_>>(), ["sound", "weapon"]);
         assert_eq!(view.set_classes(["sprite"]).unwrap_err(), "unknown tag type \"sprite\"");
-        assert_eq!(Sidebar::parse("TAGS"), Some(Sidebar::Tags));
-        assert_eq!(Sidebar::parse("outline"), None);
         assert!(CLASSES.iter().all(|c| !c.groups.is_empty()));
         assert_eq!([size_text(0), size_text(512), size_text(2048)], ["—", "512 B", "2.0 KB"]);
     }

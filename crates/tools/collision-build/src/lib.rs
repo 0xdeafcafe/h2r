@@ -319,3 +319,12 @@ mod coll_tests;
 #[cfg(test)]
 #[path = "merge_tests.rs"]
 mod merge_tests;
+
+/// The surface material "none" (-1 as the tag's `i16`): retail collision
+/// carries it on surfaces with no material, and the engine reads it as none.
+pub const NO_MATERIAL: u16 = u16::MAX;
+
+/// A surface's material is "none" or one of the tag's `materials`.
+pub fn material_fits(material: u16, materials: usize) -> bool {
+    material == NO_MATERIAL || usize::from(material) < materials
+}

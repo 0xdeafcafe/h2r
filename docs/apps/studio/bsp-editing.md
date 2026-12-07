@@ -1,10 +1,10 @@
-# Editing the level's geometry in the BSP tab
+# Editing the level's geometry in the Geometry tool
 
 Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
 Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
-The level view's BSP tab edits the structure BSP's own render geometry in
+The Map home's Geometry tool edits the structure BSP's own render geometry in
 the World, like Blender's edit mode: click a cluster to open it and pick
 its face, edge or vertex, then move, extrude, delete or merge. Each edit
 is one Modeling op (`MeshOp`, [modeling.md](../../tools/mesh-edit/modeling.md)),
@@ -27,7 +27,7 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
                                          ─► put_map_patch (map-patch item)
 ```
 
-| Control (BSP tab) | Action | API |
+| Control (Geometry tool) | Action | API |
 |---|---|---|
 | Click in the World | `BspAction::Pick` | `bsp.mesh.pick` |
 | Vertex / Edge / Face | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
@@ -35,7 +35,7 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
 | Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
 | Modeling keys, gizmo | Modeling ops | `bsp.mesh.op` |
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
-| Bake in Light | opens the Light lens | `lighting.bake` |
+| Bake in Environment | opens the Environment tool | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
 
@@ -55,7 +55,7 @@ it.
 ### Collision in step
 
 `GeometrySession::keep_collision(structure, on)` puts a structure in
-step; the BSP tab turns it on for every area it opens (on by default).
+step; the Geometry tool turns it on for every area it opens (on by default).
 For a cluster in step, every op that changes the surface
 (`changes_surface`: not selection, mode, normals or UVs) runs
 `stroke_collision`, the sculpt's rebuild
@@ -78,8 +78,8 @@ compiler refuses undoes the drag and the reason is the error line.
 
 `lightmap_stale` counts faces with the `LIGHTMAP_STALE` flag, faces with
 no source face (new) and faces with a corner whose position changed. The
-tab says "Needs rebake: N faces" with **Bake in Light**, which opens the
-Scenario tab's Light lens ([light-lens.md](light-lens.md)).
+tool says "Needs rebake: N faces" with **Bake in Environment**, which opens the
+Map home's Environment tool ([light-lens.md](light-lens.md)).
 
 ### Saving
 

@@ -18,14 +18,15 @@
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
 | Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This map**, **All maps**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
-| Level editor tabs | Keep one row beside the preview. Use a coloured type glyph, a short label and the full name on hover. Put tabs that do not fit in the trailing **»** menu, in reading order. Give the active job Medium text and a 2 pt blue underline. If the active job is in overflow, underline **»** |
-| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The level's views are a visible tab row under the level tabs, never a menu. A menu ends in a stroked ▾, a picker in … |
+| Map tools | Keep one row beside the preview: Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the map's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph and the tool's name. Put tools that do not fit in the trailing **»** menu, in reading order. Give the active tool Medium text and a 2 pt blue underline. If the active tool is in overflow, underline **»** |
+| Homes | **Map** and **Tags** lead the document strip. The Map tab has the scenario glyph, the map's name and a **Map** chip; the Tags tab the library glyph. The home shown has a 2 pt rule under its tab: green for the map, neutral for Tags |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Map home has one tab row, its tools; no second row stands under it. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
 
 ## Type glyphs
 
-Use the same glyph in the tag tree, path, inspector header and level tabs. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
+Use the same glyph in the tag tree, path, inspector header and document tabs. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
 
 Placement glyphs use their marker family’s colour from `crates/formats/game-markers/src/look.rs`.
 
@@ -59,9 +60,9 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The document tab names the level and the job tab names the editor. Put the scenario's and the placement's views (Overview, Playtest, Light, Scripts, Fields, Bytes, Live, Patches) in the tab row under the level tabs, with a trailing **»** when narrow. Put level facts in two caption lines. Follow with the **Hierarchy \| Tags** segmented control, its list, selection Properties and the collapsible Placement tool |
+| Level | The Map tab names the level and the tool tab names the tool. In **Outliner**, put level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console only |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
-| Tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. Put **Edited** after the name in caption text. Mark the tags of selected placements as selected rows |
+| Map tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. After the name, one caption mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited**, else **This map only**. Mark the tags of selected placements as selected rows |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |

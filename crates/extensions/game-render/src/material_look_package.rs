@@ -1,7 +1,7 @@
 //! The `content/sky` package's `material-look` items as the per-material
 //! look dials of a map load (docs/engine/native-render/material-look.md).
 //!
-//! The map loader reads the package ([`DIR`](crate::sky_clouds_package::DIR))
+//! The map loader reads the package ([`DIR`](crate::sky_light_package::DIR))
 //! beside its other items and keeps every `material-look` item whose `maps`
 //! take the map ([`ensure`], once per map load, from the same call as the
 //! clouds'). A model's loader then asks [`shine_for`] with each material's
@@ -19,7 +19,7 @@ use content::package::{Kind, MANIFEST_FILE, Manifest};
 use material_look::{Dials, MaterialLooks};
 use serde_json::{Value, json};
 
-use crate::sky_clouds_package::{DIR, bare, takes};
+use crate::sky_light_package::{DIR, bare, takes};
 
 /// What one read of the package gave for one map.
 #[derive(Clone, Debug, Default, PartialEq)]

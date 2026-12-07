@@ -1,7 +1,8 @@
 //! Sound audition as the agent API ([`super::Provider`], registered in
-//! [`super::seams`]): `sound.read`, `sound.play`, `sound.stop` and
-//! `sound.mouth`, over the Tags tool's own audition (`app::audition`), so
-//! the window and the API are one path. docs/apps/studio/agent-api/agent-api.md,
+//! [`super::seams`]): `sound.read`, `sound.play`, `sound.stop`,
+//! `sound.mouth` and `sound.replace`, over the Tags tool's own audition
+//! (`app::audition`, `app::sound_replace`), so the window and the API are
+//! one path. docs/apps/studio/agent-api/agent-api.md,
 //! docs/apps/studio/rich-editors.md.
 
 use std::sync::Arc;
@@ -23,9 +24,9 @@ pub struct Sound;
 
 const READ: MethodDef = def(
     m::SOUND_READ,
-    "A snd! tag of the map the Tags tool shows: its header, every pitch range and permutation, and for one permutation (range 0, permutation 0 by default) its decoded format, length and waveform peaks, or why it is not decoded (a codec stream needs the game's executable from the source), and its mouth curve: one aperture value 0 to 1 per 30 Hz tick, null when the permutation is unvoiced (the curve is read even when the audio is not). Also what plays now. Nothing plays",
+    "A snd! tag of the map the Tags tool shows: its header (flags, class and its name, and the playback row's gain, gain spread, pitch bounds and distances when the gestalt has one), every pitch range and permutation (with its gain and skip fraction), and for one permutation (range 0, permutation 0 by default) its decoded format, length and waveform peaks, or why it is not decoded (a codec stream needs the game's executable from the source), and its mouth curve: one aperture value 0 to 1 per 30 Hz tick, null when the permutation is unvoiced (the curve is read even when the audio is not). Also what plays now. Nothing plays",
     r#"{"tag":"string","range?":"integer","permutation?":"integer","bins?":"integer (waveform columns, default 64, at most 4096)"}"#,
-    r#"{"tag":"string","sample_rate":"integer|null","encoding":"string","compression":"string","max_play_time_ms":"integer","ranges":"[{permutations:[{encoded_bytes,chunks}]}]","selected":"{range,permutation,channels,rate,frames,duration_ms,peaks:[[low,high]],mouth:{ticks,curve}|null}|{range,permutation,refusal,mouth}|{range,permutation,error,mouth}","playback":"{playing,tag?,range,permutation,position_ms,output?}"}"#,
+    r#"{"tag":"string","sample_rate":"integer|null","encoding":"string","compression":"string","max_play_time_ms":"integer","flags":"integer","class":"integer","class_name":"string|null","fields":"{gain_db,gain_range_db,pitch_cents:[low,high],distance:[min,max]}|null","ranges":"[{permutations:[{encoded_bytes,chunks,gain_db,skip_fraction}]}]","selected":"{range,permutation,channels,rate,frames,duration_ms,peaks:[[low,high]],mouth:{ticks,curve}|null}|{range,permutation,refusal,mouth}|{range,permutation,error,mouth}","playback":"{playing,tag?,range,permutation,position_ms,output?}"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","bins":32}"#,
 );
 const MOUTH: MethodDef = def(
@@ -37,10 +38,17 @@ const MOUTH: MethodDef = def(
 );
 const PLAY: MethodDef = def(
     m::SOUND_PLAY,
-    "Play a permutation of a snd! tag through the host's audio output (opened on the first play; an error says why when there is none), from `from_ms` into it, replacing what plays. A codec stream without the game's executable is refused by name. Returns at once; sound.read's `playback` follows it",
-    r#"{"tag":"string","range?":"integer","permutation?":"integer","from_ms?":"integer"}"#,
+    "Play a permutation of a snd! tag through the host's audio output (opened on the first play; an error says why when there is none), from `from_ms` into it, replacing what plays. `loop` repeats it until sound.stop: true for the whole permutation, or [start_ms, end_ms] for a part (the Sound window's selection). `replacement` plays the last sound.replace of the permutation (after its trim) instead of the map's audio. A codec stream without the game's executable is refused by name. Returns at once; sound.read's `playback` follows it",
+    r#"{"tag":"string","range?":"integer","permutation?":"integer","from_ms?":"integer","loop?":"true|[start_ms,end_ms]","replacement?":"boolean"}"#,
     r#"{"playing":"boolean","frames":"integer","rate":"integer","channels":"integer","duration_ms":"integer","from_ms":"integer","output":"device|headless"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","from_ms":500}"#,
+);
+const REPLACE: MethodDef = def(
+    m::SOUND_REPLACE,
+    "Replace a permutation of a snd! tag (one pitch range only) with a WAV or FLAC file (16-bit, one or two channels), kept from `start_ms` to `end_ms` (the whole file by default), as a package patch: the package (`package`, else the write target, else scratch) gets each permutation as a WAV (the others decoded from the map, so a codec stream needs the source's executable), a sidecar with `replace: true` and the trim, and one `raw` patch of the tag. The package build writes every permutation over the map's sound in place as Xbox ADPCM at one rate and channel count, keeping the tag's datum, flags, class and playback row. A voiced permutation's mouth curve is kept; the replaced one, if voiced, gets a new curve from lipsync.auto's method at its new length. A later replace of the same tag replaces the patch. sound.play with `replacement` hears it here at once; a paired game hears it once the package is built (game.preview with what: sound)",
+    r#"{"tag":"string","range?":"integer (0)","permutation?":"integer","file":"string (a WAV or FLAC path)","start_ms?":"number","end_ms?":"number","package?":"string"}"#,
+    r#"{"package":"string","patch":"string","files":"string[]","permutations":"integer","duration_ms":"integer","mouth_ticks":"integer|null"}"#,
+    r#"{"tag":"snd!:objects\\test\\blaster","file":"$OUT/line.wav","start_ms":100}"#,
 );
 const STOP: MethodDef = def(
     m::SOUND_STOP,
@@ -131,10 +139,21 @@ fn read(app: &mut App, p: &P) -> Reply {
         "encoding": info.encoding,
         "compression": info.compression,
         "max_play_time_ms": info.max_play_time_ms,
+        "flags": info.flags,
+        "class": info.class,
+        "class_name": ::workspace::import::class_name(info.class),
+        "fields": info.playback.map(|b| json!({
+            "gain_db": b.gain_db,
+            "gain_range_db": b.gain_range_db,
+            "pitch_cents": b.pitch_cents,
+            "distance": b.distance,
+        })),
         "ranges": info.ranges.iter().map(|r| json!({
             "permutations": r.iter().map(|p| json!({
                 "encoded_bytes": p.encoded_bytes,
                 "chunks": p.chunks,
+                "gain_db": p.gain_db,
+                "skip_fraction": p.skip_fraction,
             })).collect::<Vec<_>>()
         })).collect::<Vec<_>>(),
         "selected": selected,
@@ -147,9 +166,45 @@ fn play(app: &mut App, p: &P) -> Reply {
     let range = p.opt_usize("range")?.unwrap_or(0);
     let permutation = p.opt_usize("permutation")?.unwrap_or(0);
     let from_ms = p.opt_u64("from_ms")?.unwrap_or(0);
-    let s = app
-        .sound_play(id, range, permutation, from_ms)
-        .map_err(failed)?;
+    let region = match p.get("loop") {
+        None | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some((0, u64::MAX)),
+        Some(v) => {
+            let bad = || err(code::INVALID_PARAMS, "loop: true, or [start_ms, end_ms] with end after start");
+            let pair = v.as_array().filter(|a| a.len() == 2).ok_or_else(bad)?;
+            let (s, e) = (pair[0].as_u64().ok_or_else(bad)?, pair[1].as_u64().ok_or_else(bad)?);
+            if e <= s {
+                return Err(bad());
+            }
+            Some((s, e))
+        }
+    };
+    if p.bool("replacement")? {
+        let wave = app.sound_replacement(id, range, permutation).ok_or_else(|| {
+            err(code::REFUSED, "this permutation has no replacement here: sound.replace it first")
+        })?;
+        let clip = crate::app::audition::Clip {
+            rate: wave.rate,
+            channels: wave.channels,
+            pcm: wave.pcm.clone().into(),
+        };
+        let s = app.sound_play_clip(&clip).map_err(failed)?;
+        return Ok(json!({
+            "playing": true,
+            "frames": s.frames,
+            "rate": s.rate,
+            "channels": s.channels,
+            "duration_ms": s.duration_ms,
+            "from_ms": 0,
+            "output": s.output,
+            "replacement": true,
+        }));
+    }
+    let s = match region {
+        None => app.sound_play(id, range, permutation, from_ms),
+        Some(region) => app.sound_play_region(id, range, permutation, from_ms, Some(region)),
+    }
+    .map_err(failed)?;
     Ok(json!({
         "playing": true,
         "frames": s.frames,
@@ -230,9 +285,30 @@ fn mouth_op(app: &mut App, p: &P) -> Reply {
     Ok(out)
 }
 
+fn replace(app: &mut App, p: &P) -> Reply {
+    let id = sound_tag(app, p)?;
+    let range = p.opt_usize("range")?.unwrap_or(0);
+    let permutation = p.opt_usize("permutation")?.unwrap_or(0);
+    let file = std::path::PathBuf::from(p.str("file")?);
+    let start_ms = p.opt_f32("start_ms")?.map_or(0.0, f64::from);
+    let end_ms = p.opt_f32("end_ms")?.map(f64::from);
+    let package = p.opt_str("package")?;
+    let r = app
+        .sound_replace(id, range, permutation, &file, start_ms, end_ms, package)
+        .map_err(|e| err(code::REFUSED, e))?;
+    Ok(json!({
+        "package": r.package,
+        "patch": r.patch,
+        "files": r.files,
+        "permutations": r.permutations,
+        "duration_ms": r.duration_ms,
+        "mouth_ticks": r.mouth_ticks,
+    }))
+}
+
 impl Provider for Sound {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![READ, PLAY, STOP, MOUTH]
+        vec![READ, PLAY, STOP, MOUTH, REPLACE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -242,6 +318,7 @@ impl Provider for Sound {
             m::SOUND_PLAY => play(app, &p),
             m::SOUND_STOP => Ok(json!({ "stopped": app.sound_stop() })),
             m::SOUND_MOUTH => mouth_op(app, &p),
+            m::SOUND_REPLACE => replace(app, &p),
             _ => return None,
         })
     }

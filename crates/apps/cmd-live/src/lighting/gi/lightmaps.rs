@@ -516,7 +516,11 @@ fn bake_one(
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .map(|m| m.tier)
-        .filter(|t| keeps(t, tier.into(), b.resume));
+        .filter(|t| keeps(t, tier.into(), b.resume))
+        // A kept bundle with no live bounce file beside it is baked again:
+        // the file comes from this bake (`write_live_bounce`), and Dynamic
+        // needs it (dynamic-live-gi.md, "Made on its own").
+        .filter(|_| level_packs::live_bounce::LiveBounce::path_beside(&path).is_file());
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         return Ok(Done {
@@ -717,19 +721,12 @@ fn bake_one(
         sun: suns.first(),
         sun_ids: &sun_ids,
         sources: &sources,
-        pages: &input.pages,
+        pages: &pages,
         mesh: &input.mesh,
         level: receiver_level,
         state_hash,
     };
-    let live_line = match write_live_bounce(&live) {
-        Ok(Some(said)) => format!("\n  live bounce: {said}"),
-        Ok(None) => "\n  live bounce: none (no sun)".to_string(),
-        Err(e) => {
-            eprintln!("{name} BSP {bsp_index}: live bounce not written: {e:#}");
-            String::new()
-        }
-    };
+    let live_line = live_bounce_line(&live, name, bsp_index);
     let bytes = std::fs::metadata(&path)?.len();
     let mut line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
@@ -839,32 +836,46 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
         .collect()
 }
 
+/// [`write_live_bounce`]'s line for a bake's output, and its failure on
+/// stderr; shared by the Halo 2 bake here and the converted Halo 3 level's
+/// (`level_bake`).
+pub(super) fn live_bounce_line(l: &LiveInputs, name: &str, bsp_index: usize) -> String {
+    match write_live_bounce(l) {
+        Ok(Some(said)) => format!("\n  live bounce: {said}"),
+        Ok(None) => "\n  live bounce: none (no sun)".to_string(),
+        Err(e) => {
+            eprintln!("{name} BSP {bsp_index}: live bounce not written: {e:#}");
+            String::new()
+        }
+    }
+}
+
 /// What the live sun's bounce file is made from ([`write_live_bounce`]).
-struct LiveInputs<'a> {
+pub(super) struct LiveInputs<'a> {
     /// The bundle just written: the file goes beside it.
-    bundle: &'a Path,
-    transport: &'a Transport,
+    pub(super) bundle: &'a Path,
+    pub(super) transport: &'a Transport,
     /// The level, for the lamp taps' and the keys' shadow rays.
-    world: &'a World<'a>,
+    pub(super) world: &'a World<'a>,
     /// The fit, whose sky, glows, placed lights, fill and receivers light
     /// Bright Dynamic (dynamic-live-gi.md, "Bright Dynamic").
-    baseline: &'a cache::Baseline,
+    pub(super) baseline: &'a cache::Baseline,
     /// The recipe's `sky_gain` and `fill`, as the bundle takes them.
-    sky_gain: f32,
-    fill: f32,
+    pub(super) sky_gain: f32,
+    pub(super) fill: f32,
     /// The fit's albedo gain (`cache::Baseline::gain`).
-    gain: f32,
+    pub(super) gain: f32,
     /// The bundle's first sun, the one the live sun moves.
-    sun: Option<&'a SunBake>,
-    sun_ids: &'a [(usize, usize)],
-    sources: &'a light_bake::Sources,
-    pages: &'a [PageInfo],
+    pub(super) sun: Option<&'a SunBake>,
+    pub(super) sun_ids: &'a [(usize, usize)],
+    pub(super) sources: &'a light_bake::Sources,
+    pub(super) pages: &'a [PageSpec],
     /// The receivers' mesh: a page's level 0 when the receivers are coarser
     /// (`light_bake::live::Fine`).
-    mesh: &'a light_bake::receivers::Mesh,
+    pub(super) mesh: &'a light_bake::receivers::Mesh,
     /// The texel receivers' page level (`disc::Level::receiver_level`).
-    level: u32,
-    state_hash: content_hash::Sha256,
+    pub(super) level: u32,
+    pub(super) state_hash: content_hash::Sha256,
 }
 
 /// Writes `<state hash>.h2lb` beside the bundle
@@ -874,7 +885,7 @@ struct LiveInputs<'a> {
 /// a file of the same name removed, for a bundle with no sun. Gives the
 /// log's account of it: the surfels, the texel gathers and the share of
 /// the gathers' rays that met a surfel (live-bounce.md, "Gathers").
-fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
+pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
     let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
     let Some(sun) = l.sun else {
         let _ = std::fs::remove_file(&path);

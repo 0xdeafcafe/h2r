@@ -112,6 +112,8 @@ connection to hold `session.claim`.
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
 | `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
+| `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
+| `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
 | `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
@@ -127,6 +129,7 @@ connection to hold `session.claim`.
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
+| `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
 | `player.mark`, `player.recall` | act | [Saved places](agent-api-sim.md#saved-places-playermark-and-playerrecall) |
 | `player.appearance` | act | [The appearance](agent-api-sim.md#the-appearance-playerappearance) |
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
@@ -769,6 +772,16 @@ light their lightmap stage drew, so a check of the Lightmaps and Lighting
 rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
+`dynamic` says whether Lighting Dynamic draws its live bounce and, if not,
+why (`game_render::dynamic_prep`): `state` is `off` (Lighting is not
+Dynamic), `preparing` (the bake of the live bounce file runs beside the
+game; `percent` is its progress), `waiting`, `loading` (the file is there,
+the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
+with, the bake failed, or the bundle has no sun). Under Dynamic the game
+starts that bake itself, once a BSP, when the active BSP has no `.h2lb`
+beside its bundle (the `lighting.rebake` path, so the world reloads in
+place when it ends); there is no step to run.
+
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
@@ -827,7 +840,7 @@ answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
 
 `lighting.reload` (act, `{bsp?, bsps?}`) rereads `<data>/lightmaps` after
 a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio's Light lens sends it,
+ends; Studio's Environment tool sends it,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's

@@ -450,7 +450,15 @@ pub fn footprint_at(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
 
 /// Footprint position `k` of texel `(x, y)` on the texel's facet: the
 /// stored point ([`footprint_at`]), or for one lifted to the smooth
-/// surface ([`Footprints::lifted`]) its foot on the texel's plane.
+/// surface ([`Footprints::lifted`]) its foot on the texel's facet: the
+/// cell centre on the texel's triangle, or the triangle's point nearest
+/// it in UV where the cell lies on a neighbour (as [`footprint_point`]
+/// found it before the lift).
+///
+/// The foot is found again from the cell, not by dropping the lifted
+/// point onto the plane: the smooth surface rises along the vertex
+/// normals, not the flat one, so a drop lands a fair share of a texel
+/// off the cell, past a stone's foot and out of its shade.
 ///
 /// The smooth surface is the terminator fix's: a ray that faces a light by
 /// the smooth normal but leaves below the facet starts there
@@ -466,9 +474,17 @@ pub fn facet_point(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
     if !page.footprints.as_ref().is_some_and(|f| f.lifted(i, k)) {
         return p;
     }
-    let t = page.at(x, y);
-    match unit(t.flat) {
-        Some(n) => sub(p, scale(n, dot(sub(p, t.position), n))),
+    let texel = page.at(x, y);
+    let t = &mesh.tris[texel.tri as usize];
+    let q = [
+        (x as f32 + ((k % 4) as f32 + 0.5) / 4.0) / page.size[0] as f32,
+        (y as f32 + ((k / 4) as f32 + 0.5) / 4.0) / page.size[1] as f32,
+    ];
+    if let Some((w, _)) = nearest(t, q, page.size) {
+        return blend(w, t.v[0].position, t.v[1].position, t.v[2].position);
+    }
+    match unit(texel.flat) {
+        Some(n) => sub(p, scale(n, dot(sub(p, texel.position), n))),
         None => p,
     }
 }

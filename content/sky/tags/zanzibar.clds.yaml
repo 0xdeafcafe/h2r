@@ -1,0 +1,82 @@
+# Zanzibar and Dune (docs/engine/native-render/post/clouds.md, "Levels")
+# share one sky model. Its dome picture (`sky_dome`, 512 by 512) has a
+# ring of pink-lit cumulus painted round the horizon; that stays. Over it
+# a separate painted layer (`clouds_low`, a `sky_two_alpha_clouds` shader:
+# the `clouds` tile under `clouds_low_mask`) lays a soft disc of warm,
+# cream-white cloud over the upper sky: about a fifth of it (mean alpha
+# 0.19, 30% of the mask's texels over a quarter), smooth-edged. This layer
+# is that disc made volumetric (docs/engine/native-render/notes/
+# 2026-12-07-halo-style-volumetric-clouds.md, "Soft cumulus field"): a
+# soft field of low billows graded to the mask's cream tones;
+# `painted_clouds` keeps the painted layer and the dome's ring below the
+# blend band, the volume above it.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+block:
+  - {path: painted_clouds, op: add}
+fields:
+  coverage: 0.3
+  deck: 0.6
+  altitude: 1800.0
+  thickness: 2912.0
+  opacity: 0.383
+  wind: [3.0, 1.5]
+  detail: 0.75
+  cloud_type: 0.45
+  style: 0.5
+  stretch: 1.5
+  curl: 0.7
+  shape_size: 3000.0
+  detail_size: 500.0
+  weather_size: 20000.0
+  sun_tint: [1.0, 0.93, 0.82]
+  sun_strength: 0.5
+  ambient: [0.48, 0.47, 0.46]
+  ambient_bottom: 0.65
+  sun_azimuth_deg: 40.0
+  sun_elevation_deg: 40.0
+  max_distance: 24000.0
+  horizon_fade_deg: 8.0
+  sky_depth: 0.999
+  shafts: 0.4
+  softness: 0.8
+  edge: 0.5
+  edge_size: 0.35
+  streak: 2.1
+  thin: 0.6
+  powder: 0.0
+  multi: 0.9
+  bounce: 0.4
+  silver: 0.2
+  sky_strength: 4.0
+  # The mask's darkest, middle and brightest thirds: warm grey to cream.
+  contrast: 0.4
+  paint: 0.8
+  side: 0.5
+  shadow_tone: [0.52, 0.51, 0.51]
+  mid_tone: [0.71, 0.68, 0.64]
+  lit_tone: [0.86, 0.82, 0.73]
+  blend_low_deg: 15.0
+  blend_high_deg: 30.0
+  cirrus: 0.0
+
+  # The shape from the painted layer (clouds.md, "The painted shape"): the
+  # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
+  # resolution with their scrolling tile, stood up as columns through the
+  # slab: most of the cloud about 65% see-through (`paint_mean` 0.35), the
+  # brightest twentieth of the painted cloud opaque and the faintest tenth
+  # clear whatever the painting's own histogram (`paint_spread`; the shares
+  # `paint_opaque_share` and `paint_clear_share` by default), carved by the
+  # painting's own fine texture (`paint_detail`), a dense bank rising the
+  # whole slab and a thin one lower by the blurred painting (`paint_height`),
+  # its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
+  # whose painted layers draw nothing (the crossfade off).
+  paint_shape: 1.0
+  paint_mean: 0.35
+  paint_spread: 1.0
+  paint_gain: 1.0
+  paint_detail: 0.75
+  paint_height: 0.3
+  # The sky model's painted cloud layers this layer crossfades with.
+  "painted_clouds[0].shader": 'shad:scenarios\skies\multi\zanzibar\shaders\clouds_low'

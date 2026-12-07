@@ -105,7 +105,7 @@ pub(super) fn draw(
             workspace_menu(ui, app);
             ui.same_line();
             if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Content workspaces") {
-                if ui.menu_item("Tag Repository") {
+                if ui.menu_item("Tags") {
                     super::frame::show_repository(app);
                 }
                 if app.session.is_open() && ui.menu_item("Map tags") {

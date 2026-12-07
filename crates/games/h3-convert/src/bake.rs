@@ -25,7 +25,7 @@ use level_packs::lightmap_bundle::{
 };
 use level_packs::texture_pack::{self as tp, Curve, Pack};
 use light_bake::level::{DrawnTri, LevelKey, LevelReceivers, LevelSource, LevelSun, MaterialTag, OpenLevel, WorldPage};
-use light_bake::receivers::{Mesh, MeshTri, Vertex};
+use light_bake::receivers::{MeshTri, Vertex};
 use light_bake::{Material, PageSpec, V3};
 
 /// Half a per-vertex quad's side, world units: a quad stands for its
@@ -326,12 +326,25 @@ impl OpenLevel for Open {
         out
     }
 
+    /// The level's sky's sun; with none stored, the sun the import's own
+    /// lightmaps fit (`h3_render::lights::fit_sun`, docs/games/h3/lighting.md,
+    /// "Our bake"), so a level with no sky sun still has a live bounce. Its
+    /// colour is fitted by the bake.
     fn suns(&self) -> Vec<LevelSun> {
-        self.import
+        let own: Vec<LevelSun> = self
+            .import
             .manifest
             .sky_sun
             .iter()
             .filter_map(|s| Some(LevelSun { direction: unit(s.direction)?, colour: s.colour }))
+            .collect();
+        if !own.is_empty() {
+            return own;
+        }
+        h3_render::lights::fit_sun(&self.import)
+            .and_then(unit)
+            .map(|direction| LevelSun { direction, colour: [1.0; 3] })
+            .into_iter()
             .collect()
     }
 

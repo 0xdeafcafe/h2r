@@ -35,8 +35,15 @@ const HOST_COPY_GROUPS: [&[u8; 4]; 14] = [
     b"vehi", b"weap",
 ];
 
-/// Groups built at map load: no live write shows.
-const LOAD_GROUPS: [&[u8; 4]; 4] = [b"sbsp", b"ltmp", b"coll", b"phmo"];
+/// The loaded structure BSP and its lightmap: the write lands in guest
+/// memory and the native world's copy of the level rebuilds from its
+/// `TagWrite` notice (docs/apps/studio/realtime-edits.md, "The native
+/// refresh").
+const STRUCTURE_GROUPS: [&[u8; 4]; 2] = [b"sbsp", b"ltmp"];
+/// Collision and physics models: read in place by collision queries and
+/// copied into an object's physics when it is made, so a field with no
+/// recorded timing shows on the next creation.
+const CREATION_GROUPS: [&[u8; 4]; 2] = [b"coll", b"phmo"];
 
 /// Whether `world.object.respawn {definition}` remakes objects of `group`.
 pub fn respawns(group: FourCC) -> bool {
@@ -114,12 +121,16 @@ pub fn plan(group: FourCC, path: &str) -> Planned {
         file_path: found.file_path,
         refused: None,
     };
-    if LOAD_GROUPS.contains(&&group.0) {
-        planned.effect = Effect::Reload;
-        planned.why = "geometry or collision is built at map load".into();
+    if STRUCTURE_GROUPS.contains(&&group.0) {
+        planned.effect = Effect::Now;
+        planned.rung = REDECODE;
+        planned.why = "written to the loaded BSP; the game's native copy of the level rebuilds from the write".into();
         return planned;
     }
-    planned.effect = Effect::of_applies(found.applies);
+    planned.effect = match Effect::of_applies(found.applies) {
+        Effect::NotKnown if CREATION_GROUPS.contains(&&group.0) => Effect::NextSpawn,
+        e => e,
+    };
     let copied = HOST_COPY_GROUPS.contains(&&group.0);
     (planned.rung, planned.why) = match planned.effect {
         Effect::Now | Effect::NextUse if copied => (
@@ -250,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_timing_raw_paths_layouts_resources_and_load_groups() {
+    fn unknown_timing_raw_paths_layouts_resources_and_structure_groups() {
         let p = plan(g(b"scen"), "bounding_radius");
         assert_eq!((p.effect, p.rung, p.refused), (Effect::NotKnown, RELOAD, None));
         let p = plan(g(b"scen"), "+0x10:f32");
@@ -265,7 +276,9 @@ mod tests {
             .find(|f| matches!(f.kind, Kind::Float { .. } | Kind::Int { .. }))
             .expect("sbsp has a plain field");
         let p = plan(g(b"sbsp"), &leaf.name);
-        assert_eq!((p.effect, p.rung), (Effect::Reload, RELOAD), "{p:?}");
+        assert_eq!((p.effect, p.rung), (Effect::Now, REDECODE), "{p:?}");
+        let p = plan(g(b"coll"), "regions[0].permutations[0].bsps[0].planes[0].distance");
+        assert_eq!((p.effect, p.rung), (Effect::NextSpawn, RESPAWN), "{p:?}");
         let raw = Defs::builtin()
             .groups
             .iter()

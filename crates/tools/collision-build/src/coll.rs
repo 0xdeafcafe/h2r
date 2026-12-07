@@ -156,7 +156,7 @@ pub fn rebuild(coll: &mut Collision, at: BspAt, polygons: &[Polygon], opts: &Opt
         .surfaces
         .iter()
         .enumerate()
-        .find(|(_, s)| usize::from(s.material) >= materials)
+        .find(|(_, s)| !crate::material_fits(s.material, materials))
     {
         return Err(Error::Material {
             surface,

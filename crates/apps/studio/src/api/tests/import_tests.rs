@@ -52,8 +52,8 @@ fn setup(name: &str) -> (Temp, App, Api) {
     (t, app, Api::new())
 }
 
-fn manifest(t: &Temp) -> content::package::Manifest {
-    content::package::Manifest::from_toml(
+fn manifest(t: &Temp) -> ::content::package::Manifest {
+    ::content::package::Manifest::from_toml(
         &std::fs::read_to_string(t.path("data/packages/mine/package.toml")).unwrap(),
     )
     .unwrap()
@@ -93,7 +93,7 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
     assert_eq!(std::fs::read(dir.join("sounds/boing.wav")).unwrap(), wav);
     let man = manifest(&t);
     assert_eq!(man.items.len(), 1);
-    assert_eq!(man.items[0].kind, content::package::Kind::Sound);
+    assert_eq!(man.items[0].kind, ::content::package::Kind::Sound);
     assert_eq!(man.items[0].tag.as_deref(), Some("sounds\\pogo\\boing"));
     assert!(std::fs::read_to_string(dir.join("package.lock")).unwrap().contains("sounds/boing.wav"));
     // As `h2 package check` reads it: the item resamples and encodes.
@@ -129,7 +129,7 @@ fn a_clip_at_another_rate_is_reported_at_the_rate_the_build_writes() {
     );
     let man = manifest(&t);
     assert_eq!(man.items.len(), 2);
-    assert_eq!(man.items[1].kind, content::package::Kind::Data);
+    assert_eq!(man.items[1].kind, ::content::package::Kind::Data);
     assert_eq!(v["item"], 0);
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(::workspace::check_package(&loaded), vec![]);
@@ -216,7 +216,7 @@ fn a_png_import_copies_it_in_and_the_item_checks_clean() {
     assert_eq!(std::fs::read(dir.join("bitmaps/icon.png")).unwrap(), bytes);
     let man = manifest(&t);
     assert_eq!(man.items.len(), 1);
-    assert_eq!(man.items[0].kind, content::package::Kind::Bitmap);
+    assert_eq!(man.items[0].kind, ::content::package::Kind::Bitmap);
     assert_eq!(man.items[0].tag.as_deref(), Some("ui\\pogo\\icon"));
     assert!(std::fs::read_to_string(dir.join("package.lock")).unwrap().contains("bitmaps/icon.png"));
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
@@ -285,8 +285,8 @@ fn import_model_adds_its_atlas_and_opens_the_model_source() {
         Some(crate::app::assets::SourceView::Model(mesh)) if mesh.triangles() == 12
     ));
     let loaded = ::workspace::Loaded::from_dir(&t.path("data/packages/mine")).unwrap();
-    assert_eq!(loaded.package.manifest.items[0].kind, content::package::Kind::Model);
-    assert_eq!(loaded.package.manifest.items[1].kind, content::package::Kind::Data);
+    assert_eq!(loaded.package.manifest.items[0].kind, ::content::package::Kind::Model);
+    assert_eq!(loaded.package.manifest.items[1].kind, ::content::package::Kind::Data);
     assert_eq!(::workspace::check_package(&loaded), vec![]);
 }
 
@@ -308,9 +308,9 @@ fn a_dropped_source_file_becomes_the_item_of_its_kind() {
     assert_eq!((v["kind"].clone(), v["tag"].clone()), (json!("bitmap"), json!("bitmaps\\pic")));
     let man = manifest(&t);
     assert_eq!(man.items.len(), 2);
-    assert_eq!(man.items[0].kind, content::package::Kind::Sound);
+    assert_eq!(man.items[0].kind, ::content::package::Kind::Sound);
     assert_eq!(man.items[0].tag.as_deref(), Some(sound.as_str()));
-    assert_eq!(man.items[1].kind, content::package::Kind::Bitmap);
+    assert_eq!(man.items[1].kind, ::content::package::Kind::Bitmap);
     assert_eq!(man.items[1].tag.as_deref(), Some("bitmaps\\pic"));
     let loaded = ::workspace::Loaded::from_dir(&t.path("data/packages/mine")).unwrap();
     assert_eq!(::workspace::check_package(&loaded), vec![]);

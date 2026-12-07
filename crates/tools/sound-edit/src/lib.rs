@@ -2,6 +2,10 @@
 //! (docs/apps/studio/studio-redesign.md, "The sound editor"). See the README.
 mod doc;
 mod edit;
+pub mod flac;
+pub mod lipsync;
+pub mod loops;
+pub mod tempo;
 mod wave;
 
 #[cfg(test)]

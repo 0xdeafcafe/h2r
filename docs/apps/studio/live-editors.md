@@ -93,9 +93,15 @@ delivery or one Pending row:
 
 | Class | Own game | Attached, in Edit | Attached, in View |
 |---|---|---|---|
-| Field, Raw | one send of what the documents hold, with no click | the pairing's own push | a Pending row |
+| Field, Raw | one send of what the documents hold, with no click | the same | a Pending row |
 | Shape | that send, then one play-copy reload (`map.reload`) when a row of class `shape` stays After reload | a Pending row | a Pending row |
 | Host | the source's reload method | the same | a Pending row, sent when Edit turns on |
+
+A Field or Raw send goes on the frame of the change, one send in flight
+at a time: a frame whose change finds a send in flight sends what the
+documents hold once its reply is in (`app::live::Owed`,
+`Play::fan_out`). Every frame of a drag reaches the game as the drag goes,
+and the drag stays one undo step (`TagDoc::write` merges its frames).
 
 Each Host source has the game method that reloads it (`app::live::Host::method`):
 `rules.reload`, `render.reload`, `ui.reload` (the screens' YAML) and

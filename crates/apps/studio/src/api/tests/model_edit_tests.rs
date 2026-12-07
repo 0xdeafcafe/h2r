@@ -178,7 +178,7 @@ fn save_goes_to_the_edit_target_and_reads_back_as_the_edited_map() {
     // The package checks clean: the item, its base file and the lock.
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     let item = &loaded.package.manifest.items[saved["item"].as_u64().unwrap() as usize];
-    assert_eq!(item.kind, content::package::Kind::MapPatch);
+    assert_eq!(item.kind, ::content::package::Kind::MapPatch);
     assert_eq!(item.inputs, vec![saved["base"].as_str().unwrap().to_owned()]);
     assert_eq!(::workspace::check_package(&loaded), vec![]);
     let base_file = std::fs::read(dir.join(saved["base"].as_str().unwrap())).unwrap();
@@ -188,7 +188,7 @@ fn save_goes_to_the_edit_target_and_reads_back_as_the_edited_map() {
 
     // The patch on the disc map is a map whose floor has the lifted corner
     // and nothing else moved.
-    let edited = content::patch::Bps::parse(&patch).unwrap().apply(&disc).unwrap();
+    let edited = ::content::patch::Bps::parse(&patch).unwrap().apply(&disc).unwrap();
     assert_eq!(edited.len() as u64, saved["edited_len"].as_u64().unwrap());
     let out = t.path("edited.map");
     std::fs::write(&out, &edited).unwrap();

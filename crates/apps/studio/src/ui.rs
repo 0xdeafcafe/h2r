@@ -61,6 +61,7 @@ mod pixels;
 mod play;
 mod playlists;
 mod cinematic_drafts;
+pub mod cinematic_timeline;
 pub mod cinematics;
 mod encounters;
 pub mod playtest;
@@ -74,6 +75,9 @@ mod look;
 pub mod chat;
 mod preview_switch;
 mod sound;
+mod lipsync;
+mod lipsync_face;
+mod music;
 pub(crate) mod sky;
 pub(crate) mod anim;
 mod voices;
@@ -225,12 +229,9 @@ pub struct Studio {
     pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
-    pub(crate) map_tags: library::LibraryUi,
     /// The level sidebar's Tags list (`sidebar_tags`).
     sidebar_tags: sidebar_tags::SidebarTagsUi,
-    /// The level's lens at Here (`frame::LEVEL_LENSES`).
-    level_lens: usize,
-    /// The level's Light lens: its save under review (`ui::light`).
+    /// The level's Environment tool: its save under review (`ui::light`).
     light: light::LightUi,
     level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
@@ -248,6 +249,7 @@ pub struct Studio {
     image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
+    music: music::MusicUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
@@ -411,9 +413,7 @@ impl Studio {
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
-            map_tags: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
-            level_lens: 0,
             light: light::LightUi::default(),
             level_assets: Default::default(),
             outline_empty: false,
@@ -425,6 +425,7 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
+            music: music::MusicUi::default(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
@@ -605,8 +606,7 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "browser" | "library" => Some(Drawer::Library),
-            "patches" => Some(Drawer::Patches),
+            "patches" | "jobs" | "generate" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
@@ -616,6 +616,7 @@ impl Studio {
             return;
         }
         match bare.as_str() {
+            "browser" | "library" => frame::show_repository(app),
             "review" => self.show_review = true,
             "chat" => self.show_chat = true,
             "game" | "viewport" => {
@@ -1244,7 +1245,7 @@ impl Studio {
 
     fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
         if !hierarchy { interact::panel(ui, interact::Panel::Outliner); }
-        // The level sidebar's switch names the Hierarchy (`sidebar_tags::switch`).
+        // The Outliner tool names itself on its tab; a raw Halo 1 map heads its list.
         if !hierarchy {
             theme::group_header(ui, "Find placements");
         } else if app.halo1_view().is_some() {
@@ -1598,6 +1599,7 @@ impl Studio {
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
                     tool_options::footer(ui, app, &self.fonts, r);
+                    theme::settle_cursor(ui);
                     return;
                 }
                 if map_visible {
@@ -1614,8 +1616,14 @@ impl Studio {
                         }));
                     }
                 } else {
+                    // A ready panel with no level on show (a source open,
+                    // no level picked) draws nothing under the strip.
                     states::panel(ui, app, Panel::Viewport);
                 }
+                // The cursor set under the strip must end on an item, or
+                // Dear ImGui refuses the window at its end ("Code uses
+                // SetCursorPos() to extend window/parent boundaries").
+                theme::settle_cursor(ui);
             });
         padding.pop();
     }

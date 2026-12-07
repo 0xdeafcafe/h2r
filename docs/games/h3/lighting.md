@@ -95,6 +95,8 @@ The Lighting row picks the bundle (`h3_render::bundles::pick`):
 | Retail | the level's own (the import) | the import |
 | Evolved, Dynamic | ours | the import, logged once with the bake command |
 
+The bake also writes the live bounce file (`.h2lb`) beside ours, through the same `write_live_bounce` as the Halo 2 bake (`cmd-live` `lighting/gi/level_bake.rs`, `lightmaps::live_bounce_line`), from the transport above and the level's sun: the sky's (`Open::suns`), else the sun the import's own lightmaps fit (`h3_render::lights::fit_sun`). Dynamic's automatic rebake (`dynamic_prep`) runs this bake, so a converted level gets its bounce; a bundle of the state already on disc with no `.h2lb` is baked again.
+
 `lightmap.source` 1 and 2 force the pick for A/B. The world's materials (`H3World::bound`, one material group a bundle) and the object probes (`objects::Level::probes`) take the same pick, so a Halo 1, 2 or 3 object is lit by the bundle the level beside it shows ([materials.md](materials.md), "Object lighting"). Camera exposure, the sky's sun and the water read the import under every value.
 
 ```mermaid

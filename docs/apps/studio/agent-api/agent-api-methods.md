@@ -67,8 +67,8 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `chat` | `send {text, auto?}`, `history {since?}`, `stop`, `approve {allow}`: the Chat panel, a model driving Studio through these methods ([Chat](agent-api-media.md#chat)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
-| `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `colors`, `emblem` (planned) |
-| `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}` ([Model poses](agent-api-models.md#model-poses)) |
+| `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
+| `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
@@ -678,8 +678,10 @@ Notes on some:
   `tags` document. It does not add tags: one the map lacks refuses the
   import unless `skip_missing`.
 - **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
-  shows: its header, every pitch range with its permutations
-  (`encoded_bytes`, `chunks`), and for the permutation asked for (range 0,
+  shows: its header (`flags`, `class`, `class_name`, and `fields`: the
+  playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
+  null when the gestalt has none), every pitch range with its permutations
+  (`encoded_bytes`, `chunks`, `gain_db`, `skip_fraction`), and for the permutation asked for (range 0,
   permutation 0 by default) its decoded `channels`, `rate`, `frames`,
   `duration_ms` and `bins` waveform columns of `[low, high]` 16-bit
   peaks, and its `mouth` curve. A permutation that cannot be decoded
@@ -691,7 +693,18 @@ Notes on some:
   `output`. `sound.play` plays a permutation from `from_ms` through the
   host's default audio output, opened on the first call, and returns at
   once; a refusal is `REFUSED`, no device or an unreadable resource
-  `FAILED`. `sound.stop` stops it. `sound.mouth` reads one permutation's
+  `FAILED`. With `loop` (true, or `[start_ms, end_ms]`) it repeats the
+  permutation or that part until stopped; with `replacement` it plays the
+  last `sound.replace` of the permutation. `sound.stop` stops it.
+  `sound.replace` puts a WAV or FLAC `file` (from `start_ms` to `end_ms`)
+  in a permutation's place as a package patch (`package`, else the write
+  target, else `scratch`): each permutation's WAV, a sidecar with
+  `replace: true`, and a `raw` patch of the tag, which the package build
+  writes over the sound in place as Xbox ADPCM. It answers `package`,
+  `patch`, `files`, `permutations`, `duration_ms` and `mouth_ticks` (the
+  new curve of a voiced permutation). A sound of more than one pitch range,
+  or one whose other permutations do not decode here, is `REFUSED` by
+  name (rich-editors.md, "Replace a permutation"). `sound.mouth` reads one permutation's
   mouth curve from the sound's extra-info resource in the map's `ugh!`:
   `{ticks, curve}` with one aperture value, 0 to 1, per 30 Hz tick, or
   `curve: null` for an unvoiced permutation (the sound has no extra
@@ -721,6 +734,60 @@ Notes on some:
   is `REFUSED` by name. The
   executable comes from the source: the disc's `default.xbe`, or the one
   beside a loose map or folder (`H2_XBE` names another).
+- **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
+  `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
+  within `tolerance`, default 0.02), the `shapes` each tick draws as
+  (`closed`, `narrow`, `mid`, `open`), `ticks`, `hz` (30) and `edited`.
+  `lipsync.set` redraws the curve from `keys` (the whole list) or one of
+  `add` `{tick, value}`, `remove` (an index) and `move`
+  `{index, tick, value}`; the write is `sound.mouth`'s, with its undo step
+  and refusals, and the reply adds `written`. `lipsync.auto` draws the
+  curve from audio with our own method: the permutation's (default), a
+  WAV or FLAC `file`, or a said `line` of the Voices batch. It takes
+  `gain`, `smoothing` and `phonemes` (default true; under 8 kHz, energy
+  alone), and adds `method` (`phonemes` or `energy`) and the ticks per
+  class (`silence`, `vowel`, `fricative`, `closure`). An unvoiced
+  permutation is `REFUSED`; more than one edit, or a key outside 0 to 1,
+  is `INVALID_PARAMS`. `lipsync.read` and `lipsync.set` take `actor` (a
+  biped whose face the Sound window shows for the sound; null or `""`
+  goes back to the default) and answer `actor` `{tag, source}`, source
+  `chosen`, `dialogue` (a `udlg` naming the sound that the biped's
+  `dialogue_variants` name) or `path` (its name in the sound's path);
+  `lipsync.read` lists `actors` (bipeds, and characters whose `unit` is
+  one); `lipsync.set` with `actor` alone only chooses.
+  `lipsync.face` writes the actor's head close up to a PNG outside Git:
+  the mouth at the weight the curve gives at `tick` (or `at_ms`, default
+  the playhead), or at a `weight` in place of the sound; `actor` (else the
+  sound's), `overlay` (in place of `talk`), `yaw` and `pitch` (degrees,
+  0 0 the front), `zoom`, `size` (default 512 by 512, drawn at twice that
+  and filtered down), `cpu` (grey on the CPU), `out`. It answers `png`,
+  `width`, `height`, `drawn`, `renderer` (`gpu` or `cpu`), `covered`,
+  `actor`, `weight`, `tick`, `ticks`, `byte`, `voiced`, `drive`
+  `{kind: talk|overlay|jaw|none, what, schematic}`, `base`, `framing`
+  `{by: head_vertices|head_node|top, node}` and `notes`. No actor is
+  `REFUSED`; `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
+  or less is `INVALID_PARAMS`.
+- **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
+  it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
+  alternate crossfade, `muted` and `soloed`, and its seven `pieces` in
+  the engine's segment order. Each piece has its `sound`, `length_ms`
+  and `source`: `decoded`, `swap`, or `schematic` with `why` (timed by
+  `max_play_time`, silent in a play). The reply also has `details`, the
+  `plan` and `spans`: every sound the engine would start under the plan,
+  with `track`, `piece`, `start_ms`, `length_ms`, `overlay` and `fade`
+  `[at_ms, over_ms]`. `alternate_at_ms` and `stop_at_ms` (default 30000,
+  at most 180000) set the plan for the read. `lsnd.set` changes a
+  track's `field` (`flags`, `gain`, `fade_in`, `fade_out`,
+  `alternate_crossfade`, `alternate_fade_out`, or a piece set to a `snd!`
+  path or null) as a tag write with an undo step. It also takes the
+  remix: `swap` `{track, piece, file, start_ms?, end_ms?, crossfade_ms?,
+  snap?}`, `unswap` `{track, piece}`, `mute` and `solo` (one boolean per
+  track) and `plan`, and answers as `lsnd.read`. `lsnd.play` mixes the
+  plan as the engine sequences it and plays it, answering `output`,
+  `rate`, `length_ms`, `sounds` and the `silent` pieces. `lsnd.save`
+  writes the remix to a package: `raw` patches of the swapped pieces'
+  sounds and `set` patches of the changed fields (rich-editors.md,
+  "Music: looping sounds").
 - **Placements.** `scenario.set` takes a number, `[x, y, z]`, or for a tag
   reference `{"id": "0x..."}` (or `null` for none). The scenario checks it
   first: read-only fields, integer ranges, finite floats, palette indices,

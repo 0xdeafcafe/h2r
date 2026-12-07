@@ -1,4 +1,4 @@
-//! The Light lens's power rows (docs/apps/studio/light-lens.md, "Quick
+//! The Environment tool's power rows (docs/apps/studio/light-lens.md, "Quick
 //! row", "A/B" and "Term views"), drawn above its groups: the Quick row of
 //! the owner's dials, the A|B flip between lightings and named dial sets
 //! (the `\` key flips), and one-click term views. The state and the sets'
@@ -21,12 +21,16 @@ pub struct AbUi {
     said: Option<String>,
 }
 
-/// Draws the Quick row, A/B and the term views. Call once the game has
-/// listed its dials.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut AbUi) {
+/// The A/B flip's key (\\), taken while the tool shows, its rows folded or not.
+pub fn keys(ui: &Ui, app: &mut App, st: &mut AbUi) {
     if !ui.io().want_text_input() && ui.is_key_pressed(Key::Backslash) {
         st.said = Some(outcome("Flipped", light_sets::flip(app)));
     }
+}
+
+/// Draws the Quick row, A/B and the term views. Call once the game has
+/// listed its dials.
+pub fn draw(ui: &Ui, app: &mut App, st: &mut AbUi) {
     quick_row(ui, app);
     ab_row(ui, app, st);
     term_row(ui, app, st);
