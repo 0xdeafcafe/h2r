@@ -404,6 +404,12 @@ impl Label {
     }
 }
 
+/// A selected zone's size readout: its full lengths along its forward,
+/// left and up, in world units.
+pub(crate) fn zone_size([x, y, z]: Vec3) -> String {
+    format!("{x:.1} × {y:.1} × {z:.1} wu")
+}
+
 /// The kinds a game type's markers are drawn for without hover.
 fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
     use variants::GameType as T;
@@ -456,18 +462,33 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 else {
                     continue;
                 };
+                // The zone's kind and name at its top centre, on hover or
+                // selection; selected, its size too.
+                let name = volumes.label(i);
+                let zone = scenario_edit::marker_view::zone_of(kind);
                 let mut label = Label::new(
-                    at,
-                    volumes.label(i),
+                    a.label_anchor(),
+                    format!("{} · {name}", zone.title()),
                     theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
                 );
-                label.detail = volumes
+                label.selected = app.session.selected_volume() == Some(i);
+                let roles = volumes
                     .caption(i)
-                    .strip_prefix(&label.text)
+                    .strip_prefix(&name)
                     .unwrap_or_default()
                     .trim_start_matches(" · ")
                     .to_owned();
-                label.selected = app.session.selected_volume() == Some(i);
+                let size = volumes
+                    .triggers
+                    .get(i)
+                    .filter(|_| label.selected)
+                    .map(|v| zone_size(v.frame.size));
+                label.detail = [Some(roles), size]
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 label.base = false;
                 label
             }
@@ -628,6 +649,9 @@ struct Caption {
     text: String,
     color: Color,
     alpha: f32,
+    /// A selected placement's caption: the viewport's selection label
+    /// takes its place ([`draw_labels`]).
+    selected_placement: bool,
 }
 
 /// The captions drawn for a view: in range and in frustum, not behind
@@ -705,20 +729,54 @@ fn projected_labels(
             text: shown[k].1.clone(),
             color: inside[shown[k].0].0.color,
             alpha: inside[shown[k].0].0.alpha,
+            selected_placement: slots[k].selected && matches!(slots[k].target, Some(Target::Placement(..))),
         })
         .collect()
 }
 
-pub(crate) fn draw_labels(ui: &dear_imgui_rs::Ui, cam: &Camera, rect: [f32; 4], labels: &[Label]) {
+/// Draw the captions over the viewport. With `labelled_selection` a
+/// selected placement's caption is left out: the selection's label
+/// (`gizmo_look::label_spot`) names it, clear of the gizmo. Returns the
+/// screen rectangles (x0, y0, x1, y1) of the captions drawn.
+pub(crate) fn draw_labels(
+    ui: &dear_imgui_rs::Ui,
+    cam: &Camera,
+    rect: [f32; 4],
+    labels: &[Label],
+    labelled_selection: bool,
+) -> Vec<[f32; 4]> {
     let m = ui.io().mouse_pos();
     let pointer = [m[0] - rect[0], m[1] - rect[1]];
     let inside = (0.0..=rect[2]).contains(&pointer[0]) && (0.0..=rect[3]).contains(&pointer[1]);
-    let captions = projected_labels(cam, [rect[2], rect[3]], labels, inside.then_some(pointer));
+    let mut captions = projected_labels(cam, [rect[2], rect[3]], labels, inside.then_some(pointer));
+    if labelled_selection {
+        captions.retain(|c| !c.selected_placement);
+    }
     draw_marks(
         ui,
         rect,
         captions.iter().map(|c| Mark::Text(c.at, &c.text, c.color, c.alpha)),
     );
+    captions
+        .iter()
+        .map(|c| {
+            let [w, h] = ui.calc_text_size(&c.text);
+            let (x, y) = (rect[0] + c.at[0], rect[1] + c.at[1]);
+            [x, y, x + w + 1.0, y + h + 1.0]
+        })
+        .collect()
+}
+
+/// The caption a placement's label gives it while selected: its text and
+/// detail, as the viewport's caption showed it. `None` when no label
+/// names it.
+pub(crate) fn selected_caption(labels: &[Label], block: scenario_edit::BlockKind, index: usize) -> Option<String> {
+    let label = labels.iter().find(|l| l.target == Some(Target::Placement(block, index)))?;
+    Some(if label.detail.is_empty() {
+        label.text.clone()
+    } else {
+        format!("{} · {}", label.text, label.detail)
+    })
 }
 
 pub(crate) fn snapshot_labels(rgba: &mut [u8], size: [u32; 2], cam: &Camera, labels: &[Label]) {

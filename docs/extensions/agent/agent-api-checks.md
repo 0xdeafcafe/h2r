@@ -115,7 +115,8 @@ Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the
 definition's lifetime), `definition` (the `ligh` datum), `created_tick`,
 `owner` (`+0x4c`) and `parent` (`+0x58`, the marker parent) with
-`marker`, `position` (`+0x84`), `bounds_centre` and `bounds_radius`,
+`marker`, `position` (`+0x84`), `forward` (the world axis it points
+along, `LightRecord::forward`), `bounds_centre` and `bounds_radius`,
 `radius` (`+0xec`), `intensity` (`+0xc4`), `weight` (`+0xd0`), the two
 colours, `shadow` (`+0xf8`), `visible_weight` (`+0x100`), `stamp`
 (`+0x0c`, the gather pass that last listed it), `cluster` (`+0x48`, the

@@ -923,6 +923,10 @@ pub fn add_host_methods(agent: &agent::Agent) {
     // the game itself never bakes (agent_proto::rebake).
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
+    // lighting.reload: rereads <data>/lightmaps after a bake with the game
+    // open; the active BSP's world reloads, the map stays.
+    #[cfg(feature = "gpu")]
+    agent.add_method(method::LIGHTING_RELOAD, Access::Act, crate::lightmap_state::reload);
     // render.clouds (docs/extensions/agent/agent-api-render.md,
     // "render.clouds"): the map's cloud layer and where it came from.
     agent.add_method(agent_proto_render::method::RENDER_CLOUDS, Access::Read, |p| {

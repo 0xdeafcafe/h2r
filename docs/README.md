@@ -663,10 +663,12 @@ Reading and converting Halo 1 data:
 - [agent-api.md](apps/studio/agent-api/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`game.preview`, `game.audio`)
 - [agent-api-methods.md](apps/studio/agent-api/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](apps/studio/agent-api/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game
+- [agent-api-live.md](apps/studio/agent-api/agent-api-live.md): the editor API, `tune.*`: live tag edits in one call, planned by rung, applied, waited on, kept or dropped
 - [agent-api-workspace.md](apps/studio/agent-api/agent-api-workspace.md): the editor API, tag workspace, Browser, packages, Forge variants, problems
 - [agent-api-media.md](apps/studio/agent-api/agent-api-media.md): the editor API, image generation, reviews, content checks, announcer and voices
 - [agent-api-extensions.md](apps/studio/agent-api/agent-api-extensions.md): the editor API, provider extension points per tool
 - [agent-api-models.md](apps/studio/agent-api/agent-api-models.md): the editor API, `model.*`, poses and customisation
+- [agent-api-sweep.md](apps/studio/agent-api/agent-api-sweep.md): the editor API, `check.sweep`: one check over many items (every weapon in a biped's hands) as a job, with a contact sheet
 - [agent-api-perf.md](apps/studio/agent-api/agent-api-perf.md): the editor API, `studio.perf` frame timing and when the window redraws
 - The [Studio content skill](../.claude/skills/h2-studio-content/SKILL.md) guides coding agents through building content in Studio: render, `check.run`, then preview it in a running game.
 - [live-mirror.md](apps/live-mirror/live-mirror.md): paired game discovery, live world state, conditional edit batches, undo and conflict handling

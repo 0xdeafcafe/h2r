@@ -16,12 +16,13 @@
 //! | `damage_table`: damage groups and their armour modifiers | `damage_table` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
 //! | `player_information` | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
+//! | the Spartan's `bipd` movement numbers (jump velocity, landing times and velocities, stun duration, crouch transition velocity, slope scales and angles, adhesion, airborne reaction time, gravity scale) | none | the `h3_biped_movement` block, one element ([`MOVEMENT`]): what a biped without Halo 3's data moves by under the Halo 3 movement model (docs/games/h3/bipeds.md, "Which objects") |
 //! | `grenades`: four slots (fragmentation, plasma, spike, firebomb), each a maximum count, throwing effect, pickup `eqip` and projectile | `grenades` (`+0x100`, two slots) | slots 0 and 1 in Halo 2's block (count, throwing effect, pickup, projectile); slots 2 and 3 in the `h3_grenades` extension block (docs/games/h3/weapon-sim.md, choice 4); each reference converted as a dependency ([`arsenal::convert_grenades`]) |
 
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
-use h3_map::biped::Globals;
+use h3_map::biped::{Biped, Globals};
 use h3_map::resource::MapSet;
 use h3_map::{FourCc, TagId as H3Id};
 use map::{FourCC, TagId};
@@ -42,6 +43,30 @@ pub const FALLING_EFFECTS: [(&str, &str); 6] = [
     ("h3_script_damage", "script_damage"),
     ("h3_distance_damage", "distance_damage"),
 ];
+
+/// The floats of the `h3_biped_movement` element, in the block's order
+/// (`sim_objects::steps::MovementTable::NAMES`): the field names, which are
+/// the `bipd`'s, and the Spartan's value of each.
+pub fn movement(b: &Biped) -> [(&'static str, f32); 16] {
+    [
+        ("jump_velocity", b.jump_velocity),
+        ("maximum_soft_landing_time", b.maximum_soft_landing_time),
+        ("maximum_hard_landing_time", b.maximum_hard_landing_time),
+        ("minimum_soft_landing_velocity", b.minimum_soft_landing_velocity),
+        ("minimum_hard_landing_velocity", b.minimum_hard_landing_velocity),
+        ("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity),
+        ("stun_duration", b.stun_duration),
+        ("crouch_transition_velocity", b.crouch_transition_velocity),
+        ("downhill_velocity_scale", b.downhill_velocity_scale),
+        ("uphill_velocity_scale", b.uphill_velocity_scale),
+        ("negative_sine_downhill_falloff_angle", b.negative_sine_downhill_falloff_angle),
+        ("sine_uphill_falloff_angle", b.sine_uphill_falloff_angle),
+        ("sine_uphill_cutoff_angle", b.sine_uphill_cutoff_angle),
+        ("ground_adhesion_velocity_scale", b.ground_adhesion_velocity_scale),
+        ("airborne_reaction_time_scale", b.airborne_reaction_time_scale),
+        ("gravity_scale", b.gravity_scale),
+    ]
+}
 
 /// One grenade slot of the globals as the sheet writes it: the Halo 3
 /// maximum count and the keys of the converted tags the slot names.
@@ -70,6 +95,7 @@ pub fn sheet_record(
     g: &Globals,
     effects: &[Option<TagKey>; 6],
     grenades: &[GrenadeSheet],
+    spartan: Option<&Biped>,
     refs: &mut Refs,
     name: &dyn Fn(u32) -> String,
 ) -> Result<Record> {
@@ -161,6 +187,13 @@ pub fn sheet_record(
         set(&mut x, "projectile", Val::tag(FourCC(*b"proj"), id))?;
         if k < 2 { retail.push(x) } else { all.push(x) }
     }
+    if let Some(b) = spartan {
+        let mut e = defs::default_record(d.child("h3_biped_movement").expect("matg h3 biped movement"));
+        for (path, v) in movement(b) {
+            set(&mut e, path, Val::Float(v))?;
+        }
+        set(&mut r, "h3_biped_movement", Val::Block(vec![e]))?;
+    }
     set(&mut r, "grenades", Val::Block(retail))?;
     set(&mut r, "h3_grenades", Val::Block(all))?;
     Ok(r)
@@ -199,10 +232,20 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         .map(|(slot, keys)| GrenadeSheet { maximum_count: slot.maximum_count, keys: keys.clone() })
         .collect();
 
+    let mut movement_loss: Option<String> = None;
+    let mut refs = Refs::new();
+    // The Spartan's movement numbers: the match's table for a biped without
+    // Halo 3's data. A map without the Spartan has none, and says so.
+    let spartan = match crate::characters::spartan_numbers(set) {
+        Ok(b) => Some(b),
+        Err(e) => {
+            movement_loss = Some(format!("no movement table: the Spartan's bipd did not read ({e}); a biped without Halo 3's data is a named gap under the Halo 3 model"));
+            None
+        }
+    };
     let m = &set.main;
     let name = |sid: u32| if sid == 0 { String::new() } else { m.string_id(sid).unwrap_or("").to_owned() };
-    let mut refs = Refs::new();
-    let r = sheet_record(&g, &keys, &table, &mut refs, &name)?;
+    let r = sheet_record(&g, &keys, &table, spartan.as_ref(), &mut refs, &name)?;
     let root = defs::to_built_as(matg(), &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
 
     let mut tags = converted.tags;
@@ -210,9 +253,12 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
     let mut losses = converted.losses;
     losses.extend(dependencies.losses);
+    if let Some(why) = movement_loss {
+        losses.push((key.clone(), why));
+    }
     losses.push((
         key.clone(),
-        "a sheet: only the player information, player control, falling damage, damage table and grenade table are in it; every other field is zero"
+        "a sheet: only the player information, player control, falling damage, damage table, grenade table and the Spartan's movement table are in it; every other field is zero"
             .to_owned(),
     ));
     Ok(Object { key, tags, materials: Default::default(), losses })

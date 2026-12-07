@@ -203,7 +203,7 @@ fn the_sample_shows_names_only_and_the_union_on_the_root_row() {
 /// inside one: names only, with the pane under each.
 #[test]
 fn the_sample_opens_on_the_groups_and_lists_maps_inside_one() {
-    assert_eq!(sample_groups(), ["Halo 2", "Map Pack", "Mods", "Halo: CE"]);
+    assert_eq!(sample_groups(), ["Halo: CE", "Halo 2", "Mods"]);
     for played in [Played::Other, Played::Firefight, Played::Siege] {
         let (group, rows) = sample(played);
         assert!(sample_groups().contains(&group), "{group}");

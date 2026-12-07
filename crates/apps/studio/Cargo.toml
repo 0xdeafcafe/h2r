@@ -25,7 +25,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine",
     "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
@@ -76,6 +76,9 @@ app-icon = { path = "../app-icon", optional = true }
 rfd = { version = "0.18", optional = true }
 content-hash = { workspace = true, optional = true }
 content = { workspace = true, optional = true }
+# The Light lens's lightmap recipe and the live bounce beside a bundle
+# (src/app/light_recipe.rs, src/app/light_bake.rs).
+level-packs = { workspace = true, optional = true }
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }

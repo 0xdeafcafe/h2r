@@ -170,6 +170,7 @@ fn the_tread_control_runs_the_entry_with_its_inputs() {
             phys: &p,
             materials: &[],
             angle: 0.0,
+            flags: 0,
             control: &Control::default(),
             records: &mut records,
             world: &mut Plane::ground(0.0),

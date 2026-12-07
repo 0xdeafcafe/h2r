@@ -183,7 +183,7 @@ pub(crate) fn read(mem: &mut Mem, code: &str) -> h3_map::Tag {
 /// An invented Halo 3 `bipd`: the retail numbers of the research note's
 /// table where it records them, flags that name both games' bits and
 /// Halo 3's alone, the extension's and the animation fields.
-fn h3_biped() -> Biped {
+pub(crate) fn h3_biped() -> Biped {
     let mut b = vec![0u8; 0x4e0 + 2 * 0x60];
     float(&mut b, 0x194, 4.5); // stunned_movement_threshold
     float(&mut b, 0x30c, 1.25); // moving_turning_speed
@@ -460,6 +460,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
     near(float_at(&m, "h3_stun_jumping_penalty"), 1.0, "jumping penalty"); // retail, as h3_map's biped_tests read it
     near(float_at(&m, "h3_airborne_acceleration"), 1.05, "airborne acceleration");
+    let Some(Val::Block(mv)) = m.at("h3_biped_movement") else { panic!("the Spartan's movement table") };
+    assert_eq!(mv.len(), 1);
+    assert!(float_at(&mv[0], "jump_velocity") > 0.0, "the Spartan jumps");
     let Some(Val::Block(c)) = m.at("player_control") else { panic!("player control") };
     near(float_at(&c[0], "seconds_to_start"), 4.0, "seconds_to_start");
     near(float_at(&c[0], "seconds_to_full_speed"), 0.8, "seconds_to_full_speed");

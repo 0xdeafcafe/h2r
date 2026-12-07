@@ -67,13 +67,19 @@ pub const RECEIVER: [f32; 3] = set::SKY_BLUE;
 pub const WEAPON: [f32; 3] = set::ORANGE;
 pub const VEHICLE: [f32; 3] = set::BLUE;
 pub const EQUIPMENT: [f32; 3] = set::ORANGE;
-pub const TRIGGER: [f32; 3] = set::YELLOW;
-/// Danger: a kill volume, told from a trigger by its hatched top.
+/// A trigger volume: information, the sky blue of the set.
+pub const TRIGGER: [f32; 3] = set::SKY_BLUE;
+/// Danger: a kill volume, told from a trigger by its hatched faces. Its
+/// zone draws muted ([`ZONE_KILL_MUTE`]).
 pub const KILL: [f32; 3] = set::VERMILION;
-/// A soft boundary: a return-to-battlefield edge, danger too.
-pub const SOFT: [f32; 3] = set::VERMILION;
+/// A soft boundary (a soft kill or soft ceiling): a warning, the orange
+/// of the set.
+pub const SOFT: [f32; 3] = set::ORANGE;
 /// A BSP switch: a trigger, told from one by the arrow on its top.
-pub const BSP_SWITCH: [f32; 3] = set::YELLOW;
+pub const BSP_SWITCH: [f32; 3] = set::SKY_BLUE;
+/// An invisible barrier (a collision-only surface): a cool neutral
+/// grey, outside the set, as [`SCENERY`] is.
+pub const BARRIER: [f32; 3] = [0.58, 0.66, 0.74];
 /// Where a wave arrives: travel.
 pub const DROP: [f32; 3] = set::SKY_BLUE;
 pub const COVER: [f32; 3] = set::BLUISH_GREEN;
@@ -219,6 +225,40 @@ pub const AREA_BAND_ACTIVE: [f32; 2] = [0.6, 0.45];
 /// The most of the radius of the circle with an area's floor its band
 /// takes, so a small area keeps an open middle.
 pub const AREA_BAND_MAX: f32 = 0.3;
+/// A zone's look in each state (`volume_look`, "Zone states"), indexed
+/// rest, filtered, hover, selected. The edge outline's alpha.
+pub const ZONE_EDGE: [f32; 4] = [0.45, 0.8, 1.0, 1.0];
+/// A zone face's alpha at its edges; it falls to nothing a band in, so a
+/// face is lit only round its rim and never reads as a solid block.
+pub const ZONE_FACE: [f32; 4] = [0.07, 0.1, 0.14, 0.16];
+/// How far a face's glow reaches in from its edges, in world units.
+pub const ZONE_BAND: [f32; 4] = [0.5, 0.6, 0.8, 0.8];
+/// A kill zone's diagonal hatch: the lines' alpha.
+pub const ZONE_HATCH: [f32; 4] = [0.1, 0.14, 0.2, 0.2];
+/// How far the edges' colour goes toward white: none at rest and
+/// filtered, brighter on hover, white when selected.
+pub const ZONE_LIFT: [f32; 4] = [0.0, 0.0, 0.35, 1.0];
+/// The most of a face's shorter side its glow band takes from each edge,
+/// so a thin face keeps a clear middle.
+pub const ZONE_BAND_MAX: f32 = 0.3;
+/// No zone face is brighter than this, in any state.
+pub const ZONE_FACE_MAX: f32 = 0.25;
+/// A kill zone's faces, hatch and resting edges draw at this share of the
+/// state's alpha: danger, but muted.
+pub const ZONE_KILL_MUTE: f32 = 0.8;
+/// The hatch's spacing in world units, widened on a large face so the
+/// longer side has at most [`ZONE_HATCH_MAX`] lines across it.
+pub const ZONE_HATCH_STEP: f32 = 0.5;
+pub const ZONE_HATCH_MAX: f32 = 48.0;
+/// A zone edge behind the scene (Studio's level view): dashed, each dash
+/// [`ZONE_DASH`] pixels of every period, at this share of its alpha.
+pub const ZONE_HIDDEN: f32 = 0.35;
+/// The hidden edge's dash: (period, dash) in pixels.
+pub const ZONE_DASH: [f32; 2] = [8.0, 4.5];
+/// An invisible barrier's faces in Studio's collision layer: as faint as
+/// a resting zone's rim.
+pub const BARRIER_FACE: f32 = 0.07;
+
 /// How bright a hill's retail strip draws (`hill_strip::intensity`) at
 /// rest, filtered in and in the edit form (hover and selection); live it
 /// is the retail strip, 1. The strip's alpha is scaled by it, and the

@@ -217,6 +217,20 @@ pub mod method {
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
+    // The Light lens's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
+    // "Bake"): `h2 lighting lightmaps` as a console job, its phases, the
+    // paired game's `lighting.reload`, and the map's lightmap recipe.
+    pub const LIGHTING_BAKE: &str = "lighting.bake";
+    pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
+    pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
+    pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
+    pub const LIGHTING_RECIPE: &str = "lighting.recipe";
+    pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
+    // The Light lens's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
+    // named dial sets with the A|B flip, term views and the per-light inspector.
+    pub const LIGHT_SETS: &str = "light.sets";
+    pub const LIGHT_VIEW: &str = "light.view";
+    pub const LIGHT_INSPECT: &str = "light.inspect";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -366,6 +380,10 @@ pub mod method {
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";
+    // One check over many items, as a job (api/sweep.rs).
+    pub const CHECK_SWEEP: &str = "check.sweep";
+    pub const CHECK_SWEEP_RESULT: &str = "check.sweep.result";
+    pub const CHECK_SWEEP_KINDS: &str = "check.sweep.kinds";
 
     pub const SCENARIO_BLOCKS: &str = "scenario.blocks";
     pub const SCENARIO_LIST: &str = "scenario.list";
@@ -514,6 +532,13 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    // Typed tag edits sent to the paired game with its refresh, waited on
+    // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
+    // since the game owns `edit.*` and `live.*`.
+    pub const TUNE_PLAN: &str = "tune.plan";
+    pub const TUNE_APPLY: &str = "tune.apply";
+    pub const TUNE_KEEP: &str = "tune.keep";
+    pub const TUNE_DROP: &str = "tune.drop";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

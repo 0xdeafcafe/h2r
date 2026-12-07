@@ -8,6 +8,7 @@ use std::cell::Cell;
 
 use super::{COLOR_FORMAT, DEPTH_FORMAT, OverlayPipelines, Viewport};
 use crate::gameplay_view::{Batches, GameplayStats, Wire};
+use crate::marker_view::game_markers::look;
 
 /// The wire quads: the segment's ends projected, clipped to the near
 /// plane, and pushed out half the width plus `FEATHER` (one) pixel either
@@ -16,13 +17,20 @@ use crate::gameplay_view::{Batches, GameplayStats, Wire};
 /// fades over a pixel instead of stepping, and a line under a pixel wide
 /// draws as a fainter hairline rather than a broken one. The depth is the
 /// native depth rule of the overlay shader (`render::SHADER`).
+///
+/// Behind the scene (the occluded pipeline), a zone's edge
+/// ([`Wire::seen_through`], its mark in `b`'s w) draws dashed at
+/// `ZONE_HIDDEN` of its alpha whatever x-ray says; any other wire draws
+/// there only with x-ray (the screen uniform's z), solid at a quarter.
+/// `ZONE_HIDDEN`, `DASH_PERIOD` and `DASH_ON` are filled from
+/// `game_markers::look` ([`wire_shader`]).
 const WIRE_SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
     right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
-// The target's size in pixels (xy).
+// The target's size in pixels (xy), and 1 in z with x-ray on.
 struct S { size: vec4<f32> };
 @group(1) @binding(0) var<uniform> s: S;
 const D24: f32 = 16777215.0;
@@ -38,11 +46,15 @@ fn decoded(c: vec3<f32>) -> vec3<f32> {
 // `e`: the fragment's signed distance across the line from its centre,
 // in pixels, interpolated in screen space (the quad is a parallelogram in
 // pixels, so it is exact); `h`: the line's half width in pixels.
+// `t`: the fragment's distance along the line from `a`, in pixels;
+// `k`: x, 1 for a zone's edge; y, 1 with x-ray on.
 struct V {
     @builtin(position) clip: vec4<f32>,
     @location(0) c: vec4<f32>,
     @location(1) @interpolate(linear) e: f32,
     @location(2) @interpolate(linear) h: f32,
+    @location(3) @interpolate(linear) t: f32,
+    @location(4) @interpolate(flat) k: vec2<f32>,
 };
 const FEATHER: f32 = 1.0;
 // How much of a one-pixel footprint centred `e` pixels off the centre
@@ -67,6 +79,7 @@ fn near_clip(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
 ) -> V {
     var o: V;
     o.c = c;
+    o.k = vec2<f32>(select(0.0, 1.0, b.w > 0.5), s.size.z);
     let pa = u.view_proj * vec4<f32>(a.xyz, 1.0);
     let pb = u.view_proj * vec4<f32>(b.xyz, 1.0);
     if (pa.w < NEAR_W && pb.w < NEAR_W) {
@@ -78,6 +91,7 @@ fn near_clip(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
     let qb = near_clip(pb, pa);
     let half = s.size.xy * 0.5;
     var d = qb.xy / qb.w * half - qa.xy / qa.w * half;
+    let along = length(d);
     if (dot(d, d) < 1e-8) { d = vec2<f32>(1.0, 0.0); }
     // Half the width, and the feather past it for the fade.
     let h = a.w * 0.5;
@@ -90,15 +104,33 @@ fn near_clip(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
     o.clip = vec4<f32>(p.xy + n * side * p.w, p.z, p.w);
     o.e = side * reach;
     o.h = h;
+    o.t = select(0.0, along, at_b);
     return o;
 }
 @fragment fn fs(v: V) -> O {
     return O(vec4<f32>(decoded(v.c.rgb), v.c.a * coverage(v.e, v.h)), depth_out(v.clip));
 }
 @fragment fn fs_hidden(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25 * coverage(v.e, v.h)), depth_out(v.clip));
+    let zone = v.k.x > 0.5;
+    if (!zone && v.k.y < 0.5) { discard; }
+    var share = 0.25;
+    if (zone) {
+        if (fract(v.t / DASH_PERIOD) * DASH_PERIOD > DASH_ON) { discard; }
+        share = ZONE_HIDDEN;
+    }
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * share * coverage(v.e, v.h)), depth_out(v.clip));
 }
 "#;
+
+/// [`WIRE_SHADER`] with the hidden zone edge's numbers from
+/// `game_markers::look` ([`look::ZONE_HIDDEN`], [`look::ZONE_DASH`]).
+pub(super) fn wire_shader() -> String {
+    let [period, on] = look::ZONE_DASH;
+    WIRE_SHADER
+        .replace("ZONE_HIDDEN", &format!("{:.4}", look::ZONE_HIDDEN))
+        .replace("DASH_PERIOD", &format!("{period:.4}"))
+        .replace("DASH_ON", &format!("{on:.4}"))
+}
 
 /// One class's buffer: grown to the next power of two when an upload
 /// outgrows it, else written in place.
@@ -186,6 +218,9 @@ pub(super) struct GameplayBatches {
     stats: GameplayStats,
     /// Draw calls the last render issued.
     draws: Cell<u32>,
+    /// Whether the last upload has zone edges ([`Wire::seen_through`]):
+    /// the wires' occluded pass then runs without x-ray too.
+    seen_through: bool,
     /// The hills' retail strips ([`Batches::hill`]) as the hill pass
     /// uploads them, drawn by the viewport with the open map's hill look
     /// (`Viewport::set_hill_look`).
@@ -197,7 +232,7 @@ impl GameplayBatches {
     pub(super) fn new(device: &wgpu::Device, camera: &wgpu::BindGroupLayout) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gameplay wires"),
-            source: wgpu::ShaderSource::Wgsl(WIRE_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(wire_shader().into()),
         });
         let screen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gameplay wires screen"),
@@ -282,6 +317,7 @@ impl GameplayBatches {
             glyphs: ClassBuffer::default(),
             stats: GameplayStats::default(),
             draws: Cell::new(0),
+            seen_through: false,
             hill: Vec::new(),
         }
     }
@@ -323,6 +359,7 @@ impl GameplayBatches {
         stats.wires = self.wires.count;
         stats.glyph_vertices = self.glyphs.count;
         stats.classes = batches.classes();
+        self.seen_through = batches.wires.iter().any(Wire::is_seen_through);
     }
 
     /// The hills' strips of the last upload, a triangle list.
@@ -335,15 +372,18 @@ impl GameplayBatches {
         self.fills.count > 0 || self.wires.count > 0 || self.glyphs.count > 0
     }
 
-    /// Before a render: the target's size for the wires, and no draws yet.
-    pub(super) fn prepare(&self, queue: &wgpu::Queue, size: [u32; 2]) {
-        let s = [size[0] as f32, size[1] as f32, 0.0, 0.0];
+    /// Before a render: the target's size for the wires, whether x-ray is
+    /// on, and no draws yet.
+    pub(super) fn prepare(&self, queue: &wgpu::Queue, size: [u32; 2], xray: bool) {
+        let s = [size[0] as f32, size[1] as f32, f32::from(u8::from(xray)), 0.0];
         queue.write_buffer(&self.screen, 0, bytemuck::bytes_of(&s));
         self.draws.set(0);
     }
 
     /// Draw the classes in order (fills, wires, glyphs), the occluded
-    /// variant of each first when `xray`, into the overlay pass.
+    /// variant of each first when `xray`, into the overlay pass. The
+    /// wires' occluded variant also runs without x-ray when zone edges
+    /// are uploaded, drawing only their dashes ([`WIRE_SHADER`]).
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, faces: &OverlayPipelines, xray: bool) {
         let mut draws = 0;
         for (class, pipelines, wires) in [
@@ -358,7 +398,7 @@ impl GameplayBatches {
                 pass.set_bind_group(1, &self.screen_bind, &[]);
             }
             for (hidden, pipeline) in [(true, &pipelines.occluded), (false, &pipelines.visible)] {
-                if hidden && !xray {
+                if hidden && !xray && !(wires && self.seen_through) {
                     continue;
                 }
                 pass.set_pipeline(pipeline);

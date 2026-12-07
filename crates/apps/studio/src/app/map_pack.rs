@@ -79,12 +79,12 @@ pub fn list(data_root: &Path) -> (Vec<PackMap>, Vec<String>) {
     let found: Vec<(PathBuf, map_select::Map)> = dirs
         .into_iter()
         .filter_map(|d| Some((d.clone(), map_select::map_of_package(&d)?)))
-        .filter(|(_, m)| map_select::category_of(&m.path) == Category::MapPack)
+        .filter(|(_, m)| map_select::is_map_pack(&m.path))
         .collect();
     let catalogue = Catalogue::new(found.iter().map(|(_, m)| m.clone()));
     let mut notes = Vec::new();
     let mut out = Vec::new();
-    for m in catalogue.maps(Category::MapPack) {
+    for m in catalogue.maps(Category::Halo2) {
         let Some((dir, _)) = found.iter().find(|(_, f)| f.path == m.path) else {
             continue;
         };

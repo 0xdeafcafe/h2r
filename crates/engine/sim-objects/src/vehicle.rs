@@ -441,6 +441,7 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             aim: b.unit_field(crate::UnitPart::DESIRED_AIM),
             crouch: b.unit_field(crate::UnitPart::FLAGS) & CROUCH_REQUEST != 0,
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
+            ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
         })
     }
     fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
@@ -554,7 +555,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let model = host.movement_model();
     let steps = host.movement_steps();
     let claim = steps.claim(model, crate::movement::Kind::Vehicle, sim_tags::formats::of(datum));
-    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim }) {
+    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if registered(host, body, &steps, model, object, datum).await {

@@ -75,12 +75,14 @@ connection to hold `session.claim`.
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
 | `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
+| `render.settled` | read | [Settled](agent-api-edit.md#settled) |
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.rebake` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -802,6 +804,18 @@ stale and retail BSPs (`all`: every loaded one; `bsp`: that one) to the
 on the map ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
 It answers `{closing, map, bsps, commands}`, and refuses with the commands
 to run by hand when no `h2 play` offered the loop.
+
+`lighting.reload` (act, no params) rereads `<data>/lightmaps` after a bake
+run beside the open game (Studio's Light lens bakes that way,
+[light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
+world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
+map stays loaded and the game keeps running, and the load takes the BSP's
+state hash again, the recipe as it is now, and the bundle of it.
+
+It answers `lighting.state` as it was when asked, with `reloading: true`; the
+BSP's new record (`hash`, `bundle_hash`, `source`) replaces it once its
+world publishes, so read `lighting.state` again to see the new bundle. It
+refuses (`UNAVAILABLE`) with no BSP loaded. The game bakes nothing.
 
 ## Rules and limits
 

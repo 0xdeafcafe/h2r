@@ -29,8 +29,12 @@ fn a_map_s_category_is_where_the_game_loads_it_from() {
     let c = category_of;
     assert_eq!(c("scenarios\\multi\\midship\\midship"), Category::Halo2);
     assert_eq!(c(""), Category::Halo2);
-    assert_eq!(c("t:\\$C\\4D53006400000101\\triplicate"), Category::MapPack);
-    assert_eq!(c("t:\\$c\\4d530064000003ff\\warlock"), Category::MapPack);
+    assert_eq!(c("t:\\$C\\4D53006400000101\\triplicate"), Category::Halo2, "the Map Pack is Halo 2's");
+    assert_eq!(c("t:\\$c\\4d530064000003ff\\warlock"), Category::Halo2);
+    assert!(is_map_pack("t:\\$C\\4D53006400000101\\triplicate"));
+    assert!(is_map_pack("t:\\$c\\4d530064000003ff\\warlock"));
+    assert!(!is_map_pack("scenarios\\multi\\midship\\midship"));
+    assert!(!is_map_pack("t:\\$C\\4D53006400000004\\h1_x"));
     assert_eq!(c(&new_map_path(0x2_0000, "h1_bloodgulch")), Category::Halo1);
     assert_eq!(c(&new_map_path(0x2_0000, "H1_Bloodgulch")), Category::Halo1);
     assert_eq!(c(&new_map_path(0x2_0000, "coldsnap")), Category::Mods);
@@ -48,7 +52,7 @@ fn a_map_s_category_is_where_the_game_loads_it_from() {
     assert_eq!(c(&new_map_path(0x2_0021, "halo3_zanzibar")), Category::Mods);
     assert_eq!(c(&new_map_path(0x2_000a, "dangercanyon")), Category::Mods, "another offer");
     // h1_ outside a new map's offer: not one of ours, so a mod.
-    assert_eq!(c("t:\\$C\\4D53006400000101\\h1_x"), Category::MapPack);
+    assert_eq!(c("t:\\$C\\4D53006400000101\\h1_x"), Category::Halo2);
     assert_eq!(c("t:\\$C\\4D53006400000004\\h1_x"), Category::Mods);
     // Any other content package (the disc's own offers 1 to 3, a short
     // directory name): a mod.
@@ -79,7 +83,7 @@ fn categories_in_order_empty_ones_hidden_and_maps_sorted() {
             &new_map_path(0x2_0001, "h1_bloodgulch"),
         ),
     ]);
-    assert_eq!(cat.categories(), [Category::Halo2, Category::Halo1]);
+    assert_eq!(cat.categories(), [Category::Halo1, Category::Halo2]);
     let names = |c| {
         cat.maps(c)
             .iter()
@@ -89,12 +93,11 @@ fn categories_in_order_empty_ones_hidden_and_maps_sorted() {
     // Halo 2 keeps the game's order (sort order), Halo 1 by name, any case.
     assert_eq!(names(Category::Halo2), ["Lockout", "Ascension"]);
     assert_eq!(names(Category::Halo1), ["battle creek", "Blood Gulch"]);
-    assert!(cat.maps(Category::MapPack).is_empty());
     assert!(cat.maps(Category::Mods).is_empty());
 }
 
 #[test]
-fn the_map_pack_keeps_its_sort_and_mods_go_by_name_then_id() {
+fn the_map_pack_is_halo_2_in_the_games_order_and_mods_go_by_name_then_id() {
     let mp = |id, name: &str, sort| {
         map(
             id,
@@ -116,7 +119,7 @@ fn the_map_pack_keeps_its_sort_and_mods_go_by_name_then_id() {
         ),
     ]);
     let ids = |c| cat.maps(c).iter().map(|m| m.id).collect::<Vec<_>>();
-    assert_eq!(ids(Category::MapPack), [0x3e8, 0x3f2]);
+    assert_eq!(ids(Category::Halo2), [0x3e8, 0x3f2]);
     assert_eq!(ids(Category::Mods), [0x2_0001, 0x2_0003, 0x2_0002]);
 }
 
@@ -166,8 +169,8 @@ fn studio_maps_are_custom_maps_beside_the_mods() {
     ]);
     assert_eq!(
         cat.categories(),
-        [Category::Halo2, Category::Custom, Category::Mods, Category::Halo1],
-        "Custom Maps sits before Mods"
+        [Category::Halo1, Category::Halo2, Category::Mods, Category::Custom],
+        "Custom Maps is last"
     );
     let names = |c| cat.maps(c).iter().map(|m| m.name.as_str()).collect::<Vec<_>>();
     assert_eq!(names(Category::Custom), ["Arena", "yard"], "by name, any case");
@@ -197,8 +200,8 @@ fn a_package_naming_a_slot_s_id_takes_the_slot() {
         ),
         map(u32::MAX, "free", 0, ""),
     ]);
-    assert_eq!(cat.categories(), [Category::MapPack]);
-    assert_eq!(cat.maps(Category::MapPack)[0].name, "Lockout (pack)");
+    assert_eq!(cat.categories(), [Category::Halo2]);
+    assert_eq!(cat.maps(Category::Halo2)[0].name, "Lockout (pack)");
 }
 
 #[test]
@@ -206,8 +209,8 @@ fn strings_have_ids_in_the_family_one_a_map() {
     let cat = sample();
     let s = cat.strings();
     let n = cat.all().count();
-    // Three titles, a name per category (Halo 2, the map pack, Halo 1,
-    // mods, Firefight) and one per map.
+    // Three titles, a name per category (Halo: CE, Halo 2, Halo 3, mods,
+    // custom maps) and one per map.
     assert_eq!(s.len(), 3 + Category::ALL.len() + n);
     assert!(s.iter().all(|(id, _)| IDS.owns(*id)), "{s:?}");
     let mut ids: Vec<u32> = s.iter().map(|(i, _)| *i).collect();
@@ -266,7 +269,7 @@ fn slots_and_packages_read_as_the_game_lists_them() {
     // Not a package: no record.
     std::fs::create_dir_all(root.join("4d53006400000002")).unwrap();
     let cat = read(&[slot], &root);
-    assert_eq!(cat.categories(), [Category::Halo2, Category::Halo1]);
+    assert_eq!(cat.categories(), [Category::Halo1, Category::Halo2]);
     let h1 = &cat.maps(Category::Halo1)[0];
     assert_eq!(h1.name, "Blood Gulch");
     assert_eq!(h1.path, format!("t:\\$C\\{offer}\\h1_bloodgulch"));
@@ -318,24 +321,24 @@ fn categories_open_their_maps_and_b_comes_back() {
     use ListEffect as E;
     check(&[
         // The categories, every one with maps, in order.
-        ("open", &[], vec![], "map-categories | focus 0 Halo 2"),
+        ("open", &[], vec![], "map-categories | focus 0 Halo: CE"),
         (
             "open",
             &[Down, Down, Down, Down],
-            vec![E::Focus(1), E::Focus(2), E::Focus(3), E::None],
-            "map-categories | focus 3 Halo: CE",
+            vec![E::Focus(1), E::Focus(2), E::None, E::None],
+            "map-categories | focus 2 Mods",
         ),
         // A opens a category's maps, Halo 2's in the game's order.
         (
             "open",
-            &[A],
-            vec![E::Open(MAPS)],
+            &[Down, A],
+            vec![E::Focus(1), E::Open(MAPS)],
             "map-list | focus 0 Lockout",
         ),
         (
             "open",
-            &[A, Down, Down],
-            vec![E::Open(MAPS), E::Focus(1), E::Focus(2)],
+            &[Down, A, Down, Down],
+            vec![E::Focus(1), E::Open(MAPS), E::Focus(1), E::Focus(2)],
             "map-list | focus 2 Zanzibar",
         ),
         // B on the maps comes back to the categories, the focus where it was.
@@ -343,11 +346,11 @@ fn categories_open_their_maps_and_b_comes_back() {
             "open",
             &[Down, A, B],
             vec![E::Focus(1), E::Open(MAPS), E::Close],
-            "map-categories | focus 1 Map Pack",
+            "map-categories | focus 1 Halo 2",
         ),
         // Then another category: its own maps, from the top.
         (
-            "maps-mappack",
+            "maps-halo2",
             &[B, Down, A],
             vec![E::Close, E::Focus(2), E::Open(MAPS)],
             "map-list | focus 0 Arena",
@@ -362,7 +365,7 @@ fn categories_open_their_maps_and_b_comes_back() {
         (
             "maps-halo1",
             &[Down, Down, Down],
-            vec![E::Focus(1), E::Focus(2), E::None],
+            vec![E::Focus(1), E::None, E::None],
             "map-list | focus 2 Hang 'Em High",
         ),
         // A on a map is the screen's action (the lobby's map, then back to
@@ -376,8 +379,8 @@ fn categories_open_their_maps_and_b_comes_back() {
         ("open", &[B], vec![E::Close], "closed"),
         (
             "open",
-            &[A, B, B],
-            vec![E::Open(MAPS), E::Close, E::Close],
+            &[Down, A, B, B],
+            vec![E::Focus(1), E::Open(MAPS), E::Close, E::Close],
             "closed",
         ),
         // Back is B; X, Y, Start and sideways do nothing.
@@ -385,7 +388,7 @@ fn categories_open_their_maps_and_b_comes_back() {
             "maps-halo2",
             &[Back],
             vec![E::Close],
-            "map-categories | focus 0 Halo 2",
+            "map-categories | focus 1 Halo 2",
         ),
         (
             "maps-halo2",
@@ -400,7 +403,7 @@ fn categories_open_their_maps_and_b_comes_back() {
 fn a_map_s_press_says_which_map_and_the_titles_follow_the_category() {
     let sel = Arc::new(Selection::new(sample()));
     let p = super::page(&sel);
-    let mut s = p.after(&[Down, Down, Down, A, Down]);
+    let mut s = p.after(&[A, Down]);
     assert_eq!(p.spec(&s).title, "Halo: CE");
     assert_eq!(p.step(&mut s, A), ListEffect::Action);
     let pressed = sel.take_pressed().unwrap();
@@ -410,7 +413,7 @@ fn a_map_s_press_says_which_map_and_the_titles_follow_the_category() {
     // The rows the game is handed: the category's label as the title, a
     // label id a map, a press that pushes the maps on the same stack.
     let rows = MapRows(Arc::clone(&sel));
-    assert_eq!(rows.title(), IDS.id(CATEGORY_LABELS + 4), "Halo: CE is the fifth label, after Custom Maps");
+    assert_eq!(rows.title(), IDS.id(CATEGORY_LABELS), "Halo: CE is the first label");
     assert_eq!(rows.count(), 3);
     assert_eq!(
         rows.texts(1),
@@ -419,10 +422,10 @@ fn a_map_s_press_says_which_map_and_the_titles_follow_the_category() {
     assert!(rows.texts(3).is_empty());
     assert_eq!(rows.press(9), Chosen::Nothing);
     let cats = CategoryRows(Arc::clone(&sel));
-    assert_eq!(cats.count(), 4);
+    assert_eq!(cats.count(), 3);
     assert_eq!(cats.press(1), Chosen::Push(MAPS));
-    assert_eq!(sel.category(), Some(Category::MapPack));
-    assert_eq!(cats.press(4), Chosen::Nothing);
+    assert_eq!(sel.category(), Some(Category::Halo2));
+    assert_eq!(cats.press(3), Chosen::Nothing);
 }
 
 /// Named states show what their presses chose, whichever state was stepped
@@ -436,16 +439,15 @@ fn named_states_replay_their_presses() {
         names,
         [
             "open",
+            "maps-halo1",
             "maps-halo2",
-            "maps-mappack",
-            "maps-mods",
-            "maps-halo1"
+            "maps-mods"
         ]
     );
     let titles: Vec<String> = states.iter().map(|(_, s)| p.spec(s).title).collect();
     assert_eq!(
         titles,
-        ["Select Map", "Halo 2", "Map Pack", "Mods", "Halo: CE"]
+        ["Select Map", "Halo: CE", "Halo 2", "Mods"]
     );
 }
 
@@ -583,10 +585,9 @@ fn category_mode_lists_each_category_s_first_map_and_maps_mode_its_maps() {
     assert_eq!(
         list_for(&cat, Mode::Categories, &locked),
         [
-            (first(Category::Halo2), 0),
-            (first(Category::MapPack), 0),
-            (first(Category::Mods), 0),
             (first(Category::Halo1), 0),
+            (first(Category::Halo2), 0),
+            (first(Category::Mods), 0),
         ]
     );
     let halo2 = list_for(&cat, Mode::Maps(Category::Halo2), &locked);
@@ -599,12 +600,12 @@ fn category_mode_lists_each_category_s_first_map_and_maps_mode_its_maps() {
 #[test]
 fn rows_the_dialog_will_not_name_are_those_the_game_lacks_or_locks() {
     let cat = sample();
-    let items = list_for(&cat, Mode::Maps(Category::MapPack), &|id| {
+    let items = list_for(&cat, Mode::Maps(Category::Halo2), &|id| {
         u8::from(id == 0x3f2)
     });
     // Containment is in the catalogue, but the game's own scan didn't put
     // it in a slot; Warlock is there, locked.
-    let slots = [0x0a, 0x14, 0x3f2, u32::MAX];
+    let slots = [0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c, 0x50, 0x3f2, u32::MAX];
     assert_eq!(
         unshown(&cat, &items, &slots),
         [
@@ -613,8 +614,8 @@ fn rows_the_dialog_will_not_name_are_those_the_game_lacks_or_locks() {
         ]
     );
     // Both in slots, neither locked: nothing to say.
-    let items = list_for(&cat, Mode::Maps(Category::MapPack), &|_| 0);
-    assert!(unshown(&cat, &items, &[0x3e8, 0x3f2]).is_empty());
+    let items = list_for(&cat, Mode::Maps(Category::Halo2), &|_| 0);
+    assert!(unshown(&cat, &items, &[0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c, 0x50, 0x3e8, 0x3f2]).is_empty());
 }
 
 #[test]
@@ -840,7 +841,7 @@ fn pack_picker_uses_exact_installed_slots_for_disc_and_dlc_bases() {
     let disc = list_for(&cat, Mode::Maps(Category::Halo2), &|id| u8::from(id == 0x0a));
     assert!(disc.contains(&(a, 1)), "the pack maps onto the retail row with its lock flag");
     assert!(disc.contains(&(0x14, 0)), "uncovered bases stay on disc");
-    assert!(list_for(&cat, Mode::Maps(Category::MapPack), &|_| 0).contains(&(b, 0)));
+    assert!(list_for(&cat, Mode::Maps(Category::Halo2), &|_| 0).contains(&(b, 0)));
     assert_eq!(row_label(&cat, Mode::Maps(Category::Halo2), a).unwrap().1, "Lockout (After Hours)");
     let original = cat.original_row().unwrap();
     assert_eq!(row_label(&cat, Mode::Maps(Category::Mods), original).unwrap().1, "Use original maps");
@@ -1010,7 +1011,7 @@ fn the_picker_opens_on_the_groups_and_each_group_lists_its_maps_the_same_way() {
         .into_iter()
         .map(|(id, _)| row_label(&cat, Mode::Categories, id).expect("a group's row is labelled").1)
         .collect();
-    assert_eq!(groups, ["Halo 2", "Map Pack", "Mods", "Halo: CE"]);
+    assert_eq!(groups, ["Halo: CE", "Halo 2", "Mods"]);
     for group in Category::ALL {
         let maps = Mode::Maps(group);
         let rows = list_for(&cat, maps, &|_| 0);

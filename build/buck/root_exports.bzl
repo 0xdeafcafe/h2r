@@ -299,15 +299,21 @@ def root_exports():
             "content/pogo/tags/pogo_forerunner.weap.yaml",
             "content/pogo/tags/pogo_unsc.weap.yaml",
             "content/reference/sources.md",
+            "content/sky/alpha.world.yaml",
             "content/sky/ascension.clouds.yaml",
             "content/sky/burial_mounds.clouds.yaml",
             "content/sky/containment.clouds.yaml",
             "content/sky/delta.clouds.yaml",
+            "content/sky/delta.world.yaml",
             "content/sky/earth.clouds.yaml",
+            "content/sky/earth.world.yaml",
+            "content/sky/fixed.world.yaml",
             "content/sky/headlong.clouds.yaml",
             "content/sky/multiplayer.clouds.yaml",
             "content/sky/package.toml",
+            "content/sky/valhalla.world.yaml",
             "content/sky/zanzibar.clouds.yaml",
+            "content/sky/zanzibar.world.yaml",
             "content/stage/README.md",
             "content/stage/kit.yaml",
             "content/stage/layout.yaml",
@@ -549,6 +555,7 @@ def root_exports():
         name = "docs",
         srcs = [
             "docs/engine/sim-sound/sound-instances.md",
+            "docs/extensions/agent/agent-api.md",
             "docs/formats/hs/haloscript.md",
             "docs/game/mod-credits.toml",
             "docs/game/mod-details.toml",
@@ -578,12 +585,6 @@ def root_exports():
             "docs/runtime/sim-examples/tuning/aggressive.toml",
             "docs/runtime/sim-examples/tuning/base.toml",
             "docs/runtime/sim-examples/tuning/bounce-base.toml",
-        ],
-        visibility = ["PUBLIC"],
-    )
-    crate_files(
-        name = "editors",
-        srcs = [
         ],
         visibility = ["PUBLIC"],
     )

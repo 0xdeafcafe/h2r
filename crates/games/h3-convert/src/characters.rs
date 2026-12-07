@@ -90,6 +90,13 @@ fn find<R: Read + Seek>(set: &MapSet<R>, group: &str, path: &str) -> Result<H3Id
         .ok_or_else(|| invalid(format!("{path}.{group}: not in the map")))
 }
 
+/// The Halo 3 movement numbers of the Spartan's `bipd`, for the globals
+/// sheet's movement table ([`crate::player_globals`]).
+pub fn spartan_numbers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Biped> {
+    let bipd = find(set, "bipd", SPARTAN_BIPED)?;
+    Ok(h3_map::biped::read_biped(&mut set.main, bipd)?)
+}
+
 /// The Spartan's biped (`bipd`).
 pub const SPARTAN_BIPED: &str = SPARTAN_MODEL;
 /// The Halo 2 player biped whose `bipd` the Spartan's is written over

@@ -189,6 +189,51 @@ fn annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray() {
     assert!(stats.uploads >= 3 && stats.uploaded_bytes > 0, "{stats:?}");
 }
 
+/// The wire shader, its zone numbers filled from `game_markers::look`,
+/// is valid WGSL.
+#[test]
+fn the_wire_shader_with_zone_dashes_validates() {
+    let text = super::wire_shader();
+    assert!(!text.contains("ZONE_HIDDEN") && !text.contains("DASH_"), "every number filled");
+    if let Err(e) = shaders::validate(&text) {
+        panic!("{}", e.0);
+    }
+}
+
+/// A zone's edge behind the wall shows without x-ray, dashed, in one more
+/// draw; a plain wire there stays hidden.
+#[test]
+fn a_zone_edge_behind_the_scene_draws_dashed_without_xray() {
+    let Some((device, queue)) = device() else { return };
+    let cam = camera();
+    let mut vp = Viewport::new(&device);
+    vp.set_world(&device, &wall(&cam));
+    vp.render(&device, &queue, &cam, SIZE);
+    let off = pixels(&device, &queue, &vp);
+    let one = |w: Wire| Batches {
+        wires: vec![w],
+        ..Batches::default()
+    };
+    let plain = Wire::new(at(&cam, [0.1, 0.75], 13.0), at(&cam, [0.9, 0.75], 13.0), [1.0, 1.0, 0.0], 1.0, 3.0);
+    vp.set_gameplay(&device, &queue, &one(plain));
+    vp.render(&device, &queue, &cam, SIZE);
+    assert_eq!(pixels(&device, &queue, &vp), off, "a plain wire behind the wall stays hidden");
+    assert_eq!(vp.gameplay_stats().draws, 1);
+
+    let zone = one(plain.seen_through());
+    assert_eq!((zone.draws(false), zone.draws(true)), (2, 2));
+    vp.set_gameplay(&device, &queue, &zone);
+    vp.render(&device, &queue, &cam, SIZE);
+    let seen = pixels(&device, &queue, &vp);
+    assert_eq!(vp.gameplay_stats().draws, 2);
+    let w = SIZE[0] as usize;
+    let lit = (8..56)
+        .filter(|&x| (44..52).any(|y| seen[y * w + x] != off[y * w + x]))
+        .count();
+    assert!(lit > 8 && lit < 48, "dashes, not a solid line: {lit} of 48 columns");
+    assert!(same_rows(&seen, &off, 0..40), "the scene above is untouched");
+}
+
 /// The native depth path: a fill over the native floor draws over it, one
 /// under it only with x-ray.
 #[test]

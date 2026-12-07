@@ -37,17 +37,34 @@ The native editor frame and the paired game picture are separate surfaces. The p
 | State or mode | In the view | Interaction |
 |---|---|---|
 | Off | A hidden layer draws nothing: its annotations never reach the index (`gameplay_view::index`). | The layer switch turns it back on. |
-| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad has one ground outline, an area one 0.3-alpha hairline (`look::AREA_REST_EDGE`), and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. The fill batch stays empty. | Shapes carry the meaning at a distance. |
+| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad has one ground outline, an area one 0.3-alpha hairline (`look::AREA_REST_EDGE`), a volume its quiet zone ("Zones"), and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. Only a zone's faint face rims use the fill batch. | Shapes carry the meaning at a distance. |
 | Filtered | A row the outliner's filter names (`App::filter`, matched as the outliner matches it). An area draws a firm 0.85 outline and a narrow glow band inside it; anything else draws its rest shape with its wires at full alpha. Wires are 1.5 pixels (`MARKED_WIDTH`). Drawn at any distance, never in a counted dot. | The outliner and the view agree on what the filter found. |
 | Active | An area live in the paired game, such as the current hill: what the game draws for it, the wall over the widest band (`area_look::live`), unlifted, 1.5-pixel wires. No paired game reports its live areas yet, so `Marks::active` stays empty. | Shows where play is now without pointing at it. |
-| Hover | The detailed edit mesh adds its pad, plate, team pips, zone walls and an area's edit floor where applicable. Outlines widen to two pixels and lighten toward white. A model's full box takes its family colour. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
-| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Hover | The detailed edit mesh adds its pad, plate, team pips, zone walls and an area's edit floor where applicable. Outlines widen to two pixels and lighten toward white. A model's full box shows 1.5-pixel corner brackets in its family colour, lifted toward white (`bracket_edges`). | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
+| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. A model's box shows two-pixel white corner brackets over a 0.3-alpha hairline of the whole box ([The gizmo](editor-scenario.md#the-gizmo)). | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
 | Hill strip | A hill also draws Halo 2's own boundary, the retail hill strip, in every state above, its intensity the state's (0.35 at rest, 0.6 filtered, 0.85 hovered or selected, 1 active), every column whole and scrolling by the viewport's clock, with the shown map's hill shader and bitmap (`Viewport::set_hill_look`, [gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), "The retail hill strip"). A map with no hill shader draws none. | The hill reads as the game's hill. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
 `gameplay_view::Projected::repack` draws a visible annotation as selected when the selection includes any member row or its volume. The pointer can hover any member.
 
-Selection wins over hover, hover over active and active over filtered (`gameplay_view::Marks::state`); Studio's `viewport/placements.rs` fills `Projected::marks` when the index or the filter changes. A resting annotation takes its compact shape from `Kind::rest_mesh`, a filtered or active area its floor from `Placed::area_mesh`, while hover and selection use `Placed::focused_mesh`. The area looks are those of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Area states", where the retail hill shader is cited.
+Selection wins over hover, hover over active and active over filtered (`gameplay_view::Marks::state`); Studio's `viewport/placements.rs` fills `Projected::marks` when the index or the filter changes. A resting annotation takes its compact shape from `Kind::rest_mesh`, a filtered or active area its floor from `Placed::area_mesh`, while hover and selection use `Placed::focused_mesh`. A volume takes its zone in every state from `Placed::zone_mesh` ("Zones"). The area looks are those of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Area states", where the retail hill shader is cited.
+
+#### Zones
+
+A trigger, kill or BSP-switch volume draws as a zone (`gameplay_view::push_zone`, the meshes of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Zone states"): a thin outline of its edges and a glow on each face that fades from its edges to nothing a band in, never a solid box. A kill zone adds a faint diagonal hatch on its top and sides, a BSP switch an arrow on its top.
+
+| State | Edges | Faces | Caption |
+|---|---|---|---|
+| Rest | 1 pixel, the tint at 0.45 | rim at 0.07 | none |
+| Filtered | 1.5 pixels, the tint at 0.8 | rim at 0.1 | none |
+| Hover | 2 pixels over the fringe, the tint lifted toward white | rim at 0.14 | kind and name at the zone's top centre, with its roles |
+| Selected | 2 pixels over the fringe, white | rim at 0.16, still the tint | kind and name, its roles and its size (`4.0 × 6.0 × 2.0 wu`) |
+
+A kill zone draws its faces, hatch and unselected edges at 0.8 of these (`look::ZONE_KILL_MUTE`). The tints come from the shared set: a trigger and a BSP switch sky blue (information), a kill zone vermilion (danger), a soft kill orange (a warning).
+
+The edges' hidden part draws too, dashed at 0.35 of its alpha, with or without x-ray (`Wire::seen_through`, `render/gameplay_batches.rs`), so a zone inside a wall or under the floor still reads; that costs the wire class one more draw. The layer switches (Trigger volumes, Kill volumes, BSP switches) hide and show zones as before. The caption is `viewport/mirror.rs::label_sources`, placed at `Annotation::label_anchor`.
+
+Collision-only surfaces (the **Collision only** layer: invisible walls, floors and ceilings) draw in the same language, in the barrier's cool grey (`look::BARRIER`): faces at `look::BARRIER_FACE` (0.07) under edges at the resting zone's 0.45, the selected surface's edges white (`viewport.rs::upload_collision`).
 
 #### Area states
 
@@ -126,7 +143,7 @@ An unsupported codec, missing track or invalid node keeps the model and a named 
 
 | Kind | Rest | Function and limits |
 |---|---|---|
-| Trigger / kill / BSP switch | One ground outline. Hover or selection reveals walls and posts, the kill hatch or the BSP-switch arrow. Selection adds editable faces. | `volumes.rs::entry_frame` reads forward +0x0c, up +0x18, corner origin +0x24 and full extents +0x30 in a +0x108 trigger row. Kill (+0x230) and switch (+0x130) rows reference that trigger. Show all roles in the inspector and the most specific visible style once. A switch names source and destination BSP indices. |
+| Trigger / kill / BSP switch | A quiet zone: thin edges and faint face rims, the kill hatch or the BSP-switch arrow ("Zones"). Hover brightens it and adds its caption; selection whitens its edges and adds its size and handles. | `volumes.rs::entry_frame` reads forward +0x0c, up +0x18, corner origin +0x24 and full extents +0x30 in a +0x108 trigger row. Kill (+0x230) and switch (+0x130) rows reference that trigger. Show all roles in the inspector and the most specific visible style once. A switch names source and destination BSP indices. |
 | Parented trigger | Listed with parent name | Resolve the +0x04 object-name index and a world transform before drawing. `TriggerVolume::in_world` excludes relative frames from world drawing today. |
 | Soft ceiling / soft kill | Drawn as the hard barrier it imports as (decision 8) | Soft ceilings import as hard barriers for now. Show type and ignore flags from H3 `scnr` +0x23c in the inspector. |
 | Placed light / machine with a light attachment | Bulb glyph at source | H2 +0xe8/+0xf0 names `ligh` placements/palette. For sphere or frustum, resolve placement overrides, scale and tag fields as in `crates/apps/cmd-live/src/lighting/solver/lamp.rs` (`Placement::read`, `lamp`). Use the solver's shape calculation independently of bake eligibility. An object attachment needs its marker transform. The `lifi` object slot is +0xc8/+0xd0. H1 fixtures can convert to machines. |
@@ -160,7 +177,7 @@ H3 `phmo.txt` has a phantom-types block at +0x34 with centre, axis, direction an
 | Starts and owned objectives | Authored team colour, else neutral | Floor arrow or pennant. Hover and selection reveal the detailed marker and its 1 to 8 team pips. |
 | Items / vehicles | Orange / blue | Single pad outline, with the item silhouette or vehicle wedge in the detailed form |
 | Devices / travel | Bluish green / sky blue, with amber senders | Door, platform arrows, hand, bulb / directional chevrons |
-| Trigger / danger | Yellow / vermilion | Ground outline, with posts or a hatched top on inspection |
+| Trigger / danger / soft boundary / barrier | Sky blue / vermilion, muted / orange / cool grey | A zone's edges and face rims; a kill zone's hatch, a BSP switch's arrow |
 | Sound / decal | Reddish purple | Speaker / surface square |
 | Selection / measurement | White | Selection box with handles / thin trace with time marks |
 
@@ -178,7 +195,7 @@ Studio uses the authored team colour for a resting glyph, including team-owned t
 | Start-location cone at an item spawner's home, about a grenade | where the item comes back | Halo 3 Forge |
 | Teleporter sender arrow up, receiver arrow down | direction of travel | ours |
 | Team pips: team n draws n + 1 opaque diamonds behind the body, edit form only (`Marker::pips`) | team | ours |
-| Hatched kill top, arrow on a BSP switch's top | danger, switch | ours |
+| Hatched kill faces, arrow on a BSP switch's top | danger, switch | ours |
 
 A dark fringe (`look::FRINGE` at 0.45 alpha, one pixel past each side) runs under each expanded (hovered or selected) wire, drawn before the annotation's wires in the wire class (`gameplay_view::fringe`). Resting glyph faces carry the marker colour at full opacity. The detailed form shades its faces by their angle to the floor (`GLYPH_SHADE`). The `markers.render` form sheets (`teams: "all"`, `background: dark|bright`) show every team and neutral in both forms on both floors.
 
@@ -196,7 +213,7 @@ A dark fringe (`look::FRINGE` at 0.45 alpha, one pixel past each side) runs unde
 
 | Cost | Existing path (**Code**) | Design and acceptance |
 |---|---|---|
-| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide plus a pixel of feather each side, whose fragments take their coverage from the distance to the centre line, so edges fade over one pixel. One draw per nonempty class, 0 to 3, and one more each with x-ray. A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
+| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide plus a pixel of feather each side, whose fragments take their coverage from the distance to the centre line, so edges fade over one pixel. One draw per nonempty class, 0 to 3, and one more each with x-ray; without x-ray, one more for the wires when a zone's edges are uploaded, which draws only their hidden dashes (`Batches::draws`). A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
 | Depth and blend | The overlay pass loads colour and the scene depth **attachment**. Visible uses less-or-equal, hidden uses greater, with depth writes disabled. `native_view::DEPTH_RULE` supplies the native depth convention. Optional edge antialiasing runs after overlays. | Use the same depth mapping for expanded primitives. Order fills before outlines and glyphs, scale hidden alpha in the occluded variant. Include the gameplay batches when deciding whether to store scene depth and open the pass. Zero visible instances add zero draws. |
 | CPU and uploads | The window caches authored inputs by placement revision and the palette by tag revision. Camera and hover changes repack annotations and refresh caption occlusion. Each GPU batch uploads its changed range. Collision, navigation, playtest layers and model instances have separate upload conditions. | Cache immutable shapes and indices, retain growing CPU/GPU instance buffers, update changed ranges. Camera, hover and filter changes reproject/repack visible rows without parsing tags or rebuilding unrelated layers. Recompute hulls, links and paths on changes to their inputs, including undo, map reload, tag content, collision, nav or gravity. |
 | Clustering, captions and trails | Screen labels are separate from GPU marker meshes. A single transparent batch can still cover most of the picture. | Cull behind-camera/offscreen bounds first, bin in screen cells and bound path samples, labels and relation expansion. Record visible instances, vertices, uploaded bytes, draws and skipped details. Exercise overlapping near volumes as well as many distant dots. |
@@ -250,6 +267,8 @@ The tests below specify acceptance for each proposed slice. A missing capability
 |---|---|
 | GO1: one hill outline, a dual-role volume once, an unknown flag's glyph, bounds at rest and on hover | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,a_dual_role_volume_draws_once,an_unknown_flag_keeps_its_glyph,model_bounds_rest_small_and_muted_and_grow_on_hover,batch_classes_count_the_draws}` |
 | GO1: off/on scene pixels, x-ray, batch counts, both depth paths | **Test** `render::gameplay_batches::tests::{annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray,annotations_test_depth_against_the_native_floor}` |
+| Zones: per-kind tint, per-state edges and faces, no opaque face, hatch on kill alone, the muted kill | **Test** `game_markers` `volume_look::tests::{each_kind_has_its_tint_from_the_shared_colours,each_state_has_its_edges_and_faces,no_state_draws_an_opaque_face,a_box_face_glows_only_round_its_rim,only_a_kill_zone_is_hatched,a_kill_zone_is_muted}` |
+| Zones in the level view: rest, filtered, hover and selected edges, fringes and faces; hidden edges dashed without x-ray | **Test** `gameplay_view::tests::a_dual_role_volume_draws_once`, `render::gameplay_batches::tests::{a_zone_edge_behind_the_scene_draws_dashed_without_xray,the_wire_shader_with_zone_dashes_validates}` |
 | GO2: one shared set, greyscale facing, opposite teleporter arrows, kill unlike trigger, pips | **Test** `game_markers` `tests::{every_marker_colour_is_a_swatch_of_the_shared_set,in_greyscale_a_spawn_has_a_facing,in_greyscale_sender_and_receiver_point_opposite_ways,in_greyscale_kill_and_trigger_differ,team_pips_count_the_team_in_the_edit_form}`; play geometry unchanged in `every_kind_has_its_lines_faces_and_bounds` |
 | Compact Studio geometry and batch counts | **Test** `game_markers::tests::resting_glyphs_keep_the_facing_and_authored_footprint`, `gameplay_view::tests::a_resting_spawn_is_one_solid_arrow_and_a_facing_tick` |
 | GO2: fringe and family colours | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,model_bounds_rest_small_and_muted_and_grow_on_hover,family_colours_are_the_shared_sets}` |

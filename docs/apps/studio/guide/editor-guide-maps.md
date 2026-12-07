@@ -90,7 +90,9 @@ Moving around the viewport:
 
 The camera eases in and out rather than jumping, at the same speed
 whatever the frame rate. With **Grid** on, moves snap to the grid step;
-with **°** on, turns snap to the angle step.
+with **°** on, turns snap to the angle step. Hold Ctrl or Cmd while
+dragging to turn snapping the other way. A chip by the cursor gives the
+move in world units or the turn in degrees while you drag.
 
 
 ![Close up on Ascension: a battle rifle spawn selected with the move gizmo, red, green and blue arrows](../../../images/editor/gizmo-move.jpg)
@@ -168,7 +170,7 @@ step through the same history.
 Open **View** above the viewport to choose its layers.
 Each row turns one layer on or off. These layers start off:
 
-- **Collision only** (under Collision): the invisible walls, in red. The
+- **Collision only** (under Collision): the invisible walls, in a faint cool grey. The
   other Collision rows show all of the level's collision.
 - **AI pathfinding** (under Navigation): the floor Halo 2's own AI walks
   on, as tinted patches with their edges. Campaign levels have it;

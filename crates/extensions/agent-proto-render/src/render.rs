@@ -1745,6 +1745,46 @@ pub struct SceneParams {
     pub dump: bool,
 }
 
+/// `render.settled`: whether what the game took at `since_tick` (a live
+/// edit's boundary, the `at.tick` of `edit.batch`'s answer) has reached the
+/// picture (docs/extensions/agent/agent-api-edit.md, "Settled").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SettledParams {
+    pub since_tick: u64,
+}
+
+/// `render.settled`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SettledReply {
+    /// No native refresh is queued, and a tick (and, where a scene is
+    /// sealed, a sealed scene) has passed `since_tick`.
+    pub settled: bool,
+    /// The game's tick now.
+    pub tick: Option<u64>,
+    /// The last sealed scene's tick, when a renderer seals scenes.
+    pub scene_tick: Option<u64>,
+    /// The native consumers with live edits still queued
+    /// (`render_bridge::native_edits::Consumer`: `world`, `objects`,
+    /// `first_person`, `lights`, `decorators`).
+    pub pending: Vec<String>,
+}
+
+impl SettledReply {
+    /// The answer from what the game holds now: `tick`, the last sealed
+    /// scene's tick (`None` with no renderer or none sealed yet) and the
+    /// queued consumers.
+    pub fn of(since_tick: u64, tick: Option<u64>, scene_tick: Option<u64>, pending: Vec<String>) -> Self {
+        let ticked = tick.is_some_and(|t| t > since_tick);
+        let drawn = scene_tick.is_none_or(|t| t > since_tick);
+        SettledReply {
+            settled: ticked && drawn && pending.is_empty(),
+            tick,
+            scene_tick,
+            pending,
+        }
+    }
+}
+
 /// `render.scene`'s answer: the last sealed `FrameScene`
 /// (docs/engine/frame-scene/frame-scene.md, section 4).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2208,6 +2248,21 @@ pub struct ParityReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write at tick 10 settles once a tick and a sealed scene are past
+    /// it and nothing is queued; with no renderer the tick alone counts.
+    #[test]
+    fn settled_needs_a_tick_a_scene_and_an_empty_queue_past_the_write() {
+        let of = |tick, scene, pending: &[&str]| {
+            SettledReply::of(10, tick, scene, pending.iter().map(|s| s.to_string()).collect()).settled
+        };
+        assert!(!of(Some(10), Some(11), &[]), "no tick has passed");
+        assert!(!of(Some(11), Some(10), &[]), "the scene is the write's own tick");
+        assert!(!of(Some(12), Some(11), &["objects"]), "a refresh is queued");
+        assert!(of(Some(12), Some(11), &[]));
+        assert!(of(Some(11), None, &[]), "no renderer seals scenes");
+        assert!(!of(None, None, &[]), "no game state");
+    }
 
     /// `head.testcard` takes `on` alone.
     #[test]
