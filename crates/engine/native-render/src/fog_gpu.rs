@@ -1712,7 +1712,8 @@ impl FogSet {
         let mut cull = RunningCull::layer_start();
         let mut drawn = 0;
         for &(owner, part) in selected {
-            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull) else { continue };
+            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull, self.draw_blended)
+            else { continue };
             if commands.is_empty() {
                 continue;
             }
@@ -1747,7 +1748,8 @@ impl FogSet {
         let mut cull = RunningCull::layer_start();
         selected
             .iter()
-            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull) {
+            // Report the whole uploaded set, also when the view hides its blended passes.
+            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull, true) {
                 Ok(_) => None,
                 Err((material, why)) => Some(((owner, part), material, why)),
             })
@@ -1766,6 +1768,7 @@ impl FogSet {
         depth: wgpu::TextureFormat,
         samples: &LayerSamples,
         cull: &mut RunningCull,
+        draw_blended: bool,
     ) -> Result<(std::ops::Range<u32>, Vec<PassCommand<'_>>), (Option<u16>, &'static str)> {
         let stencil = wgpu::StencilState::default();
         let &(first_index, index_count, lightmap, material) =
@@ -1779,7 +1782,9 @@ impl FogSet {
         let mut running = *cull;
         let mut out = Vec::with_capacity(m.passes.len());
         for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
-            if !self.draw_blended && state.blend.is_some_and(|blend| blend.color != wgpu::BlendComponent::REPLACE) {
+            if !draw_blended
+                && state.blend.is_some_and(|blend| blend.color != wgpu::BlendComponent::REPLACE)
+            {
                 continue;
             }
             let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
