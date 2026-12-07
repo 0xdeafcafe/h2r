@@ -27,6 +27,8 @@ pub mod mode;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
+pub mod shading;
+pub mod env_sync;
 pub mod pane_size;
 pub mod picture;
 pub mod session;
@@ -1497,6 +1499,8 @@ impl Play {
         self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
+        self.shading_pump(app);
+        self.env_pump(app);
         self.drive_overlays(app);
         self.drive_pane_size(app);
         self.drive_input(app);
@@ -2021,8 +2025,7 @@ impl Play {
                         self.camera_refused = None;
                         return;
                     }
-                    // The pad and keys a held game is driven with: many a second.
-                    "overlays" | "input" => return,
+                    _ if quiet_control(what) => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
@@ -2452,6 +2455,15 @@ fn spartan_eye(app: &App) -> Option<camera::Pose> {
         }
     };
     (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite() && pose.fov.is_finite()).then_some(pose)
+}
+
+/// The controls sent once a frame or once an input event (the overlays,
+/// the captured pad at up to 30 Hz, the pane's size, the live engine
+/// settings): their answers make no console line, or the console fills
+/// with one every few milliseconds. Capture and release say so once
+/// (`play::input`).
+pub(crate) fn quiet_control(what: &str) -> bool {
+    matches!(what, "overlays" | "input" | "size" | "live")
 }
 
 pub fn preparing(level: &str) -> String {

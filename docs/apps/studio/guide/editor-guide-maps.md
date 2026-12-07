@@ -349,7 +349,7 @@ h2`; otherwise install it (`~/.cargo/bin/h2`) or set the path under
 
 The game the editor starts plays inside the editor's window: its
 **Game** tab moves beside the **Viewport** and comes to the front. It
-stays where you dock it. With the **Free** or **Editor** camera, the
+stays where you dock it. Outside Play, and with **Free cam** in Play, the
 viewport's toolbar sits over the game's picture and works there as in
 the viewport: select, the gizmo, **Place**, **Draw trigger volume**,
 **Delete**, **Duplicate** and **View**. The edits reach the game at

@@ -770,7 +770,7 @@ shows the game, and it stays Render after.
 
 | View | The level | Over it |
 |---|---|---|
-| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); Studio's captions, gizmo and selection label with the Free or Editor camera ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
+| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); the Edit view's overlays, drawn by Studio with the camera the game drew the picture from: markers, volumes, captions, gizmo, selection label and the layer overlays ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
 The Render view never draws Studio's frame in the game's place. While no
@@ -788,12 +788,23 @@ overlays.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. Edit draws from it and the Render view sends the same pose and
-lens to the game on the Editor camera, every frame it changes, in either
-view; so a switch finds the game already on the pose, and nothing on a
+lens to the game, every frame it changes, in either view (outside Play
+it is the only camera: no picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras"); so a switch finds the game already on the pose, and nothing on a
 switch moves, resets or reframes the camera. Flying over the game's
 picture moves this camera, and Edit stands where Render was left. Play and
 Stop do not move it: after Stop the World is where the camera was before
 Play.
+
+**One home per control.** The World's strip holds the editing tools,
+**Walk here** and **Launch**; nothing under it repeats a menu.
+
+| Control | Its one home |
+|---|---|
+| The view (Render, Edit), Shading, Bake lightmaps, Presets, layers | **View** |
+| Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | **View**, under Shading (`ui::play::lighting_rows`) |
+| Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
+| Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
+| Taking control of the Spartan | a click on his picture; Escape gives it back |
 
 The Lighting looks are the game renderer's own views, pickable in both
 views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
@@ -805,6 +816,22 @@ for the frame by `level_frame::Look::debug`):
 | **Flat** | the same world, base colour unlit (`world.wgsl`, `level_world::encode_debug`) | `flat` |
 | **Lightmap only** | the same world, lightmap alone | `lightmap` |
 | **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
+
+The choice also reaches the running game (`play::shading`), each time it
+changes and again to each game Studio pairs: Game is `render.mode lit`, Flat
+`flat`, Lightmap only `lightmap`. A new game starts lit and is sent nothing
+for Game. The game has no mode that draws the collision BSP's surfaces, so
+Collision there is `lit` with every structure layer hidden
+(`render.toggle structure.layer<N>`) and the Collision geometry overlay on
+(`debug.view`), the BSP's edges as world lines; leaving it shows the layers and
+turns off an overlay Collision turned on.
+
+Shading is the only source of the
+game's `render.mode`. The Light/Sky panel's 3D sky (with its bodies) and edited
+clouds reach it as `render.environment` (`play::env_sync`): the whole cloud
+layer, not only the moved fields, since a map with no `clds` tag has no layer
+for a `clouds.<field>` param. Choosing the 3D sky chooses Lighting Dynamic,
+the only lighting that draws it.
 
 Neither view runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
