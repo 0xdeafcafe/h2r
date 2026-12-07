@@ -10,7 +10,9 @@
 // (`Accumulator::finish`, `denoise::store`) for one read back.
 //
 // A row is a covered texel of the group, page after page, as
-// `gpu_paths::PathTracer::accumulate` lists them.
+// `gpu_paths::PathTracer::accumulate` lists them. `prepare`, `atrous` and
+// `output` take rows `first..first + count`: all of them at once, or a
+// piece at a time under a paced share (`pace.rs`).
 
 struct SumParams {
     first: u32,
@@ -97,10 +99,11 @@ fn accumulate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
 
 @compute @workgroup_size(64)
 fn prepare(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     let n = sums[o];
     let back = sums[o + 1u];
@@ -158,10 +161,11 @@ fn kernel(k: i32) -> f32 {
 
 @compute @workgroup_size(64)
 fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     for (var k = 0u; k < 16u; k = k + 1u) {
         dst[o + k] = src[o + k];
@@ -280,10 +284,11 @@ fn atrous(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
 // `/ SH_SCALE`, clamped), the samples taken and the variance.
 @compute @workgroup_size(64)
 fn output(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
-    let i = row_of(wg, li);
-    if (i >= sp.count) {
+    let j = row_of(wg, li);
+    if (j >= sp.count) {
         return;
     }
+    let i = sp.first + j;
     let o = i * 16u;
     let n = sums[o];
     let back = sums[o + 1u];

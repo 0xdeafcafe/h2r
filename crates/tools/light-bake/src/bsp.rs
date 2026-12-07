@@ -464,6 +464,9 @@ struct Pending {
 struct Finishing<'s, 'a, 'w> {
     scene: &'s Scene<'a, 'w>,
     tracer: &'s Tracer,
+    /// The tracer's scene on the CPU, for the traces a paced bake keeps
+    /// off the device (`Tracer::trace_or_walk`).
+    walk: &'s flat::Scene,
     mesh: &'s Mesh,
     suns: &'s [SunBake],
     sun_params: &'s [SunParams],
@@ -545,7 +548,7 @@ impl Finishing<'_, '_, '_> {
             })
             .collect();
         // A card's back face shades: no void, no contact (`trace_two_sided`).
-        let trace = |rays: &[flat::Ray]| self.tracer.trace_two_sided(rays);
+        let trace = |rays: &[flat::Ray]| self.tracer.trace_two_sided_or_walk(rays, self.walk);
         let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
         let (shades, made) = std::thread::scope(|s| {
             let shading = s.spawn(|| {
@@ -729,9 +732,14 @@ pub fn bake_bsp_progressive(
     cache: Option<(&Transport, &Solved)>,
     first: impl FnOnce(&Baked) -> Result<()>,
 ) -> Result<Baked> {
+    // Of the progress a paced bake prints (`pace`): the preview's 8
+    // samples, then the standard's.
+    let span = crate::pace::span(0.0, 0.15);
     let preview = bake_bsp(input, Tier::Preview, memory, device, queue, cache)?;
+    drop(span);
     first(&preview)?;
     drop(preview);
+    let _span = crate::pace::span(0.15, 1.0);
     bake_bsp(input, Tier::Standard, memory, device, queue, cache)
 }
 
@@ -864,6 +872,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     let finishing = Finishing {
         scene: &scene,
         tracer: &tracer,
+        walk: &scene_gpu,
         mesh: input.mesh,
         suns: input.suns,
         sun_params: &sun_params,
@@ -878,11 +887,16 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     let head = |group: &[Pending], phases: &mut Phases| {
         let refs: Vec<&crate::receivers::Page> = group.iter().map(|w| &w.page).collect();
         let at = Instant::now();
+        // Of the group's progress (`pace`): the suns, the paths, then the
+        // shade and finish.
+        let span = crate::pace::span(0.0, 0.2);
         let visible: Vec<Vec<Vec<f32>>> = sun_params
             .iter()
             .map(|params| sun::visibility_pages(&tracer, input.mesh, &refs, params))
             .collect();
+        drop(span);
         phases.sun += at.elapsed();
+        let _span = crate::pace::span(0.2, 0.9);
         let at = Instant::now();
         let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
             Some(p) => match p.bake_pages(input.mesh, &refs, tier.plan()) {
@@ -936,6 +950,10 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     std::thread::scope(|s| {
         // The group before's last steps, running beside this group's.
         let mut behind: Option<std::thread::ScopedJoinHandle<'_, Finished>> = None;
+        // Pages flushed so far: a group's span of the progress a paced
+        // bake prints (`pace`) is its share of the pages.
+        let mut flushed = 0usize;
+        let all_pages = input.pages.len().max(1) as f32;
         // `last`: no group follows, so its last steps run here on every
         // core rather than beside the next group's.
         let mut flush = |group: &mut Vec<Pending>, phases: &mut Phases, done: &mut Done, last: bool| {
@@ -943,6 +961,8 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 return;
             }
             let mut group = std::mem::take(group);
+            let _span = crate::pace::span(flushed as f32 / all_pages, (flushed + group.len()) as f32 / all_pages);
+            flushed += group.len();
             // The group's receivers not read from the cache, their rays
             // traced together.
             let at = Instant::now();
@@ -950,7 +970,9 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 group.iter_mut().filter(|w| !w.resolved).map(|w| &mut w.page).collect();
             if !todo.is_empty() {
                 // A card has no inside to push a centre out of.
-                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| tracer.trace_two_sided(rays));
+                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| {
+                    tracer.trace_two_sided_or_walk(rays, &scene_gpu)
+                });
             }
             let resolved = at.elapsed();
             phases.receivers_resolve += resolved;

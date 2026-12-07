@@ -487,6 +487,7 @@ impl Done {
 }
 
 /// Where a pass's samples go.
+#[derive(Clone, Copy)]
 enum Sink<'s, 't> {
     /// Copied to read-back buffer `slot` for the CPU's sums.
     Read(usize),
@@ -852,7 +853,8 @@ impl<'a> PathTracer<'a> {
             let (t, p): (Vec<TexelIn>, Vec<[f32; POINT_FLOATS]>) = block.into_iter().unzip();
             queue.write_buffer(&texels, first as u64 * texel_size, bytemuck::cast_slice(&t));
             queue.write_buffer(&points, first as u64 * point_size, bytemuck::cast_slice(p.as_flattened()));
-            queue.submit([]);
+            // Paced, the upload waits its turn and rests after (`pace`).
+            crate::pace::submit(device, crate::pace::Kind::Whole, 1, || queue.submit([]));
             self.tracer.wait();
         }
         let chosen = plain(
@@ -1005,6 +1007,74 @@ impl<'a> PathTracer<'a> {
     /// ([`Sink::Read`], returning its flight) or added to the sums on the
     /// device ([`Sink::Device`], returning its submission).
     fn submit_to(&self, work: &Work, chosen: &[u32], pass: u32, sink: Sink<'_, '_>) -> Submitted {
+        if crate::pace::paced() {
+            return self.submit_paced(work, chosen, pass, sink);
+        }
+        let queue = self.tracer.queue();
+        let (mut encoder, n) = self.record_pass(work, chosen, pass);
+        let slot = match sink {
+            Sink::Device(sums, first) => {
+                sums.record_add(&mut encoder, first, n);
+                return Submitted::Device(queue.submit([encoder.finish()]));
+            }
+            Sink::Read(slot) => slot,
+        };
+        let size = u64::from(n) * SAMPLE_BYTES as u64;
+        let read = &work.reads[slot];
+        encoder.copy_buffer_to_buffer(&work.samples, 0, read, 0, size);
+        let index = queue.submit([encoder.finish()]);
+        read.slice(..size)
+            .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
+        Submitted::Read(Flight { index, slot, size })
+    }
+
+    /// [`PathTracer::submit_to`] under a paced share (`pace`): the pass in
+    /// pieces of [`pace::piece`](crate::pace::piece) paths, each run at the
+    /// front of the buffers, its samples added to the sums from their row
+    /// or copied to their place in the read-back buffer, and waited for and
+    /// rested after before the next. A texel's sample is its own (its
+    /// stream is its key and the pass), so the pieces sample what the whole
+    /// pass does.
+    fn submit_paced(&self, work: &Work, chosen: &[u32], pass: u32, sink: Sink<'_, '_>) -> Submitted {
+        let (device, queue) = (self.tracer.device(), self.tracer.queue());
+        let mut at = 0usize;
+        let mut last = None;
+        while at < chosen.len() {
+            let k = crate::pace::piece(crate::pace::Kind::Paths, chosen.len() - at);
+            let (mut encoder, n) = self.record_pass(work, &chosen[at..at + k], pass);
+            match sink {
+                Sink::Device(sums, first) => sums.record_add(&mut encoder, first + count(at), n),
+                Sink::Read(slot) => encoder.copy_buffer_to_buffer(
+                    &work.samples,
+                    0,
+                    &work.reads[slot],
+                    at as u64 * SAMPLE_BYTES as u64,
+                    u64::from(n) * SAMPLE_BYTES as u64,
+                ),
+            }
+            last = Some(crate::pace::submit(device, crate::pace::Kind::Paths, k, || queue.submit([encoder.finish()])));
+            at += k;
+        }
+        let index = match last {
+            Some(i) => i,
+            None => queue.submit([]),
+        };
+        match sink {
+            Sink::Device(..) => Submitted::Device(index),
+            Sink::Read(slot) => {
+                let size = chosen.len() as u64 * SAMPLE_BYTES as u64;
+                work.reads[slot]
+                    .slice(..size)
+                    .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
+                Submitted::Read(Flight { index, slot, size })
+            }
+        }
+    }
+
+    /// One pass over `chosen` recorded, through `emit`'s samples at the
+    /// front of the samples buffer, its parameters written: the encoder and
+    /// the count.
+    fn record_pass(&self, work: &Work, chosen: &[u32], pass: u32) -> (wgpu::CommandEncoder, u32) {
         let (device, queue) = (self.tracer.device(), self.tracer.queue());
         let n = count(chosen.len());
         let g = groups(n);
@@ -1048,20 +1118,7 @@ impl<'a> PathTracer<'a> {
             }
         }
         dispatch(&mut encoder, &self.emit, &work.emit, g);
-        let slot = match sink {
-            Sink::Device(sums, first) => {
-                sums.record_add(&mut encoder, first, n);
-                return Submitted::Device(queue.submit([encoder.finish()]));
-            }
-            Sink::Read(slot) => slot,
-        };
-        let size = u64::from(n) * SAMPLE_BYTES as u64;
-        let read = &work.reads[slot];
-        encoder.copy_buffer_to_buffer(&work.samples, 0, read, 0, size);
-        let index = queue.submit([encoder.finish()]);
-        read.slice(..size)
-            .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
-        Submitted::Read(Flight { index, slot, size })
+        (encoder, n)
     }
 
     /// One round's rays (`shadows`: the shadow rays, to their first hit),
@@ -1171,6 +1228,7 @@ impl<'a> PathTracer<'a> {
             times.prep += started.elapsed();
             let mut ahead: std::collections::VecDeque<wgpu::SubmissionIndex> = std::collections::VecDeque::new();
             for pass in 0..plan.passes {
+                crate::pace::progress(pass as usize, plan.passes as usize);
                 for (c, chosen) in all.chunks(chunk).enumerate() {
                     if ahead.len() >= DEVICE_AHEAD {
                         let started = Instant::now();
@@ -1210,6 +1268,7 @@ impl<'a> PathTracer<'a> {
             let mut flights: std::collections::VecDeque<(Flight, usize)> = std::collections::VecDeque::new();
             let mut submitted = 0usize;
             for pass in 0..plan.passes {
+                crate::pace::progress(pass as usize, plan.passes as usize);
                 for (c, chosen) in all.chunks(chunk).enumerate() {
                     if flights.len() == slots {
                         let (f, first) = flights.pop_front().expect("a pass in flight");
@@ -1225,6 +1284,7 @@ impl<'a> PathTracer<'a> {
             return Ok(Done::Sums(accs));
         }
         for pass in 0..plan.passes {
+            crate::pace::progress(pass as usize, plan.passes as usize);
             let chosen: Vec<u32> = (0..count(at.len()))
                 .filter(|&c| {
                     let (k, i) = at[c as usize];

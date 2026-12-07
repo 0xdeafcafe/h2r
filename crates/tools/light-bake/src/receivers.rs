@@ -1277,7 +1277,8 @@ impl Rasteriser {
                 extent,
             );
         }
-        self.queue.submit([encoder.finish()]);
+        // Paced, the page's draw waits its turn and rests after (`pace`).
+        crate::pace::submit(&self.device, crate::pace::Kind::Whole, 1, || self.queue.submit([encoder.finish()]));
         for (buffer, _, _) in &reads {
             buffer
                 .slice(..)
