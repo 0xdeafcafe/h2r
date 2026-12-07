@@ -21,15 +21,14 @@ use crate::app::bitmap_preview::{Shape, Subject, User};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
 use crate::app::pixels::{Pen, tag_text};
-use crate::theme;
-use crate::ui::controls;
+use crate::theme::tool_glyph::ToolGlyph;
+use crate::theme::{self, Face, Paint, Press, icon};
+use crate::ui::controls::{self, Mark, ToolItem, Thumb};
 use crate::ui::map_list::MapListUi;
 use crate::ui::states;
 use crate::viewport::Gpu;
 use ::workspace::pixels::FORMATS;
 
-/// A bar's height, points.
-const BAR_H: f32 = 22.0;
 /// The narrowest a window is that puts the preview beside the image.
 const SIDE_BY_SIDE: f32 = 760.0;
 /// The preview's share of the width beside the image.
@@ -74,12 +73,16 @@ pub struct PixelsUi {
     mips: Option<(u64, Vec<Arc<Picture>>)>,
 }
 
-fn to_f32(c: [u8; 4]) -> [f32; 4] {
-    c.map(|v| f32::from(v) / 255.0)
+/// A pen's colour as the swatch's red, green and blue (0 to 1).
+fn to_rgb(c: [u8; 4]) -> [f32; 3] {
+    [c[0], c[1], c[2]].map(|v| f32::from(v) / 255.0)
 }
 
-fn to_u8(c: [f32; 4]) -> [u8; 4] {
-    c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+/// The pen's colour `c` with the swatch's red, green and blue, its alpha
+/// kept.
+fn with_rgb(c: [u8; 4], rgb: [f32; 3]) -> [u8; 4] {
+    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    [to(rgb[0]), to(rgb[1]), to(rgb[2]), c[3]]
 }
 
 /// `rgba` as `channels` shows it.
@@ -114,7 +117,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         return;
     }
     tools(ui, app);
-    controls::strip_rule(ui);
+    ui.spacing();
     let avail = ui.content_region_avail();
     if avail[0] >= SIDE_BY_SIDE {
         let right = (avail[0] * PREVIEW_SHARE).floor();
@@ -163,12 +166,13 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
         .hint("PNG file")
         .build();
     ui.same_line();
-    let label = if as_layer {
-        "As layer##px-import-layer"
+    let (text, id) = if as_layer {
+        ("As layer", "px-import-layer")
     } else {
-        "Import PNG##px-import"
+        ("Import PNG", "px-import")
     };
-    if ui.button(label) && !app.pixels.path.is_empty() {
+    let off = app.pixels.path.is_empty().then_some("Name a PNG file first");
+    if controls::action_off(ui, text, id, off) {
         let path = app.pixels.path.clone();
         let name = path
             .rsplit('/')
@@ -189,143 +193,98 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
     }
 }
 
-/// A bar whose fill is `value` between `lo` and `hi`, `label` inside it:
-/// a drag sets it, the number shows only while it is dragged, a
-/// double-click types one. Answers whether it changed.
-fn bar(ui: &Ui, id: &str, label: &str, value: &mut f32, lo: f32, hi: f32, width: f32) -> bool {
-    let origin = ui.cursor_screen_pos();
-    ui.invisible_button(format!("##{id}"), [width, BAR_H]);
-    let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
-    let mut changed = false;
-    if active {
-        let x = ((ui.io().mouse_pos()[0] - origin[0]) / width).clamp(0.0, 1.0);
-        let next = lo + (hi - lo) * x;
-        changed = next != *value;
-        *value = next;
-        ui.tooltip_text(format!("{:.2}", *value));
-    }
-    let popup = format!("##{id}-exact");
-    if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
-    }
-    let dl = ui.get_window_draw_list();
-    let max = [origin[0] + width, origin[1] + BAR_H];
-    dl.add_rect(origin, max, theme::INPUT)
-        .rounding(3.0)
-        .filled(true)
-        .build();
-    let f = if hi > lo {
-        ((*value - lo) / (hi - lo)).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let fill = [
-        theme::ACCENT[0],
-        theme::ACCENT[1],
-        theme::ACCENT[2],
-        if hovered || active { 0.55 } else { 0.4 },
-    ];
-    if f > 0.0 {
-        dl.add_rect(origin, [origin[0] + width * f, max[1]], fill)
-            .rounding(3.0)
-            .filled(true)
-            .build();
-    }
-    let border = if hovered || active {
-        theme::BOX_HOVER
-    } else {
-        [1.0, 1.0, 1.0, 0.08]
-    };
-    dl.add_rect(origin, max, border).rounding(3.0).build();
-    dl.add_text(
-        [
-            origin[0] + 6.0,
-            origin[1] + (BAR_H - ui.text_line_height()) * 0.5,
-        ],
-        theme::TEXT,
-        label,
-    );
-    drop(dl);
-    if let Some(_open) = ui.begin_popup(&popup) {
-        let mut x = *value;
-        ui.set_next_item_width(96.0);
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
+/// A pen's mark, drawn about `c` in `col`.
+fn paint_pen(dl: &Paint, pen: Pen, c: [f32; 2], col: [f32; 4]) {
+    match pen {
+        Pen::Brush => {
+            dl.add_line([c[0] - 5.0, c[1] + 5.0], [c[0] + 3.0, c[1] - 3.0], col).thickness(3.0).build();
+            dl.add_circle([c[0] + 5.0, c[1] - 5.0], 2.5, col).build();
         }
-        if ui.input_float("##exact", &mut x) && x.is_finite() {
-            *value = x.clamp(lo, hi);
-            changed = true;
+        Pen::Erase => {
+            dl.add_rect([c[0] - 6.0, c[1] - 3.5], [c[0] + 6.0, c[1] + 4.0], col).rounding(2.0).thickness(1.5).build();
+            dl.add_rect([c[0] - 6.0, c[1] - 3.5], [c[0], c[1] + 4.0], col).rounding(2.0).filled(true).build();
+        }
+        Pen::Fill => {
+            dl.add_rect([c[0] - 6.0, c[1] - 2.0], [c[0] + 3.0, c[1] + 6.0], col).rounding(2.0).filled(true).build();
+            dl.add_line([c[0] - 3.0, c[1] - 2.0], [c[0] + 0.5, c[1] - 6.0], col).thickness(1.5).build();
+            dl.add_circle([c[0] + 6.0, c[1] - 1.0], 2.0, col).build();
+        }
+        Pen::Picker => {
+            dl.add_line([c[0] - 5.0, c[1] + 5.0], [c[0] + 2.0, c[1] - 2.0], col).thickness(2.0).build();
+            dl.add_circle([c[0] + 5.0, c[1] - 5.0], 3.0, col).filled(false).build();
         }
     }
-    changed
+}
+
+/// The pens as icons side by side, the one in use selected. The pen
+/// clicked.
+fn pens(ui: &Ui, current: Pen) -> Option<Pen> {
+    let h = theme::control_h();
+    let mut picked = None;
+    for (i, pen) in Pen::ALL.iter().enumerate() {
+        if i > 0 {
+            ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+        }
+        let (clicked, hovered, held) = theme::press_box(ui, &format!("###px-pen-{i}"), [h, h]);
+        let [x, y] = ui.item_rect_min();
+        let on = current == *pen;
+        let dl = theme::paint();
+        theme::paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
+        let col = if on || hovered || held { theme::TEXT } else { theme::DIM };
+        paint_pen(&dl, *pen, [x + h * 0.5, y + h * 0.5], col);
+        drop(dl);
+        theme::nav_ring(ui);
+        ui.set_item_tooltip(pen.label());
+        if clicked {
+            picked = Some(*pen);
+        }
+    }
+    picked
 }
 
 fn tools(ui: &Ui, app: &mut App) {
-    // One tool strip: pen, undo and redo, then the brush as bars and a
-    // swatch.
-    for (i, pen) in Pen::ALL.iter().enumerate() {
-        if i > 0 {
-            ui.same_line();
-        }
-        if controls::named_tool(
-            ui,
-            pen.label(),
-            &format!("px-pen-{i}"),
-            app.pixels.pen == *pen,
-        ) {
-            app.pixels.pen = *pen;
-        }
+    // One tool strip: the pens, undo and redo, then the brush as bars and
+    // a swatch.
+    if let Some(pen) = pens(ui, app.pixels.pen) {
+        app.pixels.pen = pen;
     }
-    let can = |app: &App| {
-        app.pixels
-            .doc
-            .as_ref()
-            .map(|d| (d.undo_len() > 0, d.redo_len() > 0))
-            .unwrap_or_default()
-    };
-    let (undo, redo) = can(app);
-    ui.same_line();
-    {
-        let _d = ui.begin_disabled_with_cond(!undo);
-        if theme::icon_button(ui, theme::icon::UNDO, "px-undo", "Undo", false) {
-            app.pixels.status = app.pixels_undo(false).err().unwrap_or_default();
-        }
+    controls::strip_rule(ui);
+    let (undo, redo) = app
+        .pixels
+        .doc
+        .as_ref()
+        .map(|d| (d.undo_len() > 0, d.redo_len() > 0))
+        .unwrap_or_default();
+    let undo_tool = ToolItem::new(Mark::Font(icon::UNDO), "px-undo", "Undo").off((!undo).then_some("Nothing to undo"));
+    if controls::icon_tool(ui, &undo_tool) {
+        app.pixels.status = app.pixels_undo(false).err().unwrap_or_default();
     }
-    ui.same_line();
-    {
-        let _d = ui.begin_disabled_with_cond(!redo);
-        if theme::icon_button(ui, theme::icon::REDO, "px-redo", "Redo", false) {
-            app.pixels.status = app.pixels_undo(true).err().unwrap_or_default();
-        }
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let redo_tool = ToolItem::new(Mark::Font(icon::REDO), "px-redo", "Redo").off((!redo).then_some("Nothing to redo"));
+    if controls::icon_tool(ui, &redo_tool) {
+        app.pixels.status = app.pixels_undo(true).err().unwrap_or_default();
     }
+    controls::strip_rule(ui);
     let b = &mut app.pixels.brush;
-    ui.same_line();
     if app.pixels.pen == Pen::Fill {
-        let mut t = f32::from(app.pixels.tolerance);
-        if bar(ui, "px-tol", "Tolerance", &mut t, 0.0, 255.0, 140.0) {
-            app.pixels.tolerance = t.round().clamp(0.0, 255.0) as u8;
+        let mut t = u32::from(app.pixels.tolerance);
+        if controls::count_bar(ui, "px-tol", "Tolerance", &mut t, 0, 255, 140.0) {
+            app.pixels.tolerance = t.min(255) as u8;
         }
     } else {
-        bar(ui, "px-size", "Size", &mut b.size, 1.0, 128.0, 120.0);
+        let size = theme::ValueBar { label: "Size", lo: 1.0, hi: 128.0, decimals: 0, unit: " px" };
+        controls::value_bar(ui, "px-size", &mut b.size, 120.0, size);
         ui.same_line();
-        bar(ui, "px-hard", "Hardness", &mut b.hardness, 0.0, 1.0, 120.0);
+        let hard = theme::ValueBar { label: "Hardness", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+        controls::value_bar(ui, "px-hard", &mut b.hardness, 120.0, hard);
         b.size = b.size.clamp(1.0, 128.0);
         b.hardness = b.hardness.clamp(0.0, 1.0);
     }
     // The colour is one swatch that opens the picker.
-    let mut c = to_f32(b.color);
+    let mut rgb = to_rgb(b.color);
     ui.same_line();
-    if ui
-        .color_button_config("Colour##px-colour", c)
-        .size([BAR_H + 2.0, BAR_H + 2.0])
-        .build()
-    {
-        ui.open_popup("##px-colour-popup");
-    }
-    if let Some(_popup) = ui.begin_popup("##px-colour-popup")
-        && ui.color_picker4("##px-colour-picker", &mut c)
-    {
-        b.color = to_u8(c);
+    if controls::swatch(ui, "px-colour", &mut rgb, "Colour") {
+        b.color = with_rgb(b.color, rgb);
     }
 }
 
@@ -342,24 +301,30 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     if app.pixels.zoom <= 0.0 {
         app.pixels.zoom = fit;
     }
-    if controls::ghost(ui, "Fit", "px-zoom-fit") {
+    let fit_tool = ToolItem::new(Mark::Font(icon::MAXIMIZE), "px-zoom-fit", "Fit to the window");
+    if controls::icon_tool(ui, &fit_tool) {
         app.pixels.zoom = fit;
     }
-    ui.same_line();
-    if controls::ghost(ui, "1:1", "px-zoom-1") {
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let one_tool = ToolItem::new(Mark::Font(icon::SEARCH), "px-zoom-1", "Actual size (1:1)");
+    if controls::icon_tool(ui, &one_tool) {
         app.pixels.zoom = 1.0;
     }
-    ui.same_line();
-    let labels: Vec<&str> = Channels::ALL.iter().map(|c| c.label()).collect();
+    controls::strip_rule(ui);
     let at = Channels::ALL
         .iter()
         .position(|c| *c == st.channels)
         .unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "px-channels", at) {
+    let modes = [
+        (Mark::Font(icon::PALETTE), Channels::Colour.label()),
+        (Mark::Font(icon::EYE), Channels::Alpha.label()),
+        (Mark::Font(icon::LAYERS), Channels::Both.label()),
+    ];
+    if let Some(i) = controls::icon_segmented(ui, "px-channels", &modes, at) {
         st.channels = Channels::ALL[i];
     }
-    ui.same_line();
-    controls::toggle(ui, "UV wires", "px-wires", &mut app.pixels.show_wires);
+    controls::strip_rule(ui);
+    controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "px-wires", "UV wires of the model in edit mode", &mut app.pixels.show_wires);
     if app.pixels.show_wires {
         app.pixels_wires();
     }
@@ -482,6 +447,34 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     }
 }
 
+/// A shape drawn small in its tile: a lit sphere, a cube, a flat plane.
+fn shape_picture(dl: &Paint, shape: Shape, a: [f32; 2], b: [f32; 2]) {
+    let (w, h) = (b[0] - a[0], b[1] - a[1]);
+    let c = [a[0] + w * 0.5, a[1] + h * 0.5];
+    dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    let body = [0.62, 0.62, 0.64, 1.0];
+    let lit = [0.85, 0.85, 0.88, 1.0];
+    let shade = [0.42, 0.42, 0.45, 1.0];
+    match shape {
+        Shape::Sphere => {
+            let r = h * 0.38;
+            dl.add_circle(c, r, body).build();
+            dl.add_circle([c[0] - r * 0.3, c[1] - r * 0.3], r * 0.45, lit).build();
+        }
+        Shape::Cube => {
+            let s = h * 0.62;
+            let (x0, y0) = (c[0] - s * 0.5, c[1] - s * 0.5 + 2.0);
+            dl.add_rect([x0, y0], [x0 + s, y0 + s], body).filled(true).build();
+            dl.add_rect([x0, y0 - 4.0], [x0 + s, y0], lit).filled(true).build();
+            dl.add_rect([x0 + s - 5.0, y0], [x0 + s, y0 + s], shade).filled(true).build();
+        }
+        Shape::Plane => {
+            dl.add_rect([c[0] - w * 0.36, c[1] - h * 0.12], [c[0] + w * 0.36, c[1] + h * 0.22], body).filled(true).build();
+            dl.add_rect([c[0] - w * 0.36, c[1] - h * 0.12], [c[0] + w * 0.36, c[1] - h * 0.04], lit).filled(true).build();
+        }
+    }
+}
+
 /// **On an object**: the bitmap on the subject, turned by a drag, with
 /// the users and the shapes to pick under it.
 fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
@@ -544,7 +537,7 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
         *orbit = Orbit::default();
     }
-    // The users, then the shapes: one chip each, wrapped to the width.
+    // The users as chips, wrapped to the width.
     let width = ui.content_region_avail()[0];
     match &users {
         Ok(u) if u.is_empty() => controls::readout(
@@ -583,11 +576,15 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
             ui.tooltip_text(format!("{}\nthrough {}", u.key(), u.shaders.join(", ")));
         }
     }
-    for s in Shape::ALL {
-        let on = subject == Subject::Shape(s);
-        if chip(ui, None, s.label(), &format!("px-shape-{}", s.id()), on) {
-            pick = Some(Subject::Shape(s));
-        }
+    // The shapes are tiles that show themselves, under the users.
+    ui.spacing();
+    let tiles: Vec<Thumb> = Shape::ALL
+        .iter()
+        .map(|s| Thumb::new(format!("px-shape-{}", s.id()), s.label(), format!("Show the bitmap on a {}", s.label().to_lowercase())))
+        .collect();
+    let on = Shape::ALL.iter().position(|s| subject == Subject::Shape(*s));
+    if let Some(i) = controls::thumbnail_grid(ui, &tiles, on, [44.0, 30.0], |dl, i, a, b| shape_picture(dl, Shape::ALL[i], a, b)) {
+        pick = Some(Subject::Shape(Shape::ALL[i]));
     }
     if let Some(p) = pick {
         app.bitmap_preview.chosen = Some(p);
@@ -610,7 +607,7 @@ fn layers(ui: &Ui, app: &mut App) {
         })
         .unwrap_or_default();
     for (i, (name, visible)) in rows.iter().enumerate().rev() {
-        // One row: the selection fill spans the checkbox and the name.
+        // One row: the selection fill spans the eye and the name.
         let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
         let label = if i == 0 {
@@ -628,10 +625,10 @@ fn layers(ui: &Ui, app: &mut App) {
         }
         let ty = y + ((theme::control_h() - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list()
-            .add_text([x + 32.0, ty], theme::TEXT, label);
-        ui.set_cursor_screen_pos([x + 8.0, y]);
+            .add_text([x + theme::control_h() + 8.0, ty], if *visible { theme::TEXT } else { theme::FAINT }, label);
+        ui.set_cursor_screen_pos([x + 4.0, y]);
         let mut on = *visible;
-        if theme::checkbox(ui, &format!("##px-vis-{i}"), &mut on) {
+        if controls::icon_toggle(ui, Mark::Font(icon::EYE), &format!("px-vis-{i}"), "Show or hide the layer", &mut on) {
             if let Some(d) = app.pixels.doc.as_mut() {
                 let _ = d.set_visible(i, on);
             }
@@ -642,16 +639,18 @@ fn layers(ui: &Ui, app: &mut App) {
             y + theme::control_h() + ui.clone_style().item_spacing()[1],
         ]);
     }
-    if controls::action(ui, "Add layer", "px-add") {
+    let add = ToolItem::new(Mark::Font(icon::PLUS), "px-add", "Add a layer");
+    if controls::icon_tool(ui, &add) {
         let at = app.pixels.doc.as_mut().map(|d| d.add_layer("paint"));
         if let Some(at) = at {
             app.pixels.active = at;
         }
     }
-    ui.same_line();
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
     let remove = app.pixels.active;
-    let _d = ui.begin_disabled_with_cond(remove == 0);
-    if controls::action(ui, "Remove layer", "px-remove") {
+    let cut = ToolItem::new(Mark::Font(icon::TRASH), "px-remove", "Remove the layer")
+        .off((remove == 0).then_some("The disc image layer stays"));
+    if controls::icon_tool(ui, &cut) {
         app.pixels.status = match app.pixels.doc.as_mut().map(|d| d.remove_layer(remove)) {
             Some(Err(e)) => e,
             _ => String::new(),
@@ -665,7 +664,7 @@ fn layers(ui: &Ui, app: &mut App) {
 /// The image's size, format and mips: the mips as a strip of thumbnails
 /// (a click shows that one on the canvas), the size and format as menus.
 fn image(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
-    if !theme::fold(ui, "Image##px-image", true) {
+    if !theme::fold(ui, "Image##px-image", false) {
         return;
     }
     let Some(d) = app.pixels.doc.as_ref() else {
@@ -769,15 +768,28 @@ fn image(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
 }
 
 fn file(ui: &Ui, app: &mut App) {
-    if !theme::fold(ui, "Import and save##px-file", true) {
+    if !theme::fold(ui, "Import and save##px-file", false) {
         return;
     }
     let tag = app.pixels.tag.clone().unwrap_or_default();
     import_row(ui, app, &tag, true);
-    if ui.button("Save as raw patch##px-save") {
+    if controls::action(ui, "Save as raw patch", "px-save") {
         app.pixels.status = match app.pixels_save(None, None) {
             Ok((pkg, id)) => format!("saved: {id} in {pkg}"),
             Err(e) => e,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_swatch_keeps_the_pens_alpha() {
+        let c = [10, 128, 255, 77];
+        assert_eq!(with_rgb(c, to_rgb(c)), c);
+        assert_eq!(with_rgb(c, [1.0, 0.0, 0.0]), [255, 0, 0, 77]);
+        assert_eq!(with_rgb(c, [2.0, -1.0, 0.5]), [255, 0, 128, 77]);
     }
 }
