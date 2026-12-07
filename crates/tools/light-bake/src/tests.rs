@@ -891,7 +891,9 @@ fn links_apart(a: &Links, b: &Links) -> (usize, u64) {
 /// panels. A hit on a grate or leaves is tested with the cutout on the
 /// CPU and a ray it lets through sent on past it on the device, and the
 /// ghosts are empty on both, so only a ray the device's fast math parts
-/// at an edge differs: under 1% of the rays. Skips with no GPU device.
+/// at an edge differs: the light the links carry is the CPU's within 1%,
+/// and the back and lost rays are within 1% of the rays. Skips with no
+/// GPU device.
 #[test]
 fn the_gpu_transport_gives_the_cpus_links() {
     let Some(ctx) = gfx::GfxContext::headless().ok() else {
@@ -931,8 +933,21 @@ fn the_gpu_transport_gives_the_cpus_links() {
     ] {
         let (rows, units) = links_apart(a, b);
         eprintln!("{what} links: {rows} of {} rows differ, {units} units", a.len());
-        assert!(units * 100 <= rays(&cpu), "{what} links part by {units} units");
     }
+    // A parted ray moves a unit off one sender and onto another, and a
+    // row's [`transport::MAX_LINKS`] cut can then keep another sender and
+    // fold the dropped one's units elsewhere: the units apart are several
+    // a parted ray. What the links carry is the light: each receiver's
+    // sky light, bounce and all, within 1% of the CPU's over the floor.
+    let light = |t: &Transport| solved(&world, t, &sources, Group::Sky(0), 1.0);
+    let (a, b) = (light(&gpu), light(&cpu));
+    let (mut apart, mut whole) = (0.0f32, 0.0f32);
+    for i in 0..cpu.receivers.len() {
+        apart += (luminance(a.receiver(i)) - luminance(b.receiver(i))).abs();
+        whole += luminance(b.receiver(i));
+    }
+    eprintln!("receivers' sky light apart: {:.4} of {whole:.3}", apart / whole);
+    assert!(whole > 0.0 && apart <= 0.01 * whole, "the receivers' sky light parts by {apart} of {whole}");
     // Every ray the grates and leaves stop or pass is the CPU's: on the
     // device as solid, they would stop every ray that meets them.
     let parted = |a: u64, b: u64| a.abs_diff(b) * 100 <= rays(&cpu);
