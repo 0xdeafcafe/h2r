@@ -1207,3 +1207,32 @@ fn the_prowler_drives_at_its_halo_3_speeds_not_the_ghost_s() {
     assert_eq!(float(&r, "maximum_forward_speed"), 5.0);
     assert_eq!(float(&r, "maximum_left_slide"), 2.5);
 }
+
+/// The Elephant's tank block as the Sandtrap disc holds it (`behemoth`):
+/// both forward differentials 0.4, accelerating at 2.5 and decelerating
+/// at 3.0. They land in Halo 2's slide fields, which its tank steering
+/// reads, so the Elephant no longer turns by the Scorpion's.
+#[test]
+fn the_elephant_steers_by_its_halo_3_differentials() {
+    let tank = DRIVE_FIELDS.iter().find(|(b, _)| *b == "human_tank_type").unwrap().1;
+    let mut src = source();
+    src.type_block = "human_tank_type".into();
+    src.vehicle_type = 0;
+    src.drive = fields(tank, &[
+        ("engine_moment", num(1.0)),
+        ("engine_maximum_angular_velocity", num(1.0)),
+        ("wheel_circumference", num(1.0)),
+        ("maximum_left_differential", num(0.4)),
+        ("maximum_right_differential", num(0.4)),
+        ("differential_acceleration", num(2.5)),
+        ("differential_deceleration", num(3.0)),
+    ]);
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let (tag, _) = vehicle_tag(&ghost(), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert!((float(&r, "maximum_left_slide") - 0.4).abs() < 1e-6, "{}", float(&r, "maximum_left_slide"));
+    assert!((float(&r, "maximum_right_slide") - 0.4).abs() < 1e-6);
+    assert!((float(&r, "slide_acceleration") - 2.5).abs() < 1e-6);
+    assert!((float(&r, "slide_deceleration") - 3.0).abs() < 1e-6);
+}

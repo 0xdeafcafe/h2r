@@ -44,6 +44,7 @@ fn source() -> BipedSource {
         numbers: None,
         materials: (None, None),
         melee: Vec::new(),
+        melee_empty: Vec::new(),
         foot: None,
     }
 }
@@ -322,6 +323,38 @@ fn spartan_biped_carries_halo_3_s_numbers_and_the_marker() {
         matches!(r.at("living_global_material_name"), Some(Val::String(Str::Text(m))) if m == "hard_metal_thin_hum_masterchief")
     );
     assert!(losses.iter().any(|l| l.contains("random_speed_increase")), "{losses:?}");
+}
+
+/// A melee slot Halo 3 leaves empty (the multiplayer Spartan's
+/// `melee_damage`: retail `mp_masterchief` names none, and none for the
+/// landing or flurry blow) is written empty over the template's. Halo 2's
+/// hit test `0xcf3d0` takes the unit's `melee_damage` when the held weapon
+/// names no blow (a Mongoose or Ghost driver's horn or gun), so the Halo 2
+/// player's left in place would land Halo 2's melee, a kill, from a seat
+/// Halo 3 gives no melee.
+#[test]
+fn a_melee_slot_halo_3_leaves_empty_is_written_empty_over_the_template_s() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let mut t = defs::decode(d, &template_tag()).unwrap();
+    let theirs = TagKey::new(FourCC(*b"jpt!"), "objects\\characters\\masterchief\\melee");
+    for path in ["unit.melee_damage", "unit.landing_melee_damage", "unit.flurry_melee_damage", "unit.boarding_melee_damage"] {
+        t.set(path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(theirs.clone()) }).unwrap();
+    }
+    let template = defs::encode_as(d, template_tag().key.clone(), &t, tags::repo::Region::Metadata, TagFormat::Halo2).unwrap();
+    let boarding = TagKey::new(FourCC(*b"jpt!"), "halo3\\objects\\characters\\masterchief\\boarding_melee");
+    let mut src = source();
+    src.melee = vec![("unit.boarding_melee_damage", boarding.clone())];
+    src.melee_empty = vec!["unit.melee_damage", "unit.landing_melee_damage", "unit.flurry_melee_damage"];
+    let (tag, losses) = spartan_biped(&template, &src).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    for path in ["unit.melee_damage", "unit.landing_melee_damage", "unit.flurry_melee_damage"] {
+        assert!(matches!(r.at(path), Some(Val::Ref { target: Target::Null, .. })), "{path}: {:?}", r.at(path));
+        assert!(losses.iter().any(|l| l.starts_with(path)), "{path}: {losses:?}");
+    }
+    match r.at("unit.boarding_melee_damage") {
+        Some(Val::Ref { target: Target::Key(k), .. }) => assert_eq!(*k, boarding, "a named slot is Halo 3's"),
+        v => panic!("boarding {v:?}"),
+    }
 }
 
 /// Halo 3's damage information lands in the Halo 2 `new_damage_info`
