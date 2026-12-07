@@ -110,6 +110,30 @@ pub struct Motion {
     /// host reads it; `None` when it has none. The game's step applies its
     /// own gravity scale to it (a biped's `gravity_scale`).
     pub world_gravity: Option<f32>,
+    /// What the ground carry cap reads (`h3_sim::ground::carry_cap`);
+    /// `None` leaves the velocity alone.
+    pub ground_carry: Option<GroundCarry>,
+    /// A player's gravity scale (its traits' gravity, `0x820f0748`); `None`
+    /// for an object without a player, whose scale is its definition's.
+    pub player_gravity: Option<f32>,
+}
+
+/// What the ground carry cap reads (`0x820e81e4`), the vectors of the
+/// input record, named by where the retail code reads them. The host fills
+/// it only on a tick that follows the one the per-biped anchor was stored
+/// on, and when the object's first flag word bit 2 and the input's bit 2
+/// are both clear.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GroundCarry {
+    /// The object record's vector at `+0x64`, which the move's offset is
+    /// measured from.
+    pub origin: [f32; 3],
+    /// The input's vector at `+0x134`: where the move ended.
+    pub moved_to: [f32; 3],
+    /// The input's vector at `+0x154` this tick, and the one the motor kept
+    /// at `+0x10` from the previous tick.
+    pub anchor: [f32; 3],
+    pub anchor_last: [f32; 3],
 }
 
 impl Default for Motion {
@@ -144,6 +168,8 @@ impl Default for Motion {
             fixed_velocity: false,
             physics_ground: true,
             world_gravity: None,
+            ground_carry: None,
+            player_gravity: None,
         }
     }
 }

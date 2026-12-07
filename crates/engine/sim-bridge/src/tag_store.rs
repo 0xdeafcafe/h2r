@@ -89,12 +89,45 @@ pub fn h3_damage_flags(cx: &Cx, definition: u32) -> u32 {
     record::<sim_tags::generated::Hlmt>(cx, Datum(bipd.unit.obje.model.datum)).map_or(0, |model| model.h3_damage_flags)
 }
 
+/// The data address of the loaded map's Halo 3 `matg` (the converted sheet
+/// the step reads its player information from), `None` when the map has
+/// none. The tag index is searched once per epoch (a map load drops it).
+pub fn h3_globals(cx: &Cx) -> Option<u32> {
+    use sim_tags::formats::TagFormat;
+    let find = || {
+        cx.read(|m| {
+            let tags = GuestTags(m);
+            let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
+            (0..n).find_map(|i| {
+                let loc = tags.locate(i as u16).ok().flatten()?;
+                (loc.group == *b"matg" && tags.format_at(loc.address) == TagFormat::Halo3).then_some(loc.address)
+            })
+        })
+    };
+    #[cfg(not(test))]
+    {
+        static HELD: Mutex<Option<(u64, Option<u32>)>> = Mutex::new(None);
+        let epoch = sim_core::epoch::SIM.get();
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        match *held {
+            Some((e, at)) if e == epoch => at,
+            _ => {
+                let at = find();
+                *held = Some((epoch, at));
+                at
+            }
+        }
+    }
+    #[cfg(test)]
+    find()
+}
+
 /// The numbers a registered damage step takes neutral where the host reads
 /// none, named once (docs/games/h3/bipeds.md, "The engine host").
 pub fn damage_gap() {
     logging::gap!(
         (),
-        "a registered damage step runs on neutral numbers where the host reads none: the players' traits and the difficulty scales, the record's hit material and flags, the object's damage flags beyond Halo 2's, and the shield lock a depletion asks for (docs/games/h3/bipeds.md, \"The engine host\")"
+        "a registered damage step runs on neutral numbers where the host reads none: the difficulty scales (1), the record's hit flags (Halo 3's skip-table, no-kill and pass-through bits have no Halo 2 counterpart) and the object's damage flags beyond Halo 2's (docs/games/h3/bipeds.md, \"The engine host\")"
     );
 }
 

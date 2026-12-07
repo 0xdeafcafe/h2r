@@ -466,6 +466,21 @@ fn shield_live(scaled: Option<(u32, f32)>) -> Option<String> {
     scaled.map(|(record, _)| format!("shield damage record {record:#010x} is scaled"))
 }
 
+/// The game variant's damage, shield and health options as the players'
+/// traits a registered Halo 3 step reads (`sim_objects::player_traits`):
+/// percents as factors, 1 for a game that scales nothing. Gravity and speed
+/// stay 1: the variant already scales the world's gravity and each player's
+/// movement multiplier ([`scale_player_speeds`]).
+pub fn variant_traits(m: &dyn GuestMemory) -> sim_objects::player_traits::PlayerTraits {
+    let mut t = sim_objects::player_traits::PlayerTraits::default();
+    if let Some(e) = in_game(&crate::layout_glue::ReadGm(m)).vitality() {
+        t.damage = f32::from(e.damage) / 100.0;
+        t.shield = f32::from(e.shield) / 100.0;
+        t.health = f32::from(e.health) / 100.0;
+    }
+    t
+}
+
 /// The feature id (`features.variant-vitality` switches it).
 pub const VITALITY_FEATURE: &str = "variant-vitality";
 
@@ -484,6 +499,9 @@ impl hooks::Feature for Vitality {
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use hooks::points::{BODY_DAMAGE, SHIELD_DAMAGE};
+        // A registered Halo 3 step reads the same options as the players'
+        // traits (docs/games/h3/bipeds.md, "The engine host").
+        sim_objects::player_traits::set_source(variant_traits);
         b.raw()
             .before(&SHIELD_DAMAGE, "scale a player's shield damage", |c| {
                 *SHIELD_SCALED.lock().unwrap_or_else(|e| e.into_inner()) = None;

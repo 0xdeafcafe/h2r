@@ -1,6 +1,6 @@
 # Halo 3 multiplayer sandbox: what converts and what is lost
 
-Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; equipment is listed, not converted. No converted item has been fired, driven or played in a game.
+Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; equipment is listed and is never converted (owner: no equipment). No converted item has been fired, driven or played in a game.
 Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/games/h3-convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `scripts/h3-sandbox-inventory.py`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
@@ -40,7 +40,7 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | converted through the globals sheet's four-slot table (slots 2 and 3: pickup as grenade type 2 and 3, projectile with its brute-grenade or fire-bomb block, throwing effect); not placed by a sandbox row, whose role Halo 2 has no kind for |
 | Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
 | Custom powerup | `powerup_yellow` | not converted |
-| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
+| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted, and not to be (owner: no equipment). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
 | Invincibility, ammunition | `invincibility_equipment`, `*_ammo` | never placed on a multiplayer map: no row |
 
 ## Vehicles
