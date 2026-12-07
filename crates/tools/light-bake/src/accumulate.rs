@@ -338,7 +338,7 @@ fn flat_basis(n: V3) -> [f64; 4] {
 /// `P`, 4 by 9: the least squares fit of `[1, n.x, n.y, n.z]` to each
 /// band-weighted basis function `A_l Y_k(n)` over the upper hemisphere,
 /// from a fixed midpoint quadrature (uniform in solid angle).
-fn projector() -> &'static [[f32; SH9]; 4] {
+pub(crate) fn projector() -> &'static [[f32; SH9]; 4] {
     static P: OnceLock<[[f32; SH9]; 4]> = OnceLock::new();
     P.get_or_init(|| {
         const NU: usize = 256;

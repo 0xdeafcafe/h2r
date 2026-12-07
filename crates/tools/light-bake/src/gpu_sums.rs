@@ -22,6 +22,8 @@ const GROUPS_X: u32 = 32_768;
 const NONE: u32 = u32::MAX;
 /// Floats of a row's sums, its records and its read back.
 const ROW: usize = 16;
+/// Floats of a row's sums: `accumulate::SUMS_ROW`, as `gpu_sums.wgsl`'s.
+const SUMS_ROW: usize = 36;
 /// The records the last filter step writes: the prefilter and
 /// [`denoise::PASSES`] passes ping-pong from `records[0]`.
 const LAST_RECORDS: usize = ((denoise::PASSES + 1) % 2) as usize;
@@ -37,6 +39,14 @@ struct SumParams {
     count: u32,
     groups_x: u32,
     spread: i32,
+}
+
+/// The shader with the least squares projector (`accumulate::projector`)
+/// as its `PROJ` table, so the device and the CPU fit with one matrix.
+fn shader_source() -> String {
+    let p = crate::accumulate::projector();
+    let list: Vec<String> = p.iter().flatten().map(|v| format!("{v:e}")).collect();
+    format!("var<private> PROJ: array<f32, 36> = array<f32, 36>({});\n{SHADER}", list.join(", "))
 }
 
 fn groups(count: u32) -> [u32; 2] {
@@ -57,7 +67,7 @@ impl Pipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("light bake sums"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
         });
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -156,7 +166,7 @@ impl<'t> DeviceSums<'t> {
         };
         let row_bytes = (ROW * 4) as u64 * u64::from(rows);
         ensure!(
-            row_bytes <= limit,
+            (SUMS_ROW * 4) as u64 * u64::from(rows) <= limit,
             "the group's sums take {row_bytes} bytes, over the device's largest storage binding"
         );
         // The guide, the coordinates, the map and the page table.
@@ -207,7 +217,7 @@ impl<'t> DeviceSums<'t> {
         let coord = upload("light bake sums coordinates", &coord);
         let map = upload("light bake sums map", &map);
         let table = upload("light bake sums pages", table.as_flattened());
-        let sums = plain(device, "light bake sums", row_bytes, dst);
+        let sums = plain(device, "light bake sums", (SUMS_ROW * 4) as u64 * u64::from(rows), dst);
         let records = [
             plain(device, "light bake records a", row_bytes, storage | wgpu::BufferUsages::COPY_SRC),
             plain(device, "light bake records b", row_bytes, storage | wgpu::BufferUsages::COPY_SRC),

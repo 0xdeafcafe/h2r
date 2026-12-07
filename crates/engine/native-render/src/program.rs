@@ -2876,8 +2876,9 @@ const ARM_EVOLVED: usize = 2;
 
 /// Whether Evolved's and Dynamic's arm reads `ambient` with four bilinear
 /// taps (a B-spline, `xps_bicubic`). Off where the stereo draw runs
-/// ([`crate::stereo::active`], read at install): the taps cost a draw
-/// twice in two eyes.
+/// ([`crate::stereo::active`], read each frame by
+/// [`ProgramSet::bundle_look_writes`]): the taps cost a draw twice in two
+/// eyes.
 const BICUBIC_AMBIENT: bool = true;
 
 /// What [`ProgramSet::install_bundle`] publishes.
@@ -2910,6 +2911,17 @@ struct BundleBatches {
     /// writable): what the fade from the no-bake look mixes
     /// ([`ProgramSet::bundle_fade_writes`]).
     dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    /// Each page's Evolved block, rewritten when the stereo draw starts
+    /// or stops ([`ProgramSet::bundle_look_writes`]).
+    evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    /// Whether the blocks' `ambient` fetch is the four-tap one now.
+    bicubic: std::sync::atomic::AtomicBool,
+}
+
+/// Whether Evolved's and Dynamic's arm reads `ambient` with four taps now:
+/// not while the stereo draw runs ([`BICUBIC_AMBIENT`]).
+fn bicubic_now() -> bool {
+    BICUBIC_AMBIENT && !crate::stereo::active()
 }
 
 /// Where a layer an arm of the bundle binds comes from ([`layer_sources`]).
@@ -4439,6 +4451,8 @@ impl ProgramSet {
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
             dynamic_blocks: HashMap::new(),
+            evolved_blocks: HashMap::new(),
+            bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         // Each page with gathers: its live `ambient` and what the passes read.
         let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
@@ -4473,7 +4487,7 @@ impl ProgramSet {
                 // Dynamic's arm takes the live sky term where the page has
                 // no live ambient ([`layer_sources`]).
                 let sky = !out.live_ambient.contains_key(&key.page);
-                let bicubic = BICUBIC_AMBIENT && !crate::stereo::active();
+                let bicubic = bicubic_now();
                 let blocks = [(false, false), (true, true), (false, true)].map(|(live, soft)| {
                     let block = crate::bundle_world::page_block(page, base(live))
                         .with_live_normal(live && smooth)
@@ -4482,6 +4496,9 @@ impl ProgramSet {
                     if live {
                         // The fade from the no-bake look rewrites it.
                         out.dynamic_blocks.insert(key.page, block);
+                        crate::bundle_world::block_writable(device, block)
+                    } else if soft {
+                        out.evolved_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else {
                         crate::bundle_world::block(device, block)
@@ -4624,9 +4641,32 @@ impl ProgramSet {
             .iter()
             .filter_map(|(page, block)| {
                 let (_, buffers) = b.pages.get(page)?;
-                Some((buffers[1].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
+                let block = block.with_look(true, bicubic_now());
+                Some((buffers[ARM_DYNAMIC].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
             })
             .collect()
+    }
+
+    /// The Evolved and Dynamic blocks again when the stereo draw has
+    /// started or stopped since they were written, with the four-tap
+    /// `ambient` off in it; empty otherwise (and with no bundle). A
+    /// Dynamic block mid-fade is rewritten as its page's own for a frame.
+    pub(crate) fn bundle_look_writes(&self) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
+        use std::sync::atomic::Ordering;
+        let Some(b) = self.bundle.as_ref() else { return Vec::new() };
+        let now = bicubic_now();
+        if b.bicubic.swap(now, Ordering::Relaxed) == now {
+            return Vec::new();
+        }
+        let mut writes = Vec::new();
+        for (arm, blocks) in [(ARM_EVOLVED, &b.evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
+            for (page, block) in blocks {
+                if let Some((_, buffers)) = b.pages.get(page) {
+                    writes.push((buffers[arm].clone(), 0, block.with_look(true, now).to_bytes()));
+                }
+            }
+        }
+        writes
     }
 
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
