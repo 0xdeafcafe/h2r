@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use content_hash::Sha256;
-use content::lightmap_recipe::{self as recipe, Recipe};
+use level_packs::lightmap_recipe::{self as recipe, Recipe};
 use serde_json::{Value, json};
 
 use crate::relight::{Chosen, Source};

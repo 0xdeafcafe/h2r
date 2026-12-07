@@ -419,7 +419,7 @@ fn every_memory_profile_bakes_the_same_bundle() {
     let sky = |_: V3, d: V3| cache::sky_radiance(&dirs, &table, 0, d);
     let texel_sky = |_: V3| Some(0u32);
     let cluster_sky = vec![Some(0u32)];
-    let recipe = content::lightmap_recipe::Recipe::default();
+    let recipe = level_packs::lightmap_recipe::Recipe::default();
     let input = BspInput {
         map: "invented",
         map_checksum: 7,
@@ -614,7 +614,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
         map_checksum: 7,
         structure_checksum: 9,
         bsp: 0,
-        recipe: &content::lightmap_recipe::Recipe::default(),
+        recipe: &level_packs::lightmap_recipe::Recipe::default(),
         state_hash: content_hash::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,

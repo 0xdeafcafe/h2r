@@ -15,6 +15,7 @@ status = "in progress"
 font = { path = "../../formats/font" }
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 # The tag set the build changes.
 map.workspace = true

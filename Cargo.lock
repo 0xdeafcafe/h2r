@@ -1815,7 +1815,6 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
@@ -5776,8 +5775,10 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 name = "level-packs"
 version = "0.1.0"
 dependencies = [
+ "content",
  "content-hash",
  "serde",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
 ]
@@ -12830,6 +12831,7 @@ dependencies = [
  "h1-tags",
  "hud-kit-core",
  "indexmap",
+ "level-packs",
  "live-proto",
  "logging",
  "map",

@@ -17,7 +17,7 @@ use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, LightBake, Memory, PageSpec, SunBake, Tier, World};
-use content::lightmap_recipe::{self as recipe, BakeOutput};
+use level_packs::lightmap_recipe::{self as recipe, BakeOutput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};

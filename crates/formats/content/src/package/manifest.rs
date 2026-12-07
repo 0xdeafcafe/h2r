@@ -179,7 +179,7 @@ pub enum Kind {
     /// renders the level from it.
     Card,
     /// A BSP's lightmap recipe: a `lightmap` YAML
-    /// (`lightmaps/<name>.lightmap.yaml`, [`crate::lightmap_recipe`]),
+    /// (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe`),
     /// scoped to the maps it names (docs/engine/native-render/lighting/gpu-lightmaps.md,
     /// "Install"). Changes no map; the bake and the game's loader read it.
     /// The recipe travels; the bundles it bakes never do.
@@ -251,18 +251,25 @@ impl MapScope {
     }
 }
 
+/// The map's bare name: `ascension` for `maps/Ascension.map`, or for
+/// `maps\ascension`.
+pub fn bare_map(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
+    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
+}
+
 impl Maps {
     /// Whether these `maps` take `map`, a bare map name (`ascension`,
     /// `03a_oldmombasa`): a scope word by the map's kind (campaign levels
     /// start with their number), a list by name in any case.
     pub fn takes(&self, map: &str) -> bool {
-        let map = crate::lightmap_recipe::bare_map(map);
+        let map = bare_map(map);
         match self {
             Self::Scope(MapScope::All) => true,
             Self::Scope(s) => *s == MapScope::of(&map),
             Self::Names(names) => names
                 .iter()
-                .any(|n| crate::lightmap_recipe::bare_map(n) == map),
+                .any(|n| bare_map(n) == map),
         }
     }
 }

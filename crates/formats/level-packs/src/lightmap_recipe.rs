@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::package::{MANIFEST_FILE, Manifest, SET_FILE, SetFile};
+use content::package::{MANIFEST_FILE, Manifest, SET_FILE, SetFile};
 use content_hash::{Hasher, Sha256};
 
 /// The recipe format this build reads.
@@ -244,12 +244,7 @@ pub struct Resolved {
     pub problems: Vec<String>,
 }
 
-/// The map's bare name: `ascension` for `maps/Ascension.map`, or for
-/// `maps\ascension`.
-pub fn bare_map(map: &str) -> String {
-    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
-    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
-}
+pub use content::package::bare_map;
 
 /// The recipe of `map` over the package folders `stack`, first to load
 /// first: every `lightmap` item whose `maps` take the map, laid over the
@@ -270,7 +265,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
         };
         let id = manifest.package.id.clone();
         for item in &manifest.items {
-            if item.kind != crate::package::Kind::Lightmap || !item.maps.takes(&map) {
+            if item.kind != content::package::Kind::Lightmap || !item.maps.takes(&map) {
                 continue;
             }
             let Some(source) = item.source.as_deref() else {
