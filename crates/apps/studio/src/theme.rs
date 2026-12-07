@@ -4100,7 +4100,7 @@ pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
 /// A value set by dragging (design-standards.md, "Visual tools", rule 1):
 /// a bar `width` wide whose fill is the value between `lo` and `hi`, its
 /// short label inside. Drag along it to change the value; the number
-/// shows faint at the right only under the pointer or while dragging;
+/// shows at the right, faint at rest;
 /// a double-click types an exact value. Whether the value changed.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     let span = (bar.hi - bar.lo).max(f32::EPSILON);
@@ -4155,7 +4155,8 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     let number = hint_number(*v, bar.decimals, bar.unit);
     let number_w = ui.calc_text_size(&number)[0];
     let room = x1 - x0 - 12.0;
-    let show_number = active || hovered;
+    // The value is always there: a slider is its label and its number.
+    let show_number = true;
     let label_room = if show_number { room - number_w - 6.0 } else { room };
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);

@@ -800,8 +800,8 @@ Play.
 
 | Control | Its one home |
 |---|---|
-| The view (Render, Edit), Shading, Bake lightmaps, Presets, layers | **View** |
-| Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | **View**, under Shading (`ui::play::lighting_rows`) |
+| The view (Render, Edit), Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
+| Bake lightmaps, Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |

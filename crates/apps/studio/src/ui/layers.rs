@@ -24,44 +24,6 @@ pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
-/// "Bake lightmaps" beside the Shading choice: one button, and Draft, Standard
-/// or Final (Standard unless picked). It runs as a console job; Edit's
-/// Lightmap only and Normal views and a running game take the result when it
-/// ends (`App::light_bake_settle`).
-fn bake_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    const LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
-    let running = app.light_bake.queue.active() || app.light_bake.running_job().is_some();
-    let off = if !app.session.is_open() {
-        Some("Open a level to bake its lightmaps")
-    } else if running {
-        Some("A bake is running")
-    } else {
-        None
-    };
-    if super::controls::action_off(ui, "Bake lightmaps", "viewport-bake-lightmaps", off) {
-        actions.push(Action::BakeLightmaps);
-    }
-    if off.is_none() {
-        ui.set_item_tooltip("Bake the level's lightmaps and show them when done");
-    }
-    ui.same_line();
-    if let Some(i) = super::controls::segmented(ui, &LABELS, "viewport-bake-quality", app.light_bake.quick_tier) {
-        app.light_bake.quick_tier = i;
-    }
-    ui.set_item_tooltip("Draft is quick and rough, Final is slow and best");
-    if let Some(job) = app.light_bake.running_job() {
-        if let Ok(status) = app.light_bake_status(job) {
-            super::controls::readout(ui, &status.progress(), Some(theme::DIM));
-            ui.same_line();
-            if super::controls::ghost(ui, "Cancel", "viewport-bake-cancel") {
-                let _ = app.light_bake_cancel(job);
-            }
-        }
-    } else if let Some(note) = &app.light_bake.note {
-        super::controls::readout(ui, note, Some(theme::ERROR));
-    }
-}
-
 /// Keep the legend in the same ink as the layer drawn in the picture.
 fn layer_glyph(id: LayerId) -> theme::type_glyph::Glyph {
     use theme::icon;
@@ -189,11 +151,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     ui.set_item_tooltip("How both views draw the level: the game's look, or one of its debug views");
 
-    bake_row(ui, app, actions);
-
-    // The game's lighting, under Shading: its one home (frame.md, "One World").
-    super::play::lighting_rows(ui, app, width);
-
+    // Lighting and the bake are the Environment tool's alone.
     theme::menu_group(ui, "Presets", width);
     let left = ui.cursor_screen_pos()[0];
     for (i, preset) in Preset::ALL.into_iter().enumerate() {
