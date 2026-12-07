@@ -92,6 +92,7 @@ hour, then held) and `time_of_day_get`
 |---|---|
 | `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
 | `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
+| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `game_render::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles, the strength and the cloud fields; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
 | The `sky-world` item | `content/sky/package.toml`; `kind: planet | ring | fixed`, `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_shadow`, `ring_width` (`sky_light::world::SkyWorld`) |
 

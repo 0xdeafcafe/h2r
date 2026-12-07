@@ -1,4 +1,4 @@
-//! `env.get` and `env.set` (docs/apps/studio/light-lens.md, "Environment")
+//! `env.get` and `env.set` (docs/apps/studio/light-lens.md, "Time of day")
 //! over the invented tree of `bench_tests`, with a stubbed game: what the
 //! link published and the parameters the game listed.
 

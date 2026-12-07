@@ -1,4 +1,4 @@
-//! `env.get` and `env.set` (docs/apps/studio/light-lens.md, "Environment"):
+//! `env.get` and `env.set` (docs/apps/studio/light-lens.md, "Time of day"):
 //! the Light lens's Environment section as socket calls, the same functions
 //! its rows call (`app::environment`). A change goes on the paired game at
 //! the next frame (the Sun strip's `render.sun`, the `sun.time` and `sun.time.speed` params)

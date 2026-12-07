@@ -1,5 +1,5 @@
 //! A map's time of day, as saved with the map
-//! (docs/apps/studio/light-lens.md, "Environment"): the hour its sun
+//! (docs/apps/studio/light-lens.md, "Time of day"): the hour its sun
 //! stands at, or the day it walks and how fast, or that its script moves
 //! the sun, the sun's strength and the cloud layer's fields set over its
 //! own (the cover first). Studio's time-of-day bar and Light lens write it (`studio::app::environment`'s store); the game reads it at

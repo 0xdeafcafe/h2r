@@ -232,7 +232,7 @@ pub mod method {
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
     // The Light lens's Environment section (api/environment.rs;
-    // docs/apps/studio/light-lens.md, "Environment"): time of day and the
+    // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";

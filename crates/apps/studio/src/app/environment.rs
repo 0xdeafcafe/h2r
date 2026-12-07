@@ -1,4 +1,4 @@
-//! The map's time of day (docs/apps/studio/light-lens.md, "Environment"):
+//! The map's time of day (docs/apps/studio/light-lens.md, "Time of day"):
 //! the hour, the cycle type and its speed, a sun dragged off the day's
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on

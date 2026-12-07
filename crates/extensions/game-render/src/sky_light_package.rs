@@ -19,7 +19,7 @@
 //!
 //! The same load puts the map's saved time of day and cloud cover in force
 //! ([`start_environment`], `<data root>/environment/<map>.json`,
-//! `sky_light::environment`; docs/apps/studio/light-lens.md, "Environment"):
+//! `sky_light::environment`; docs/apps/studio/light-lens.md, "Time of day"):
 //! `sun.time` and `sun.time.speed`, a dragged sun's angles, the sun's
 //! strength and `clouds.coverage`, so a map loads at its own time of day
 //! with Studio paired or not.

@@ -1,5 +1,5 @@
 //! The Light lens's Environment section (docs/apps/studio/light-lens.md,
-//! "Environment"), the first thing the lens shows: the map's time of day
+//! "Time of day"), the first thing the lens shows: the map's time of day
 //! on a 24-hour timeline with presets, its cycle type (Static, Cycle,
 //! Scripted), the sun's path over the day, Save and Revert, then the
 //! sub-panels that gather the game's own dials by name (sky and
