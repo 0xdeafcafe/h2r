@@ -1174,9 +1174,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_STATS,
-        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, and gameplay annotation counts from the last evaluated frame",
+        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, gameplay annotation counts from the last evaluated frame, and the Render view's picture of the game: its source (surface: the game's shared GPU surfaces, no copy; ring: one CPU copy a frame), frames per second and why it fell back to the ring",
         "{}",
-        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}","gameplay_overlay":"{size,view_projection,tiers,visible,clusters,classes,draws,fill_vertices,wires,glyph_vertices,uploads,uploaded_bytes,allocations}|null"}"#,
+        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}","gameplay_overlay":"{size,view_projection,tiers,visible,clusters,classes,draws,fill_vertices,wires,glyph_vertices,uploads,uploaded_bytes,allocations}|null","render_view":"{source:surface|ring|null,state,fps,frames,dropped,size,fell_back}|null"}"#,
         "null",
     ),
     // Planned namespaces: designed seams with no provider yet. `model.list`,

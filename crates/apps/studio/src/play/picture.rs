@@ -1,24 +1,37 @@
-//! The paired game's picture: `render.picture` read for the Game panel
-//! (docs/apps/studio/game-view.md, "Frames" and "The connected game's picture").
+//! The paired game's picture: `render.picture` read for the Game panel and
+//! the World's Render view (docs/apps/studio/game-view.md, "Frames" and
+//! "The connected game's picture").
 //!
-//! A [`Picture`] opens the game's shared-memory ring on a connection of its
-//! own. A thread keeps that connection: it makes the `render.picture.open`
-//! call and then reads the `picture` events, which only keep the socket
-//! drained. The frames themselves are read on the caller's thread, by
-//! [`Picture::poll`], straight from the mapped ring: the panel polls once a
-//! frame while it is drawn and `game.status` and `game.snapshot` poll when
-//! they are asked. A ring nobody polls costs the game nothing (it stops
-//! reading frames back a second after the newest one went unread).
+//! A [`Picture`] opens the game's picture on a connection of its own. A
+//! thread keeps that connection: it makes the `render.picture.open` call
+//! and then reads the `picture` events, which only keep the socket
+//! drained. The frames themselves are taken on the caller's thread, by
+//! [`Picture::poll`]: the panel polls once a frame while it is drawn and
+//! `game.status` and `game.snapshot` poll when they are asked. A picture
+//! nobody polls costs the game nothing (it stops copying frames a second
+//! after the newest one went unread).
 //!
-//! Only a local game has a ring. A game over `tcp://` sends JPEG frames on
-//! its socket instead; Studio does not decode them yet, so such a picture
-//! is [`State::Failed`] with the reason.
+//! On a Mac the picture asks first for the game's **shared surfaces**
+//! (`transport: "surface"`): the game copies each frame on the GPU into
+//! one of two IOSurfaces, [`Picture::poll`] holds the newest one's slot
+//! and the panel samples it as a texture, with no copy
+//! ([`SurfaceFrame`]). The slot it showed before is released once
+//! Studio's GPU has finished with it ([`Picture::after_submit`]). A game
+//! that refuses the surface, or surfaces Studio cannot open, give the
+//! shared-memory **ring** instead: the newest slot copied out of the
+//! mapped file and uploaded. The switch is said once on stderr and kept
+//! in [`Stats::fell_back`].
+//!
+//! Only a local game shares memory. A game over `tcp://` sends JPEG
+//! frames on its socket instead; Studio does not decode them yet, so such
+//! a picture is [`State::Failed`] with the reason.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use agent_proto::picture::{self as wire, OpenParams, Opened, Ring, Transport};
+use agent_proto::picture_surface::SurfaceBlock;
 use agent_proto::{Client, ConnectionShutdown, Endpoint};
 
 /// No new frame for this long and the picture is stalled.
@@ -27,15 +40,19 @@ pub const STALL: Duration = Duration::from_secs(2);
 const RATE_WINDOW: Duration = Duration::from_secs(1);
 /// How long the game may take to answer `render.picture.open`.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// A surface slot whose release never came from a GPU submission (no
+/// frame was drawn: a headless run) is released after this long.
+const RELEASE_AFTER: Duration = Duration::from_secs(1);
 
-/// One frame taken from the ring.
+/// One frame taken from the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    /// Tightly packed RGBA8, top row first.
+    /// Tightly packed RGBA8, top row first. Empty for a surface frame
+    /// until a still asks for it ([`Picture::snapshot`]).
     pub rgba: Vec<u8>,
-    /// The ring's frame number.
+    /// The picture's frame number.
     pub number: u64,
     /// The game's tick when the frame was taken.
     pub tick: Option<u64>,
@@ -44,7 +61,41 @@ pub struct Frame {
     /// Counts the frames this picture has taken, from 1: a texture
     /// uploaded at an older `rev` is out of date.
     pub rev: u64,
+    /// Where a surface frame's pixels are: drawn from there with no copy.
+    pub surface: Option<SurfaceFrame>,
 }
+
+/// A generation of the game's surface pair, opened in Studio.
+pub struct SurfacePair {
+    pub generation: u64,
+    pub size: (u32, u32),
+    #[cfg(target_os = "macos")]
+    pub surfaces: [gfx::surface::SharedSurface; 2],
+}
+
+/// A surface frame: slot `slot` of `pair`, held while it is shown.
+#[derive(Clone)]
+pub struct SurfaceFrame {
+    pub pair: Arc<SurfacePair>,
+    pub slot: usize,
+}
+
+impl std::fmt::Debug for SurfaceFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SurfaceFrame")
+            .field("generation", &self.pair.generation)
+            .field("slot", &self.slot)
+            .finish()
+    }
+}
+
+impl PartialEq for SurfaceFrame {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pair, &other.pair) && self.slot == other.slot
+    }
+}
+
+impl Eq for SurfaceFrame {}
 
 /// Where a picture is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +104,7 @@ pub enum State {
     Connecting,
     /// Frames are coming.
     Open,
-    /// The ring is open, but no new frame has come for [`STALL`].
+    /// The picture is open, but no new frame has come for [`STALL`].
     Stalled,
     /// The game closed the picture.
     Closed,
@@ -78,6 +129,12 @@ impl State {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stats {
     pub state: State,
+    /// How the frames come: `surface` or `ring`; none until the game
+    /// answered.
+    pub transport: Option<Transport>,
+    /// Why the shared surfaces are not used, when the picture fell back
+    /// to the ring.
+    pub fell_back: Option<String>,
     /// The size of the newest frame taken.
     pub size: Option<[u32; 2]>,
     /// The rate the game was asked for.
@@ -89,7 +146,7 @@ pub struct Stats {
     pub dropped: u64,
     /// Frames taken a second, over the last second.
     pub fps: f64,
-    /// Time since the newest frame was taken (since the ring opened,
+    /// Time since the newest frame was taken (since the picture opened,
     /// before the first).
     pub age: Option<Duration>,
     /// The game's tick in the newest frame.
@@ -102,6 +159,8 @@ pub struct Stats {
 struct Shared {
     opened: Option<Opened>,
     failed: Option<String>,
+    /// The game refused the surface: the ring was opened instead.
+    surface_refused: Option<String>,
     events: u64,
     stopped: bool,
     shutdown: Option<ConnectionShutdown>,
@@ -109,18 +168,109 @@ struct Shared {
 
 static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// Where the frames are read from, once the game has answered.
+enum Source {
+    Ring(Ring),
+    Surface(Surfaces),
+}
+
+/// A surface picture's reader: the block, the pair opened, the slot shown
+/// and the slots waiting for Studio's GPU to finish with them.
+struct Surfaces {
+    block: Arc<SurfaceBlock>,
+    pair: Option<Arc<SurfacePair>>,
+    held: Option<usize>,
+    releasing: Vec<usize>,
+    releasing_since: Option<Instant>,
+}
+
+impl Surfaces {
+    fn new(block: SurfaceBlock) -> Surfaces {
+        Surfaces { block: Arc::new(block), pair: None, held: None, releasing: Vec::new(), releasing_since: None }
+    }
+
+    /// The pair of `generation`, opened (once per generation).
+    fn pair_of(&mut self, generation: u64) -> Result<Option<Arc<SurfacePair>>, String> {
+        if let Some(pair) = self.pair.as_ref().filter(|p| p.generation == generation) {
+            return Ok(Some(Arc::clone(pair)));
+        }
+        let Some(wire) = self.block.pair().filter(|p| p.generation == generation) else {
+            // The game is swapping pairs: the next poll sees it whole.
+            return Ok(None);
+        };
+        let pair = Arc::new(open_pair(wire)?);
+        self.pair = Some(Arc::clone(&pair));
+        Ok(Some(pair))
+    }
+
+    /// The previously shown slot waits for the GPU; `slot` is shown.
+    fn show(&mut self, slot: usize, now: Instant) {
+        if let Some(old) = self.held.replace(slot) {
+            self.releasing.push(old);
+            self.releasing_since.get_or_insert(now);
+        }
+    }
+
+    /// Releases what no GPU submission released in [`RELEASE_AFTER`].
+    fn release_overdue(&mut self, now: Instant) {
+        if self.releasing_since.is_some_and(|t| now.saturating_duration_since(t) >= RELEASE_AFTER) {
+            for slot in self.releasing.drain(..) {
+                self.block.release(slot);
+            }
+            self.releasing_since = None;
+        }
+    }
+}
+
+impl Drop for Surfaces {
+    fn drop(&mut self) {
+        for slot in self.releasing.drain(..).chain(self.held.take()) {
+            self.block.release(slot);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_pair(wire: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
+    use gfx::surface::SharedSurface;
+    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?];
+    for s in &surfaces {
+        if s.size() != wire.size {
+            return Err(format!("shared surface {} is {:?}, the game said {:?}", s.id(), s.size(), wire.size));
+        }
+    }
+    Ok(SurfacePair { generation: wire.generation, size: wire.size, surfaces })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_pair(_: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
+    Err("shared surfaces are macOS only".into())
+}
+
+/// Whether Studio asks the game for shared surfaces first.
+fn wants_surface() -> bool {
+    cfg!(target_os = "macos")
+}
+
 /// A game's picture, held by the pairing.
 pub struct Picture {
     shared: Arc<Mutex<Shared>>,
-    ring: Option<Ring>,
-    ring_failed: Option<String>,
+    /// The game, to open the ring at when the surfaces cannot be used.
+    endpoint: Option<Endpoint>,
+    source: Option<Source>,
+    source_failed: Option<String>,
+    /// A surface the panel could not turn into a texture
+    /// ([`Picture::import_failed`]): the next poll falls back to the ring.
+    import_failed: Mutex<Option<String>>,
+    /// Why this picture is a ring after asking for surfaces.
+    fell_back: Option<String>,
     scratch: Vec<u8>,
     frame: Option<Frame>,
     taken: u64,
     dropped: u64,
     last_number: u64,
     arrivals: VecDeque<Instant>,
-    /// When the ring opened, then when the newest frame was taken.
+    /// When the picture opened, then when the newest frame was taken.
     since: Option<Instant>,
     /// Which picture this is: unique in the process, so a texture made from
     /// one picture's frames is not taken for a later picture's (whose `rev`
@@ -141,8 +291,11 @@ impl Picture {
     fn empty(shared: Shared) -> Picture {
         Picture {
             shared: Arc::new(Mutex::new(shared)),
-            ring: None,
-            ring_failed: None,
+            endpoint: None,
+            source: None,
+            source_failed: None,
+            import_failed: Mutex::new(None),
+            fell_back: None,
             scratch: Vec::new(),
             frame: None,
             taken: 0,
@@ -160,21 +313,29 @@ impl Picture {
     }
 
     /// Opens the picture of the game at `endpoint`, on a connection and a
-    /// thread of its own. The answer is read by [`Picture::poll`].
+    /// thread of its own: shared surfaces first on a Mac, else (or when
+    /// the game refuses them) the ring. The answer is read by
+    /// [`Picture::poll`].
     pub fn open(endpoint: Endpoint) -> Picture {
+        let first = if wants_surface() { Transport::Surface } else { Transport::Ring };
+        Picture::open_as(endpoint, first)
+    }
+
+    fn open_as(endpoint: Endpoint, first: Transport) -> Picture {
         if let Endpoint::Tcp(_) = endpoint {
             return Picture::failed(
                 "a game over tcp:// sends its picture as JPEG frames on the socket, which Studio does not decode yet",
             );
         }
-        let picture = Picture::empty(Shared::default());
+        let mut picture = Picture::empty(Shared::default());
+        picture.endpoint = Some(endpoint.clone());
         let shared = Arc::clone(&picture.shared);
         let started = std::thread::Builder::new()
             .name("h2-editor-picture".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || {
-                    let result = run(&endpoint, &shared);
+                    let result = run(&endpoint, &shared, first);
                     let mut s = lock(&shared);
                     s.shutdown = None;
                     if !s.stopped
@@ -205,7 +366,19 @@ impl Picture {
             opened: Some(opened),
             ..Shared::default()
         });
-        picture.ring = Some(ring);
+        picture.source = Some(Source::Ring(ring));
+        picture.since = Some(now);
+        picture
+    }
+
+    /// A picture over a surface block already mapped, with no connection:
+    /// the tests' fake game writes the block and the surfaces itself.
+    pub fn with_surfaces(block: SurfaceBlock, opened: Opened, now: Instant) -> Picture {
+        let mut picture = Picture::empty(Shared {
+            opened: Some(opened),
+            ..Shared::default()
+        });
+        picture.source = Some(Source::Surface(Surfaces::new(block)));
         picture.since = Some(now);
         picture
     }
@@ -228,41 +401,109 @@ impl Picture {
         )
     }
 
+    /// The panel could not draw the surface frame it was given (Metal
+    /// refused the surface as a texture): the next poll opens the ring.
+    pub fn import_failed(&self, why: impl Into<String>) {
+        let mut failed = self.import_failed.lock().unwrap_or_else(|e| e.into_inner());
+        failed.get_or_insert_with(|| why.into());
+    }
+
+    /// Gives up the surfaces for the ring, once, saying why on stderr.
+    fn fall_back(&mut self, why: String) {
+        eprintln!("studio: the game's picture comes through the ring, not shared surfaces: {why}");
+        // The last surface frame stays on show until the ring's first, as
+        // its pixels on the CPU (its surface goes with the old source).
+        let frame = self.frame.take().and_then(|mut frame| {
+            if frame.surface.is_some() {
+                frame.rgba = surface_pixels(&frame)?;
+                frame.surface = None;
+            }
+            Some(frame)
+        });
+        match self.endpoint.clone() {
+            Some(endpoint) => {
+                let mut ring = Picture::open_as(endpoint, Transport::Ring);
+                ring.fell_back = Some(why);
+                ring.frame = frame;
+                *self = ring;
+            }
+            None => {
+                // A test's picture with no game behind it.
+                self.source = None;
+                self.source_failed = Some(why.clone());
+                self.fell_back = Some(why);
+                self.frame = frame;
+            }
+        }
+    }
+
     /// Takes the newest frame the game has published since the last one, if
     /// any. Returns whether a new frame was taken.
     pub fn poll(&mut self, now: Instant) -> bool {
-        self.map_ring(now);
-        let Some(ring) = &self.ring else {
-            return false;
-        };
-        if ring.newest() <= self.last_number {
-            return false;
+        let failed = self.import_failed.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(why) = failed {
+            self.fall_back(why);
         }
-        let Some(meta) = ring.read_newest(&mut self.scratch) else {
-            return false;
+        self.map_source(now);
+        let taken = match self.source.as_mut() {
+            None => return false,
+            Some(Source::Ring(ring)) => {
+                if ring.newest() <= self.last_number {
+                    return false;
+                }
+                let Some(meta) = ring.read_newest(&mut self.scratch) else {
+                    return false;
+                };
+                let mut rgba = std::mem::take(&mut self.scratch);
+                if let Some(old) = self.frame.take() {
+                    // Keep the old frame's allocation for the next read.
+                    self.scratch = old.rgba;
+                }
+                rgba.truncate(meta.width as usize * meta.height as usize * 4);
+                (meta.frame, meta.width, meta.height, meta.tick, meta.present, rgba, None)
+            }
+            Some(Source::Surface(surfaces)) => {
+                surfaces.release_overdue(now);
+                let Some(taken) = surfaces.block.take_newest(self.last_number) else {
+                    return false;
+                };
+                match surfaces.pair_of(taken.meta.generation) {
+                    Ok(Some(pair)) => {
+                        surfaces.show(taken.slot, now);
+                        let m = taken.meta;
+                        let surface = SurfaceFrame { pair, slot: taken.slot };
+                        (m.frame, m.width, m.height, m.tick, m.present, Vec::new(), Some(surface))
+                    }
+                    Ok(None) => {
+                        surfaces.block.release(taken.slot);
+                        return false;
+                    }
+                    Err(why) => {
+                        surfaces.block.release(taken.slot);
+                        self.fall_back(why);
+                        return false;
+                    }
+                }
+            }
         };
-        if meta.frame <= self.last_number {
+        let (number, width, height, tick, present, rgba, surface) = taken;
+        if number <= self.last_number {
             return false;
         }
         if self.last_number > 0 {
-            self.dropped += meta.frame - self.last_number - 1;
+            self.dropped += number - self.last_number - 1;
         }
-        self.last_number = meta.frame;
+        self.last_number = number;
         self.taken += 1;
-        let mut rgba = std::mem::take(&mut self.scratch);
-        if let Some(old) = self.frame.take() {
-            // Keep the old frame's allocation for the next read.
-            self.scratch = old.rgba;
-        }
-        rgba.truncate(meta.width as usize * meta.height as usize * 4);
         self.frame = Some(Frame {
-            width: meta.width,
-            height: meta.height,
+            width,
+            height,
             rgba,
-            number: meta.frame,
-            tick: meta.tick,
-            present: meta.present,
+            number,
+            tick,
+            present,
             rev: self.taken,
+            surface,
         });
         self.arrivals.push_back(now);
         while self
@@ -276,25 +517,50 @@ impl Picture {
         true
     }
 
-    /// Maps the ring once the game has answered.
-    fn map_ring(&mut self, now: Instant) {
-        if self.ring.is_some() || self.ring_failed.is_some() {
+    /// Studio's frame that drew the picture is submitted: the surface
+    /// slots it no longer shows are released once `queue` has finished
+    /// the work submitted so far.
+    pub fn after_submit(&mut self, queue: &wgpu::Queue) {
+        let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return };
+        if surfaces.releasing.is_empty() {
+            return;
+        }
+        let slots = std::mem::take(&mut surfaces.releasing);
+        surfaces.releasing_since = None;
+        let block = Arc::clone(&surfaces.block);
+        queue.on_submitted_work_done(move || {
+            for slot in slots {
+                block.release(slot);
+            }
+        });
+    }
+
+    /// Maps the ring or the surface block once the game has answered.
+    fn map_source(&mut self, now: Instant) {
+        if self.source.is_some() || self.source_failed.is_some() {
             return;
         }
         let opened = lock(&self.shared).opened.clone();
         let Some(opened) = opened else { return };
         let mapped = match (opened.transport, &opened.path) {
             (Transport::Ring, Some(path)) => Ring::open(path)
+                .map(Source::Ring)
                 .map_err(|e| format!("mapping the picture ring {}: {e}", path.display())),
-            (Transport::Ring, None) => Err("the game opened a ring with no path".to_owned()),
+            (Transport::Surface, Some(path)) => SurfaceBlock::open(path)
+                .map(|b| Source::Surface(Surfaces::new(b)))
+                .map_err(|e| format!("mapping the picture surface block {}: {e}", path.display())),
+            (Transport::Ring | Transport::Surface, None) => {
+                Err("the game opened a picture with no path".to_owned())
+            }
             (Transport::Stream, _) => Err("the game opened a stream, not a ring".to_owned()),
         };
         match mapped {
-            Ok(ring) => {
-                self.ring = Some(ring);
+            Ok(source) => {
+                self.source = Some(source);
                 self.since = Some(now);
             }
-            Err(why) => self.ring_failed = Some(why),
+            Err(why) if opened.transport == Transport::Surface => self.fall_back(why),
+            Err(why) => self.source_failed = Some(why),
         }
     }
 
@@ -303,13 +569,21 @@ impl Picture {
         self.frame.as_ref()
     }
 
+    fn closed(&self) -> bool {
+        match &self.source {
+            Some(Source::Ring(ring)) => ring.closed(),
+            Some(Source::Surface(s)) => s.block.closed(),
+            None => false,
+        }
+    }
+
     pub fn state(&self, now: Instant) -> State {
-        if let Some(why) = &self.ring_failed {
+        if let Some(why) = &self.source_failed {
             return State::Failed(why.clone());
         }
         // A game that closed the picture then dropped the connection is
         // closed, not broken.
-        if self.ring.as_ref().is_some_and(Ring::closed) {
+        if self.closed() {
             return State::Closed;
         }
         let (failed, opened) = {
@@ -319,7 +593,7 @@ impl Picture {
         if let Some(why) = failed {
             return State::Failed(why);
         }
-        if !opened || self.ring.is_none() {
+        if !opened || self.source.is_none() {
             return State::Connecting;
         }
         match self.since {
@@ -338,6 +612,8 @@ impl Picture {
     pub fn stats(&self, now: Instant) -> Stats {
         let s = lock(&self.shared);
         let asked_fps = s.opened.as_ref().map(|o| o.fps);
+        let transport = s.opened.as_ref().map(|o| o.transport);
+        let refused = s.surface_refused.clone();
         let events = s.events;
         drop(s);
         let recent = self
@@ -347,6 +623,8 @@ impl Picture {
             .count();
         Stats {
             state: self.state(now),
+            transport,
+            fell_back: self.fell_back.clone().or(refused),
             size: self.frame.as_ref().map(|f| [f.width, f.height]),
             asked_fps,
             frames: self.taken,
@@ -358,16 +636,38 @@ impl Picture {
         }
     }
 
-    /// The newest frame as a PNG's pixels, taking a newer one first.
+    /// The newest frame with its pixels on the CPU (a PNG), taking a newer
+    /// one first. A surface frame's pixels are read from its held surface.
     pub fn snapshot(&mut self, now: Instant) -> Option<&Frame> {
         self.poll(now);
+        let frame = self.frame.as_mut()?;
+        if frame.rgba.is_empty()
+            && let Some(rgba) = surface_pixels(frame)
+        {
+            frame.rgba = rgba;
+        }
         self.frame.as_ref()
+    }
+}
+
+/// A surface frame's pixels, read on the CPU while its slot is held.
+fn surface_pixels(frame: &Frame) -> Option<Vec<u8>> {
+    let surface = frame.surface.as_ref()?;
+    #[cfg(target_os = "macos")]
+    {
+        let rgba = surface.pair.surfaces[surface.slot].read_rgba().ok()?;
+        (rgba.len() == frame.width as usize * frame.height as usize * 4).then_some(rgba)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = surface;
+        None
     }
 }
 
 impl Drop for Picture {
     fn drop(&mut self) {
-        // The game removes the ring's file when this connection drops.
+        // The game removes the picture's file when this connection drops.
         let mut s = lock(&self.shared);
         s.stopped = true;
         if let Some(handle) = s.shutdown.take() {
@@ -380,8 +680,15 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What to ask for after the game refused `asked`: the
+/// ring after a refused surface (an older game, or one that shares none),
+/// nothing after a refused ring.
+pub(crate) fn after_refusal(asked: Transport) -> Option<Transport> {
+    (asked == Transport::Surface).then_some(Transport::Ring)
+}
+
 /// The connection's thread: open the picture, then drain its events.
-fn run(endpoint: &Endpoint, shared: &Mutex<Shared>) -> Result<(), String> {
+fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<(), String> {
     let mut client = Client::connect_with_timeout(endpoint, Some(OPEN_TIMEOUT))
         .map_err(|e| format!("connecting to {endpoint}: {e}"))?;
     client
@@ -394,18 +701,30 @@ fn run(endpoint: &Endpoint, shared: &Mutex<Shared>) -> Result<(), String> {
         }
         s.shutdown = Some(client.shutdown_handle().map_err(|e| e.to_string())?);
     }
-    let params = OpenParams {
-        transport: Some(Transport::Ring),
-        ..OpenParams::default()
-    };
-    let reply = client
-        .call(
+    let mut asked = first;
+    let opened = loop {
+        let params = OpenParams {
+            transport: Some(asked),
+            ..OpenParams::default()
+        };
+        let reply = client.call(
             wire::OPEN,
             serde_json::to_value(&params).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("{}: {e}", wire::OPEN))?;
-    let opened: Opened = serde_json::from_value(reply)
-        .map_err(|e| format!("{}'s reply: {e}", wire::OPEN))?;
+        );
+        match reply {
+            Ok(reply) => {
+                break serde_json::from_value::<Opened>(reply)
+                    .map_err(|e| format!("{}'s reply: {e}", wire::OPEN))?;
+            }
+            Err(e) => match after_refusal(asked) {
+                Some(next) => {
+                    lock(shared).surface_refused = Some(e.to_string());
+                    asked = next;
+                }
+                None => return Err(format!("{}: {e}", wire::OPEN)),
+            },
+        }
+    };
     lock(shared).opened = Some(opened);
     // A game is quiet when nobody reads, and a paused one may be quiet for
     // good: the drain waits as long as it takes. Dropping the picture shuts
