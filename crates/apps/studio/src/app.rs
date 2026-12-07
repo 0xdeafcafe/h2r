@@ -67,6 +67,7 @@ pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
+pub mod fx;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;
