@@ -211,7 +211,8 @@ impl Annotation {
         )
     }
 
-    fn anchor(&self) -> Vec3 {
+    /// World point shared by projected dots, their hits and captions.
+    pub fn anchor(&self) -> Vec3 {
         match &self.shape {
             Shape::Marker { placed, .. } => placed.place.at,
             Shape::Bounds { marker, local } => crate::scene::model_to_world(marker, local.center()),
