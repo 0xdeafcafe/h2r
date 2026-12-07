@@ -86,7 +86,6 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     &[
         bar("maps", "Content", i::MAP, "Maps", "Pick a level to open, or close the open one"),
         bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
-        bar("variants", "Content", i::FLAG, "Game variants", "Score, time, weapons and teams"),
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
