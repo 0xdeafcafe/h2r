@@ -530,6 +530,17 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   {length, pixels}`. The camera target is the view's centre; the orbit's
   yaw, pitch and distance are set by the axis. Ortho params with a
   perspective projection are `INVALID_PARAMS`.
+- **Gameplay overlay counts.** `view.stats.gameplay_overlay` describes the
+  last rendered viewport or snapshot. It is null until a frame is available
+  for the current map, placements, editor camera and layer settings.
+  `size` and `view_projection` identify the rendered picture, including an
+  override camera passed to `view.snapshot`. `tiers` counts near, middle
+  and far logical annotations after filtering and projection. `visible` is
+  their sum and includes every member of a far-dot cluster. `clusters`
+  counts the groups drawn with a number. `classes`, `draws`,
+  `fill_vertices`, `wires` (segments) and `glyph_vertices` come from the
+  renderer. `uploads`, `uploaded_bytes` and `allocations` are cumulative
+  for that viewport. Each snapshot uses its own viewport.
 - **Render stats.** `view.stats` (short form `render-stats`) says what the
   viewport draws for the open map, with no GPU: `lightmap_pages`, each
   BSP's `lighting` (`lightmapped`, `no lightmap`, `empty lightmap group`,
