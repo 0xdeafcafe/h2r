@@ -13,6 +13,7 @@ pub mod barrel;
 pub mod detach;
 pub mod effects;
 pub mod eye;
+pub mod fan;
 pub mod fire;
 pub mod fp;
 pub mod gate;

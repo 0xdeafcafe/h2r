@@ -30,6 +30,7 @@
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
+//! | `1cbfd0` | `ebx` `&out`, stack: manager, clip, seconds, speed, 1 | the out vector |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
@@ -121,6 +122,7 @@ const ENTER_STATE: u32 = 0x001e_54d0;
 const ANIMATION_START: u32 = 0x001c_d070;
 const CHANNELS_RESET: u32 = 0x0011_3740;
 const BLOCK_BUSY: u32 = 0x001c_c0a0;
+const ROOT_SAMPLE: u32 = 0x001c_bfd0;
 const OBJECT_RATE: u32 = 0x000b_a350;
 const CHANNELS_UPDATE: u32 = 0x0011_3410;
 const ROOT_FRAME: u32 = 0x000b_dc40;
@@ -681,11 +683,19 @@ impl BipedHost for BipedCalls {
         Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
     }
 
-    async fn step_root_motion(&mut self, _object: u32) -> Option<[f32; 3]> {
-        logging::gap!(
-            None,
-            "the animation's root motion is not read for a registered movement step: the sample `1cbfd0` has no typed port, so the biped is driven by no animation (docs/games/h3/bipeds.md, \"The engine host\")"
-        )
+    async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
+        // The first channel's clip, sampled by `1cbfd0` at its frame; `None`
+        // (no animation plays) leaves the step on `WALK_SPEED`.
+        biped::step_host::animation_root_motion(self, object).await
+    }
+
+    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+        // `1cbfd0`: `ebx` the out vector, stack: manager, clip, time, speed, 1.
+        let s = self.scratch(12);
+        self.put(s.at(0), &[0; 12]);
+        let g = s.below(GuestCall::new(ROOT_SAMPLE).ebx(s.at(0)).args([manager, clip, time, speed, 1]));
+        self.go("biped root sample 1cbfd0", g).await;
+        Some([self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))])
     }
 
     fn step_gravity(&self) -> Option<f32> {
@@ -764,6 +774,7 @@ const CALLS: &[u32] = &[
     ANIMATION_START,
     CHANNELS_RESET,
     BLOCK_BUSY,
+    ROOT_SAMPLE,
     OBJECT_RATE,
     CHANNELS_UPDATE,
     ROOT_FRAME,
