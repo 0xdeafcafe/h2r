@@ -1,9 +1,14 @@
 //! `render.picture`: the game's presented frames, live, for a client to
 //! show (docs/extensions/agent/agent-api.md, "Picture feed"; docs/apps/studio/game-view.md).
 //!
-//! Two transports share one set of params and one per-frame stamp
+//! Three transports share one set of params and one per-frame stamp
 //! ([`PictureEvent`]):
 //!
+//! - **surface**: a pair of IOSurfaces the game copies each frame into on
+//!   the GPU, opened by a client on the same Mac as textures: no frame
+//!   crosses the CPU ([`crate::picture_surface`]). A game that cannot
+//!   share surfaces refuses it with `UNAVAILABLE` and the client opens a
+//!   ring.
 //! - **ring**: a memory-mapped file of [`SLOTS`] RGBA slots under the cache
 //!   directory ([`Ring`]). The game writes each frame into the slot after
 //!   the newest, guarded by a per-slot sequence number, and the reader
@@ -42,6 +47,9 @@ pub const STREAM_WIDTH: u32 = 640;
 pub const MIN_WIDTH: u32 = 16;
 pub const MAX_WIDTH: u32 = 2560;
 pub const MAX_FPS: u32 = 60;
+/// A surface's default and highest rate: every presented frame, up to
+/// a 240 Hz display.
+pub const SURFACE_FPS: u32 = 240;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +59,20 @@ pub enum Transport {
     Ring,
     /// JPEG frames on this connection, after the reply.
     Stream,
+    /// A pair of shared GPU surfaces: same Mac only
+    /// ([`crate::picture_surface`]).
+    Surface,
+}
+
+impl Transport {
+    /// The spelling on the wire.
+    pub fn name(self) -> &'static str {
+        match self {
+            Transport::Ring => "ring",
+            Transport::Stream => "stream",
+            Transport::Surface => "surface",
+        }
+    }
 }
 
 /// `render.picture.open`'s params.
@@ -58,7 +80,8 @@ pub enum Transport {
 #[serde(deny_unknown_fields)]
 pub struct OpenParams {
     /// The widest frame wanted, in pixels; a frame keeps its aspect and is
-    /// never scaled up. The ring's slots hold `width` x `width`.
+    /// never scaled up. The ring's slots hold `width` x `width`. A surface
+    /// carries the frame at its own size and takes no `width`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
     /// Frames a second at most.
@@ -73,17 +96,23 @@ impl OpenParams {
     /// they are refused.
     pub fn resolve(&self) -> Result<(u32, u32, Transport), String> {
         let transport = self.transport.unwrap_or_default();
-        let (width, fps) = match transport {
-            Transport::Ring => (RING_WIDTH, RING_FPS),
-            Transport::Stream => (STREAM_WIDTH, STREAM_FPS),
+        let (width, fps, max_fps) = match transport {
+            Transport::Ring => (RING_WIDTH, RING_FPS, MAX_FPS),
+            Transport::Stream => (STREAM_WIDTH, STREAM_FPS, MAX_FPS),
+            Transport::Surface => {
+                if self.width.is_some() {
+                    return Err("a surface carries the frame at its own size: give no width".into());
+                }
+                (0, SURFACE_FPS, SURFACE_FPS)
+            }
         };
         let width = self.width.unwrap_or(width);
         let fps = self.fps.unwrap_or(fps);
-        if !(MIN_WIDTH..=MAX_WIDTH).contains(&width) {
+        if transport != Transport::Surface && !(MIN_WIDTH..=MAX_WIDTH).contains(&width) {
             return Err(format!("width must be {MIN_WIDTH} to {MAX_WIDTH}"));
         }
-        if !(1..=MAX_FPS).contains(&fps) {
-            return Err(format!("fps must be 1 to {MAX_FPS}"));
+        if !(1..=max_fps).contains(&fps) {
+            return Err(format!("fps must be 1 to {max_fps}"));
         }
         Ok((width, fps, transport))
     }
@@ -95,13 +124,15 @@ pub struct Opened {
     /// The picture's id, for `render.picture.close` and its events.
     pub id: u64,
     pub transport: Transport,
-    /// The ring's file ([`Ring::open`]); none for a stream.
+    /// The ring's file ([`Ring::open`]) or the surface's block
+    /// ([`crate::picture_surface::SurfaceBlock::open`]); none for a stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
-    /// The largest frame: a ring slot's capacity, `[width, width]`. Each
-    /// frame's own size is in its slot and its event.
+    /// The largest frame: a ring slot's capacity, `[width, width]`; `[0, 0]`
+    /// for a surface, whose frames are the game's own size. Each frame's
+    /// own size is in its slot and its event.
     pub size: [u32; 2],
-    /// `rgba8` (ring) or `jpeg` (stream).
+    /// `rgba8` (ring, surface) or `jpeg` (stream).
     pub format: String,
     pub fps: u32,
 }
@@ -477,6 +508,7 @@ pub type Grab = Box<dyn Fn(Option<u64>) -> Result<Option<Grabbed>, String> + Sen
 #[derive(Default)]
 pub struct Hub {
     grab: Mutex<Option<Arc<Grab>>>,
+    surfaces: Mutex<Option<Arc<crate::picture_surface::SurfaceMaker>>>,
 }
 
 static HUB: Hub = Hub::new();
@@ -494,6 +526,7 @@ impl Hub {
     pub const fn new() -> Hub {
         Hub {
             grab: Mutex::new(None),
+            surfaces: Mutex::new(None),
         }
     }
 
@@ -506,9 +539,26 @@ impl Hub {
         *self.lock() = Some(Arc::new(grab));
     }
 
-    /// The frame source is gone.
+    /// The frame source is gone (and its surfaces with it).
     pub fn detach(&self) {
         *self.lock() = None;
+        *self.surfaces.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The frame source can also copy its frames into shared GPU surfaces.
+    pub fn attach_surfaces(&self, maker: crate::picture_surface::SurfaceMaker) {
+        *self.surfaces.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(maker));
+    }
+
+    /// A writer for a new surface picture, or why there is none.
+    pub fn surface_writer(&self) -> Result<Box<dyn crate::picture_surface::SurfaceWriter>, String> {
+        let maker = self
+            .surfaces
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or(crate::picture_surface::NO_SURFACE)?;
+        maker()
     }
 
     /// Whether a source is attached.
@@ -570,6 +620,10 @@ mod tests {
         ] {
             assert!(bad.resolve().is_err(), "{bad:?}");
         }
+        let surface = OpenParams { transport: Some(Transport::Surface), ..Default::default() };
+        assert_eq!(surface.resolve().unwrap(), (0, SURFACE_FPS, Transport::Surface));
+        assert!(OpenParams { width: Some(640), ..surface.clone() }.resolve().is_err(), "a surface takes no width");
+        assert!(OpenParams { fps: Some(SURFACE_FPS + 1), ..surface }.resolve().is_err());
         let p: OpenParams = serde_json::from_str(r#"{"width":320,"transport":"stream"}"#).unwrap();
         assert_eq!(p.resolve().unwrap(), (320, STREAM_FPS, Transport::Stream));
         assert!(serde_json::from_str::<OpenParams>(r#"{"size":1}"#).is_err());

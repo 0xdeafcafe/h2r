@@ -1503,6 +1503,7 @@ fn the_vr_workspace_shots() {
             tick: Some(1),
             present: 1,
             rev: 1,
+            surface: None,
         })
     };
 

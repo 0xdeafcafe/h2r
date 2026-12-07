@@ -6962,3 +6962,17 @@ fn card_render_one_level_from_the_store() {
     assert!(lit * 2 > px.len() / 4, "{}: mostly black ({lit} lit pixels)", out.display());
     eprintln!("{}", out.display());
 }
+
+/// The Render view's captions over the game's picture are the Edit view's
+/// (`viewport::picture_marks`), made on the CPU for the picture's camera.
+#[test]
+fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
+    let t = Temp::new("picture-captions");
+    let app = app(&t);
+    let camera = *app.session.camera();
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    marks.refresh(&app, &camera, [640, 480]);
+    let edit = crate::viewport::mirror::fixture_labels(&app);
+    assert!(!edit.is_empty(), "the fixture has placements with captions");
+    assert_eq!(marks.labels().len(), edit.len());
+}

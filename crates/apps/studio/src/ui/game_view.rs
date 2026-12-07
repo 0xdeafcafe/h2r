@@ -1,6 +1,8 @@
-//! The Game panel's picture: the paired game's own frames, uploaded from
-//! the picture ring (`play::picture`) to a texture and drawn above the
-//! session controls (docs/apps/studio/game-view.md, "The connected game's picture").
+//! The Game panel's picture: the paired game's own frames, drawn above the
+//! session controls (docs/apps/studio/game-view.md, "The connected game's
+//! picture"). A surface frame is the game's shared surface itself, opened
+//! as a texture once per pair and drawn with no copy; a ring frame is
+//! uploaded to a texture of the panel's own (`play::picture`).
 //!
 //! With a pose Studio sent (Free and Editor cameras), the picture is
 //! edited like the viewport: the viewport's toolbar sits over it, and its
@@ -23,7 +25,7 @@ use scenario_edit::geometry::Camera;
 use crate::app::App;
 use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
-use crate::play::picture::{Picture, State, Stats};
+use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
 
@@ -37,10 +39,19 @@ struct Texture {
     serial: u64,
 }
 
+/// A surface pair opened as this panel's two textures.
+struct SurfaceTextures {
+    serial: u64,
+    pair: std::sync::Arc<SurfacePair>,
+    ids: [ExternalTextureId; 2],
+    _textures: [wgpu::Texture; 2],
+}
+
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
     texture: Option<Texture>,
+    surface: Option<SurfaceTextures>,
     /// The line under the picture, as last drawn.
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
@@ -214,6 +225,9 @@ impl GameViewUi {
         if size.0 == 0 || size.1 == 0 {
             return None;
         }
+        if let Some(surface) = &frame.surface {
+            return self.surface_texture(picture, frame, surface, gpu);
+        }
         if self.texture.as_ref().is_none_or(|t| t.size != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("game picture"),
@@ -277,6 +291,71 @@ impl GameViewUi {
         self.uploaded = Some((t.rev, [size.0, size.1]));
         Some(t.id.texture_id())
     }
+
+    /// A surface frame's texture: its pair opened as two textures once
+    /// (per picture and pair), the frame's slot drawn. A surface Metal
+    /// refuses is told to the picture, which opens the ring instead.
+    fn surface_texture(
+        &mut self,
+        picture: &Picture,
+        frame: &PictureFrame,
+        surface: &SurfaceFrame,
+        gpu: &mut Gpu<'_>,
+    ) -> Option<dear_imgui_rs::TextureId> {
+        let fresh = self
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.serial == picture.serial() && std::sync::Arc::ptr_eq(&s.pair, &surface.pair));
+        if !fresh {
+            let textures = match surface_textures(&surface.pair, gpu.device) {
+                Ok(t) => t,
+                Err(why) => {
+                    picture.import_failed(why);
+                    return None;
+                }
+            };
+            let views = textures.each_ref().map(|t| t.create_view(&Default::default()));
+            let old = self.surface.take().map(|s| s.ids);
+            let mut ids = Vec::with_capacity(2);
+            for (i, view) in views.iter().enumerate() {
+                let id = match old {
+                    Some(old) => gpu.renderer.update_external_texture(old[i], view).map(|()| old[i]),
+                    None => gpu.renderer.register_external_texture(view),
+                };
+                match id {
+                    Ok(id) => ids.push(id),
+                    Err(e) => {
+                        picture.import_failed(format!("registering the game's surface: {e}"));
+                        return None;
+                    }
+                }
+            }
+            self.surface = Some(SurfaceTextures {
+                serial: picture.serial(),
+                pair: std::sync::Arc::clone(&surface.pair),
+                ids: [ids[0], ids[1]],
+                _textures: textures,
+            });
+        }
+        let s = self.surface.as_ref()?;
+        self.uploaded = Some((frame.rev, [frame.width, frame.height]));
+        Some(s.ids[surface.slot].texture_id())
+    }
+}
+
+/// The pair's surfaces as textures Studio samples.
+#[cfg(target_os = "macos")]
+fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING;
+    Ok([
+        pair.surfaces[0].texture(device, "game picture surface 0", usage)?,
+        pair.surfaces[1].texture(device, "game picture surface 1", usage)?,
+    ])
+}
+
+#[cfg(not(target_os = "macos"))]
+fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+    Err("shared surfaces are macOS only".into())
 }
 
 /// The stream names the tick and camera rectangle in guest pixels. Only a
@@ -456,7 +535,9 @@ pub(crate) fn editable(captured: bool, posed: bool) -> bool {
 }
 
 /// Editing in the picture, drawn from the pose Studio last sent: the
-/// gizmo over the selection, and the tools' presses. In Player there is
+/// placements' captions (hidden behind the level), the gizmo and the
+/// selection's bracket and label over the selection, and the tools'
+/// presses. In Player there is
 /// no pose to draw from, so the picture is only shown, bar an armed Forge
 /// palette item, whose ray comes from the game's camera sample for the
 /// displayed frame (`tick`).
@@ -488,7 +569,9 @@ fn edit(
     };
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
+    let captions = viewport.picture_labels(ui, app, &camera, origin, size);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    viewport.picture_selection(ui, app, &camera, origin, size, &captions);
     // Edit mode's wire and selection, over the game's picture.
     viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();

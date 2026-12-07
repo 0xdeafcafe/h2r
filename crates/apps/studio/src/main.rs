@@ -964,6 +964,11 @@ impl Win {
             self.rules.child.place(&self.window, &mut app.rules_view, bounds, obstruction);
         }
         self.queue.submit([enc.finish()]);
+        // The game's surface slots this frame no longer shows go back to
+        // the game once the GPU is done with them (`play::picture`).
+        if let Some(picture) = app.pairing.picture.as_mut() {
+            picture.after_submit(&self.queue);
+        }
         drop(render);
         let present = studio::perf::span("gpu.present");
         self.queue.present(frame);
@@ -1207,6 +1212,9 @@ impl GameWin {
             queue.submit([enc.finish()]);
             Ok(())
         })?;
+        if let Some(picture) = app.pairing.picture.as_mut() {
+            picture.after_submit(queue);
+        }
         queue.present(frame);
         if reconfigure {
             self.surface.configure(device, &self.config);

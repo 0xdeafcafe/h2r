@@ -874,16 +874,53 @@ published frame), not a sealed scene; for a still at a tick use
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring) or binary frames (stream) |
+| `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
 
-`transport` is `ring` (the default) or `stream`. `width` is the widest
-frame wanted, 16 to 2560; a frame keeps its aspect, fits a `width` x
-`width` box and is never scaled up. `fps` is 1 to 60. A ring defaults to
-1280 wide at 60, a stream to 640 wide at 15. `size` is the largest frame,
-`[width, width]`; each frame's own size is in its slot and its event. A
-game with no frame source (no window: `h2 serve`, the Xbox app) answers
-`UNAVAILABLE`.
+`transport` is `ring` (the default), `stream` or `surface`. `width` is
+the widest frame wanted, 16 to 2560; a frame keeps its aspect, fits a
+`width` x `width` box and is never scaled up. `fps` is 1 to 60. A ring
+defaults to 1280 wide at 60, a stream to 640 wide at 15. `size` is the
+largest frame, `[width, width]`; each frame's own size is in its slot and
+its event. A surface takes no `width` (`INVALID_PARAMS`): its frames are
+the game's own size, and `size` is `[0, 0]`; its `fps` is 1 to 240,
+default 240 (every presented frame). A game with no frame source (no
+window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`.
+
+| Transport | Where | Per frame | Used by |
+|---|---|---|---|
+| `surface` | same Mac, Metal with unified memory | one GPU copy into a shared surface; no readback, no CPU copy | Studio's World and Game panel, first |
+| `ring` | same machine | a GPU readback, a CPU scale and a copy into the mapped file; the reader copies and uploads | Studio when the surface is refused; `h2 agent picture` |
+| `stream` | over `tcp://` | a readback, a scale and a JPEG | `h2 agent picture` on a remote game |
+
+**Surface.** For a client on the same Mac. The game copies each
+presented frame on the GPU into one of a pair of RGBA8 IOSurfaces and
+answers with `path`, a 256-byte block under the cache directory's
+`pictures/` (mode 0600, `.surf`), that the two sides agree through
+(`agent_proto::picture_surface::SurfaceBlock`):
+
+| Field | Written by | What |
+|---|---|---|
+| the pair | game | the two surfaces' IOSurface ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
+| a slot per surface | game | its sequence (odd while written), frame number, generation, tick, present, time, size |
+| newest | game | the newest frame and its slot in one word |
+| holds | client | a count per slot: the client holds the slot it shows until its GPU has finished sampling it |
+| acknowledgement, closed | client, game | as the ring's |
+
+The game claims the slot not holding the newest frame (else the other),
+marks it odd, then reads its hold; the client adds its hold, then reads
+the slot's sequence. One sees the other: the game never writes a slot
+the client holds, the client never takes a slot being written, and with
+both slots held the frame is skipped. A frame is published only after
+the GPU copy has completed, so a held, even slot is a whole frame.
+The surfaces are global IOSurfaces opened by id
+(`gfx::surface::SharedSurface::lookup`): Apple has deprecated global
+surfaces in favour of a Mach port, which needs a channel the two
+processes do not have. A game whose device cannot wrap them (not Metal,
+no unified memory) or with no frame source answers `UNAVAILABLE`, and
+the client opens a ring. The game's side is the frame source's
+`SurfaceWriter` (`crates/apps/app/src/picture.rs`, `SurfacePair`), the
+client's is Studio's `play::picture`. Events are the ring's.
 
 **Ring.** For a client on the same machine. `path` is a file under the
 cache directory's `pictures/`, mode 0600, named for the process and the
@@ -921,15 +958,18 @@ for the socket; a frame that finds the queue full is not read back.
 **Cost and the idle skip.** A worker thread (`agent-picture`), running
 while any picture is open, reads the newest presented frame back once per
 due frame of the fastest picture, scales it on the CPU by averaging, and
-writes it to every picture that is due. A ring whose newest frame stays
+writes it to every ring and stream that is due; a surface picture is not
+read back, the worker has its writer copy the frame on the GPU and waits
+for that copy. A ring or surface whose newest frame stays
 unacknowledged for a second (`IDLE_AFTER`) and a stream whose queue is
-full are skipped; with nothing due, nothing is read back. The readback
-runs on the worker, not the game thread, on the GPU queue the game
-presents on. Its cost at 60 Hz is not measured.
+full are skipped; with nothing due, nothing is read back. The work runs
+on the worker, not the game thread, on the GPU queue the game presents
+on. Its cost at 60 Hz is not measured.
 
 **Lifetime.** `render.picture.close`, the opening connection closing or
 being dropped, and the game exiting each close the picture: a ring's
-closed flag is set and its file removed, a stream's connection ends.
+closed flag is set and its file removed (a surface's block likewise), a
+stream's connection ends.
 
 ```sh
 h2 agent picture                           # a window showing the game, from a ring
@@ -941,7 +981,8 @@ h2 agent picture --frames 60               # no window: sizes, rate and ticks of
 The methods are answered on the executor (`crates/extensions/agent/src/exec/picture.rs`);
 the pictures, the worker, the scaling and the JPEG are in
 `crates/extensions/agent/src/picture.rs`; the wire types, the ring
-and the stream codec in `crates/extensions/agent-proto/src/picture.rs`.
+and the stream codec in `crates/extensions/agent-proto/src/picture.rs`,
+and the surface block in `crates/extensions/agent-proto/src/picture_surface.rs`.
 The window shell and a headless app host attach the frame source at
 `agent_proto::picture::hub` (`crates/apps/app/src/picture.rs`). The client
 is `crates/apps/cmd-dev/src/agent_picture.rs`.

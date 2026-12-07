@@ -294,3 +294,109 @@ fn frames_fit_the_width_and_average_down() {
     .concat();
     assert_eq!(scale_rgba(&src, (2, 2), (1, 1)), vec![128, 128, 128, 255]);
 }
+
+/// A source whose frames go to surfaces: each write puts the source's
+/// frame number into the slot's cell (the surface), and a new size makes
+/// a new pair.
+struct SurfaceFeed {
+    /// The frames' size, by the source's frame number.
+    size: fn(u64) -> (u32, u32),
+    cells: Arc<[AtomicU64; 2]>,
+    refuse: bool,
+}
+
+struct FakeWriter {
+    size: fn(u64) -> (u32, u32),
+    cells: Arc<[AtomicU64; 2]>,
+    pair: Option<agent_proto::picture_surface::Pair>,
+}
+
+impl SurfaceWriter for FakeWriter {
+    fn write(&mut self, after: Option<u64>, slot: usize) -> Result<Option<agent_proto::picture_surface::Written>, String> {
+        let seq = after.map_or(1, |s| s + 1);
+        let size = (self.size)(seq);
+        if self.pair.is_none_or(|p| p.size != size) {
+            let generation = self.pair.map_or(1, |p| p.generation + 1);
+            self.pair = Some(agent_proto::picture_surface::Pair { generation, ids: [generation as u32 * 2, generation as u32 * 2 + 1], size });
+        }
+        self.cells[slot].store(seq, Ordering::SeqCst);
+        Ok(Some(agent_proto::picture_surface::Written { seq, pair: self.pair.expect("set above") }))
+    }
+}
+
+impl FrameFeed for SurfaceFeed {
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn grab(&self, _: Option<u64>) -> Result<Option<Grabbed>, String> {
+        Err("this test reads surfaces only".into())
+    }
+
+    fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
+        if self.refuse {
+            return Err(agent_proto::picture_surface::NO_SURFACE.into());
+        }
+        Ok(Box::new(FakeWriter { size: self.size, cells: self.cells.clone(), pair: None }))
+    }
+}
+
+fn surface_params() -> OpenParams {
+    OpenParams { transport: Some(Transport::Surface), ..Default::default() }
+}
+
+fn surfaces(name: &str, size: fn(u64) -> (u32, u32), refuse: bool) -> (Arc<Pictures>, Arc<[AtomicU64; 2]>, PathBuf) {
+    let dir = scratch(name);
+    let cells = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+    let feed = SurfaceFeed { size, cells: cells.clone(), refuse };
+    (Arc::new(Pictures::new(Arc::new(feed), dir.clone(), false)), cells, dir)
+}
+
+#[test]
+fn a_game_with_no_surfaces_refuses_and_a_ring_still_opens() {
+    let (p, _, dir) = surfaces("no-surface", |_| (8, 8), true);
+    let e = p.open_surface(1, &surface_params(), None).unwrap_err();
+    assert_eq!(e.code, code::UNAVAILABLE, "the client falls back to a ring");
+    assert_eq!(e.message, agent_proto::picture_surface::NO_SURFACE);
+    assert!(p.open_ring(1, &ring_params(8), None).is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_surface_publishes_each_frame_into_the_free_slot() {
+    use agent_proto::picture_surface::SurfaceBlock;
+    // The frame grows at the third: a new pair.
+    let (p, cells, dir) = surfaces("surface", |seq| if seq < 3 { (64, 32) } else { (128, 64) }, false);
+    let opened = p.open_surface(1, &surface_params(), None).unwrap();
+    assert_eq!((opened.transport, opened.size), (Transport::Surface, [0, 0]));
+    let path = opened.path.clone().unwrap();
+    assert_eq!(path.extension().unwrap(), "surf");
+    let block = SurfaceBlock::open(&path).unwrap();
+    p.start(opened.id);
+    let t0 = Instant::now();
+    assert_eq!(p.pump(t0), Pump::Published(1));
+    assert_eq!(p.readbacks(), 0, "nothing is read back");
+    let first = block.take_newest(0).unwrap();
+    assert_eq!((first.meta.frame, first.meta.generation), (1, 1));
+    assert_eq!(cells[first.slot].load(Ordering::SeqCst), 1);
+    assert_eq!(block.pair().unwrap().size, (64, 32));
+    // Frame 2 goes to the other slot while the reader holds the first.
+    let tick = Duration::from_secs(1) / agent_proto::picture::SURFACE_FPS;
+    assert_eq!(p.pump(t0 + tick), Pump::Published(1));
+    let second = block.take_newest(1).unwrap();
+    assert_ne!(second.slot, first.slot);
+    // Both held: the frame is skipped, the held surfaces untouched.
+    assert_eq!(p.pump(t0 + tick * 2), Pump::NoFrame);
+    assert_eq!(cells[first.slot].load(Ordering::SeqCst), 1);
+    block.release(first.slot);
+    assert_eq!(p.pump(t0 + tick * 3), Pump::Published(1));
+    let third = block.take_newest(2).unwrap();
+    assert_eq!(third.slot, first.slot);
+    assert_eq!((third.meta.width, third.meta.height, third.meta.generation), (128, 64, 2));
+    assert_eq!(block.pair().unwrap().generation, 2, "the new pair is set before its frame");
+    assert_eq!(p.surface_copies(), 3);
+    assert!(p.close(opened.id));
+    assert!(block.closed());
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

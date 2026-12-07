@@ -184,3 +184,119 @@ fn an_answer_that_is_not_a_ring_fails_the_picture() {
     assert!(!picture.poll(now));
     assert!(matches!(picture.state(now), State::Failed(why) if why.contains("mapping")));
 }
+
+#[test]
+fn a_refused_surface_asks_for_the_ring_and_a_refused_ring_ends() {
+    assert_eq!(after_refusal(Transport::Surface), Some(Transport::Ring));
+    assert_eq!(after_refusal(Transport::Ring), None);
+}
+
+/// A fake game's surface picture: the block and a pair of real shared
+/// surfaces, each frame written on the CPU as the value of its number.
+#[cfg(target_os = "macos")]
+struct FakeSurfaces {
+    path: PathBuf,
+    block: agent_proto::picture_surface::SurfaceBlock,
+    surfaces: [gfx::surface::SharedSurface; 2],
+}
+
+#[cfg(target_os = "macos")]
+impl FakeSurfaces {
+    fn new(tag: &str) -> FakeSurfaces {
+        use agent_proto::picture_surface::{Pair, SurfaceBlock};
+        let path = std::env::temp_dir().join(format!("h2s-surface-{tag}-{}.surf", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let block = SurfaceBlock::create(&path).unwrap();
+        let surfaces = [gfx::surface::SharedSurface::create((4, 2)).unwrap(), gfx::surface::SharedSurface::create((4, 2)).unwrap()];
+        block.set_pair(Pair { generation: 1, ids: [surfaces[0].id(), surfaces[1].id()], size: (4, 2) });
+        FakeSurfaces { path, block, surfaces }
+    }
+
+    fn picture(&self, now: Instant) -> Picture {
+        let opened = Opened { id: 1, transport: Transport::Surface, path: Some(self.path.clone()), size: [0, 0], format: "rgba8".into(), fps: 240 };
+        Picture::with_surfaces(agent_proto::picture_surface::SurfaceBlock::open(&self.path).unwrap(), opened, now)
+    }
+
+    /// Frame `n` into the free slot; `false` when the reader holds both.
+    fn publish(&self, n: u64) -> bool {
+        let Some(w) = self.block.begin_write() else { return false };
+        self.surfaces[w.slot].write_rgba(&[n as u8; 4 * 2 * 4]).unwrap();
+        self.block.publish(
+            w,
+            agent_proto::picture_surface::SurfaceMeta { frame: n, generation: 1, tick: Some(10 * n), present: 100 + n, time_us: 0, width: 4, height: 2 },
+        );
+        true
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for FakeSurfaces {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_surface_frame_is_drawn_from_its_held_slot() {
+    let fake = FakeSurfaces::new("held");
+    let t0 = Instant::now();
+    let mut picture = fake.picture(t0);
+    assert!(!picture.poll(t0), "nothing is published yet");
+    assert!(fake.publish(1));
+    assert!(picture.poll(t0));
+    let frame = picture.frame().unwrap();
+    assert_eq!((frame.width, frame.height, frame.number, frame.tick), (4, 2, 1, Some(10)));
+    assert!(frame.rgba.is_empty(), "no pixels cross the CPU");
+    let first = frame.surface.clone().unwrap();
+    assert_eq!(fake.block.holds(first.slot), 1, "the shown slot is held");
+    // The still reads the held surface.
+    assert_eq!(picture.snapshot(t0).unwrap().rgba, vec![1u8; 32]);
+    assert!(fake.publish(2));
+    assert!(picture.poll(t0));
+    let second = picture.frame().unwrap().surface.clone().unwrap();
+    assert_ne!(second.slot, first.slot);
+    assert!(std::sync::Arc::ptr_eq(&first.pair, &second.pair), "one pair, opened once");
+    // The old slot waits for Studio's GPU: the game skips the frame.
+    assert_eq!(fake.block.holds(first.slot), 1);
+    assert!(!fake.publish(3), "both slots held");
+    // No submission released it (no frame drawn): it goes after a second.
+    assert!(!picture.poll(t0 + Duration::from_secs(2)));
+    assert_eq!(fake.block.holds(first.slot), 0);
+    assert!(fake.publish(3));
+    let stats = picture.stats(t0);
+    assert_eq!((stats.transport, stats.fell_back), (Some(Transport::Surface), None));
+    drop(picture);
+    assert_eq!(fake.block.holds(0) + fake.block.holds(1), 0, "a dropped picture lets go");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn surfaces_studio_cannot_open_fall_back_once_with_the_reason() {
+    use agent_proto::picture_surface::Pair;
+    let fake = FakeSurfaces::new("bogus");
+    // The game names surfaces nobody can look up.
+    fake.block.set_pair(Pair { generation: 2, ids: [u32::MAX, u32::MAX - 1], size: (4, 2) });
+    let w = fake.block.begin_write().unwrap();
+    fake.block.publish(
+        w,
+        agent_proto::picture_surface::SurfaceMeta { frame: 1, generation: 2, tick: None, present: 1, time_us: 0, width: 4, height: 2 },
+    );
+    let t0 = Instant::now();
+    let mut picture = fake.picture(t0);
+    assert!(!picture.poll(t0));
+    let stats = picture.stats(t0);
+    assert!(stats.fell_back.as_deref().is_some_and(|why| why.contains("IOSurfaceLookup")), "{stats:?}");
+    assert_eq!(fake.block.holds(0) + fake.block.holds(1), 0, "the taken slot is given back");
+    // A panel that could not make the texture falls back the same way.
+    let fake = FakeSurfaces::new("import");
+    let mut picture = fake.picture(t0);
+    assert!(fake.publish(1));
+    assert!(picture.poll(t0));
+    picture.import_failed("Metal made no texture");
+    picture.import_failed("a second reason is not kept");
+    assert!(!picture.poll(t0));
+    assert_eq!(picture.stats(t0).fell_back.as_deref(), Some("Metal made no texture"));
+    // The last surface frame stays on show, as pixels.
+    assert_eq!(picture.frame().unwrap().rgba, vec![1u8; 32]);
+}

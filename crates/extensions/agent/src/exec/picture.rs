@@ -49,7 +49,7 @@ impl State {
             return Err(RpcError::new(code::GONE, "connection closed"));
         }
         match p.transport.unwrap_or_default() {
-            Transport::Ring => {
+            transport @ (Transport::Ring | Transport::Surface) => {
                 let sink: EventSink = match &c.tx {
                     Output::Local(tx) => {
                         let tx = tx.clone();
@@ -64,7 +64,11 @@ impl State {
                     }
                 };
                 let pictures = Arc::clone(&self.pictures);
-                let opened = pictures.open_ring(conn, &p, Some(sink))?;
+                let opened = if transport == Transport::Surface {
+                    pictures.open_surface(conn, &p, Some(sink))?
+                } else {
+                    pictures.open_ring(conn, &p, Some(sink))?
+                };
                 let mut result = to_value(&opened);
                 result["at"] = to_value(self.at());
                 self.send(conn, Response::ok(id, result));
