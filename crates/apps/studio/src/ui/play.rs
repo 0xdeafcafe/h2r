@@ -123,8 +123,6 @@ impl PlayUi {
         use super::controls::{MenuItem, MenuRow};
         #[derive(Clone, Copy)]
         enum Session {
-            Bench,
-            Patches,
             Stop,
             Pause,
             Resume,
@@ -133,18 +131,6 @@ impl PlayUi {
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
-        if view.paired {
-            rows.push(
-                MenuItem::new(Session::Bench, "session-bench", icon::COG, "Open the Engine bench", "The game's render passes and frame timing")
-                    .row(),
-            );
-        }
-        if let Some(summary) = view.issue_summary() {
-            rows.push(
-                MenuItem::new(Session::Patches, "session-patches", icon::ALERT, format!("Show patches: {summary}"), "The edits the game has not taken yet")
-                    .row(),
-            );
-        }
         if view.can_stop {
             let (title, explain) = if held {
                 ("Stop preview", "Let go of the held preview and stop the game")
@@ -178,13 +164,6 @@ impl PlayUi {
             );
         }
         match super::controls::rich_rows(ui, &rows, false) {
-            Some(Session::Bench) => {
-                super::frame::hop(app, crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() });
-            }
-            Some(Session::Patches) => {
-                app.pairing.open_pending = true;
-                super::open_panel(app, "patches");
-            }
             Some(Session::Stop) => {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
