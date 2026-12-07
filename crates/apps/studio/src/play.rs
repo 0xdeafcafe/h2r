@@ -1357,6 +1357,7 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        app.apply_camera_lens();
         self.drive_camera(app);
         self.drive_blockout(app);
         self.drive_overlays(app);
