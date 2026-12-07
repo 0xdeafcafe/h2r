@@ -24,9 +24,27 @@ pub struct Found {
     pub scan: Scan,
     /// Each kind's install state, as `h2 ark --list` reads it.
     states: Vec<(Kind, Install)>,
+    /// The same folder as the games' finders name it: each source's game,
+    /// edition and levels (`app::level_catalog`).
+    pub levels: Vec<level_sources::Found>,
 }
 
 impl Found {
+    /// A look at `folder` from its scan and finders' sources; every kind
+    /// reads as not installed (tests).
+    #[cfg(test)]
+    pub fn for_test(folder: PathBuf, scan: Scan, levels: Vec<level_sources::Found>) -> Self {
+        Self { folder, scan, states: Vec::new(), levels }
+    }
+
+    /// Set a kind's install state (tests).
+    #[cfg(test)]
+    pub fn with_state(mut self, kind: Kind, state: Install) -> Self {
+        self.states.retain(|(k, _)| *k != kind);
+        self.states.push((kind, state));
+        self
+    }
+
     pub fn install_state(&self, kind: Kind) -> Install {
         self.states
             .iter()
@@ -116,7 +134,8 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
                 Kind::ALL.map(|k| (k, ark.state(k))).to_vec()
             }))
             .unwrap_or_default();
-            let look = Found { folder: folder.clone(), scan, states };
+            let levels = super::level_catalog::registry().find(&level_sources::Facts::gather(&folder));
+            let look = Found { folder: folder.clone(), scan, states, levels };
             if found.send(look).is_err() {
                 return;
             }
@@ -150,6 +169,13 @@ impl App {
         {
             self.content.watch = None;
         }
+    }
+
+    /// Show `found` as the last look at the folder (tests).
+    #[cfg(test)]
+    pub(crate) fn set_content_for_test(&mut self, found: Found) {
+        self.content.folder = Some(found.folder.clone());
+        self.content.found = Some(Arc::new(found));
     }
 
     /// The last look at the folder; `None` until the first lands.

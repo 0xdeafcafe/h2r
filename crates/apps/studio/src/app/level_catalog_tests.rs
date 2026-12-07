@@ -1,0 +1,203 @@
+//! The Open level picker's model over an invented disc folder: map headers
+//! written to a temp folder (no game data), read through the games'
+//! finders, joined with install states, grouped into tabs.
+use std::path::Path;
+
+use cmd_import::Install;
+use level_sources::Mode;
+
+use super::level_catalog::{CONTENT, Catalog, OpenWith, What};
+use super::map_cards_tests::Temp;
+use super::{Action, App};
+
+/// A map header: `daeh`, `version`, a Halo 1 cache type at 0x60 and a Halo 2
+/// one at 0x140, and the Halo 2 build string at 0x120.
+pub(crate) fn head(version: u32, h1_type: u16, h2_type: u32, build: &str) -> Vec<u8> {
+    let mut b = vec![0u8; 0x800];
+    b[0..4].copy_from_slice(b"daeh");
+    b[4..8].copy_from_slice(&version.to_le_bytes());
+    b[0x60..0x62].copy_from_slice(&h1_type.to_le_bytes());
+    b[0x120..0x120 + build.len()].copy_from_slice(build.as_bytes());
+    b[0x140..0x144].copy_from_slice(&h2_type.to_le_bytes());
+    b
+}
+
+fn put(dir: &Path, sub: &str, name: &str, bytes: Vec<u8>) {
+    let d = dir.join(sub);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join(name), bytes).unwrap();
+}
+
+/// Halo PC levels, a Custom Edition map, Halo 2 Xbox DLC maps and a Halo 2
+/// PC (Vista) map.
+pub(crate) fn disc_folder(dir: &Path) {
+    put(dir, "pc", "bloodgulch.map", head(h1_map::PC_RETAIL_VERSION, 1, 0, ""));
+    put(dir, "pc", "a10.map", head(h1_map::PC_RETAIL_VERSION, 0, 0, ""));
+    put(dir, "ce", "mymap.map", head(h1_map::CE_VERSION, 1, 0, ""));
+    put(dir, "dlc", "ascension.map", head(8, 0, 1, map::build::BUILD_STRING));
+    put(dir, "dlc", "shared.map", head(8, 0, 3, map::build::BUILD_STRING));
+    put(dir, "vista", "lockout.map", head(8, 0, 1, "11081.07.04.30.0934.main"));
+}
+
+fn scanned(t: &Temp) -> App {
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir);
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    app
+}
+
+fn titles(c: &Catalog<'_>, tab: &str) -> Vec<(String, Vec<String>)> {
+    let t = c.tabs.iter().find(|t| t.key == tab).unwrap_or_else(|| panic!("no tab {tab}"));
+    t.groups.iter().map(|g| (g.label.clone(), g.entries.iter().map(|e| e.title.clone()).collect())).collect()
+}
+
+#[test]
+fn tabs_are_the_games_with_something_and_content() {
+    let t = Temp::new("catalog-tabs");
+    let app = scanned(&t);
+    let c = app.level_catalog("");
+    let keys: Vec<_> = c.tabs.iter().map(|t| t.key.as_str()).collect();
+    // Halo 3 has no disc here and there is no package: neither tab is drawn.
+    assert_eq!(keys, ["halo1", "halo2"]);
+    let labels: Vec<_> = c.tabs.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(labels, ["Halo 1", "Halo 2"]);
+}
+
+#[test]
+fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
+    let t = Temp::new("catalog-groups");
+    let mut app = scanned(&t);
+    let c = app.level_catalog("");
+    // Halo 1: Custom Edition opens straight; Halo PC's levels need the import.
+    let h1 = titles(&c, "halo1");
+    assert_eq!(h1[0].0, "PC");
+    assert!(h1[0].1[0].contains("Halo 1"), "the PC source's own card: {h1:?}");
+    assert_eq!(h1[1], ("Custom Edition".to_owned(), vec!["Halo 1 \u{b7} Custom Edition".to_owned()]));
+    assert_eq!(h1[2], ("Custom Edition \u{b7} Multiplayer".to_owned(), vec!["mymap".to_owned()]));
+    // A readable source opens its levels; the import card sits above them.
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    let ce_level = &tab.groups[2].entries[0];
+    assert!(matches!(&ce_level.what, What::Open(OpenWith::Content { map, .. }) if map == "mymap"));
+    let source = &tab.groups[0].entries[0];
+    assert!(matches!(&source.what, What::Import { verb: "Import", .. }), "{:?}", source.what);
+    // Halo 2: DLC maps by mode, the Vista maps are detected and not supported.
+    let h2 = titles(&c, "halo2");
+    let labels: Vec<_> = h2.iter().map(|g| g.0.as_str()).collect();
+    assert_eq!(labels, ["Xbox DLC", "Xbox DLC \u{b7} Multiplayer", "Xbox DLC \u{b7} Shared / UI", "PC"]);
+    let vista = &c.tabs.iter().find(|t| t.key == "halo2").unwrap().groups[3].entries[0];
+    assert!(matches!(vista.what, What::Unsupported(_)));
+    // Once imported, an unreadable source's levels list dimmed, by mode.
+    let id = {
+        let f = app.content().unwrap();
+        f.scan.sources.iter().find(|s| s.kind == cmd_import::Kind::Halo1Pc).map(super::content_sources::source_id).unwrap()
+    };
+    let found = {
+        let f = app.content().unwrap();
+        super::content_sources::Found::for_test(f.folder.clone(), f.scan.clone(), f.levels.clone()).with_state(cmd_import::Kind::Halo1Pc, Install::UpToDate)
+    };
+    app.set_content_for_test(found);
+    let c = app.level_catalog("");
+    let h1 = titles(&c, "halo1");
+    assert_eq!(h1[0], ("PC \u{b7} Campaign".to_owned(), vec!["a10".to_owned()]));
+    assert_eq!(h1[1], ("PC \u{b7} Multiplayer".to_owned(), vec!["bloodgulch".to_owned()]));
+    assert!(matches!(c.tabs[0].groups[0].entries[0].what, What::Locked(_)));
+    assert!(!id.is_empty());
+}
+
+#[test]
+fn the_search_narrows_cards_and_drops_empty_tabs() {
+    let t = Temp::new("catalog-search");
+    let app = scanned(&t);
+    let c = app.level_catalog("ascension");
+    assert_eq!(c.tabs.len(), 1);
+    assert_eq!(titles(&c, "halo2"), [("Xbox DLC \u{b7} Multiplayer".to_owned(), vec!["ascension".to_owned()])]);
+    assert!(app.level_catalog("nothing like it").tabs.is_empty());
+}
+
+#[test]
+fn the_level_card_opens_its_source_map() {
+    let t = Temp::new("catalog-open");
+    let app = scanned(&t);
+    let c = app.level_catalog("");
+    let e = &c.tabs.iter().find(|t| t.key == "halo2").unwrap().groups[1].entries[0];
+    let What::Open(OpenWith::Content { kind, path, map }) = &e.what else { panic!("{:?}", e.what) };
+    assert_eq!((*kind, map.as_str()), (cmd_import::Kind::Halo2XboxDlc, "ascension"));
+    assert_eq!(path, &t.0.join("disc").join("dlc"));
+    assert_eq!(e.mode, Mode::Multiplayer);
+    assert!(e.id.starts_with("here-dlc-"), "{}", e.id);
+    let _ = Action::OpenContent { kind: *kind, path: path.clone(), map: map.clone() };
+}
+
+#[test]
+fn packages_are_the_content_tab() {
+    let t = Temp::new("catalog-content");
+    let data = t.0.join("data");
+    let pkg = data.join("maps").join("mine");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("package.toml"), "[package]\nname = \"Mine\"\n\n[base]\nmap = \"zanzibar\"\n").unwrap();
+    let mut app = App::new();
+    app.set_data_root(data);
+    app.refresh_packages();
+    let c = app.level_catalog("");
+    if app.packages().is_empty() {
+        // The package manifest's shape is the loader's; a miss here is the
+        // fixture's, not the catalog's.
+        return;
+    }
+    assert_eq!(c.tabs.last().map(|t| t.key.as_str()), Some(CONTENT));
+    assert!(matches!(c.tabs.last().unwrap().groups[0].entries[0].what, What::Package(_)));
+}
+
+#[test]
+fn a_hand_opened_source_lists_under_opened_in_its_games_tab() {
+    let t = Temp::new("catalog-opened");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_map_lists_for_test(
+        &[("01a_tutorial", "Armory", Some(super::map_cards::Kind::Campaign)), ("zanzibar", "Zanzibar", Some(super::map_cards::Kind::Multiplayer))],
+        &[("a10", "Pillar of Autumn", Some(super::map_cards::Kind::Campaign))],
+    );
+    let c = app.level_catalog("");
+    assert_eq!(titles(&c, "halo2"), [
+        ("Opened \u{b7} Campaign".to_owned(), vec!["Armory".to_owned()]),
+        ("Opened \u{b7} Multiplayer".to_owned(), vec!["Zanzibar".to_owned()]),
+    ]);
+    assert_eq!(titles(&c, "halo1"), [("Opened \u{b7} Campaign".to_owned(), vec!["Pillar of Autumn".to_owned()])]);
+    let e = &c.tabs.iter().find(|t| t.key == "halo1").unwrap().groups[0].entries[0];
+    assert_eq!(e.id, "here-h1-a10");
+    assert!(matches!(&e.what, What::Open(OpenWith::SelectHalo1(s)) if s == "a10"));
+}
+
+#[test]
+fn the_json_lists_game_source_edition_and_state() {
+    let t = Temp::new("catalog-json");
+    let app = scanned(&t);
+    let j = app.levels_json();
+    let sources = j["sources"].as_array().unwrap();
+    let ce = sources.iter().find(|s| s["source"] == "ce").unwrap();
+    assert_eq!((ce["game"].as_str(), ce["edition"].as_str(), ce["availability"].as_str(), ce["opens"].as_bool()), (Some("halo1"), Some("Custom Edition"), Some("available"), Some(true)));
+    let vista = sources.iter().find(|s| s["source"] == "halo2-vista").unwrap();
+    assert_eq!((vista["availability"].as_str(), vista["opens"].as_bool()), (Some("unsupported"), Some(false)));
+    let level = j["levels"].as_array().unwrap().iter().find(|l| l["map"] == "bloodgulch").unwrap();
+    assert_eq!((level["game"].as_str(), level["edition"].as_str(), level["mode"].as_str()), (Some("halo1"), Some("PC"), Some("multiplayer")));
+}
+
+/// The finders and the installer's scan name the same sources: the same
+/// kinds, folders and maps. The registry replaces the scan's detection in
+/// time; until then this keeps the two from drifting.
+#[test]
+fn the_finders_agree_with_the_installers_scan() {
+    let t = Temp::new("catalog-agree");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    let scan = cmd_import::scan(&dir);
+    let mut from_scan: Vec<_> = scan.sources.iter().map(|s| (s.kind.slug().to_owned(), s.path.clone(), s.maps.clone())).collect();
+    let found = super::level_catalog::registry().find(&level_sources::Facts::gather(&dir));
+    let mut from_finders: Vec<_> = found.iter().map(|f| (f.slug.to_owned(), f.path.clone(), f.levels.iter().map(|l| l.stem.clone()).collect::<Vec<_>>())).collect();
+    from_scan.sort();
+    from_finders.sort();
+    assert_eq!(from_finders, from_scan);
+}

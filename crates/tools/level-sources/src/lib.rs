@@ -1,5 +1,5 @@
 //! Where the levels Studio can open come from (docs/dev/multi-game.md,
-//! "Level sources"; docs/apps/studio/frame.md, "Open level").
+//! "Level sources"; docs/apps/studio/frame.md, "Controls").
 //!
 //! The host gathers [`Facts`] about a folder of discs and maps (what each
 //! image's title and layout are, each map's header bytes) without knowing
@@ -121,14 +121,26 @@ impl Registry {
         games
     }
 
-    /// Every source of every finder, sorted by game order, then slug,
-    /// then path.
+    /// Every source of every finder, sorted by game order, then
+    /// [`edition_rank`], then slug, then path.
     pub fn find(&self, facts: &Facts) -> Vec<Found> {
-        let order = |key: &str| self.games().iter().position(|g| g.key == key).unwrap_or(usize::MAX);
+        let games = self.games();
+        let order = |key: &str| games.iter().position(|g| g.key == key).unwrap_or(usize::MAX);
         let mut out: Vec<Found> = self.0.iter().flat_map(|f| f.find(facts)).collect();
-        out.sort_by(|a, b| (order(a.game), a.slug, &a.path).cmp(&(order(b.game), b.slug, &b.path)));
+        out.sort_by(|a, b| {
+            (order(a.game), edition_rank(a.edition), a.slug, &a.path).cmp(&(order(b.game), edition_rank(b.edition), b.slug, &b.path))
+        });
         out
     }
+}
+
+/// The editions the picker knows, in the order it lists them: the console
+/// discs first, then the maps on a PC. An edition not here sorts last.
+pub const EDITIONS: [&str; 6] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "PC", "Custom Edition"];
+
+/// Where an edition sorts ([`EDITIONS`]).
+pub fn edition_rank(edition: &str) -> usize {
+    EDITIONS.iter().position(|e| *e == edition).unwrap_or(EDITIONS.len())
 }
 
 /// The lower-case stem of a map path.

@@ -150,36 +150,54 @@ it (`  (0)`) while **Show empty kinds** is off (`controls::check_empty_kinds`).
 It fails a duplicate ID too: Dear ImGui's count of items sharing the hovered
 item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
-A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
+A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
 The level menu (`chain_row::level_picker`, drawn by `ui/bar.rs` after
 **Go to…**) is named for the open level, or **Open level** with none. It
-opens the level picker (`ui/chain_row.rs`):
+opens the level picker (`ui/chain_row.rs`), built from
+`App::level_catalog` (`app/level_catalog.rs`):
 
 ```text
 +-----------------------------------------------------------------------+
-| [Search levels]  All  Campaign  Multiplayer  Packages  Halo 1  Shared |
-|                                                        Close level    |
-| HALO 2 CAMPAIGN                                                       |
+| [Search levels]   Halo 1   Halo 2   Halo 3   Content   Close level    |
+|                                                                       |
+| XBOX                                                                  |
+| +-----------+                                                         |
+| | + Import  |   a source detected and not yet imported                |
+| +-----------+                                                         |
+| XBOX · CAMPAIGN                                                       |
 | +-----------+ +-----------+ +-----------+ +-----------+               |
 | | picture   | | picture   | | picture   | | glyph     |               |
 | | Armory    | | Cairo     | | Outskirts | | Metropolis|               |
 | | 01a.map · | | 01b.map · | | 03a.map · | | 03b.map · |               |
 | +-----------+ +-----------+ +-----------+ +-----------+               |
+| XBOX · MULTIPLAYER      MAP PACK · MULTIPLAYER      PC                |
 +-----------------------------------------------------------------------+
 ```
 
 | Part | What it does |
 |---|---|
-| Search | filters by title and file name (a package's name, map and directory); Enter opens the first card shown |
-| Segments | **All**, **Campaign** and **Multiplayer** (Halo 2), **Packages** (the packages under `<data>/maps`, yours and converted Halo 1 maps), **Halo 1** and **Shared / UI**; a segment with nothing in it is not drawn. **All** lists each group under its label, packages last |
+| Tabs | **Halo 1**, **Halo 2**, **Halo 3** and **Content**, in that order. A tab is drawn only when it has a card: a game's tab when one of its sources is detected or opened, **Content** when a package exists. One tab alone draws no bar. The open level's game is the tab the picker starts on |
+| Groups | in a game's tab, each source's edition (**Xbox**, **Xbox 360**, **Map pack**, **Xbox DLC**, **PC**, **Custom Edition**, in `level_sources::EDITIONS` order) then **Campaign**, **Multiplayer** and **Shared / UI** under it, as `Edition · Kind`. A source the user opened by hand that the disc folder does not hold lists as **Opened · Kind**. **Content** lists the packages under `<data>/maps` (yours, edits of disc maps and converted Halo 1 maps) |
+| Search | filters every tab by title, file name and a package's map and directory; a tab with no match is not drawn; Enter opens the first card shown |
 | Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
+| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as Home's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so |
 | Close level | closes the level and stands in Content |
 
-Campaigns sort in play order, the rest by title. A click on the open level
-goes back to its scenario; another card opens its level (or its package,
-`Action::OpenPackageEntry`) and selects its scenario in the tag tree. The
-picker is as tall as its cards need, up to 80 % of the window, then scrolls.
+The sources are the disc folder's (`app::content_sources`, Home's folder),
+named by each game's finder through the registry
+([Level sources](../../dev/multi-game.md#level-sources)); a level's name and
+picture come from its game's cards once its source is the open one, else it
+shows its file name. Campaigns sort in play order, the rest by title.
+
+A click on the open level goes back to its scenario; another card opens its
+level (`Action::OpenContent`, `Action::SelectMap`, `Action::SelectHalo1Map`)
+or its package (`Action::OpenPackageEntry`) and selects its scenario in the
+tag tree.
+
+A card's ID is its source and map (`here-ce-3fa2-mymap`; an opened
+source's `here-h2-02_pier`), as two sources share names. The picker is as tall
+as its cards need, up to 80 % of the window, then scrolls.
 
 ## Opening a level
 
