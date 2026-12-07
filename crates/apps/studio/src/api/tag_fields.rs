@@ -17,6 +17,7 @@ use super::scenario::refused;
 use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
+use crate::app::interact::{ClipAction, Payload, Source, Target};
 use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
 use crate::fields as panel;
 use crate::fields::picker;
@@ -704,6 +705,14 @@ const BLOCK_CLEAR: MethodDef = def(
     r#"{"tag":"weap","path":"parts"}"#,
 );
 
+const BLOCK_MOVE: MethodDef = def(
+    m::TAG_BLOCK_MOVE,
+    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step. Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
+    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from":"integer","to":"integer"}"#,
+    r#"{"count":"integer|null (the block's elements)","index":"integer (where the element is now)"}"#,
+    r#"{"tag":"weap","path":"parts","from":0,"to":1}"#,
+);
+
 const REFERENCE: MethodDef = def(
     m::TAG_REFERENCE,
     "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
@@ -886,8 +895,8 @@ impl Provider for TagFields {
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
-                "Remove an element of a tag block",
-                r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
+                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`)",
+                r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
@@ -896,6 +905,7 @@ impl Provider for TagFields {
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,
+            BLOCK_MOVE,
             REFERENCE,
             FORM,
         ]
@@ -926,6 +936,7 @@ impl Provider for TagFields {
             m::TAG_BLOCK_DUPLICATE,
             m::TAG_BLOCK_INSERT,
             m::TAG_BLOCK_CLEAR,
+            m::TAG_BLOCK_MOVE,
         ]
         .contains(&method)
         {
@@ -946,7 +957,7 @@ impl Provider for TagFields {
         {
             // The built-in methods run the others as `scenario.*` calls;
             // these two have none to run as.
-            if matches!(method, m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR) {
+            if matches!(method, m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE) {
                 return Some(Err(err(
                     code::REFUSED,
                     "the scenario's placement lists are the Scenario tool's: scenario.add and \
@@ -991,6 +1002,27 @@ impl TagFields {
                 let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
                 Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
             }
+            m::TAG_BLOCK_MOVE => {
+                no_target(app)?;
+                let path = p.str("path")?;
+                let (from, to) = (p.usize("from")?, p.usize("to")?);
+                let payload = Payload::Element { tag: id, path: format!("{path}[{from}]") };
+                let target = Target::Element { tag: id, path: format!("{path}[{to}]") };
+                app.drop_check(&payload, &target)
+                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
+                act(app, Action::Drop { payload, target })?;
+                Ok(json!({ "count": block_count(app, id, path), "index": to }))
+            }
+            m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
+                no_target(app)?;
+                let path = p.str("path")?;
+                let indices = super::interact::indices(p)?;
+                let before = block_count(app, id, path);
+                let source = Source::Elements { tag: id, path: path.to_owned(), indices };
+                act(app, Action::Clipboard(ClipAction::Delete(source)))?;
+                let count = block_count(app, id, path);
+                Ok(json!({ "count": count, "removed": before.zip(count).map(|(b, c)| b - c) }))
+            }
             _ => {
                 no_target(app)?;
                 let path = p.str("path")?;
@@ -1027,6 +1059,22 @@ impl TagFields {
             }
         }
     }
+}
+
+/// The elements the block at `path` has now.
+fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
+    let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
+    tag_api::value(&app.tags, id, at, &f).as_array().map(Vec::len)
+}
+
+/// Run a window command that edits the tag, one undo step; a refusal is
+/// `REFUSED` with its reason.
+fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
+    app.perform(action, false).map_err(|r| match r {
+        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+        other => refused(other),
+    })?;
+    Ok(())
 }
 
 /// An edit with no edit target answers `NO_TARGET`: the window asks for one,

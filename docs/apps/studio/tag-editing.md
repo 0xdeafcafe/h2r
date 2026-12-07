@@ -366,7 +366,7 @@ The column at the left is the Map tags column ([frame.md](frame.md#map-tags-colu
 | Bench head | Back and Forward (Cmd+[ and Cmd+], mouse buttons 4 and 5) with the link Back returns to as a crumb, the type glyph and name (the whole path its tooltip) and the type chip; at the right **Back to <map>** (the level and its tools; **Open <map>** for a browsed map), **New from this** and **Bring into**; under them the lens tabs. The name gives way to the chip down to 120 points (`Studio::tag_head_rows`) |
 | Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This map** or **All maps**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This map only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it. The tag's document tab carries the same chip |
 | Path row | The path cut in the middle (both ends stay, `theme::fit_middle`; the whole path its tooltip) with a copy button, the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
-| Status line | Only when the tag is not plainly editable: **Read only** with the reason's first clause (the whole reason its tooltip) for a tag this map may not write, or where a change goes while a game is linked; the shared-cache note. **Edit in a map** lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
+| Status chips | On the edit line, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
 | Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
 | Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field |
 | History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn. The datum, the address and the layout's coverage are the tooltip of the size on the path row |
@@ -396,13 +396,12 @@ Weapon blaster
 ----------------------------------------------------------------
   Kind             [ Rifle                ]
 * Flags            2 of 2 on: Loud, Quiet  [v]      Sent · Next use
-  Range          ? [   0.4500 ] wu
-  Model          ? [ blaster · Model ] [Open] [Clear] […]
-v Parts            2 items   [<] [2 of 2] [>]         After reload
-    [Add] [Insert] [Duplicate] [Delete] [Move up] [Move down]
-    [Copy / Paste] [Open alone] [More]
-        Shape    ? [ Box                  ]
-        Owner    ? [ None ] [Open] [Clear]
+  Range            [   0.4500 ] wu
+  Model            [ blaster · Model ] [Open] [Clear] […]
+v Parts            2 items   [<] [2 of 2] [>]  Add Insert Duplicate Delete More   After reload
+    [0  kit] [1]
+        Shape      [ Box                  ]
+        Owner      [ None ] [Open] [Clear]
       > Unnamed fields (2)    2 values
 > Unnamed fields (3)    3 values
 ```

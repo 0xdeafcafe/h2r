@@ -1707,9 +1707,9 @@ a section per context. The menus take their key text from the table
 | Method | Does |
 |---|---|
 | `clipboard.get` | the clip: kind, summary, its text and its JSON |
-| `clipboard.copy {what, placements?, tag?, path?, text?}` | copy the selection, named placements, a field, a list element, a tag's path or text |
-| `clipboard.cut {what, ...}` | copy and remove placements or a list element |
-| `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field or before an element; `text` is the system clipboard's |
+| `clipboard.copy {what, placements?, tag?, path?, indices?, from?, to?, text?}` | copy the selection, named placements, a field, a list element, a chunk of a list (`what: elements`), a tag's path or text |
+| `clipboard.cut {what, ...}` | copy and remove placements, a list element or a chunk of a list |
+| `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
 | `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
 | `clipboard.clear` | empty it |
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal |
