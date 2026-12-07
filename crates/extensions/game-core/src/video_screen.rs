@@ -207,18 +207,14 @@ pub static DISPLAY_HELP: [(&str, &str); 6] = [
 /// What each Graphics row says under the list, by its setting's key: what
 /// the values the page offers do and cost (docs/engine/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
-pub static GRAPHICS_HELP: [(&str, &str); 14] = [
+pub static GRAPHICS_HELP: [(&str, &str); 11] = [
     (
         "graphics.preset",
         "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
     ),
     (
         "graphics.lighting",
-        "Retail is the game's own. Vibey picks the 16 best lights a pixel. Dynamic lights the sun live.",
-    ),
-    (
-        "graphics.shadows",
-        "Retail is the game's own. High is sharper, 0.4 ms. Ultra lets lamps cast, 0.8 ms. Off has none.",
+        "Retail is the game's own. Evolved adds our bake and per-pixel lights. Dynamic lights the sun live.",
     ),
     (
         "graphics.reflections",
@@ -231,10 +227,6 @@ pub static GRAPHICS_HELP: [(&str, &str); 14] = [
     (
         "graphics.texture_filtering",
         "Retail is the game's own filtering. 4x to 16x keep textures sharp at a slant, up to 1 ms more.",
-    ),
-    (
-        "graphics.ambient_occlusion",
-        "Off draws as the game does. Contact shades the ground around objects, 1 to 1.5 ms more.",
     ),
     (
         "graphics.glamour",
@@ -251,10 +243,6 @@ pub static GRAPHICS_HELP: [(&str, &str); 14] = [
     (
         "graphics.lightmap_filtering",
         "Retail is the game's own filter. Bicubic smooths the baked light so it shows no blocks, 0.2 ms.",
-    ),
-    (
-        "graphics.lightmaps",
-        "Retail is the game's own lightmaps. Rebaked draws our own bake where one is installed, 0.1 ms.",
     ),
     (
         "graphics.sharpen",

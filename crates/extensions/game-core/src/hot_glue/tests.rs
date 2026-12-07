@@ -308,6 +308,25 @@ fn the_live_bounce_params_pick_its_mode() {
     assert_eq!(mode(), Mode::Drawn);
 }
 
+/// The `*.source` params are `render.param`s that start at 0, the
+/// Lighting row's knob; a set forces its knob into the frame's options.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_knob_source_params_force_over_the_lighting_row() {
+    use native_render::options::{Lightmaps, RenderOptions};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    for name in ["lightmap.source", "shadows.source", "ao.source"] {
+        let info = hub.params().into_iter().find(|p| p.name == name).expect("declared");
+        assert_eq!(info.default, 0.0, "{name}");
+    }
+    let row = RenderOptions::default();
+    hub.set_param("lightmap.source", Some(2.0)).unwrap();
+    assert_eq!(row.with_forced_knobs().lightmaps, Lightmaps::Rebaked);
+    hub.set_param("lightmap.source", None).unwrap();
+    assert_eq!(row.with_forced_knobs(), row, "reset follows the row");
+}
+
 /// `lightmap.scale` is a `render.param` that starts at 1 and writes the
 /// multiplier the frame blocks carry.
 #[cfg(feature = "gpu")]

@@ -2,7 +2,7 @@
 
 Status: Slices 1 (the page), 2 (Measure), 3 (Texture Filtering), 4 (Shadows: High), 5 (Lighting: Vibey), 6 (Shadows: Ultra), 7 (Reflections: Planar), 9 (Edge), 10 (Contact) and 11 (Defaults) are built; 8 (Reflections: Full) are built. The other stages are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only the built values; a value with no stage logs once by name in `frame_graph::walk` and draws without it (`RenderOptions::unbuilt`). No row's GPU cost is measured yet: every figure below needs measuring.
 Code: `crates/engine/native-render/src/options.rs` (`RenderOptions`, `Preset`), `frame_graph.rs` (`walk`), `frame_graph/contact.rs`, `contact_ao.rs`, `contact_ao.wgsl`, `renderer.rs`, `frame_owner.rs`; `crates/extensions/game-core/src/graphics_options.rs` (the Defs, the preset), `render_glue.rs` (`render_options`, `graphics_rows`, the rows the browser's draw reads too: `web_runtime::services::draw`), `video_screen.rs` (the Graphics row and its page), `ui.rs` (`Screen::offer`), `content/ui/settings/graphics.yaml`; `render.capture {options}` in `agent-proto` and `agent`. It builds on `crates/engine/native-render/src/lighting.rs` (`Lighting`, `shadow_scale`), `frame_graph.rs` (`walk`), `frame_graph/shadows.rs`, `sun_tiles_gpu.rs`, `light_choice.rs`, `cone_shadows.rs`, `crates/formats/shaders/src/psh/shadow.rs`, `crates/engine/render-bridge/src/water_end/ocean/reflection.rs`, `crates/platform/gfx/src/translate.rs` (`SamplerKey::from_stage`), `crates/extensions/game-core/src/setting_defs.rs` and `setting_feed.rs`. Tests: `options::tests`, `contact_ao::tests`, `frame_graph::contact::tests`, `graphics_options::tests`, `setting_defs::tests`, `setting_feed::tests` (the Graphics tests), `render_glue::tests::graphics_rows_lay_the_store_over_the_launch_options`, `video_screen::tests`, `render_probe::frame::tests`, `private_capture::tests`, `world_layers_gpu::frame_graph`.
-Switch: `H2_LIGHTING` is the Lighting row's lock; the other variables of "The rows" are listed in [switches.md](../../../runtime/switches.md).
+Switch: `H2_LIGHTING` is the Lighting row's lock; the other variables of "The rows" are listed in [switches.md](../../../runtime/switches.md). The knobs the Lighting row drives have no variable ("Internal knobs").
 
 A Graphics page of setting rows that turn on modern rendering in the native renderer: sharper and more shadows, the renderer's own lights, real reflections, edge anti-aliasing, anisotropic filtering and contact shade. Each row is a `settings::Store` setting fed to a settings page in package data ([adding-ui.md](../../../extensions/game/adding-ui.md), "Add a setting row"), read by the render thread at a frame boundary. The rule that must hold: every row is render-only. The scene, the guest and the simulation are the same at every value, so `render.scene`'s hash and `sim.hashes` do not move with the rows, and films, snapshots and co-op peers do not carry them.
 
@@ -13,23 +13,22 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Row | Values (default first: see "Decisions" 1) | Store key | Variable | Replaces | What it draws | GPU ms, M3 at 4x (needs measuring) | State |
 |---|---|---|---|---|---|---:|---|
 | Graphics (preset) | Retail, Enhanced, Custom | `graphics.preset` | `H2_GRAPHICS` | nothing | sets the rows below; Custom when one differs from both presets | 0 | Built |
-| Lighting | Retail, Vibey, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (the row's lock) | Retail: the guest's ranked lights. Vibey: the renderer's 16 chosen lights per pixel, first-person and flashlight lights. Dynamic: the live sun over split lightmaps | Vibey +1.0; Dynamic +2 to 3.5 | Retail, Vibey Built; Dynamic Partly built (the sun on the world, casters and receivers, and local lights; indirect modes are Design) |
-| Shadows | Retail, High, Ultra, Off | `graphics.shadows` | `H2_SHADOWS` | the shadow half of `Lighting::Vibey` (`shadow_scale`, the Sharp edge) | Retail: shadowed lights at target 9 (512), retail's 2x2 filter; object shadows as sun tiles. High: those maps at `shadow_scale`, the Sharp edge. Ultra: High, and under Vibey every cone the renderer draws casts (no-shadow flag ignored, 4 a frame). Off: no object shadows (`frame_graph::shadows` plans no stage); the lights' maps as Retail | High +0.4; Ultra +0.8; Off saves the object shadows | Retail, High, Ultra, Off Built |
+| Lighting | Retail, Evolved, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (the row's lock) | the level's light, its lamps, the shadows and contact shade together, as the table in "Lighting" sets them. Retail: the game as it shipped. Evolved: our lightmaps, Vibey's 16 chosen lights per pixel, High shadows, Contact. Dynamic: our lightmaps with the live sun and bounce, Ultra shadows, Contact | Evolved +2.5 to 3; Dynamic +4 to 6 | Retail, Evolved Built; Dynamic Partly built (the sun on the world, casters and receivers, and local lights; indirect modes are Design) |
 | Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube; in a campaign, objects' (visors, glass) read a live probe of the world before it | Planar +1 to 3 on ocean views; Full +1 to 2.5 more, and the probe's 0.6 to 1.2 in a campaign | Built |
 | Anti-Aliasing | Off, Edge (the player setting starts Edge) | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
 | Texture Filtering | Retail, 4x, 8x, 16x (the player setting starts 16x) | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches, on the world and on objects | +0.3 to 1.0 | Built |
-| Ambient Occlusion | Off, Contact | `graphics.ambient_occlusion` | `H2_AO` | nothing | screen-space occlusion around objects only, multiplied into the colour after layers 1 to 5 | +1 to 1.5 | Built |
 | Clouds | Off, On (an experiment) | `graphics.clouds` | `H2_CLOUDS` | nothing | On: a raymarched volumetric cloud layer over the open sky of a map whose content names one, before Edge and Glamour, per eye ([clouds.md](clouds.md)). Off: the retail sky | +2 to 3 at 4K per eye | Built |
 | VR Resolution | 50%, 75%, 100%, 125% (not a preset row) | `graphics.vr_resolution` | `H2_VR_RESOLUTION` | the headset stream's eye at 125% | the headset eye's size as a percentage of the headset's recommended one, and the stream's default bitrate with it (vr-head-look.md, "Resolution") | the pixels, not a stage | Built |
 | Glamour | Off, On (the player setting starts On; see "The preset") | `graphics.glamour` | `H2_GLAMOUR` | nothing | On: bloom, a depth cavity (creases darkened, ridges lifted), deeper object shadows, a stronger Contact and a highlight shoulder over the scene before the HUD, per eye; contrast and saturation stay retail's ([glamour.md](glamour.md)). Off: the retail look | +0.5 | Built |
 | Sun Glare | Off, On (the player setting starts On) | `graphics.sun_glare` | `H2_SUN_GLARE` | nothing | On: the warm glare around the sun in Glamour's composite, under every Lighting value on a map with a sun bake (the sky tag's sun, with the live override). Nothing with Glamour Off | +0.1 | Built |
 | Lightmap Filtering | Retail, Bicubic (the player setting starts Bicubic) | `graphics.lightmap_filtering` | `H2_LIGHTMAP` | nothing | Bicubic: the world's lightmap page is read with four bilinear taps in place of one (a cubic B-spline), the same colours without the texel blocks; under Dynamic's split pages both the indirect and the direct page are read this way | +0.2 | Built |
-| Lightmaps | Retail, Rebaked (the player setting starts Retail until Rebaked matches retail up close) | `graphics.lightmaps` | `H2_LIGHTMAPS` | the sun split under Dynamic, on a BSP with a bundle | Rebaked: a BSP with our own lightmap bundle draws it under every Lighting value, its sun shaded by the baked visibility under Retail and Vibey and by the cascades under Dynamic ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). Retail, and a BSP with no bundle, draw the map's lightmap. Both sets of texture groups are resident, so the switch is a binding (`options::lightmaps_rebaked`, `program::ProgramSet::lit_batch_binding`) | +0.1 | Built |
 | Sharpen | Off, On (the player setting starts On) | `graphics.sharpen` | `H2_SHARPEN` | nothing | On: a mild luma-only sharpen at the end of Glamour's composite. Nothing with Glamour Off | +0.1 | Built |
+
+Lighting's costs are the sums of its parts' estimates: Vibey's lights +1.0, High +0.4, Ultra +0.8, our lightmaps +0.1, Contact +1 to 1.5, the live sun +2 to 3.5.
 
 The costs column holds **Estimate** or **Guess** per display frame at 2560x1920 (4.92 M pixels) on a base M3, against 16.7 ms at 60 fps, from the notes in "Evidence". Measured GPU time per stage and per row at 1080p and 4K on an M3 Pro, 06b at the spawn, is in [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md): at 4K, Reflections Full adds 4.6 ms (`reflection_march`), Contact 2.5 ms (`contact occlusion`, its two passes `contact occlusion` and `contact apply`), Edge 1.0 ms (`smaa`), 16x 0.3 ms, and Vibey and Ultra add no stage at that spot. `profile.gpu` measures a window ([agent-api-render.md](../../../extensions/agent/agent-api-render.md)).
 
-**Known values.** A row's `Def` holds exactly the values the page offers (`graphics.yaml`; `graphics_options::tests::every_row_holds_only_the_values_the_page_offers_and_steps_among_them`). Any other value from the file, `H2_*` or a set runs the row at its default (Retail or Off), reported once by key (`RenderOptions::from_vars_lenient`; `RenderOptions::from_env` reads the environment once, so a typo in one variable never stops the launch or another row), so a press, the picker and the renderer never see one (`render_glue::render_options` reads an unknown value as the default). The file keeps such a value: a build that offers it (a newer one, another worktree's) reads it back, and only the player's next choice on that row writes over it (`Store::load`, `Store::set`; [settings-menu.md](../../../formats/settings/settings-menu.md); `graphics_options::tests::raised_rows_survive_a_build_that_does_not_know_them`). The Lighting row reads `e3`, Vibey's earlier name, as Vibey in the file and `H2_LIGHTING` (`graphics_options::LIGHTING_ALIASES`, `native_render::lighting::lighting_from`). A value joins its `Def` in the slice that builds its stage and offers it. `H2_LIGHTING=dynamic` is the row's Dynamic value; the relight values are launch values read by `native_render`, with no row: the row stays Retail.
+**Known values.** A row's `Def` holds exactly the values the page offers (`graphics.yaml`; `graphics_options::tests::every_row_holds_only_the_values_the_page_offers_and_steps_among_them`). Any other value from the file, `H2_*` or a set runs the row at its default (Retail or Off), reported once by key (`RenderOptions::from_vars_lenient`; `RenderOptions::from_env` reads the environment once, so a typo in one variable never stops the launch or another row), so a press, the picker and the renderer never see one (`render_glue::render_options` reads an unknown value as the default). The file keeps such a value: a build that offers it (a newer one, another worktree's) reads it back, and only the player's next choice on that row writes over it (`Store::load`, `Store::set`; [settings-menu.md](../../../formats/settings/settings-menu.md); `graphics_options::tests::raised_rows_survive_a_build_that_does_not_know_them`). The Lighting row reads `vibey`, Evolved's earlier name, as Evolved in the file and `H2_LIGHTING` (`graphics_options::LIGHTING_ALIASES`, `native_render::lighting::lighting_from`). A file that still names the retired rows `graphics.shadows`, `graphics.lightmaps` or `graphics.ambient_occlusion` loads: no setting reads those keys, and the file keeps them. A value joins its `Def` in the slice that builds its stage and offers it. `H2_LIGHTING=dynamic` is the row's Dynamic value; the relight values are launch values read by `native_render`, with no row: the row stays Retail.
 
 Value names follow [settings-menu.md](../../../formats/settings/settings-menu.md), "Placement and naming": the file key is the label in lower case with underscores (`anti_aliasing`, `texture_filtering`), a value name its label (`retail`, `high`, `4x`). Every row is `Scope::View`, `Tier::User`, `Apply::Live` including Lighting's Dynamic: a level with no installed sun bake draws retail's lightmaps under it, said once. `H2_LIGHTING`'s review values `relight-on` and `relight-off` ([relighting-review.md](../lighting/relighting-review.md)) stay launch values with no row.
 
@@ -66,20 +65,44 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [v
 
 ### The options reach the frame
 
-`native_render::options::RenderOptions` is a small `Copy` value holding one field per row, `Lighting` included. It replaces the `lighting: Lighting` that `Renderer` reads once at launch and passes to `frame_graph::walk`. The render thread reads the store's values at each display frame's start, so a change lands between frames and never inside one. `FrameReport` and the agent API name the options a frame was drawn with.
+`native_render::options::RenderOptions` is a small `Copy` value holding one field per row (`ROW_FIELDS`), `Lighting` included, and one per knob the Lighting row drives (`LIGHTING_KNOBS`: `shadows`, `lightmaps`, `ambient_occlusion`). It replaces the `lighting: Lighting` that `Renderer` reads once at launch and passes to `frame_graph::walk`. The render thread reads the store's values at each display frame's start, so a change lands between frames and never inside one. `FrameReport` and the agent API name the options a frame was drawn with.
 
-- `render.capture` takes `options: {lighting, shadows, ...}` beside today's `lighting`; a missing field is the setting's value. Two captures of one tick go to `render.compare`.
+- `render.capture` takes `options: {lighting, shadows, ...}` beside `lighting`; a missing field is the setting's value, and a knob named beside `lighting` overrides what the row set. Two captures of one tick go to `render.compare`.
 - `render.frame` reports each inserted stage with its draws and, from slice 2, its GPU time.
 - The scene does not know the options: `scene-extract` extracts every candidate light and caster whatever they are ([vibey-lighting.md](../lighting/vibey-lighting.md), "The scene does not know the mode").
 - The overlay does not know them either: the fade (`0x00040890`), the letterbox bars and the HUD are overlay-slot draws after Edge's smoothing, and no row adds a stage to that slot or reads the viewport. A row adds light, shade or detail inside the game view; it never changes a fade, the viewport or the exposure of what the guest drew. `frame_graph::contact::tests::the_fade_the_bars_and_the_exposure_are_the_same_under_every_row` draws one frame with a fade and two bars at Retail and with every row at its richest and asserts the fade's pixels and the bar rows equal and the foot never brighter. A shot's size is the window's (`render: WxH; drawable` in the log), so two A/B runs compare only at one window size.
 
 ### Lighting
 
-| Value | Technique | Code |
+One row sets four things the renderer reads (`RenderOptions::set_lighting`; `options::tests::the_lighting_row_sets_its_knobs`):
+
+| Lighting | Lightmaps | Lights (`RenderOptions::lighting`) | Shadows | Ambient Occlusion |
+|---|---|---|---|---|
+| Retail (default) | Retail: the map's own | Retail: the game's ranked lights | Retail | Off |
+| Evolved | Rebaked: our bundle where a BSP has one | `Lighting::Vibey`: the renderer's chosen lights per pixel | High | Contact |
+| Dynamic | Rebaked, its sun lit live under the cascades, with the live bounce | Dynamic | Ultra | Contact |
+
+Retail is the default until our lightmaps match retail up close. A BSP with no bundle draws the map's lightmap under every value. The relight review values of `H2_LIGHTING` set the lights alone. Ultra shadows the cones Vibey chose, so under Dynamic, which does not add Vibey's lights, it draws as High.
+
+| Lights | Technique | Code |
 |---|---|---|
 | Retail | the guest's ranking (`light_gather::visible::from_handles`), layers 12 and 13 per light ([native-lights.md](../lighting/native-lights.md), "The light pass in the one frame") | built |
-| Vibey | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([vibey-lighting-lights.md](../lighting/vibey-lighting-lights.md)) | `light_choice` chooses; `walk` counts it; the lights beyond the guest's and the first-person set are stages of Vibey frames alone |
+| Vibey (Evolved) | the 16 highest-scoring candidates (`LIT_CAP`), the material's own layer-12 and 13 passes, the first-person set, the flashlight ([vibey-lighting-lights.md](../lighting/vibey-lighting-lights.md)) | `light_choice` chooses; `walk` counts it; the lights beyond the guest's and the first-person set are stages of Vibey frames alone |
 | Dynamic | the sun subtracted offline from each lightmap and added back under three 2048 cascades ([dynamic-lighting.md](../lighting/dynamic-lighting.md)); later the indirect term solved live ([live-gi.md](../lighting/live-gi.md)) | the offline split partly built; runtime Design |
+
+Lightmaps Rebaked draws our own lightmap bundle under every Lighting value that picks it, its sun shaded by the baked visibility under Evolved and by the cascades under Dynamic ([gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"). Both sets of texture groups are resident, so the switch is a binding (`options::lightmaps_rebaked`, `program::ProgramSet::lit_batch_binding`).
+
+### Internal knobs
+
+The knobs the Lighting row drives stay fields of `RenderOptions` with all their values, for checks and A/B shots; none is a setting, a page row or a variable. A `render.param` per knob forces it over the row on a running game: 0, its default, follows the row; any other value forces one (`RenderOptions::with_forced_knobs`, applied last by `render_glue::render_options`, so `render.frame` names what was drawn). The params are the renderer's, not the player's: 0 gives the row back, and nothing saves them.
+
+| Knob | Values | Param (0 the row's) | Also set by | What for |
+|---|---|---|---|---|
+| `shadows` | Retail, High, Ultra, Off | `shadows.source`: 1 Retail, 2 High, 3 Ultra, 4 Off | `render.capture {options: {shadows}}` where the scene source draws it; tests | Ultra under Evolved (the renderer's cones cast, [vibey-lighting-cones.md](../lighting/vibey-lighting-cones.md)) and Off (no object shadows) are knob values alone |
+| `lightmaps` | Retail, Rebaked | `lightmap.source`: 1 Retail, 2 Rebaked | `render.capture {options}` | retail's pages against our bundle under one lighting; the Studio Light lens's Lightmaps group ([light-lens.md](../../../apps/studio/light-lens.md)) |
+| `ambient_occlusion` | Off, Contact | `ao.source`: 1 Off, 2 Contact | `render.capture {options}` | Contact against none under one lighting |
+
+`render.capture`'s top-level `lighting` names the lights alone (`retail`, `vibey`, `dynamic`, the relight values; `evolved` reads as `vibey`); `options.lighting` names the row, which brings its knobs.
 
 Vibey is drawn from two places. The frame step chooses for the open game view, once its candidates are in the scene (`render_bridge::native_lights::chosen::beyond_guest`, the view's share from `light_choice::share_of`), and pushes one stage of Vibey alone (`Stage::lighting_only`) for each lit light the guest did not draw, over the structure and objects its sphere meets (`Glue::frame_light_items`). After the first-person view's own draw it pushes the same for the first-person set the guest's pass did not record and that reaches the eye (`chosen::first_person::lights`, `Glue::first_person_light_items`), over that view's parts. `walk` chooses again from the sealed scene (`light_choice::choose`) and reports `FrameReport::vibey` (`lights_lit`, `lights_over_cap`, `lights_beyond_guest`, the draws of the Vibey-only stages), which `render.frame` shows as `vibey`. A frame drawn under Retail skips the stages and reports no `vibey`; the scene and its hash do not change. A chosen light draws its unshadowed constants, except a cone Shadows Ultra shadows (see Shadows); one with none, or a shader gel, is not drawn.
 
@@ -102,7 +125,7 @@ High changes two things in the one frame and nothing the guest draws. `Targets::
 
 Ultra adds cones and nothing else. `native_lights::chosen::beyond_guest` marks the lit lights the guest did not draw that `cone_shadows::view_shadows` picks (cones, the flashlight first, four a frame shared between split-screen views) with the shadow byte, and `native_lights_glue::host` draws each as the guest's shadowed lights are drawn: its casters into target 9, the freeze, layers 11 and 14, then 12 and 13 with the shadowed constants (`Glue::cone_sequence`). The sequence's ops and stages are taken in Vibey frames with Shadows Ultra alone (`FrameOp::OnCones`, `Stage::cones`), and the light's unshadowed draw in every other frame. A cone with no caster, or one that cannot be drawn, draws unshadowed; the second is counted in `cones_kept`. A cone the guest drew unshadowed, the flashlight included, is shadowed too: `chosen::guest_casts` names it and the glue pushes its sequence, and the guest's unshadowed pass is gated as `Cones::Unshadowed`, so an Ultra frame drops it and every other frame draws it as before. The flashlight takes slot 0 and its own tile, 2048 texels at every scale: a frame that shadows cones makes target 9 at least four times the guest's size, an ordinary cone's caster run and freeze use a square of it `shadow_scale` times 512 across, the flashlight's the whole of it (`cone_shadows::tile_map`, `ExternalAttachments::tile_edges`).
 
-Shadows and Lighting are independent: Ultra with Retail lighting is High, since the renderer's chosen lights, which Ultra shadows, exist under Vibey alone; Vibey with Retail shadows lights the renderer's 16 with the guest's shadows. `shadow_scale` takes the Shadows value in place of `Lighting`.
+The Lighting row picks the Shadows value ("Lighting"); as knobs they stay independent: Ultra with Retail lights is High, since the renderer's chosen lights, which Ultra shadows, exist under Vibey alone; Vibey with Retail shadows lights the renderer's 16 with the guest's shadows. `shadow_scale` takes the Shadows value in place of `Lighting`.
 
 Retail data used: the light definitions' cone and no-shadow bit, the materials' layer-10 and 11 programs, each object's lighting sample for its direction.
 
@@ -269,7 +292,7 @@ Contact is screen-space occlusion of the scene's W-buffer depth (half resolution
 | Pass 2 | full resolution: the four nearest half texels weighted by bilinear share and view-depth similarity, multiplied into the colour by blend (`dst * src`), alpha kept; sky (depth 1) is not touched | `fs_apply` |
 | Cost | two passes a view; `render.frame` reports them as the stage `contact occlusion` with its `gpu` time | `frame_graph::contact::NAME` |
 
-Positions come back from the depth with the camera's own projection terms (`xs, ys, dx, dy` of `RenderCamera::projection`). With the row Off no stage is planned, so Retail's frame is the same pixels. The mask uses the sealed scene's spheres, not the display frame's blended poses.
+Positions come back from the depth with the camera's own projection terms (`xs, ys, dx, dy` of `RenderCamera::projection`). Lighting Evolved and Dynamic set Contact; with the knob Off (Lighting Retail) no stage is planned, so Retail's frame is the same pixels. The mask uses the sealed scene's spheres, not the display frame's blended poses.
 
 ### The preset
 
@@ -277,21 +300,19 @@ Graphics is a row of its own at the page's top. Choosing Retail or Enhanced writ
 
 | Row | Retail | Enhanced |
 |---|---|---|
-| Lighting | Retail | Retail |
-| Shadows | Retail | High |
+| Lighting | Retail | Evolved (our lightmaps, Vibey's lights, High shadows, Contact) |
 | Reflections | Retail | Planar |
 | Anti-Aliasing | Off | Edge |
 | Texture Filtering | Retail | 16x |
-| Ambient Occlusion | Off | Off |
 | Glamour | Off | On |
 | Clouds | Off | Off |
 | Sun Glare | Off | On |
 | Lightmap Filtering | Retail | Bicubic |
 | Sharpen | Off | On |
 
-Enhanced keeps Bungie's lighting and changes only how sharply and how faithfully it is drawn; Vibey, Dynamic, Ultra, Full and Contact are the user's own choices ("Decisions" 1). The player gets the crisp set unasked: the Glamour, Anti-Aliasing (Edge), Texture Filtering (16x), Sun Glare, Lightmap Filtering (Bicubic) and Sharpen settings start On (`graphics_options`, `setting_defs::tests::every_graphics_row_defaults_to_retail`), every other row at Retail (or Off), so a fresh install reads Custom; each is its own row so the player can compare, and a row only turns off. The Retail preset writes every row Retail or Off (`graphics_options::RETAIL`), and the page offers all three preset values. `RenderOptions::default` stays retail everywhere: a host with no settings draws the game as it shipped.
+Enhanced is Lighting Evolved drawn sharply; Dynamic, Full and Clouds are the user's own choices ("Decisions" 1). The player gets the crisp set unasked: the Glamour, Anti-Aliasing (Edge), Texture Filtering (16x), Sun Glare, Lightmap Filtering (Bicubic) and Sharpen settings start On (`graphics_options`, `setting_defs::tests::every_graphics_row_defaults_to_retail`), every other row, Lighting too, at Retail (or Off), so a fresh install reads Custom; each is its own row so the player can compare, and a row only turns off. The Retail preset writes every row Retail or Off (`graphics_options::RETAIL`), and the page offers all three preset values. `RenderOptions::default` stays retail everywhere: a host with no settings draws the game as it shipped.
 
-Enhanced's added cost, summed from the rows' estimates, is 2.2 to 4.9 ms a display frame at 4x on a base M3 (High 0.4, Planar 1 to 3 on ocean views, Edge 0.5, 16x 0.3 to 1.0): needs measuring. Each row's cost is the same: needs measuring.
+Enhanced's added cost, summed from the rows' estimates, is 5.2 to 8.4 ms a display frame at 4x on a base M3 (Evolved 2.5 to 3, Planar 1 to 3 on ocean views, Edge 0.5, 16x 0.3 to 1.0, Glamour and its set 0.9): needs measuring. Each row's cost is the same: needs measuring.
 
 ## Interfaces
 
@@ -300,16 +321,16 @@ Enhanced's added cost, summed from the rows' estimates, is 2.2 to 4.9 ms a displ
 ```yaml
 page: graphics
 settings:
-  - key: shadows
-    number: 4609
-    feed: store.graphics.shadows
-    title: Shadows
-    help: High draws the game's shadow maps sharper; Ultra lets every lamp cast. Pictures only.
+  - key: reflections
+    number: 4610
+    feed: store.graphics.reflections
+    title: Reflections
+    help: Planar draws the world and objects in the ocean's mirror. Full also traces the screen for shiny materials.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      - { value: 1, label: "High" }
-      - { value: 2, label: "Ultra" }
+      - { value: 1, label: "Planar" }
+      - { value: 2, label: "Full" }
 ```
 
 The Defs (`game::graphics_options`) hold every value of every row, so a variable or `h2 settings set` can name one; the page lists only the values whose stage is built, and the rest are comments in `graphics.yaml` until their slice. The preset row offers Retail, Enhanced and Custom: Custom is shown, never chosen to any effect. The preset is a setting kept equal to its rows (`graphics_options::install` listens to each row and to the preset), so the file, `h2 settings get` and the page agree.
@@ -318,7 +339,7 @@ Video's Graphics row opens a screen of ours, `video.graphics`, laid out as Displ
 
 **The renderer.** `RenderOptions` in `native_render::options`; `Renderer::set_options` at a frame boundary; `frame_graph::walk` takes it; each inserted stage reads its field. No guest memory, tag, scene list or tick-visible write depends on it.
 
-**The agent API.** `settings.set` changes a row in a running game; `render.capture {options}` draws one sealed scene with any options into a private target (a row left out is the setting's value; a bad name is `INVALID_PARAMS`; the reply names the rows); `render.compare` diffs two. The request rides the private-capture path of `lighting`: `PrivateCaptureScene::draw_with` takes the rows, and a scene source that draws more than lighting overrides it. `render.frame`'s and `render.stats`' frame report names the `options` the frame was drawn with. `render.stats` reports the Vibey, shadow and reflection counters (vibey-lighting.md, "Interfaces") under one `options` block.
+**The agent API.** `settings.set` changes a row in a running game (`graphics.lighting` takes `retail`, `evolved` or `dynamic`); `render.param` `shadows.source`, `lightmap.source` and `ao.source` force a knob over it ("Internal knobs"); `render.capture {options}` draws one sealed scene with any options into a private target (a row left out is the setting's value; a bad name is `INVALID_PARAMS`; the reply names the rows); `render.compare` diffs two. The request rides the private-capture path of `lighting`: `PrivateCaptureScene::draw_with` takes the rows, and a scene source that draws more than lighting overrides it. `render.frame`'s and `render.stats`' frame report names the `options` the frame was drawn with. `render.stats` reports the Vibey, shadow and reflection counters (vibey-lighting.md, "Interfaces") under one `options` block.
 
 ## Rules and limits
 
@@ -360,7 +381,7 @@ Lighting's Dynamic follows its own slices ([dynamic-lighting.md](../lighting/dyn
 | 2 | Preset or per-row | a Graphics preset row (Retail, Enhanced, Custom) above the rows, every row reachable |
 | 3 | Where the rows live | a Graphics page opened from a Video row |
 | 4 | Reflection misses | the material's own cube map; under Full in a campaign, an object's pass reads the live probe first ("The probe") |
-| 5 | Vibey as one value or two rows | split: Lighting Vibey and Shadows are separate rows |
+| 5 | Lighting, Shadows, Lightmaps and Ambient Occlusion as rows | one Lighting row, Retail, Evolved, Dynamic, sets all four ("Lighting"); Vibey is Evolved's shading, not a value; Reflections stays its own row |
 | 6 | A row that does not fit the frame | always offered; its help text names the cost |
 
 ## Evidence

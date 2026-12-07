@@ -220,10 +220,13 @@ h2 agent render.parity '{"arm": true}'
   Types: `HeadCurrent` and `HeadAppliedView` in
   `crates/extensions/agent-proto-render/src/render.rs`, the method in
   `crates/extensions/game-vr/src/head_look_glue.rs`.
-- **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
-  "relight-off"` or `options: {lighting, shadows, reflections,
-  anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value
-  name, [graphics-options.md](../../engine/native-render/post/graphics-options.md); a row left
+- **`render.capture`.** With `lighting: "retail" | "vibey" | "dynamic" |
+  "relight-on" | "relight-off"` (the lights alone; `evolved` reads as
+  `vibey`) or `options: {lighting, reflections, anti_aliasing, ...}` (each a
+  row's value name, `lighting` `retail`, `evolved` or `dynamic` with the
+  knobs it sets, and the knobs `shadows`, `lightmaps`, `ambient_occlusion`
+  named apart over it, [graphics-options.md](../../engine/native-render/post/graphics-options.md),
+  "Internal knobs"; a row left
   out is the setting's value, a bad name is `INVALID_PARAMS`, and `options`
   also excludes `pass` and `game_id`), the native
   renderer draws a sealed scene into a private target. The reply's
@@ -1013,8 +1016,8 @@ h2 agent render.parity '{"arm": true}'
 
 `lighting.state` ([agent-api.md](agent-api.md#lighting-where-each-bsps-lightmaps-come-from))
 says what each BSP's world draws its lightmaps from, so a check of the
-Lightmaps and Lighting rows reads what the frame drew, not only what the
-loader took.
+Lighting row (and the `lightmap.source` param over it) reads what the
+frame drew, not only what the loader took.
 
 | Field | Read it as |
 |---|---|
@@ -1022,17 +1025,25 @@ loader took.
 | `bsps[].installed`, `refused` | whether the world bound that bundle (`ProgramSet::install_bundle`) and why not. A refused bundle draws nowhere, so the rows change no world pixel |
 | `drawn` | the last frame walk's world draws of lightmapped parts by the light their lightmap stage drew (`ProgramSet::lit_batch_pick`, counted in `GpuWorld::selection_packets` and `record_spans`, closed at the next walk's start: `bundle_world::DRAWN`) |
 
-| Rows | `drawn` holds |
+The Lighting row picks the lightmap set (Retail: retail's; Evolved and
+Dynamic: ours); `render.param lightmap.source` 1 or 2 forces retail's or
+ours over it ([graphics-options.md](../../engine/native-render/post/graphics-options.md),
+"Internal knobs").
+
+| Lightmap set, lighting | `drawn` holds |
 |---|---|
-| Lightmaps Retail, any Lighting but Dynamic | `retail` |
-| Lightmaps Retail, Lighting Dynamic | `sun_split` where the BSP has a sun bake, else `retail` |
-| Lightmaps Rebaked, Lighting Retail or Vibey | `bundle` where `installed`, else `retail` |
-| Lightmaps Rebaked, Lighting Dynamic | `bundle_live` where `installed`, else as Lightmaps Retail; a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
+| Retail's (Lighting Retail, or `lightmap.source` 1), lights not Dynamic | `retail` |
+| Retail's (`lightmap.source` 1), Lighting Dynamic | `sun_split` where the BSP has a sun bake, else `retail` |
+| Ours, Lighting Evolved (or Retail with `lightmap.source` 2) | `bundle` where `installed`, else `retail` |
+| Ours, Lighting Dynamic | `bundle_live` where `installed`, else as retail's set; a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
 
 ```sh
 h2 agent lighting.state | jq '{bsps: [.bsps[] | {bsp, source, installed, refused}], drawn}'
-h2 agent settings.set '{"key":"graphics.lightmaps","value":1}'
+h2 agent settings.set '{"key":"graphics.lighting","value":"evolved"}'
 h2 agent lighting.state | jq .drawn   # a frame later: bundle > 0 and retail 0 on a bound BSP
+h2 agent render.param '{"name":"lightmap.source","value":1}'
+h2 agent lighting.state | jq .drawn   # retail's pages under the same lights
+h2 agent render.param '{"name":"lightmap.source","value":0}'   # back to the row's
 ```
 
 A private capture (`render.capture` with `lighting`) is a walk of its

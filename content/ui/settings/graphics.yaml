@@ -11,33 +11,22 @@ settings:
     number: 4614
     feed: store.graphics.preset
     title: Graphics
-    help: Retail is the game as it shipped. Enhanced draws it sharper with High shadows, Planar reflections, Edge and 16x filtering. Custom shows when a row below was changed. Changing a row below sets it to Custom.
+    help: Retail is the game as it shipped. Enhanced draws it sharper with Evolved lighting, Planar reflections, Edge and 16x filtering. Custom shows when a row below was changed. Changing a row below sets it to Custom.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x; Lighting Retail, Ambient Occlusion Off, Glamour On, Sun Glare On, Lightmap Bicubic, Sharpen On
+      - { value: 1, label: "Enhanced" }  # writes Lighting Evolved, Reflections Planar, Edge, 16x, Glamour On, Sun Glare On, Lightmap Bicubic, Sharpen On; Clouds Off
       - { value: 2, label: "Custom" }
   - key: lighting
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game's own lights, at no extra cost. Vibey lights each pixel with the renderer's 16 best lights, the first-person set and the flashlight included, in the spirit of the 2003 E3 demo. About 1 ms more. Dynamic takes the sun out of the level's baked light and lights it live, with moving shadows, on levels that have a sun bake; it does not add Vibey's lights.
+    help: Retail is the game as it shipped, its own lightmaps, lights and shadows, at no extra cost. Evolved draws our own lightmaps where a level has them, lights each pixel with the renderer's 16 best lights, sharpens the shadows and shades the ground under objects, about 2.5 to 3 ms more. Dynamic lights the sun live over our lightmaps with its moving shadow and bounce, and shades under objects, about 4 to 6 ms more.
     default: 0
     options:
-      - { value: 0, label: "Retail" }
-      - { value: 1, label: "Vibey" }
-      - { value: 2, label: "Dynamic" }
-  - key: shadows
-    number: 4609
-    feed: store.graphics.shadows
-    title: Shadows
-    help: "Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more. Ultra also lets every lamp cast, four a frame, with Vibey lighting: about 0.8 ms more. Off draws no object shadows."
-    default: 0
-    options:
-      - { value: 0, label: "Retail" }
-      - { value: 1, label: "High" }
-      - { value: 2, label: "Ultra" }
-      - { value: 3, label: "Off" }
+      - { value: 0, label: "Retail" }   # retail lightmaps, the game's ranked lights, Retail shadows, no AO
+      - { value: 1, label: "Evolved" }  # our lightmaps, Vibey per-pixel lights, High shadows, Contact AO
+      - { value: 2, label: "Dynamic" }  # our lightmaps with the live sun and bounce, Ultra shadows, Contact AO
   - key: reflections
     number: 4610
     feed: store.graphics.reflections
@@ -68,15 +57,6 @@ settings:
       - { value: 1, label: "4x" }   # sharper at a slant, +0.3 to 1 ms
       - { value: 2, label: "8x" }
       - { value: 3, label: "16x" }
-  - key: ambient_occlusion
-    number: 4613
-    feed: store.graphics.ambient_occlusion
-    title: Ambient Occlusion
-    help: Off draws as the game does, at no extra cost. Contact shades the ground under and around objects, 1 to 1.5 ms more.
-    default: 0
-    options:
-      - { value: 0, label: "Off" }
-      - { value: 1, label: "Contact" }  # shade under and around objects, +1 to 1.5 ms
   - key: glamour
     number: 4615
     feed: store.graphics.glamour
@@ -113,15 +93,6 @@ settings:
     options:
       - { value: 0, label: "Retail" }
       - { value: 1, label: "Bicubic" }  # four bilinear taps; +0.2 ms
-  - key: lightmaps
-    number: 4621
-    feed: store.graphics.lightmaps
-    title: Lightmaps
-    help: Retail is the game's own lightmaps. Rebaked lights a level from our own bake where one is installed, its sun lit live under Dynamic, about 0.1 ms more.
-    default: 1
-    options:
-      - { value: 0, label: "Retail" }
-      - { value: 1, label: "Rebaked" }  # our .h2lm bundle where a BSP has one; retail pages elsewhere
   - key: sharpen
     number: 4620
     feed: store.graphics.sharpen
