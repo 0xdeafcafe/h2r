@@ -24,12 +24,19 @@
 //! draws ([`note_lighting`]) and the `gi.*` params: `gi.bounce` 0 puts the
 //! bundle's `ambient` back, `gi.bounce.view` 1 draws the sun's bounce
 //! alone, and `gi.live` 0 draws Evolved's ambient under Dynamic, for an A/B.
+//!
+//! Under Dynamic the relight also takes the frame's attached lights
+//! ([`attached`]: four, each through its own depth cube), and each plan
+//! notes the solve's sun colour, sky fill and whole-level sun map for the
+//! volumetrics ([`crate::volumes::note_live_sun`]).
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use level_packs::live_bounce::{self as file, Knobs, Mode, Schedule, Stage, Work};
 
 use crate::sun_world::SunGeometry;
+
+pub mod attached;
 
 /// The sun map's edge in texels.
 pub const MAP_EDGE: u32 = 2048;
@@ -94,6 +101,16 @@ static AUTO: Dial = Dial::new(1.0);
 static TERM: Dial = Dial::new(0.0);
 static EXPOSURE: Dial = Dial::new(1.0);
 static SHOULDER: Dial = Dial::new(0.8);
+static ATTACHED: Dial = Dial::new(1.0);
+
+/// `gi.attached`: the attached lights' strength in the solve, 0 (none) to 8.
+pub fn set_attached(v: f32) {
+    ATTACHED.set(v, 0.0, 8.0);
+}
+
+pub fn attached_scale() -> f32 {
+    ATTACHED.get()
+}
 
 /// `gi.bounce`: 0 or less off, anything else on.
 pub fn set_enabled(v: f32) {
@@ -245,6 +262,8 @@ pub struct Status {
     pub lamps: usize,
     pub taps: usize,
     pub clusters: usize,
+    /// Attached lights the relight took this frame (their cubes drawn).
+    pub attached: usize,
 }
 
 /// The last planned frame's status; `None` with no live bounce drawn.
@@ -257,6 +276,8 @@ pub fn status() -> Option<Status> {
 /// Clears [`status`]: the BSP that held it went.
 pub fn retire() {
     *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    crate::volumes::retire_live_sun();
+    crate::volumes::retire();
 }
 
 /// A page's live `ambient`: `Rgb9e5Ufloat`, one mip, the bundle page's
@@ -418,6 +439,8 @@ fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, sur
 pub struct Planned {
     work: Work,
     rows: [[f32; 4]; 4],
+    /// The attached lights' cube faces to draw first: layer and rows.
+    faces: Vec<(u32, [[f32; 4]; 4])>,
 }
 
 struct GpuPage {
@@ -437,6 +460,8 @@ struct State {
     /// Where the sun map was last drawn towards.
     map: Option<[f32; 3]>,
     maps: u64,
+    /// The attached lights' slots and cubes.
+    slots: attached::Slots,
 }
 
 /// A BSP's live light on the GPU.
@@ -444,6 +469,8 @@ pub struct LiveBounce {
     device: wgpu::Device,
     to_sun: [f32; 3],
     k: [f32; 3],
+    /// The clusters' flat skies' mean: the volumetrics' sky fill.
+    sky_mean: [f32; 3],
     surfels: u32,
     links: usize,
     lamps: usize,
@@ -465,6 +492,11 @@ pub struct LiveBounce {
     receive: wgpu::ComputePipeline,
     map: wgpu::TextureView,
     depth: crate::sun_world::SunDepth,
+    /// The attached lights' words (`attached::Plan::words`), their cubes'
+    /// layers and the pass that draws them.
+    attached: wgpu::Buffer,
+    cube_layers: Vec<wgpu::TextureView>,
+    cube_depth: crate::sun_world::SunDepth,
 }
 
 fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -600,6 +632,48 @@ impl LiveBounce {
             view_formats: &[],
         });
         let map = map_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // The attached lights' cubes: six layers a slot.
+        let cubes = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("live bounce attached cubes"),
+            size: wgpu::Extent3d { width: attached::EDGE, height: attached::EDGE, depth_or_array_layers: attached::LAYERS },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: MAP_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let cube_array = cubes.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("live bounce attached cubes"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let cube_layers: Vec<wgpu::TextureView> = (0..attached::LAYERS)
+            .map(|k| {
+                cubes.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("live bounce attached face"),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: k,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        let cube_compare = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("live bounce attached compare"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let attached_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("live bounce attached"),
+            size: (16 * attached::WORDS) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("live bounce"),
             entries: &[
@@ -613,6 +687,23 @@ impl LiveBounce {
                 texture(7, wgpu::TextureSampleType::Depth),
                 storage(8, false),
                 storage(9, true),
+                storage(10, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 11,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
             ],
         });
         let page_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -633,6 +724,9 @@ impl LiveBounce {
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&map) },
                 wgpu::BindGroupEntry { binding: 8, resource: table.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 9, resource: extra_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 10, resource: attached_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&cube_array) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(&cube_compare) },
             ],
         });
         let gpu_pages = pages
@@ -683,10 +777,13 @@ impl LiveBounce {
                 cache: None,
             })
         };
+        let clusters = lb.clusters.len().max(1) as f32;
+        let sky_mean = std::array::from_fn(|c| lb.clusters.iter().map(|k| k.sky[c]).sum::<f32>() / clusters);
         Ok(Self {
             device: device.clone(),
             to_sun: lb.to_sun,
             k: lb.k,
+            sky_mean,
             surfels: n as u32,
             links: lb.links.len(),
             lamps: lb.lamps.len(),
@@ -695,7 +792,7 @@ impl LiveBounce {
             layout,
             centre,
             radius,
-            state: Mutex::new(State { schedule: Schedule::new(), planned: None, map: None, maps: 0 }),
+            state: Mutex::new(State { schedule: Schedule::new(), planned: None, map: None, maps: 0, slots: attached::Slots::default() }),
             params,
             shared,
             words: words_buffer,
@@ -708,13 +805,17 @@ impl LiveBounce {
             receive: pipeline("cs_receive", &two),
             map,
             depth: crate::sun_world::SunDepth::new(device),
+            attached: attached_buffer,
+            cube_layers,
+            cube_depth: crate::sun_world::SunDepth::new(device),
         })
     }
 
     /// This frame's work for the live sun `to_sun` at strength `scale`,
-    /// with the params write to run ahead of [`Self::record`]: `None` when
-    /// the frame was planned already (a second view) or has nothing to do.
-    pub fn plan(&self, to_sun: [f32; 3], scale: f32) -> Option<(Planned, (wgpu::Buffer, u64, Vec<u8>))> {
+    /// with the writes to run ahead of [`Self::record`] (the params, and
+    /// under [`Mode::Live`] the attached lights): `None` when the frame was
+    /// planned already (a second view) or has nothing to do.
+    pub fn plan(&self, to_sun: [f32; 3], scale: f32) -> Option<(Planned, Vec<(wgpu::Buffer, u64, Vec<u8>)>)> {
         let frame = FRAME.load(Ordering::Relaxed);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.planned == Some(frame) {
@@ -722,6 +823,20 @@ impl LiveBounce {
         }
         state.planned = Some(frame);
         let mode = mode();
+        // The attached lights (slice 3) light the relight under Live alone;
+        // a change of them trickles the solve, as does their going.
+        let lights = if mode == Mode::Live { attached::offered() } else { Vec::new() };
+        let attached = if mode == Mode::Live {
+            Some(state.slots.plan(&lights, attached_scale()))
+        } else {
+            if state.slots.clear() {
+                state.schedule.stir();
+            }
+            None
+        };
+        if attached.as_ref().is_some_and(|a| a.changed || !a.faces.is_empty()) {
+            state.schedule.stir();
+        }
         let work = state.schedule.next_with(self.to_sun, to_sun, scale, mode, knobs());
         if let Some(dir) = work.sun_map {
             state.map = Some(dir);
@@ -740,13 +855,31 @@ impl LiveBounce {
             lamps: self.lamps,
             taps: self.taps,
             clusters: self.clusters,
+            attached: attached.as_ref().map_or(0, |a| a.lit),
         });
+        // The volumetrics read the solve's sun colour, its sky and the
+        // whole-level sun map (drawn towards `state.map` by this frame's
+        // record at the latest).
+        let far = state.map.map(|towards| crate::volumes::FarMap {
+            view: self.map.clone(),
+            towards,
+            rows: map_rows(towards, self.centre, self.radius),
+            bias: 2.0 / MAP_EDGE as f32,
+        });
+        let sky = self.sky_mean.map(|c| c * SKY.get() / std::f32::consts::PI);
+        crate::volumes::note_live_sun(&self.device, Some(crate::volumes::LiveSun { colour: self.k, sky, far }));
         if work.is_idle() {
             return None;
         }
         let rows = map_rows(state.map.unwrap_or(work.to_sun), self.centre, self.radius);
         let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout);
-        Some((Planned { work, rows }, (self.params.clone(), 0, bytes)))
+        let mut writes = vec![(self.params.clone(), 0, bytes)];
+        let mut faces = Vec::new();
+        if let Some(a) = attached {
+            writes.push((self.attached.clone(), 0, a.words.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()));
+            faces = a.faces;
+        }
+        Some((Planned { work, rows, faces }, writes))
     }
 
     /// Records `planned`: the sun map of the static `world` when the sun
@@ -756,6 +889,13 @@ impl LiveBounce {
         let w = &planned.work;
         if w.sun_map.is_some() {
             self.depth.record_faces(&self.device, encoder, &[(&self.map, planned.rows)], world, &[]);
+        }
+        // The attached lights' cube faces whose light came or moved, of the
+        // static world, before the relight reads them.
+        if !planned.faces.is_empty() {
+            let faces: Vec<(&wgpu::TextureView, [[f32; 4]; 4])> =
+                planned.faces.iter().filter_map(|(layer, rows)| Some((self.cube_layers.get(*layer as usize)?, *rows))).collect();
+            self.cube_depth.record_faces(&self.device, encoder, &faces, world, &[]);
         }
         let received: Vec<&GpuPage> = match w.receive {
             Some((stride, slice)) => self.pages.iter().skip(slice as usize).step_by(stride.max(1) as usize).filter(|p| p.rect[2] > 0 && p.rect[3] > 0).collect(),
@@ -819,6 +959,18 @@ mod tests {
     #[test]
     fn the_passes_validate() {
         shaders::validate(WGSL).expect("live bounce WGSL");
+    }
+
+    /// The attached lights' words sit where `attached_light` reads them.
+    #[test]
+    fn the_attached_words_are_where_the_shader_reads_them() {
+        assert!(WGSL.contains(&format!("const ATTACHED_MAX: u32 = {}u;", attached::MAX)));
+        assert!(WGSL.contains(&format!("const ATTACHED_FACES_AT: u32 = {}u;", attached::FACES_AT)));
+        set_attached(f32::NAN);
+        assert_eq!(attached_scale(), 1.0, "a NaN is refused");
+        set_attached(20.0);
+        assert_eq!(attached_scale(), 8.0);
+        set_attached(1.0);
     }
 
     #[test]

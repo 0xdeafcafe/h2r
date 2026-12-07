@@ -791,6 +791,21 @@ impl Schedule {
         }
     }
 
+    /// A small change the next frame's relight takes (an attached light
+    /// moved, came or went: dynamic-live-gi.md, "Slice 3"): a settled or
+    /// trickling live phase trickles again for [`TRICKLE_FRAMES`], with no
+    /// burst. A burst in progress, the reference and a schedule that has
+    /// seen no frame are left as they are.
+    pub fn stir(&mut self) {
+        if !self.live() || self.last.is_none() {
+            return;
+        }
+        let burst = self.burst();
+        if self.since > burst {
+            self.since = burst;
+        }
+    }
+
     /// This frame's work for the live sun `to_sun` at strength `scale` in
     /// `mode` with the default dials, the bundle's sun baked towards
     /// `baked`.

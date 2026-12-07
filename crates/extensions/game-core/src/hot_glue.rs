@@ -240,7 +240,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
     // every one a dial of the Studio Light lens's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 11] = [
+    let dials: [(&str, f32, &str, fn(f32)); 12] = [
         ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
         ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
@@ -252,8 +252,24 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         ("gi.exposure", 1.0, "Dynamic: the light's exposure", native_render::live_bounce::set_exposure),
         ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", native_render::live_bounce::set_auto),
         ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", native_render::live_bounce::set_shoulder),
+        ("gi.attached", 1.0, "Dynamic: the attached lights' (flashlights') strength in the solve", native_render::live_bounce::set_attached),
     ];
     for (name, default, about, set) in dials {
+        hub.declare_param_with(name, default, about, set);
+    }
+    // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
+    // and shafts"): the Studio Light lens's Volumetrics group.
+    let volumes: [(&str, f32, &str, fn(f32)); 8] = [
+        ("vol.on", 1.0, "Dynamic: the froxel grid's haze and shafts (1 on, 0 off)", native_render::volumes::set_on),
+        ("vol.density", 1.0, "Dynamic: the haze's density, a scale of the base extinction", native_render::volumes::set_density),
+        ("vol.g", 0.7, "Dynamic: the sun's scattering anisotropy g (0 even, towards 1 forward)", native_render::volumes::set_g),
+        ("vol.sun", 1.0, "Dynamic: the sun's in-scatter strength", native_render::volumes::set_sun),
+        ("vol.lamps", 1.0, "Dynamic: the lamps' and flashlights' in-scatter strength", native_render::volumes::set_lamps),
+        ("vol.sky", 1.0, "Dynamic: the sky light's in-scatter strength", native_render::volumes::set_sky),
+        ("vol.history", 0.9, "Dynamic: the share of last frame's grid kept (0: one frame)", native_render::volumes::set_history),
+        ("vol.vr", 0.0, "Dynamic: the froxel grid in VR (1 on, 0 off)", native_render::volumes::set_vr),
+    ];
+    for (name, default, about, set) in volumes {
         hub.declare_param_with(name, default, about, set);
     }
     hub.declare_param_with(

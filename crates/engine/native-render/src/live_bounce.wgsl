@@ -2,9 +2,10 @@
 // "The live sun's bounce", and dynamic-live-gi.md, "Bright Dynamic"; the
 // CPU reference is level_packs::live_bounce::Solver).
 //
-//   cs_relight      every surfel: R = rho * (D + I) + M, D the sun through
+//   cs_relight      every surfel: R = rho * (D + I + A) + M, D the sun through
 //                   the map (live: plus the sky's o * C and the placed
-//                   lights' footprints), M the glow; R.w = ln(lum(D + I))
+//                   lights' footprints), A (live) the attached lights
+//                   through their cubes, M the glow; R.w = ln(lum(D + I))
 //   cs_bounce       one slice of the surfels: I = sum of w * R[sender]
 //   cs_keep         every surfel: R_ref = R (the reference's end)
 //   cs_meter        each 256 surfels: the sum of their R.w
@@ -65,6 +66,13 @@ struct Page {
 // (count + 1), their tap words, then three words a gather: sky word,
 // cluster, fill (rgb9e5).
 @group(0) @binding(9) var<storage, read> extra: array<u32>;
+// The attached lights (live_bounce::attached): [0] x the lights lit, y
+// gi.attached; then a slot each: position and reach; first layer, faces
+// (0 none), edge, far; colour. Then from ATTACHED_FACES_AT each layer's
+// four rows and info (x the larger slope).
+@group(0) @binding(10) var<storage, read> attached: array<vec4f>;
+@group(0) @binding(11) var attached_map: texture_depth_2d_array;
+@group(0) @binding(12) var attached_cmp: sampler_comparison;
 
 @group(1) @binding(0) var<uniform> page: Page;
 @group(1) @binding(1) var baked: texture_2d<f32>;
@@ -78,8 +86,88 @@ const METER_FLOOR: f32 = 0.001;
 const AUTO_LO: f32 = 0.7;
 const AUTO_HI: f32 = 2.5;
 const METER_GROUP: u32 = 256u;
+// live_bounce::attached::{MAX, FACES_AT}
+const ATTACHED_MAX: u32 = 4u;
+const ATTACHED_FACES_AT: u32 = 13u;
 
 var<workgroup> part: array<f32, 256>;
+
+// local_shadows::cube_face's order: +x, -x, +y, -y, +z, -z.
+fn cube_face(d: vec3f) -> u32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z {
+        return select(1u, 0u, d.x >= 0.0);
+    }
+    if a.y >= a.z {
+        return select(3u, 2u, d.y >= 0.0);
+    }
+    return select(5u, 4u, d.z >= 0.0);
+}
+
+// The attached lights' direct light at a surfel at p facing n: each
+// light's colour, n.l, a window over its reach (a cone's frustum, soft at
+// its sides, falling off to its far depth), and its cube's visibility.
+fn attached_light(p: vec3f, n: vec3f) -> vec3f {
+    let scale = attached[0].y;
+    if attached[0].x < 0.5 || scale <= 0.0 {
+        return vec3f(0.0);
+    }
+    var sum = vec3f(0.0);
+    for (var l = 0u; l < ATTACHED_MAX; l++) {
+        let pr = attached[1u + 3u * l];
+        let info = attached[2u + 3u * l];
+        let faces = u32(info.y);
+        if faces == 0u {
+            continue;
+        }
+        let d = pr.xyz - p;
+        let dist = length(d);
+        if dist >= pr.w || dist < 1e-3 {
+            continue;
+        }
+        let nl = dot(n, d / dist);
+        if nl <= 0.0 {
+            continue;
+        }
+        var face = 0u;
+        if faces > 1u {
+            face = cube_face(-d);
+        }
+        let layer = u32(info.x) + face;
+        let at = ATTACHED_FACES_AT + 5u * layer;
+        let r0 = attached[at];
+        let r1 = attached[at + 1u];
+        let r2 = attached[at + 2u];
+        let r3 = attached[at + 3u];
+        // Half a texel's normal offset at the surfel's depth from the light.
+        let depth = dot(r3, vec4f(p, 1.0));
+        let texel = 2.0 * attached[at + 4u].x * max(depth, 0.0) / info.z;
+        let q = vec4f(p + n * (1.5 * texel), 1.0);
+        let w = dot(r3, q);
+        if w <= 0.0 {
+            continue;
+        }
+        let x = dot(r0, q) / w;
+        let y = dot(r1, q) / w;
+        let z = dot(r2, q) / w;
+        var shape = 1.0;
+        if faces == 1u {
+            let edge = max(abs(x), abs(y));
+            if edge >= 1.0 || z < 0.0 || z > 1.0 {
+                continue;
+            }
+            let t = clamp(w / info.w, 0.0, 1.0);
+            shape = (1.0 - smoothstep(0.75, 1.0, edge)) * (1.0 - t) * (1.0 - t);
+        } else {
+            let t = dist / pr.w;
+            shape = (1.0 - t * t) * (1.0 - t * t);
+        }
+        let uv = clamp(vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5), vec2f(0.0), vec2f(1.0));
+        let seen = textureSampleCompareLevel(attached_map, attached_cmp, uv, i32(layer), clamp(z, 0.0, 1.0));
+        sum += attached[3u + 3u * l].rgb * nl * shape * seen;
+    }
+    return sum * scale;
+}
 
 // The share of a 3 by 3 block of the sun map that sees the sun from p;
 // outside the map, lit.
@@ -146,7 +234,10 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     }
     var rho = s.rho.rgb;
     var emit = vec3f(0.0);
+    // The attached lights' light, which the meter leaves out.
+    var moving = vec3f(0.0);
     if params.counts.w == MODE_LIVE {
+        moving = attached_light(s.position.xyz, s.normal.xyz);
         let sky = cluster_light(bitcast<u32>(s.rho.w)).rgb;
         d += params.live.x * openness(bitcast<u32>(s.normal.w)) * sky;
         let a = extra[i];
@@ -160,7 +251,7 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
         emit = params.live.z * s.glow.rgb;
     }
     let e = d + indirect[i].rgb;
-    radiance[i] = vec4f(rho * e + emit, log(max(luminance(e), METER_FLOOR)));
+    radiance[i] = vec4f(rho * (e + moving) + emit, log(max(luminance(e), METER_FLOOR)));
 }
 
 @compute @workgroup_size(64)

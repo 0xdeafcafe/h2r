@@ -1797,7 +1797,12 @@ impl Clouds {
         // Where the sky faded a painted cloud layer this frame, the cover
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
-        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        // Where Dynamic's froxel grid drew this view's air, its beams are in
+        // true depth over the terrain: the shafts light the sky's pixels
+        // alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
+        // "Haze and shafts").
+        params.blend[3] = if crate::volumes::drawn(view) { 1.0 } else { 0.0 };
         let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Clouds params"),
             contents: bytemuck::bytes_of(&params),

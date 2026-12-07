@@ -353,6 +353,29 @@ fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
     assert_eq!(knobs(), k);
 }
 
+/// The volumetrics dials (dynamic-live-gi.md, "Dials") are `render.param`s
+/// at `volumes::Dials`'s defaults, and a set dial reaches the grid.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_volume_dials_are_params_at_the_grid_defaults() {
+    use native_render::volumes::{Dials, dials};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    let d = Dials::default();
+    assert_eq!(default("vol.on"), if d.on { 1.0 } else { 0.0 });
+    assert_eq!(default("vol.vr"), if d.vr { 1.0 } else { 0.0 });
+    assert_eq!(
+        [default("vol.density"), default("vol.g"), default("vol.sun"), default("vol.lamps"), default("vol.sky"), default("vol.history")],
+        [d.density, d.g, d.sun, d.lamps, d.sky, d.history]
+    );
+    assert_eq!(default("gi.attached"), 1.0);
+    hub.set_param("vol.g", Some(0.3)).unwrap();
+    assert_eq!(dials().g, 0.3);
+    hub.set_param("vol.g", None).unwrap();
+    assert_eq!(dials(), d);
+}
+
 /// The `*.source` params are `render.param`s that start at 0, the
 /// Lighting row's knob; a set forces its knob into the frame's options.
 #[cfg(feature = "gpu")]

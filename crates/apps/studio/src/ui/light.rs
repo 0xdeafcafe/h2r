@@ -56,7 +56,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         live_sun_off(ui, app);
     }
 
-    for group in [Group::Lightmaps, Group::Bounce] {
+    for group in [Group::Lightmaps, Group::Bounce, Group::Volumes] {
         let rows: Vec<&Dial> = dials.iter().filter(|d| d.group == group).collect();
         if rows.is_empty() {
             continue;
@@ -64,6 +64,9 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         theme::section(ui, group.label());
         if group == Group::Bounce && !dynamic {
             controls::readout(ui, "The live bounce draws under Lighting \u{b7} Dynamic", None);
+        }
+        if group == Group::Volumes && !dynamic {
+            controls::readout(ui, "The haze and shafts draw under Lighting \u{b7} Dynamic", None);
         }
         for d in rows {
             dial(ui, app, d);

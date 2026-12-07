@@ -339,3 +339,32 @@ fn auto_exposure_holds_the_meter_to_the_bakes() {
     s.step([-1.0, 0.0, 0.0], 0.1, Mode::Live, &mut visible, &ambient);
     assert_eq!(s.auto, 1.0);
 }
+
+/// An attached light's change stirs a settled live phase into a trickle
+/// of `TRICKLE_FRAMES`, with no burst; the reference and a burst are left
+/// as they are.
+#[test]
+fn a_stir_trickles_a_settled_live_phase_without_a_burst() {
+    let baked = [1.0, 0.0, 0.0];
+    let knobs = Knobs::default();
+    let mut s = Schedule::new();
+    s.stir();
+    assert_eq!(s.stage(), Stage::Reference, "the reference is not stirred");
+    while !s.live() {
+        s.next(baked, baked, 1.0, Mode::Live);
+    }
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+    assert_eq!(w.bounce, Some((1, 0)));
+    s.stir();
+    assert_eq!(s.stage(), Stage::Burst, "a burst runs on");
+    while !s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle() {}
+    assert_eq!(s.stage(), Stage::Settled);
+    s.stir();
+    assert_eq!(s.stage(), Stage::Trickle);
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
+    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    for _ in 1..TRICKLE_FRAMES {
+        assert!(!s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle());
+    }
+    assert!(s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle(), "settled again after the trickle");
+}

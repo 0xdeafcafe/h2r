@@ -25,6 +25,7 @@ mod ribbons;
 mod shadows;
 mod stereo_run;
 pub mod targets;
+mod volumes;
 
 use std::collections::HashMap;
 
@@ -344,6 +345,9 @@ fn graph_stages(
     add(reflections::plan_early(ops, cameras, scene.halo1, reflections::march(), probes, early));
     add(reflections::plan(ops, cameras, *options, reflections::march(), lakes, probes));
     add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
+    // Dynamic's air (dynamic-live-gi.md, "Haze and shafts") over the opaque
+    // surfaces, before the particles and transparents at the same op.
+    add(volumes::plan(ops, cameras, scene, options.lighting));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -1642,6 +1646,16 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic
         // solves it all live (dynamic-live-gi.md, "Bright Dynamic").
         crate::live_bounce::note_lighting(options.lighting == crate::lighting::Lighting::Dynamic);
+        // Dynamic's attached lights into the live solve (slice 3): the
+        // first game view's chosen lights, offered before the world stage
+        // plans the solve; none under any other value.
+        crate::live_bounce::attached::offer(if options.lighting == crate::lighting::Lighting::Dynamic {
+            crate::live_bounce::attached::choose(&frame.scene)
+        } else {
+            Vec::new()
+        });
+        // No view has its air yet (the clouds read which have, `volumes::drawn`).
+        crate::volumes::note_walk();
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
         let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);

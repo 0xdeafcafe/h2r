@@ -1,7 +1,7 @@
 # Dynamic, fully live: sky light, bounces, haze and shafts
 
-Status: Slice 1, Bright Dynamic, built ("Slice 1: Bright Dynamic"), with tests written but not yet run and no cost measured. Slices 2 (Atmosphere) and 3 (Volumetrics) are Design.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 3, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slices 2 and 3 add `atmosphere.rs`, `volumes.rs` and a `sky-light` content item beside `sky-clouds`.
+Status: Slice 1, Bright Dynamic, built ("Slice 1: Bright Dynamic"), with tests written but not yet run and no cost measured. Slice 3 (Volumetrics) built ("Haze and shafts"): the froxel grid, sun shafts, lamp volumes, attached lights in the solve, the VR grid, with tests written but not yet run, nothing seen on screen and no cost measured. Slice 2 (Atmosphere) is Design; the grid reads its aerial volume and cloud shadow map through two seams that stay neutral until it lands.
+Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 3, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slice 3: `crates/engine/native-render/src/volumes.rs` (the grid, blocks, dials, seams, status), `volumes.wgsl` (inject, integrate, apply), `volumes_gpu.rs` (textures, pipelines, encode), `frame_graph/volumes.rs` (the stage), `live_bounce/attached.rs` (attached lights' slots and cubes), `local_shadows.rs` (`cube_face_at`), `clouds.rs` and `clouds.wgsl` (`fs_composite` keeps its shafts to the sky), `game-render/src/lightmap_state.rs` (`lighting.state`'s `volumes`), `studio/src/ui/light.rs` (the Volumetrics group); tests in `volumes.rs`, `live_bounce/attached.rs`, `frame_graph/volumes.rs`, `live_bounce.rs`, `level-packs/src/live_bounce/tests.rs` (`Schedule::stir`), `hot_glue/tests.rs` and `look.rs`. Slice 2 adds `atmosphere.rs`, `cloud_shadow.rs` and a `sky-light` content item beside `sky-clouds`.
 Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials", `gi.live` 0 the A/B.
 
 Lighting Dynamic with no baked ambient: every texel's light is solved
@@ -201,36 +201,63 @@ gather's mean sender direction, weighted by their light.
 
 ### Haze and shafts
 
-One froxel grid a view carries aerial perspective, sun shafts and lamp
-volumes (Wronski; Hillaire's unified volumetrics).
+One froxel grid a view carries the sun's shafts, the sky's fill and lamp
+volumes, and reads the aerial haze (Wronski; Hillaire's unified
+volumetrics). `volumes.rs`, `volumes.wgsl`, `volumes_gpu.rs`.
 
 ```text
-grid      160 x 90 x 64 slices, exponential in depth to the far plane, Rgba16Float
-inject    sigma = retail fog's density (the view's atmosphere state) * volume.density + atmosphere * atmo.scale
-          L_in  = k' * phase(sun) * S_cascade * cloud_map          sun, shadowed by level, objects and clouds
-                + sky SH mean                                       sky fill
-                + sum of chosen lights * falloff (* cone shadow)    lamp volumes, at most 8 a tile
-integrate front to back: (in-scatter, transmittance) per froxel
-apply     one full-size pass after the last opaque op: scene * T + L, one trilinear fetch at the pixel's depth
+grid      160 x rows x 64, rows from the view's aspect (90 at 16:9, 64..160), Rgba16Float
+          slices exponential from 0.1 to 400 units (or the far plane)
+inject    sigma = DENSITY (0.0015 a unit) * vol.density
+          L_in  = k * vol.sun * HG(g) * S * cloud            sun: cascades near, the solve's whole-level map past them
+                + sky * vol.sky / 4pi                         sky fill: the clusters' mean flat sky
+                + sum of chosen lights * falloff * shadow     lamp volumes, at most 16, HG(g/3), * LAMP_GAIN * vol.lamps
+          the froxel's sample jittered in depth; blended with last frame's grid, reprojected, by vol.history
+integrate front to back, Frostbite's energy-conserving step: (in-scatter, transmittance) per froxel
+apply     one full-size pass at the view's last opaque op: scene * T + L, a trilinear fetch at the
+          pixel's depth, then the aerial volume over it, plus an ordered dither
 ```
 
-| Part | Design |
+| Part | Built |
 |---|---|
-| Aerial perspective | the same LUTs: distance haze takes the sky's colour towards the sun and away from it. Halo's maps are under 1 km across, where Earth's air is clear, so `atmo.scale` stretches distance; its default makes the haze at the retail fog's opaque distance equal the retail fog's density there |
-| Halo's fog | the sky's atmospheric fog stays in the passes, scaled by `1 - fog.aerial` (0.5), and its colour follows the live sky: `fog * L(view) / L_ref(view)`. Planar and patchy fog are untouched. At the authored sun with `fog.aerial` 0 the fog is retail's |
-| Sun shafts | the sun term above. Through cloud gaps by the cloud shadow map, through trees and doorways by the cascades, in true depth, with the sun off screen. Phase: Henyey-Greenstein, `volume.g` 0.7 |
-| Cloud shadow map | 1024 x 1024 `R16Float`, top down over the BSP's bounds: optical depth of the cloud layer towards the sun, an eighth redrawn a frame. One fetch each in `xps_sun_lit` (ground shadows), the surfels' relight, the sky's cover and the froxels |
-| Lamp volumes | the chosen lights of [vibey-lighting-lights.md](vibey-lighting-lights.md) binned to froxel tiles; a cone that Ultra shadows reads its own map |
-| No history | each froxel is jittered along its ray by a fixed hash and the grid is blurred once in x, y. Nothing reads last frame, so a capture is one frame ([lighting-tiers.md](lighting-tiers.md), "Dynamic" rules) |
-| The clouds' `fs_shafts` | stays for the sky's own pixels; its add over terrain is dropped where the froxels draw |
-| The painted sky | sky pixels are multiplied by `mix(1, M(d) / M_ref(d), sky.repaint)` in the apply pass, so the dome warms and dims with the sun. 1 at the authored sun |
-| VR | one grid covering both eyes (`immersive::cover`), off until measured |
+| The stage | `frame_graph/volumes.rs`: one stage a game view, at its last `Opaque`, `AfterOpaque` or `AfterLights` op (the particles' anchor), before particles and transparents. It runs under Dynamic with `vol.on` 1 (`volumes::runs`); Retail and Evolved never build it. Passes: inject (8 x 8 x 1 groups), integrate (a column a thread), apply (a full-screen triangle, src One, dst SrcAlpha, the scene's alpha kept) |
+| Sun shafts | the sun from the view's own `SunBlock` and cascades (`sun_world::registered`); past the cascades, the live solve's 2048 x 2048 whole-BSP sun map (`volumes::FarMap`, noted by `LiveBounce::plan`), so a beam through a doorway or a cloud gap keeps its shape in true depth with the sun off screen. Phase: Henyey-Greenstein, `vol.g` 0.7 |
+| Sun colour and sky | the solve's `k` and the mean of the clusters' flat skies times `gi.sky / pi` (`volumes::LiveSun`); the block's own sun colour and no sky fill when the solve has not run |
+| Lamp volumes | the view's chosen lights (`light_choice::choose`, at most 16): a sphere's window falloff, a cone's (`cone_shadows::Cone::of`) edge, each with its local shadow map where Ultra drew one (`local_shadows::published`); `LAMP_GAIN` 150 over the sun, a **Guess** |
+| History | each froxel's sample is jittered in depth by a hash and a golden-ratio step of the grid's build count (never the clock), and blended with last frame's grid reprojected through last frame's grid camera, weight `vol.history` (0.9). A cut, a new grid or a sample off the old grid takes none. `vol.history 0` makes a capture one frame ([lighting-tiers.md](lighting-tiers.md), "Dynamic" rules) |
+| Bands | 64 slices, the jitter and history, and an ordered dither on the apply's 8-bit result |
+| Sky pixels | a stored depth past `SKY_DEPTH` takes the grid's far slice's light, not its extinction: the painted sky is not darkened |
+| The clouds' shafts | `fs_composite`'s screen shafts (`clouds.wgsl`) light sky pixels only where the grid drew the view (`volumes::drawn`, the cloud block's `blend.w`), and everywhere elsewhere |
+| Aerial perspective | slice 2's: read through `volumes::AerialBinding` (below), neutral until it lands |
+| Cloud shadows | slice 2's map, read through `volumes::CloudShadowBinding` (below) on the sun term; fully lit until it lands |
+| VR | under `vol.vr` (0 until measured), one grid over both eyes' cover (`immersive::walk_cover_or`) a two-eye draw, built by the first eye and read by both. 160 columns; rows from the cover's aspect, so a nearly square cover has about 150 |
+| Halo's fog | untouched in slice 3: the sky's atmospheric fog stays in the passes. Slice 2 scales it by `1 - fog.aerial` and gives it the live sky's colour |
+| The painted sky | slice 2: sky pixels times `mix(1, M(d) / M_ref(d), sky.repaint)` in the apply pass |
+
+**The seams for slice 2.** Two registries in `volumes.rs`, keyed by the
+device, so either slice can land first. Unset, the grid binds a neutral
+texture.
+
+| Seam | Offered by | Texture | Neutral |
+|---|---|---|---|
+| `volumes::AerialBinding { view, reach }`, `volumes::offer_aerial(device, Some(..))` | `atmosphere::AerialLut` | 3D `Rgba16Float`: rgb the in-scattered light, a `1 - transmittance`; u the azimuth from the sun over pi, v `0.5 + 0.5 * dir.z`, w the distance over `reach` | a zero texel: no haze |
+| `volumes::CloudShadowBinding { view, rows, scale }`, `volumes::offer_cloud_shadow(device, Some(..))` | `cloud_shadow::CloudShadowMap` | 2D `R16Float` optical depth of the clouds towards the sun; `rows` two rows mapping world xyz1 to uv, `scale` on the depth | a zero texel: fully lit |
+
+**Attached lights in the solve** (`live_bounce/attached.rs`). The first
+game view's chosen dynamic lights (the frame's lights: a flashlight, a
+plasma shot), the first four of the choice, light the surfels' relight with their own
+shadows: a 128-texel depth cube each (`cube_face_at`), 24 layers, at most
+12 faces drawn a frame, the never-drawn first, then the most moved (more
+than 0.05 units). A light lights from where its cube was drawn, so a wall
+lights and goes dark a few ticks behind it. The relight adds
+`rho * A` to the surfel's light; the meter leaves it out, so a flashlight
+does not move the exposure. A change stirs the solve into its trickle
+(`Schedule::stir`), never a burst. `gi.attached` (1) scales it.
 
 This is the god-rays lane the owner queued behind the cloud sign-off
 (cloud shadow map plus volumetric shafts), and it replaces row 7 and slice
 11 of [lighting-tiers.md](lighting-tiers.md) (a quarter-resolution march).
-Transparents drawn before the apply pass take the haze of the opaque
-surface behind them.
+Transparents drawn after the apply pass take no haze of their own.
 
 ### Staying bright
 
@@ -277,8 +304,10 @@ from the fit's `Baseline`.
 Each is a `render.param` (`game-core/src/hot_glue.rs`), so the Studio
 Light lens lists it ([light-lens.md](../../../apps/studio/light-lens.md):
 "the lens lists every parameter the game lists"); `studio/src/play/look.rs`
-gives `gi.live` and `gi.exposure.auto` a switch and `gi.view` a choice.
-The `gi.*` dials act under Dynamic; a change restarts a burst. Slice 2's
+gives `gi.live`, `gi.exposure.auto`, `vol.on` and `vol.vr` a switch and
+`gi.view` a choice, and draws the `vol.*` dials as the Volumetrics group.
+The `gi.*` dials act under Dynamic; a change restarts a burst. The
+`vol.*` dials act under Dynamic on the next frame's grid. Slice 2's
 **Save to map...** writes the `sky-light` item, which closes the lens's
 "Not saved" row for the sun and bounce values.
 
@@ -293,7 +322,12 @@ The `gi.*` dials act under Dynamic; a change restarts a burst. Slice 2's
 | Exposure | `gi.exposure` (1), `gi.exposure.auto` (1), `gi.shoulder` (0.8; 0 none) | "Staying bright" | yes |
 | Sky | `sky.authored` (0.6), `sky.cloud` (0.5), `sky.repaint` (0.5) | painted against model; cloud dimming; dome tint | slice 2 |
 | Atmosphere | `atmo.rayleigh` (1), `atmo.mie` (1), `atmo.scale` (fitted) | the model's two scales; distance stretch | slice 2 |
-| Haze and shafts | `fog.aerial` (0.5), `volume.density` (1), `volume.shafts` (1), `volume.g` (0.7), `volume.lamps` (1) | "Haze and shafts" | slices 2 and 3 |
+| | `gi.attached` (1, at most 8) | the attached lights' strength in the solve | yes |
+| Volumetrics | `vol.on` (1), `vol.vr` (0) | the grid under Dynamic; the grid in a two-eye draw | yes |
+| | `vol.density` (1, at most 16), `vol.g` (0.7, ±0.95) | the air's density over `DENSITY`; the sun's anisotropy (lamps take a third) | yes |
+| | `vol.sun` (1), `vol.lamps` (1), `vol.sky` (1) | the sun's, the chosen lights' and the sky's light in the air | yes |
+| | `vol.history` (0.9, at most 0.98) | last frame's grid's weight; 0 a one-frame capture | yes |
+| Haze | `fog.aerial` (0.5) | Halo's fog against the aerial haze | slice 2 |
 
 `gi.bounce` and `gi.bounce.view` keep their meaning
 ([live-bounce.md](live-bounce.md), "Switches").
@@ -301,8 +335,13 @@ The `gi.*` dials act under Dynamic; a change restarts a burst. Slice 2's
 `lighting.state`'s `live_bounce` ([live-bounce.md](live-bounce.md),
 "Interfaces") gives the mode (`live` under Dynamic), the `phase`
 (`reference`, `burst`, `trickle`, `settled`), the full bounce `passes` run since
-the install, and the file's `lamps`, `lamp_taps` and `clusters`. Slice
-2 adds the LUTs' and the cloud map's last redraw and the grid's size.
+the install, the file's `lamps`, `lamp_taps` and `clusters`, and the
+`attached` lights in the solve. Its `volumes` gives the last grid's
+`grid` size, the `grids` built in the last walk, its `lights`, and
+whether it took `history`, the `sun`'s cascades, the `far_map`, the
+`aerial` volume and the `cloud_shadow` map, and was a `vr` grid
+([agent-api.md](../../../extensions/agent/agent-api.md)). Slice 2 adds the
+LUTs' and the cloud map's last redraw.
 
 ## Slices
 
@@ -317,14 +356,14 @@ zone; a 03a street and interior.
 |---:|---|---|---|---|
 | 1 | Bright Dynamic (built) | `gi.live`; sky visibility in `.h2lb` v3; `E_sky` and `D_sky` from each cluster's fitted sky as a flat dome; lamp taps and footprints, lightmaps-only lights too; glow materials of the BSP as emitters at their fitted scale; the fill as an emitter; burst and trickle with `gi.bounces` and `gi.bounce.gain`; the baked key, auto exposure, the shoulder, the floor; the dials; `ambient` no longer read under Dynamic | ramp shade, cliff foot, base A's corridor, a 03a interior; the cliff under a turned sun at frames 1, 3 and settled; each camera at `sun.time` 0.1, 0.3, 0.5 | shade is sky-blue, not black; the corridor reads as Retail's and `gi.lamps 0` darkens its pools and their bounce only; frame 3 within 5% of settled; each cluster's mean within 10% of Retail at the authored sun; nothing clips flat |
 | 2 | Atmosphere | the three LUTs, sky SH, `tint` and `sky.authored`, `k'`; `E_sky` through the bent cone, then with quadratic sky SH; the cloud shadow map (ground shadows in `xps_sun_lit`, surfels and sky cover read it); aerial haze in the grid, `atmo.scale`'s fit, the fog blend and live fog colour; sky repaint; live bump vectors; glow's live function values and the lamps' live colour and state; pages in view first, `gi: "converged"` captures, objects on the live texel; the `sky-light` item and Save | a sun sweep strip; shade colour at noon and dusk; Coagulation's field and Delta Halo's lake from above; Coagulation end to end; Delta Halo's far shore; a bumped wall under a turned sun | at the authored sun slice 2 equals slice 1 within 2/255; cloud shadows drift with the wind and match the clouds overhead; far cliffs take the sky's colour; with `fog.aerial` 0 the fog is retail's |
-| 3 | Volumetrics | the froxel grid's sun shafts and apply pass; lamp volumes; attached lights into the solve (cubes); the VR grid and its numbers | 05a's forest; base A's doorway into the sun; under a cloud gap; a dark corridor with the flashlight; a plasma shot past a wall | beams in true depth with the sun off screen, no bands at 64 slices; the cone is visible in the air; the wall lights and goes dark ticks later |
+| 3 | Volumetrics (built) | the froxel grid's sun shafts and apply pass; lamp volumes; attached lights into the solve (cubes); the VR grid and its numbers | 05a's forest; base A's doorway into the sun; under a cloud gap; a dark corridor with the flashlight; a plasma shot past a wall | beams in true depth with the sun off screen, no bands at 64 slices; the cone is visible in the air; the wall lights and goes dark ticks later |
 
-Slice 1 needs no clouds and no new pass; it is the "too dark" fix. The
-froxel grid lands in slice 2 (haze) and slice 3 adds shafts and lamps to
-it; slice 2's cloud shadow map and slice 3's shafts are the god-rays lane
-and start after the owner signs off the cloud sheet. Glowing and lit
-objects as dynamic lights are [vibey-lighting-lights.md](vibey-lighting-lights.md)'s,
-not the solve's, until slice 3 brings attached lights into it.
+Slice 1 needs no clouds and no new pass; it is the "too dark" fix. Slice
+3 owns the froxel grid; slice 2 adds its aerial haze and cloud shadows
+through the two seams in "Haze and shafts". Slice 2's cloud shadow map
+and slice 3's shafts are the god-rays lane. Glowing and lit objects as
+dynamic lights are [vibey-lighting-lights.md](vibey-lighting-lights.md)'s;
+of those, the attached ones (at most four) light the solve too.
 
 ## Rules and limits
 
@@ -353,9 +392,9 @@ of version 2's `.h2lb` and pages:
 | Sky visibility, fill, glow (texels and surfels) | 4.9 MB |
 | Lamp taps (mean 2 a lit texel, a quarter of texels lit, **Guess**) | 1 MB |
 | LUTs and sky SH | 0.5 MB |
-| Froxel grid, two volumes | 15 MB flat; one grid for both eyes in VR |
+| Froxel grid, three volumes (two in-scatter for the history, one integrated) | 22 MB a game view flat; one grid for both eyes in VR (about 37 MB at 150 rows) |
 | Cloud shadow map | 2 MB |
-| Four depth cubes (slice 3) | 1.6 MB |
+| Four depth cubes, 128 texels, `Depth32Float` | 1.6 MB |
 | Radiance readback | 0.6 MB |
 
 - A BSP with no `.h2lb` version 3 (none, or an older one, refused) draws
@@ -370,9 +409,16 @@ of version 2's `.h2lb` and pages:
   not eased; no portal low-pass on the key; exposure on the world's arm
   only, not on objects; no `gi: "converged"` capture (wait for `phase`
   `settled`).
+- Slice 3's limits: no aerial haze or cloud shadows until slice 2 offers
+  them; the grid's air is even (no height falloff, no fog volumes);
+  transparents take no haze; the attached lights are the first game view's
+  only; a lamp is not binned to tiles, every froxel loops the at most 16
+  chosen lights; `DENSITY` and `LAMP_GAIN` are guesses for the lab sheet
+  to tune.
 - `sim.hashes` are equal across the row: the solve reads the scene and
   writes pixels.
-- The solve, the meter and the grid hold no random number and no clock.
+- The solve, the meter and the grid hold no random number and no clock:
+  the grid's jitter steps with its build count.
 
 ## Risks
 
@@ -381,7 +427,7 @@ of version 2's `.h2lb` and pages:
 | The disc's emitters explain 60% of the lightmap (03a: 61.8%, [note](../notes/2026-12-05-gi-checkpoint-03a.md)), so interiors rest on the fill | slice 1's interiors dim with `gi.fill 0` | the fill stays an emitter; the report names each cluster's share |
 | Linear SH visibility is blunt: a slot of sky reads as a dim wide cone | soft light under ledges where Retail has a gradient | the cone read with quadratic sky SH (slice 2), no re-bake |
 | The palette drifts from Halo's as the model takes over | a sheet reads "generic blue" | `sky.authored`; the key; the authored sun is always retail's colours |
-| No temporal filter on the froxels | bands or crawl in shafts | 64 slices, fixed jitter, blur; a history like the clouds' resolve is the fallback, with `converged` captures |
+| The froxels' history | shafts that smear or ghost behind a fast turn | reprojected through last frame's grid camera, none at a cut; `vol.history` lower, or 0 for a capture |
 | 8-bit targets band a faint haze | steps in a dusk sky's haze | ordered dither in the apply pass |
 | The painted sun glow stays where it was painted | a turned sun and a glow that disagree | `sky.repaint` dims it; the clouds item's sun is already the live one |
 | Clouds keep the solve in trickle for ever | 0.3 ms that never ends | cloud change under a threshold skips the relight |
@@ -400,6 +446,9 @@ of version 2's `.h2lb` and pages:
 - That the chosen lights can be drawn with diffuse off without a second
   program set.
 - That a 2048 x 2048 solve sun map and the cascades agree at shaft edges.
+- Slice 3 has not been compiled, run or seen: its WGSL is checked by
+  naga in its tests only, and the auto-layout bindings, the apply blend,
+  the reprojection and the VR grid are unchecked on a GPU.
 
 ## Sources
 
