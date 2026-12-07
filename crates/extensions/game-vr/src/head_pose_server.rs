@@ -355,19 +355,17 @@ fn local_pose(pose: &ImmersivePose, fovs: ::xr_projection::EyeFovs) -> native_re
     }
 }
 
-/// The largest eye the stream carries, width by height. Two eyes side by
-/// side are 4128x2304 at most: 9.5 million pixels, the frame size
-/// `hevc_videotoolbox` was benched at (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md,
-/// "HEVC at 150 Mbit/s") and under the 8192x8192 the Quest 3's
+/// The largest eye the stream carries, width by height, at a VR
+/// Resolution of `percent` (`frame_types::vr_resolution`): the VR tuning's
+/// `stream.eye_cap` (2064x2304 by default, 2580x2880 at 125) scaled, both
+/// sides even. Two eyes side by side must stay inside the headset
+/// decoder's frame (`codec.c`'s `MAX_W` x `MAX_H`, 8192x4608, which the
+/// tuning's bounds and the row's 125 keep it under, as they do HEVC
+/// level 6.2's 35.65 million luma samples) and the 8192x8192 its
 /// `c2.qti.hevc.decoder` takes (docs/extensions/game/vr-head-look.md,
-/// "Resolution"). The headset's recommended eye is 2064x2208, which the
-/// width cap admits whole.
-pub const EYE_CAP: [u32; 2] = [2064, 2304];
-
-/// The cap at a VR Resolution of `percent` (`frame_types::vr_resolution`):
-/// [`EYE_CAP`] scaled, both sides even.
+/// "Resolution").
 pub fn eye_cap(percent: u32) -> [u32; 2] {
-    ::frame_types::vr_resolution::scaled(EYE_CAP, percent)
+    ::frame_types::vr_resolution::scaled(::vr_tuning::get().stream.eye_cap, percent)
 }
 
 /// The headset's per-eye extent, scaled by the VR Resolution row and then
@@ -395,17 +393,18 @@ pub fn fit_extent(extent: [u32; 2], percent: u32) -> [u32; 2] {
     [fit(w), fit(h)]
 }
 
-/// The stock 12-degree overscan projection. The picture is
+/// The stock overscan projection, the VR tuning's `stream.overscan_deg`
+/// (12 by default). The picture is
 /// shown 100 to 150 ms after the pose it was drawn from; a head turning at
 /// 80 to 100 degrees a second (a look around, not a flick) moves 8 to 15
 /// degrees in that time, and the margin covers it, so the picture's edge
 /// stays outside the view. The margin costs resolution: the frame is
-/// capped ([`EYE_CAP`]), so every degree of margin is pixels taken from
+/// capped ([`eye_cap`]), so every degree of margin is pixels taken from
 /// the centre. Each eye is drawn, and its render record
 /// carries, the headset's fov widened by this much on every side.
 /// The stock projection also sets the target extent during live tuning.
 pub fn overscan_fov(fov: [f32; 4]) -> [f32; 4] {
-    ::xr_projection::widen(fov, ::xr_projection::OVERSCAN_DEGREES)
+    ::xr_projection::widen(fov, ::vr_tuning::get().stream.overscan_deg)
 }
 
 /// The eye extent for the widened fov: the headset's `extent` grown by the
@@ -1106,6 +1105,9 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         }
         if let Some(mbps) = window.rate_after_lag(now) {
             restart_at = Some(mbps);
+        } else if restart_at.is_none() {
+            // Acks on time for a while: step back up toward the configured rate.
+            restart_at = window.rate_after_calm(now);
         }
         if let Some(mbps) = restart_at {
             if window.idle() {
@@ -1148,7 +1150,7 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
             return "the client's socket failed";
         }
         crate::stream_perf::write_took(began.elapsed());
-        window.sent(entry.seq, began);
+        window.sent(entry.seq, began, entry.key_picture);
         last_sent = Some(entry.seq);
         head_eyes::sent(&entry);
     }
@@ -1705,29 +1707,36 @@ pub mod tests {
 
     #[test]
     fn the_eye_extent_fits_the_stream() {
+        // The cap is the VR tuning's `stream.eye_cap`, 2064x2304 at 100.
         let at100 = |e| fit_extent(e, 100);
         assert_eq!(at100([0, 0]), [0, 0]);
         assert_eq!(at100([1680, 1760]), [1680, 1760]);
-        // Quest 3's recommended 2064x2208 fits whole at 100; the
-        // overscanned extent scales down to the width cap, aspect kept.
+        // Quest 3's recommended 2064x2208 fits whole; a wider extent scales
+        // down to the width cap, aspect kept.
         assert_eq!(at100([2064, 2208]), [2064, 2208]);
-        assert_eq!(at100([3096, 3312]), [2064, 2208]);
         assert_eq!(at100([4000, 2000]), [2064, 1032]);
         assert_eq!(at100([1000, 4000]), [576, 2304]);
         // The default is 125: the eye and its cap are a quarter wider.
         assert_eq!(eye_extent([0, 0]), [0, 0]);
         assert_eq!(eye_extent([2064, 2208]), [2580, 2760]);
         assert_eq!(eye_extent([3096, 3312]), [2580, 2760]);
+        assert_eq!(eye_extent([5400, 5800]), [2580, 2770]);
         // The VR Resolution row scales the eye and its cap.
         assert_eq!(fit_extent([2064, 2208], 50), [1032, 1104]);
         assert_eq!(fit_extent([3096, 3312], 75), [1548, 1656]);
-        assert_eq!(fit_extent([2064, 2208], 125), [2580, 2760]);
+        // Two eyes side by side stay inside the headset decoder's frame
+        // (`codec.c` MAX_W x MAX_H) at the tuning's largest cap and the
+        // row's top choice, 125.
+        let big = ::vr_tuning::Stream::MAX_EYE_CAP;
+        assert!(2 * big[0] * 125 / 100 <= 8192 && big[1] * 125 / 100 <= 4608);
+        // and under HEVC level 6.2's luma sample count.
+        assert!(u64::from(2 * big[0] * 125 / 100) * u64::from(big[1] * 125 / 100) <= 35_651_584);
     }
 
     #[test]
     fn the_fov_is_widened_by_the_overscan_on_every_side() {
         let w = overscan_fov([-0.8, 0.7, 0.75, -0.8]);
-        let margin = ::xr_projection::OVERSCAN_DEGREES.to_radians();
+        let margin = ::vr_tuning::get().stream.overscan_deg.to_radians();
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
         assert!(near(w[0], -0.8 - margin) && near(w[1], 0.7 + margin));
         assert!(near(w[2], 0.75 + margin) && near(w[3], -0.8 - margin));

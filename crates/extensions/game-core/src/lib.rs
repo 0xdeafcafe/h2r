@@ -139,6 +139,7 @@ pub mod lobby_start;
 pub mod lobby_tabs;
 pub mod map_variant;
 pub mod list_class;
+pub mod list_slots;
 #[cfg(feature = "gpu")]
 pub mod lod_distance;
 pub mod lobby_quality;

@@ -115,6 +115,13 @@ gets a picture per tick. The loop stays off in VR:
 | A stereo draw takes 32 to 44 ms of the render thread, over a 72 Hz slot, and a display frame in progress delays the next sealed frame's draw | [the render-thread note](notes/2026-12-05-vr-render-thread.md) |
 | The headset reprojects the last picture to the display's pose, inside the overscan margin, and a blended frame shows the world a tick late | "The HUD layer (Mac side)", "Live projection" |
 
+The game draws once per 30 Hz tick, which a 90 Hz display shows three times
+each and a 72 Hz one does not divide. The app asks the runtime for 90 Hz by
+name when its session begins (`xr.c`, `request_display_rate`:
+`XR_FB_display_refresh_rate`, 72 Hz when 90 is not in
+`xrEnumerateDisplayRefreshRatesFB`) and logs `xr: display refresh rate` with
+the rate before and after.
+
 ### The window's edge
 
 What a producer asks past the window turns into the player's own facing:
@@ -198,8 +205,11 @@ so it needs no agent socket. Nothing recorded saves nothing and says so.
 
 ##### Switching from `h2 play`
 
-A headset plugged in while `h2 play` runs offers VR with no restart
-(`crates/extensions/game-core/src/vr_headset.rs`). A windowed player game
+The Quest app knocking while `h2 play` runs offers VR with no restart
+(`crates/extensions/game-core/src/vr_headset.rs`). Plugging the headset in
+shows nothing: the dialog opens only when the player presses a button or
+trigger on a Quest controller while the h2 Quest app is open in the
+headset and not connected. A windowed player game
 (not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s.
 `adb` is the PATH's, else `platform-tools` under `ANDROID_HOME`,
 `ANDROID_SDK_ROOT` or `~/Library/Android/sdk`, else `/opt/homebrew/bin` or
@@ -209,25 +219,29 @@ routes (`game-vr` `head_pose_adb.rs`) use the same lookup. The lookup runs
 every poll, so installing adb mid-run switches the watcher over. With no
 adb on a Mac the watcher reads macOS's USB registry instead
 (`/usr/sbin/ioreg -p IOUSB -l -w0`, `vr_headset::parse_ioreg`): each
-device with `"idVendor" = 10291` (0x2833, Meta) is a headset in state
-`device`, its serial the `USB Serial Number` (else `kUSBSerialNumberString`,
-else `usb-<locationID>`). Such a headset is marked `adb: false` in
-`vr.headset`'s devices; its dialog body adds "Then open h2 in the
-headset.", and its switch opens the service on every interface (as
-`vr.stream.start {"lan":true}`) with no `adb reverse` and no app launch:
-the player opens the Quest app. Off a Mac, with none found the watcher logs
-where it looked, once, and ends. Each headset that
-turns up in state `device` is an attach: plugged in, there at the first
-poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
-what it does (`vr_headset::decide`):
+device with `"idVendor" = 10291` (0x2833, Meta) is listed in
+`vr.headset`'s devices with `adb: false`, its serial the `USB Serial
+Number` (else `kUSBSerialNumberString`, else `usb-<locationID>`). With no
+adb there is no route for a knock, so such a headset asks nothing; the
+watcher logs that once. Off a Mac, with no adb found the watcher logs
+where it looked, once, and ends.
 
-| `vr.on_headset` | An attach |
+While a headset is in state `device` on adb and VR is off, the watcher
+keeps a knock listener on `127.0.0.1:8772` (`vr_headset::KNOCK_PORT`) and
+sets `adb -s <serial> reverse tcp:8772 tcp:8772` for it; it drops the
+listener when the last headset detaches or VR turns on. The Quest app
+(`ship/platform/quest`, `stream_knock`) sends one `POST /knock` to its own
+8772 when a controller button or trigger is pressed while its `/eyes` is
+not connected, at most once per 3 s. A knock is the event the
+`vr.on_headset` setting decides on (`vr_headset::decide`):
+
+| `vr.on_headset` | A knock |
 |---|---|
 | Ask (default) | opens the dialog below |
 | Always | switches, no question |
 | Never | nothing |
 
-An attach also does nothing while the headset service is open (`h2 vr`,
+A knock also does nothing while the headset service is open (`h2 vr`,
 `vr.stream.start`, an earlier switch), for a headset switched to this run,
 or while a question is up.
 
@@ -242,7 +256,7 @@ and holds the campaign pause latch while up, as the pause menu does
 |---|---|
 | Switch to VR | switches this once |
 | Always switch | sets `vr.on_headset` to Always, then switches |
-| Not now (and B) | nothing; the next attach asks again |
+| Not now (and B) | nothing; the next knock asks again |
 | Don't ask again | sets `vr.on_headset` to Never |
 
 The dialog takes only a fresh press (`ui_kit::input::HeldLatch`): a button
@@ -262,14 +276,17 @@ keeper holds them for the run, with `adb -s <serial>` so a second device
 on adb does not stop it, `head_pose_adb::restore_commands`), then starts the Quest app with `adb -s
 <serial> shell am start -n com.h2recomp.quest/android.app.NativeActivity`
 (`head_pose_adb::launch_app`; an `Error` line from `am`, an app not
-installed, fails the switch by name). A detach leaves VR running; the
+installed, fails the switch by name). The launch is skipped when
+`pidof com.h2recomp.quest` finds the app running, as it is after a knock:
+it reconnects to 8771 on its own. A detach leaves VR running; the
 route keeper adds the routes again on the reattach, and that headset is
 not asked about again until the game restarts.
 
-`vr.headset` reads the devices, the setting and the dialog;
-`vr.headset.answer {choice}` answers it and `vr.headset.attach {serial}`
-feeds an attach through the same decision
-([agent-api-input.md](../agent/agent-api-input.md#vrheadset-vrheadsetanswer-and-vrheadsetattach-a-headset-plugged-in)).
+`vr.headset` reads the devices, the setting, the dialog and whether the
+knock listener is up (`listening`); `vr.headset.answer {choice}` answers
+the dialog and `vr.headset.knock {serial}` feeds a knock through the same
+decision, with no headset or app
+([agent-api-input.md](../agent/agent-api-input.md#vrheadset-vrheadsetanswer-and-vrheadsetknock-the-quest-app-knocking)).
 
 ##### The weapon range
 
@@ -396,7 +413,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Eye height | the eye's height over the base camera is the head's height over the recentre origin (`head_pose_server::unorigin`), so the pose server limits it: `eye_lift_for` holds it between `eye_height.below_m` under the camera (0.67 m: the retail standing camera, 0.64 u, less the crouching one, 0.42 u, at 3.048 m a unit, so the eye stops at a crouched unit's eye height) and `eye_height.above_m` over it (0.5 m). A head past a limit moves the head, both eyes and the hands by the same lift, so what the hands do against the head is unchanged. The limit is read from the standing camera, so a unit already crouched may see its eye as low as the crouch height under it. The unit itself is not moved toward the head: the body follows the head's yaw and pitch only (`head_look_glue::overtake`) |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times the tuning's `stream.render_scale` (1 by default, so the encoded size; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `eye_cap`) times the tuning's `stream.render_scale` (1.4 by default; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -747,7 +764,17 @@ headset that comes back from being taken off shows nothing until the game has
 answered a pose of the new run, then the immersive picture, never the flat
 screen ([vr-menu-panel.md](vr-menu-panel.md#coming-back)).
 
-Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
+A cutscene is a theatre: the scripted camera, never the head, on the flat
+screen, and nothing the head places is added to it.
+`immersive::presentation` is the one rule for what a draw shows.
+
+| Piece | Rule |
+|---|---|
+| Switch | `immersive::note_cinematic` reads retail's cinematic byte each tick through `Theatre::step`: in on the first reading, out only after the byte has been clear for `THEATRE_HOLD_S` (0.5 s), so a script that stops one cutscene and starts the next a tick later does not cut between the screen and the immersive picture. The held value is the one `cinematic()` answers, so the draw (`latch_for_draw`), the gather's eyes (`pose_eyes`) and the panel header (`menu_panel::screen_now`) cannot disagree |
+| Draw | a flat draw (`drawn_cinematic`) is treated as the main-menu world is (`frame_graph::walk_eyes`): no HUD plane, reticle, markers, scope, pickup bracket or HUD layer in the eyes, so the retail letterbox, fades and subtitles draw as the game lays them out and nothing sits over the shot at a head-relative depth. The record is mode 0 with no HUD flag |
+| Headset | the screen stands on the panel the game names; the last panel is kept `VIEW_PANEL_LINGER_MS` (400 ms, `view_panel_stands`) after the answers stop naming one, so flat frames still in flight when the cutscene ends stay on the screen rather than jumping to the headset's own screen place |
+
+Tests: `immersive::tests` (the theatre's hold, the presentation rule, a noted byte held, the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's
 texels and box, the lens (18 degrees across) following the hand's ray in each
@@ -803,7 +830,7 @@ ring in `crates/extensions/game-vr/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
 the stream is the two eye targets side by side at their own size,
-`2 * eye_w` by `eye_h` (4128x2304 at most, `EYE_CAP`), left
+`2 * eye_w` by `eye_h` (about 2580x2760 an eye by default, from the tuning's `stream.eye_cap`), left
 eye at x = 0 and right at x = `eye_w`, each its target squeezed to the
 stream's eye ("Foveated encoding"); the
 window keeps showing what it shows. Without a pose it is the window's
@@ -864,9 +891,14 @@ still pending (`head_pose_server::key_wait_over`). A stream that has had no unit
 The immersive encoder starts at `head_eyes::default_mbps` (150 Mbit/s at the default VR Resolution of 125, scaled by the pixels, 40 to 150). When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
 receipt, discards pending encoded pictures and restarts the encoder at
-three quarters of the old rate, down to 20 Mbit/s. At the floor the
+three quarters of the old rate, down to 20 Mbit/s. A key unit's own send
+time (a 1 to 2 MB burst) is not lateness: a window led by a key waits
+`KEY_GRACE` (300 ms) more. At the floor the
 writer waits for receipts when the window is full and keeps the encoder running.
-A healthy link keeps its bitrate for the rest of the connection. With no receipt
+Acks on time (under 180 ms, key units aside) for `RECOVER` (3 s) in a row
+step the rate a quarter back up toward the configured one, by the same
+restart (`Window::rate_after_calm`, `eye_feedback.rs`); a late ack ends the
+run. With no receipt
 for an outstanding unit for two seconds, the stream ends and the app reconnects.
 
 A client without feedback uses the same default.
@@ -1712,7 +1744,7 @@ runs unchanged.
 | `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
-| `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget") | `game_vr::head_pose_server::draw_sample` |
+| `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget"); `overscan_deg`: the margin drawn past the headset's fov (12); `eye_cap`: the largest encoded eye at VR Resolution 100 (1568x1840) | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1809,12 +1841,11 @@ replaced by a new size is dropped, not encoded.
 | Codec, profile | HEVC, Main, level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
 | Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
-| Frames inside | `hevc_units::MAX_IN_FLIGHT` (2), counted from the submit to the output callback (`hevc_units::InFlight`; the callback runs for a dropped frame too). A third submit waits for one to leave, up to `hevc_units::STALL` (250 ms), after which the count is reset |
+| Frames inside | one: `VTCompressionSessionCompleteFrames` runs on the encoder thread right after each submit (`hevc_units::InFlight`, whose depth of 2 is built only for its tests). The serial encode bounds the stream near 31 frames a second at the stream's size |
 | Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
 | Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
-| Speed | PrioritizeEncodingSpeedOverQuality true where the OS has it (the sidecar's `-prio_speed 1`) |
-| References | ReferenceBufferCount 1 where the OS has it |
-| Refused properties | only the essential ones fail the session; a refused optional property (MaxFrameDelayCount, which some encoders answer with OSStatus -12900, the frame rate, the colour tags, the reference count) is logged once and the session carries on |
+| Speed, references | none set: the encoder's own quality and reference choices stand (RealTime, no reordering and MaxFrameDelayCount 0 keep it low-latency) |
+| Refused properties | only the essential ones fail the session; a refused optional property (MaxFrameDelayCount, which some encoders answer with OSStatus -12900, the frame rate, the colour tags) is logged once and the session carries on |
 | Colour | BT.709 primaries and matrix, sRGB transfer, on the session and on each buffer |
 
 The output callback frames each sample as the headset already reads it
@@ -1908,7 +1939,7 @@ The Quest app asks for `GET /eyes?profile=immersive`
 (`ship/platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
 (`video/hevc`, `c2.qti.hevc.decoder` by name, `KEY_LOW_LATENCY` set; the
 low-latency decoder variant stops at 70 Mbps) for
-4128x2304 at most with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
+6192x3456 at most (the decoder's `max-width`, `max-height`; the stream is about 5160x2760) with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
 the latched picture's render record (`codec_latched_record`) and submits
 by its mode:
 
@@ -1951,7 +1982,7 @@ QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pix
 A picture is shown 100 to 150 ms after the pose it was drawn from, so a
 head turn moves the view past the picture's edge. The stock policy in
 `crates/platform/xr-projection/src/lib.rs` widens the headset's field of
-view by 12 degrees per side and caps the angles at 85 degrees.
+view by 12 degrees per side (the VR tuning's `stream.overscan_deg`, live through `vr.tuning.set`) and caps the angles at 85 degrees.
 
 The pose server publishes one stereo sample with the recentred eye
 cameras, LOCAL-space stream pose, extent and projection generation. The
@@ -1959,8 +1990,9 @@ renderer latches the sample once for both eyes. The asynchronous
 readback carries the exact sample into the frame's render record.
 
 `overscan_extent` grows the recommended eye extent by the stock ratio of
-widened to recommended tangent spans. Then `eye_extent` caps it at
-2064×2304 for the stream. Live projection changes keep that stock extent
+widened to recommended tangent spans. Then `eye_extent` fits it inside
+`eye_cap`, the tuning's `stream.eye_cap` (2064x2304 at VR Resolution 100,
+2580x2880 at the default 125), for the stream. Live projection changes keep that stock extent
 so iterating on the projection keeps the encoder's dimensions.
 
 The compositor reprojects the view from the pose the picture was
@@ -1980,7 +2012,7 @@ a floating picture is drawn as the screen.
 ### Live projection
 
 The agent can set the overscan margin for the next accepted pose or
-reset it to 12 degrees. The reply gives the selected margin and the
+reset it to the tuning's `stream.overscan_deg`. The reply gives the selected margin and the
 projection generation in the latest accepted sample.
 
 ```sh
@@ -2051,8 +2083,9 @@ h2 agent head.testcard '{"on":false}'
 The stream's size limit is the decoder's and the encoder's. The Quest 3's
 `c2.qti.hevc.decoder` takes up to 8192x8192, 4096x2304 at 210 fps, 160 Mbps
 and level 6.2 (High tier, profile Main); its low-latency variant stops at
-70 Mbps, so the app asks for the normal one by name. `EYE_CAP` (2064x2304
-per eye, 4128x2304 side by side) is the encoder's: `hevc_videotoolbox` on an
+70 Mbps, so the app asks for the normal one by name. `eye_cap` (about 2580x2760
+per eye, 5160x2760 side by side by default; HEVC level 6.2 allows 35.65 million
+luma samples and the app's decoder frame, `codec.c`, takes 8192x4608) is the encoder's: `hevc_videotoolbox` on an
 M1 Max encodes about 9.5 million pixels a frame at the rates in the
 [bench note](notes/2026-12-02-immersive-encoder-bench.md) ("HEVC at 150
 Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
@@ -2077,8 +2110,9 @@ the headset reprojects between pictures.
 Pixels per degree at the centre follow from the drawn extent over the
 tangent span of the widened fov. For a 110 degree eye (tangent span 2.86)
 the headset's own recommended 2064 pixels are about 12.6 per degree at the
-centre; widened by 12 degrees a side (span 4.71), 2064 pixels would leave
-about 7.6, and the foveated eye, drawn at 2890, keeps about 10.7 (below).
+centre; widened by 12 degrees a side (span 4.71), the stream's 2580 pixels
+leave about 9.6, and the foveated eye, drawn at 3612, keeps about 13.4 (below;
+[the sweep](notes/2026-12-07-vr-centre-sharpness.md)).
 The headset panel's quoted 25 per degree is its optical centre, which the
 recommended render does not reach either. Past the cap more pixels need a
 faster encode (10-bit Main10 is the other open step), not another decoder.
@@ -2093,7 +2127,7 @@ chosen against those lines.
 
 The VR Resolution row (Settings > Video > Graphics, `graphics.vr_resolution`,
 `H2_VR_RESOLUTION`, 50, 75, 100 or 125 percent, default 125) scales the
-headset's recommended per-eye extent (2064x2208 on a Quest 3) and `EYE_CAP`
+headset's recommended per-eye extent (2064x2208 on a Quest 3) and the `eye_cap`
 by the same percentage (`head_pose_server::eye_extent`, `eye_cap`), and the
 default bitrate by its square (150 Mbit/s at 125, 96 at 100, held to 40 to 150). It is live; the rate follows at the next
 encoder restart. 125 is the bench's 150 Mbit/s case.
@@ -2107,7 +2141,7 @@ overscanned edges get far more pixels per degree than the centre (about
 6.5 times as many at 67 degrees). The stream moves them to the centre, as
 ALVR and Virtual Desktop do: each eye is drawn larger than the stream's
 eye, squeezed into it before encoding, and un-warped by the headset as it
-draws. The encoded size (`EYE_CAP`) and the 150 Mbps stay as they are.
+draws. The encoded size (`eye_cap`, a tuning value) and the 150 Mbps stay as they are.
 
 ```
  drawn eye (2890 wide)          encoded eye (2064 wide)
@@ -2127,7 +2161,7 @@ encoded one, both -1 to 1 across the eye (`crates/platform/gfx/src/foveation.rs`
 
 `scale` is drawn over encoded pixels on that axis (the VR tuning's
 `stream.render_scale`, rounded to even sides by `render_extent_at`; the
-tables below are worked at `gfx::foveation::RENDER_SCALE`, 1.4. At 1 or less
+tables below are worked at `gfx::foveation::RENDER_SCALE`, 1.4, unless a table says otherwise. At 1 or less
 the eye is drawn at the encoded size and sent unwarped), and the ramp's width is what
 makes `F(1) = 1` (0.438 for the stock numbers). The slope is continuous, so
 there is no seam, and the ramp's quadratic inverts in closed form.
@@ -2140,17 +2174,26 @@ there is no seam, and the ramp's quadratic inverts in closed form.
 | Carriage | the render record's last 16 bytes: scale x, scale y, centre, edge ratio (f32), so the headset always un-warps with the frame's own parameters; a scale of 1 or less is no warp |
 | Un-warp | `record_fov_axis` and `record_fov_forward` (`record.c`); `gl.c`'s fragment shader samples the rect at `F(t)` (`fovForward`, uniforms `uFovX`, `uFovY`); the floating screen passes the identity |
 
-At the centre of a 110 degree eye widened 12 degrees a side (tangent span
-4.71), pixels per degree are the drawn extent over the span:
+At the centre of a 110 degree eye widened by the margin (12 degrees a side,
+tangent span 4.71; the stream's eye is 2580 wide at VR Resolution 125),
+pixels per degree are the drawn extent over the span, and the edge's are the
+centre's times `1 + tan^2` of the edge angle (67 degrees):
 
 | | Drawn eye | Encoded eye | Centre px/degree | Edge (67 degrees) px/degree |
 |---|---|---|---|---|
-| no warp | 2064 | 2064 | 7.6 | 50 |
-| foveated | 2890 | 2064 | 10.7 | 17.5 |
+| no warp | 2580 | 2580 | 9.6 | 63 |
+| foveated (1.4) | 3612 | 2580 | 13.4 | 22 |
 
-Along the whole span the density stays at or above the centre's 10.7. The
-cost is the draw: two eyes of 2890x3000 or so, about twice the pixels of
-the encoded pair. `vr.capture` reads the eyes as drawn, not squeezed; the
+At 20 degrees a side (span 7.46) the same stream gives 6.0 and 8.4 centre;
+[the sweep](notes/2026-12-07-vr-centre-sharpness.md) tabulates margins,
+scales and sizes. The levers are `stream.render_scale` (GPU time by its
+square, at most 1.8: the stock warp cannot close above 1/0.55),
+`stream.overscan_deg` and `stream.eye_cap`.
+
+Along the whole span the density stays at or above the centre's. The
+cost is the draw: two eyes of 3612x3864 or so, about twice the pixels of
+the encoded pair (about 32 ms of GPU time and 32 ms of encode by the model, about
+31 frames a second; [the sweep](notes/2026-12-07-vr-centre-sharpness.md)). `vr.capture` reads the eyes as drawn, not squeezed; the
 test card goes out at the encoded size with no warp.
 
 Tests: `gfx` `foveation::tests` (round trip within half a pixel, monotonic
@@ -2170,13 +2213,13 @@ frames: the GPU draw, the readback, and the encoder.
 |---|---|---|---|
 | Draw, compose, NV12 | one GPU queue; `Renderer::read_eyes_async_into` queues the readback behind it and returns | `gfx::foveation::gpu_ms_at`: 2 ms plus 1.07 ms per drawn megapixel (the player's 31 ms for 27 million at scale 1.4), so about 17 ms at scale 1, 31 ms at 1.4 | yes, the render thread never waits; the readback ring (`PipelinedReader::RING`, 3) drops a read, not a frame, when full |
 | Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
-| Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | 2 frames inside (`MAX_IN_FLIGHT`), so the rate bound is half the latency |
+| Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | one frame inside, so the rate bound is the latency (31 frames a second) |
 
-`stream.render_scale` (`vr_tuning::Stream`, default 1) sets the
+`stream.render_scale` (`vr_tuning::Stream`, default 1.4; 1.8 is the most the stock warp closes at) sets the
 GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
 budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
 alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
-sharpness (10.7 pixels a degree at 1.4 against 7.6 at 1) at the square of the
+sharpness (see [the sweep](notes/2026-12-07-vr-centre-sharpness.md)) at the square of the
 scale in GPU time. The expected times at 72 Hz are in
 [the frame budget note](notes/2026-12-04-vr-frame-budget.md).
 

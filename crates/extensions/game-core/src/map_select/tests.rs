@@ -222,7 +222,7 @@ fn strings_have_ids_in_the_family_one_a_map() {
         let id = cat.label_id(m.id).unwrap();
         assert_eq!(s.iter().find(|(i, _)| *i == id).unwrap().1, m.name);
     }
-    // The list's slots bound the ids: 7 fixed, 50 maps, in 0x40.
+    // The list's slots bound the ids: 7 fixed and a label a map.
     assert!(7 + MAX_MAPS as u32 <= IDS.len);
 }
 
@@ -621,7 +621,7 @@ fn rows_the_dialog_will_not_name_are_those_the_game_lacks_or_locks() {
 #[test]
 fn a_written_list_reads_back_as_the_game_reads_the_retail_one() {
     let mut g = guest_layout::testing::FakeGuest::new();
-    g.map(0x5000_0000, 0x1000);
+    g.map(0x5000_0000, 0x4000);
     let items = [(0x0a, 0), (0x14, 1), (0x2_0001, 0)];
     write_list(&mut g, 0x5000_0000, 0x5000_0800, &items).unwrap();
     assert_eq!(read_flags(&g, 0x5000_0000), items);
@@ -684,7 +684,7 @@ fn a_folder_return_arms_categories_even_after_the_original_is_freed() {
 fn folder_focus_uses_the_restored_order_and_live_datum_salt() {
     let mut g = guest_layout::testing::FakeGuest::new();
     let array = 0x5000_0000;
-    g.map(array, 0x1000);
+    g.map(array, 0x4000);
     let entries = [(0x0a, 0), (0x14, 0), (0x2_0001, 0)];
     write_list(&mut g, array, array + 0x800, &entries).unwrap();
     let before = focus_handle(&g, array, 0x2_0001).unwrap();

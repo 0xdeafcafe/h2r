@@ -44,11 +44,7 @@ static volatile bool g_connected;
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
-static bool g_panel_valid; // the newest 204's x-h2-panel, under g_queue_lock
-static float g_panel[12];
-static uint64_t g_panel_at_ms; // when the newest accepted answer came, 0 for none
-static bool g_answered;        // the newest answer was accepted
-static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
+static struct answer_state g_answer; // the newest answers' panel and rumble, under g_queue_lock
 // The eyes reader publishes both fields together; the pose poster snapshots them.
 static struct eyes_ack g_eyes_ack;
 
@@ -483,12 +479,8 @@ static void *pose_loop(void *unused) {
                         fd = -1;
                     }
                     pthread_mutex_lock(&g_queue_lock);
-                    g_rumble[0] = accepted ? response.rumble[0] : 0;
-                    g_rumble[1] = accepted ? response.rumble[1] : 0;
-                    g_panel_valid = accepted && response.panel_valid;
-                    if (g_panel_valid) memcpy(g_panel, response.panel, sizeof g_panel);
-                    g_answered = accepted;
-                    g_panel_at_ms = accepted ? view_now_ms() : 0;
+                    answer_apply(&g_answer, accepted, imm_got, response.panel_valid,
+                                 response.panel, response.rumble, view_now_ms());
                     pthread_mutex_unlock(&g_queue_lock);
                     if (accepted)
                         sent_ack = ack;
@@ -564,10 +556,7 @@ int stream_start(void) {
     // What the last run's answers said is not this run's: a panel, a
     // rumble or an "answered" left over would show the old menu (the 2D
     // screen) on a return to the app.
-    g_panel_valid = false;
-    g_answered = false;
-    g_panel_at_ms = 0;
-    g_rumble[0] = g_rumble[1] = 0;
+    memset(&g_answer, 0, sizeof g_answer);
     pthread_mutex_unlock(&g_queue_lock);
     g_running = true;
     if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
@@ -587,10 +576,7 @@ void stream_stop(void) {
     // zero handle aborts the process.
     g_running = false;
     pthread_mutex_lock(&g_queue_lock);
-    g_panel_valid = false;
-    g_answered = false;
-    g_panel_at_ms = 0;
-    g_rumble[0] = g_rumble[1] = 0;
+    memset(&g_answer, 0, sizeof g_answer);
     pthread_mutex_unlock(&g_queue_lock);
     if (g_thread_created) {
         pthread_join(g_thread, NULL);
@@ -627,22 +613,22 @@ void stream_send_immersive(const struct h2_immersive *s) {
 
 void stream_rumble(uint16_t out[2]) {
     pthread_mutex_lock(&g_queue_lock);
-    out[0] = g_rumble[0];
-    out[1] = g_rumble[1];
+    out[0] = g_answer.rumble[0];
+    out[1] = g_answer.rumble[1];
     pthread_mutex_unlock(&g_queue_lock);
 }
 
 bool stream_answered(void) {
     pthread_mutex_lock(&g_queue_lock);
-    bool answered = g_answered;
+    bool answered = g_answer.answered;
     pthread_mutex_unlock(&g_queue_lock);
     return answered;
 }
 
 bool stream_panel(float out[12]) {
     pthread_mutex_lock(&g_queue_lock);
-    bool valid = g_panel_valid && view_panel_fresh(view_now_ms(), g_panel_at_ms);
-    if (valid) memcpy(out, g_panel, sizeof g_panel);
+    bool valid = g_answer.panel_valid && view_panel_fresh(view_now_ms(), g_answer.panel_at_ms);
+    if (valid) memcpy(out, g_answer.panel, sizeof g_answer.panel);
     pthread_mutex_unlock(&g_queue_lock);
     return valid;
 }
@@ -659,3 +645,49 @@ void stream_send_recenter(void) {
 }
 
 bool stream_connected(void) { return g_connected; }
+
+// The knock: while no /eyes connection is live, a controller press tells
+// the game on the machine the app is open, as one short
+// `POST /knock` to its knock port (adb reverse routes it, as 8771). The
+// game decides what to do (it may ask the player to switch to VR). One
+// attempt per KNOCK_GAP_MS, on its own detached thread so the render loop
+// never waits on a connect.
+#ifndef H2QUEST_KNOCK_PORT
+#define H2QUEST_KNOCK_PORT 8772
+#endif
+#define KNOCK_GAP_MS 3000
+
+static void *knock_thread(void *arg) {
+    (void)arg;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return NULL;
+    struct timeval tv = {.tv_sec = 1, .tv_usec = 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(H2QUEST_KNOCK_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+        static const char req[] =
+            "POST /knock HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n";
+        if (send(fd, req, sizeof req - 1, MSG_NOSIGNAL) > 0) {
+            char reply[64];
+            (void)recv(fd, reply, sizeof reply, 0);
+        }
+    }
+    close(fd);
+    return NULL;
+}
+
+void stream_knock(void) {
+    static uint64_t last_ms;
+    uint64_t now = view_now_ms();
+    if (g_connected || (last_ms != 0 && now - last_ms < KNOCK_GAP_MS))
+        return;
+    last_ms = now;
+    pthread_t t;
+    if (pthread_create(&t, NULL, knock_thread, NULL) == 0)
+        pthread_detach(t);
+}

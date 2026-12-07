@@ -6,77 +6,46 @@
 //! times the dispatches alone, which is the rate `h2 lighting rays`
 //! writes to the notes.
 //!
-//! The nodes go to the device with their children's boxes in them
-//! ([`wide_nodes`]), so the walk reads one node a visit; `trace.wgsl` says
-//! why it visits the nodes `flat::Scene::closest` does, in its order.
+//! The nodes go to the device as the 4-wide tree of [`crate::wide`], so the
+//! walk reads one node a visit and tests four children; `trace.wgsl` says
+//! why it finds the hit `flat::Scene::closest` finds. A batch is traced
+//! with its rays grouped by direction and origin ([`crate::group`]), its
+//! hits put back in order.
 //! [`Tracer::record_any`] traces shadow rays to their first hit, and
 //! [`Tracer::record_indirect`] a count the device wrote (the paths'
 //! compacted rays, `gpu_paths`).
-use crate::flat::{LEAF, Node, Ray, Record, Scene};
+use crate::flat::{Ray, Record, Scene};
 use bytemuck::{Pod, Zeroable};
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 
 const SHADER: &str = include_str!("trace.wgsl");
+/// The line of `trace.wgsl` that sets the walk's stack.
+const STACK_LINE: &str = "const STACK: u32 = 24u;";
+/// `trace.wgsl`'s lanes, as it sets them.
+const LANES_LINE: &str = "const LANES: u32 = 64u;";
+/// Workgroup memory a device lets a group use, at least (WebGPU's default).
+const WORKGROUP_BYTES: u32 = 16_384;
+
+/// `trace.wgsl` with its stack set to `stack` entries: one for each of the
+/// group's lanes in workgroup memory (an entry is 8 bytes) or, when that
+/// does not fit, one lane's in private memory.
+fn shader_source(stack: u32) -> String {
+    assert!(SHADER.contains(STACK_LINE) && SHADER.contains(LANES_LINE));
+    let stack = stack.max(1);
+    let src = SHADER.replace(STACK_LINE, &format!("const STACK: u32 = {stack}u;"));
+    if GROUP * stack * 8 <= WORKGROUP_BYTES {
+        return src;
+    }
+    src.replace(LANES_LINE, "const LANES: u32 = 1u;")
+        .replace("var<workgroup>", "var<private>")
+}
 /// `trace.wgsl`'s workgroup size.
 const GROUP: u32 = 64;
 /// Workgroups along x; more go on along y.
 const GROUPS_X: u32 = 32_768;
 /// Rays a dispatch traces: 32 MB of rays in and 16 MB of hits out.
 pub const BATCH: usize = 1 << 20;
-
-/// `trace.wgsl`'s `Wide`: an inner node's children and their boxes, or a
-/// leaf's first triangle and count with [`LEAF`] set.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-pub struct Wide {
-    pub alo: [f32; 3],
-    pub a: u32,
-    pub ahi: [f32; 3],
-    pub b: u32,
-    pub blo: [f32; 3],
-    pub pad0: u32,
-    pub bhi: [f32; 3],
-    pub pad1: u32,
-}
-
-/// The flat nodes as the shader walks them: node `i`'s entry holds its
-/// children's boxes, and one entry past the last holds the root's box in
-/// `alo`, `ahi`. Empty for no nodes.
-pub fn wide_nodes(nodes: &[Node]) -> Vec<Wide> {
-    let Some(root) = nodes.first() else {
-        return Vec::new();
-    };
-    let mut out: Vec<Wide> = nodes
-        .iter()
-        .map(|n| {
-            if n.b & LEAF != 0 {
-                Wide {
-                    a: n.a,
-                    b: n.b,
-                    ..Wide::default()
-                }
-            } else {
-                let (x, y) = (&nodes[n.a as usize], &nodes[n.b as usize]);
-                Wide {
-                    alo: x.lo,
-                    a: n.a,
-                    ahi: x.hi,
-                    b: n.b,
-                    blo: y.lo,
-                    bhi: y.hi,
-                    ..Wide::default()
-                }
-            }
-        })
-        .collect();
-    out.push(Wide {
-        alo: root.lo,
-        ahi: root.hi,
-        ..Wide::default()
-    });
-    out
-}
 
 /// The scene's buffers and the pipeline, on one device.
 pub struct Tracer {
@@ -93,6 +62,8 @@ pub struct Tracer {
     words: wgpu::Buffer,
     node_count: u32,
     material_count: u32,
+    /// The scene's box, the grouping's grid.
+    bounds: ([f32; 3], [f32; 3]),
     /// Per input triangle: its material is a card (a mask that varies,
     /// `World::is_card`), a sheet with no inside ([`Tracer::trace_two_sided`]).
     cards: Vec<bool>,
@@ -157,6 +128,9 @@ impl Scratch {
 pub struct Pending {
     count: usize,
     index: Option<wgpu::SubmissionIndex>,
+    /// The batch went in grouped ([`crate::group`]): the input index of the
+    /// ray each hit is for.
+    order: Option<Vec<u32>>,
 }
 
 /// What [`Tracer::collect`] spent: waiting for the device, and copying the
@@ -179,7 +153,7 @@ impl Tracer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("light bake trace"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source(scene.stack).into()),
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -223,7 +197,11 @@ impl Tracer {
                 layout: Some(&pl),
                 module: &module,
                 entry_point: Some(name),
-                compilation_options: Default::default(),
+                // Every stack entry is written before it is read.
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
                 cache: None,
             })
         };
@@ -233,7 +211,7 @@ impl Tracer {
             nodes: buffer(
                 device,
                 "light bake nodes",
-                bytemuck::cast_slice(&wide_nodes(&scene.nodes)),
+                bytemuck::cast_slice(&scene.wide),
                 wgpu::BufferUsages::STORAGE,
             ),
             tris: buffer(
@@ -270,7 +248,11 @@ impl Tracer {
                 }
                 cards
             },
-            node_count: u32::try_from(scene.nodes.len()).expect("under 4 G nodes"),
+            node_count: u32::try_from(scene.wide.len()).expect("under 4 G nodes"),
+            bounds: scene
+                .nodes
+                .first()
+                .map_or(([0.0; 3], [0.0; 3]), |n| (n.lo, n.hi)),
             material_count: u32::try_from(scene.materials.len()).expect("under 4 G materials"),
             device: device.clone(),
             queue: queue.clone(),
@@ -494,8 +476,22 @@ impl Tracer {
             "one batch in flight: collect it before the next"
         );
         if rays.is_empty() {
-            return Pending { count: 0, index: None };
+            return Pending {
+                count: 0,
+                index: None,
+                order: None,
+            };
         }
+        let order = (rays.len() >= crate::group::MIN)
+            .then(|| crate::group::order(rays, self.bounds.0, self.bounds.1));
+        let grouped;
+        let rays = match &order {
+            Some(o) => {
+                grouped = crate::group::gather(rays, o);
+                grouped.as_slice()
+            }
+            None => rays,
+        };
         let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
         if scratch.as_ref().is_none_or(|s| s.rays < rays.len()) {
             // The old buffers go before the new ones are made.
@@ -525,6 +521,7 @@ impl Tracer {
         Pending {
             count: rays.len(),
             index: Some(index),
+            order,
         }
     }
 
@@ -577,7 +574,18 @@ impl Tracer {
         let size = (pending.count * std::mem::size_of::<Record>()) as u64;
         {
             let view = s.read.slice(..size).get_mapped_range().expect("mapped");
-            out.extend_from_slice(bytemuck::cast_slice::<u8, Record>(&view));
+            let hits = bytemuck::cast_slice::<u8, Record>(&view);
+            match &pending.order {
+                None => out.extend_from_slice(hits),
+                Some(order) => {
+                    // Hit `j` is for the ray that went in `j`th.
+                    let base = out.len();
+                    out.resize(base + hits.len(), Record::MISS);
+                    for (h, &i) in hits.iter().zip(order) {
+                        out[base + i as usize] = *h;
+                    }
+                }
+            }
         }
         s.read.unmap();
         s.busy = false;
@@ -600,7 +608,17 @@ impl Tracer {
     /// the rays are uploaded and traced once to warm up first, then every
     /// round's dispatches go in one submission, waited for.
     pub fn time(&self, rays: &[Ray], repeats: u32) -> Duration {
-        let batches: Vec<Bound> = rays.chunks(BATCH).map(|c| self.batch(c)).collect();
+        // Grouped as `submit` groups them, which the timing leaves out.
+        let batches: Vec<Bound> = rays
+            .chunks(BATCH)
+            .map(|c| {
+                if c.len() < crate::group::MIN {
+                    return self.batch(c);
+                }
+                let order = crate::group::order(c, self.bounds.0, self.bounds.1);
+                self.batch(&crate::group::gather(c, &order))
+            })
+            .collect();
         let run = |rounds: u32| {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             for _ in 0..rounds {
@@ -754,28 +772,15 @@ mod tests {
         }
     }
 
-    /// The walk with child boxes in each node visits what the flat walk
-    /// visits: the wide nodes hold each inner node's children's boxes and
-    /// the root's past the end. And the first-hit walk meets something
-    /// exactly where the nearest-hit walk does, on rays through grates
-    /// and ghost panels, so the paths' shadow rays read the same misses.
-    /// Skips with no GPU device.
+    /// The first-hit walk meets something exactly where the nearest-hit
+    /// walk does, on rays through grates and ghost panels, so the paths'
+    /// shadow rays read the same misses. Skips with no GPU device.
     #[test]
     fn the_first_hit_walk_meets_what_the_nearest_hit_walk_meets() {
         let level = rooms::level([4, 3], 3, 29);
         let masks = Masks::new(&level.coverage);
         let bvh = Bvh::new(&level.tris);
         let scene = Scene::new(&level.tris, &bvh, &masks);
-        let wide = wide_nodes(&scene.nodes);
-        assert_eq!(wide.len(), scene.nodes.len() + 1);
-        assert_eq!((wide[scene.nodes.len()].alo, wide[scene.nodes.len()].ahi), (scene.nodes[0].lo, scene.nodes[0].hi));
-        for (w, n) in wide.iter().zip(&scene.nodes) {
-            assert_eq!((w.a, w.b), (n.a, n.b));
-            if n.b & LEAF == 0 {
-                let (x, y) = (&scene.nodes[n.a as usize], &scene.nodes[n.b as usize]);
-                assert_eq!((w.alo, w.ahi, w.blo, w.bhi), (x.lo, x.hi, y.lo, y.hi));
-            }
-        }
         let Ok(ctx) = gfx::GfxContext::headless() else {
             eprintln!("skipped: no GPU device");
             return;

@@ -1160,7 +1160,8 @@ describes.
   say)`. A `workspace::Converter` finds its input (the disc beside the
   game disc), lists its units (the Halo 1 store import and the Map Pack are
   one unit each) and converts the ones it is given, saying each as it
-  finishes. `h2` has two: `h1_import_package::Halo1` (the store import)
+  finishes. Its own lines go through the run's `say`, never to stdout or
+  stderr, since `h2 import`'s screen may own the terminal. `h2` has two: `h1_import_package::Halo1` (the store import)
   and `mappack_cmd::package::MapPack`.
 - **Stamps.** `<data>/packages/stamps/<package>.toml` holds, per item,
   the key each unit was converted with, or why it failed. A unit's key

@@ -820,15 +820,21 @@ pub const RETAIL_MULTIPLAYER_FILE_LIMIT: u32 = 0x0500_0000;
 /// multiplayer slot"). Under the validator's absolute `0x2080_0000`.
 pub const NATIVE_MULTIPLAYER_FILE_LIMIT: u32 = 0x0c80_0000;
 
+/// The main menu's file limit of our engine: slot 2's capacity and the
+/// validator's type 2 answer, as for multiplayer. The main menu grows with
+/// the multiplayer map list (one picture per slot,
+/// docs/extensions/game/map-select.md "The slot list").
+pub const NATIVE_MAINMENU_FILE_LIMIT: u32 = 0x0c80_0000;
+
 /// A map file's size limit by cache type: the header validator `0x122870`
 /// and its per-type limits at `0x214ed0`, with multiplayer at our engine's
-/// [`NATIVE_MULTIPLAYER_FILE_LIMIT`]. Main menu and the shared maps keep
-/// retail's.
+/// [`NATIVE_MULTIPLAYER_FILE_LIMIT`] and the main menu at
+/// [`NATIVE_MAINMENU_FILE_LIMIT`]. The shared maps keep retail's.
 pub fn cache_size_limit(cache_type: crate::CacheType) -> Result<u64> {
     Ok(match cache_type {
         crate::CacheType::Campaign => 0x1180_0000,
         crate::CacheType::Multiplayer => NATIVE_MULTIPLAYER_FILE_LIMIT.into(),
-        crate::CacheType::MainMenu => RETAIL_MULTIPLAYER_FILE_LIMIT.into(),
+        crate::CacheType::MainMenu => NATIVE_MAINMENU_FILE_LIMIT.into(),
         crate::CacheType::Shared => 0x0b40_0000,
         crate::CacheType::SinglePlayerShared => 0x2080_0000,
         crate::CacheType::Unknown(_) => {

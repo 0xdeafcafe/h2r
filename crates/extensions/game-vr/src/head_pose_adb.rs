@@ -171,6 +171,9 @@ const DEVTOOLS_PORT: u16 = 9222;
 /// `com.h2recomp.quest`, one `NativeActivity`), as `am start -n` names it.
 pub const APP_ACTIVITY: &str = "com.h2recomp.quest/android.app.NativeActivity";
 
+/// The Quest player app's package.
+const APP_PACKAGE: &str = "com.h2recomp.quest";
+
 /// The arguments of `adb [-s serial] <args>`: the one device `serial`
 /// names, or adb's one device.
 pub fn adb_args(serial: Option<&str>, args: &[&str]) -> Vec<String> {
@@ -213,10 +216,26 @@ pub fn add_routes(serial: Option<&str>, port: u16) -> bool {
     true
 }
 
+/// Whether the Quest app's process runs on `serial` (`pidof` prints its
+/// pid; nothing, or a failure, means it does not).
+fn app_running(serial: &str) -> bool {
+    game_core::vr_headset::adb_command()
+        .args(["-s", serial, "shell", "pidof", APP_PACKAGE])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.status.success() && !out.stdout.iter().all(u8::is_ascii_whitespace))
+}
+
 /// Starts the Quest player app ([`APP_ACTIVITY`]) on `serial`'s headset.
 /// `am start` prints its errors and may still exit 0, so its output is
 /// read too.
 pub fn launch_app(serial: &str) -> Result<(), String> {
+    // The app is open already (it knocked): it reconnects to the service on
+    // its own, and `am start` would only bring it to the front again.
+    if app_running(serial) {
+        return Ok(());
+    }
     let out = game_core::vr_headset::adb_command()
         .args(["-s", serial, "shell", "am", "start", "-n", APP_ACTIVITY])
         .stdin(std::process::Stdio::null())
