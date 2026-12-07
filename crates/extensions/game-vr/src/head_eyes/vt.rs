@@ -75,6 +75,9 @@ unsafe extern "C" {
     fn CFDictionaryGetValue(dictionary: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     fn CFArrayGetCount(array: CFTypeRef) -> isize;
     fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> CFTypeRef;
+    fn CFArrayCreate(allocator: CFTypeRef, values: *const CFTypeRef, count: isize, callbacks: *const c_void) -> CFTypeRef;
+    fn CFNumberGetValue(number: CFTypeRef, kind: i32, value: *mut c_void) -> u8;
+    static kCFTypeArrayCallBacks: Opaque;
 }
 
 #[link(name = "CoreVideo", kind = "framework")]
@@ -135,6 +138,10 @@ unsafe extern "C" {
     static kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: CFStringRef;
     static kVTVideoEncoderSpecification_EnableLowLatencyRateControl: CFStringRef;
     static kVTEncodeFrameOptionKey_ForceKeyFrame: CFStringRef;
+    static kVTCompressionPropertyKey_EnableLTR: CFStringRef;
+    static kVTEncodeFrameOptionKey_AcknowledgedLTRTokens: CFStringRef;
+    static kVTEncodeFrameOptionKey_ForceLTRRefresh: CFStringRef;
+    static kVTSampleAttachmentKey_RequireLTRAcknowledgementToken: CFStringRef;
     fn VTCompressionSessionCreate(
         allocator: CFTypeRef,
         width: i32,
@@ -163,10 +170,15 @@ unsafe extern "C" {
     fn VTCompressionSessionInvalidate(session: CFTypeRef);
 }
 
+/// Where a session's units go: the Annex-B access unit, and the LTR
+/// token VideoToolbox asks to have acknowledged when the unit is a
+/// long-term reference (`kVTSampleAttachmentKey_RequireLTRAcknowledgementToken`).
+pub type Sink = Box<dyn Fn(Vec<u8>, Option<i64>) + Send + Sync>;
+
 /// What the output callback needs: where the units go, and the first
 /// failure it saw.
 struct Ctx {
-    sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+    sink: Sink,
     failed: Mutex<Option<String>>,
 }
 
@@ -190,8 +202,28 @@ extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus,
         return;
     }
     match unsafe { unit_of(sample) } {
-        Ok(unit) => (ctx.sink)(unit),
+        Ok(unit) => (ctx.sink)(unit, unsafe { ltr_token_of(sample) }),
         Err(why) => ctx.fail(why),
+    }
+}
+
+/// The LTR token on a sample, when the encoder made it a long-term
+/// reference the receiver is to acknowledge.
+unsafe fn ltr_token_of(sample: CMSampleBufferRef) -> Option<i64> {
+    unsafe {
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, 0);
+        if attachments.is_null() || CFArrayGetCount(attachments) == 0 {
+            return None;
+        }
+        let token = CFDictionaryGetValue(
+            CFArrayGetValueAtIndex(attachments, 0),
+            kVTSampleAttachmentKey_RequireLTRAcknowledgementToken,
+        );
+        if token.is_null() {
+            return None;
+        }
+        let mut value = 0i64;
+        (CFNumberGetValue(token, NUMBER_I64, (&raw mut value).cast()) != 0).then_some(value)
     }
 }
 
@@ -297,6 +329,7 @@ fn key_of(key: Key) -> CFStringRef {
             Key::ColorPrimaries => kVTCompressionPropertyKey_ColorPrimaries,
             Key::TransferFunction => kVTCompressionPropertyKey_TransferFunction,
             Key::YCbCrMatrix => kVTCompressionPropertyKey_YCbCrMatrix,
+            Key::EnableLtr => kVTCompressionPropertyKey_EnableLTR,
         }
     }
 }
@@ -334,6 +367,13 @@ pub struct Session {
     frame: i64,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
+    /// The session took `EnableLTR`: a refresh is a P frame from an
+    /// acknowledged long-term reference.
+    pub ltr: bool,
+    /// The next frame is to be a refresh ([`Self::request_refresh`]).
+    refresh: bool,
+    /// LTR tokens the headset decoded, handed to the encoder with the next frame.
+    acked: Vec<i64>,
 }
 
 impl Session {
@@ -344,7 +384,7 @@ impl Session {
         size: (u32, u32),
         mbps: u32,
         ten_bit: bool,
-        sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+        sink: Sink,
     ) -> Result<Session, String> {
         let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None) }));
         // SAFETY: plain framework calls; every object made here is
@@ -385,12 +425,28 @@ impl Session {
             }
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
             LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let mut session = Session { raw, ctx, force_key, size, mbps, ten_bit, epoch: 0, frame: 0, lent: None };
+            let mut session = Session {
+                raw,
+                ctx,
+                force_key,
+                size,
+                mbps,
+                ten_bit,
+                epoch: 0,
+                frame: 0,
+                lent: None,
+                ltr: false,
+                refresh: false,
+                acked: Vec::new(),
+            };
             let mut delay_status = None;
             for (key, value, essential) in hevc_units::properties(mbps, ten_bit) {
                 let status = session.set(key, value);
                 if key == Key::MaxFrameDelayCount {
                     delay_status = Some(status);
+                }
+                if key == Key::EnableLtr {
+                    session.ltr = status == 0;
                 }
                 if status != 0 {
                     if essential {
@@ -441,6 +497,30 @@ impl Session {
             }
             status
         }
+    }
+
+    /// A new rate on the live session (`AverageBitRate` is read/write
+    /// while encoding): no new session, no key picture.
+    pub fn set_rate(&mut self, mbps: u32) -> Result<(), String> {
+        // SAFETY: the session is live until drop.
+        let status = unsafe { self.set(Key::AverageBitRate, Value::Int(i64::from(mbps) * 1_000_000)) };
+        if status != 0 {
+            return Err(format!("setting AverageBitRate live: OSStatus {status}"));
+        }
+        self.mbps = mbps;
+        Ok(())
+    }
+
+    /// The next frame recovers a lost one: a refresh from an acknowledged
+    /// LTR with [`Self::ltr`], else a key picture (the caller asks for the
+    /// key itself then).
+    pub fn request_refresh(&mut self) {
+        self.refresh = true;
+    }
+
+    /// LTR tokens whose frames the headset decoded.
+    pub fn acknowledge(&mut self, tokens: impl IntoIterator<Item = i64>) {
+        self.acked.extend(tokens);
     }
 
     /// The first failure the output callback or an encode call saw.
@@ -561,15 +641,39 @@ impl Session {
             let pts = CMTime { value: self.frame, timescale: hevc_units::FRAME_RATE, flags: VALID, epoch: 0 };
             self.frame += 1;
             let mut flags = 0u32;
-            let status = VTCompressionSessionEncodeFrame(
-                self.raw,
-                buffer,
-                pts,
-                INVALID_TIME,
-                if force_key { self.force_key } else { ptr::null() },
-                ptr::null_mut(),
-                &mut flags,
-            );
+            // A key, or the LTR options (tokens the headset decoded, a
+            // refresh) made for this frame alone.
+            let mut made: Vec<CFTypeRef> = Vec::new();
+            let options = if force_key {
+                self.refresh = false;
+                self.force_key
+            } else if self.ltr && (self.refresh || !self.acked.is_empty()) {
+                let mut entries: Vec<(CFTypeRef, CFTypeRef)> = Vec::new();
+                if !self.acked.is_empty() {
+                    let numbers: Vec<CFTypeRef> = self.acked.drain(..).map(|t| number(t, NUMBER_I64)).collect();
+                    let array = CFArrayCreate(
+                        ptr::null(),
+                        numbers.as_ptr(),
+                        numbers.len() as isize,
+                        (&raw const kCFTypeArrayCallBacks).cast(),
+                    );
+                    made.extend(numbers);
+                    made.push(array);
+                    entries.push((kVTEncodeFrameOptionKey_AcknowledgedLTRTokens, array));
+                }
+                if std::mem::take(&mut self.refresh) {
+                    entries.push((kVTEncodeFrameOptionKey_ForceLTRRefresh, kCFBooleanTrue));
+                }
+                let dict = dictionary(&entries);
+                made.push(dict);
+                dict
+            } else {
+                ptr::null()
+            };
+            let status = VTCompressionSessionEncodeFrame(self.raw, buffer, pts, INVALID_TIME, options, ptr::null_mut(), &mut flags);
+            for object in made {
+                release(object);
+            }
             if status != 0 {
                 return Err(format!("VTCompressionSessionEncodeFrame: OSStatus {status}"));
             }
@@ -716,7 +820,7 @@ mod bench {
     fn run(size: (u32, u32), n: u32) -> f64 {
         let units = Arc::new(AtomicU64::new(0));
         let seen = units.clone();
-        let mut s = Session::new(size, 150, false, Box::new(move |_| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
+        let mut s = Session::new(size, 150, false, Box::new(move |_, _| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
         let (w, h) = (size.0 as usize, size.1 as usize);
         let mut nv12 = vec![0u8; w * h * 3 / 2];
         let mut total = 0.0;

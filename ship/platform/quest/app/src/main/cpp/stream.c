@@ -1,12 +1,16 @@
-// The game's stream client: /eyes in, /pose out, over the headset's
-// own loopback (adb reverse carries it to the game on the machine).
+// The game's stream client: the eye wire in, /pose out, over the
+// headset's own loopback (adb reverse carries it to the game on the
+// machine).
 //
-// One reader thread owns a /eyes connection for its life: the chunked
-// framing comes off the socket, the access units split out of the byte
-// stream at their delimiters (the same cut the server's ring makes:
-// an AUD or an SPS starts a unit), and each unit goes to the codec. The
-// render thread's motions and recovers queue out through a small lock:
-// one /pose connection, reused until it breaks.
+// One reader thread owns an eye wire connection (GET /eyes/wire upgraded
+// to h2-eye-wire/1, eye_wire.h) for its life: each FRAME header takes a
+// decoder input buffer and its SLICEs are read straight into it (codec.c);
+// PINGs are answered for the game's clock. A writer thread per connection
+// sends the app's messages in order: RECEIVED as a frame is off the
+// socket, DONE as the decoder and the GL thread settle it, RECOVER after
+// a loss, PONG, STATS once a second. The render thread's motions and
+// recentres queue out through a small lock: one /pose connection, reused
+// until it breaks.
 #include "h2quest.h"
 #include "pose_http.h"
 #include "view.h"
@@ -45,8 +49,6 @@ static volatile bool g_connected;
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
 static struct answer_state g_answer; // the newest answers' panel and rumble, under g_queue_lock
-// The eyes reader publishes both fields together; the pose poster snapshots them.
-static struct eyes_ack g_eyes_ack;
 
 // the pose queue: many producers (the render thread), one consumer
 static struct motion g_queue[POSE_QUEUE];
@@ -192,207 +194,328 @@ static ssize_t reader_line(struct reader *r, char *out, size_t cap) {
     return -1;
 }
 
-/// The most a unit still arriving may hold: a 3840x1920 key unit at the
-/// immersive profile's 40 Mbit/s is ~350 KB, so a few MB leaves room for
-/// a burst; a tail past it is a broken stream and is dropped.
-#define HELD_MAX (4u << 20)
+// ---- the eye wire's writer: the app's messages, in order ----
 
-/// Whether a HEVC NAL type is a slice of a picture: 0 to 9 (trail, TSA,
-/// STSA, RADL, RASL) and 16 to 21 (the IRAP pictures).
-static bool nal_is_slice(int t) {
-    return t <= 9 || (t >= 16 && t <= 21);
+#define FEEDBACK_QUEUE 256
+
+static struct {
+    uint8_t b[WIRE_APP_MAX];
+    uint8_t n;
+    bool pong; // its send time is stamped as it goes out
+} g_fb[FEEDBACK_QUEUE];
+static unsigned g_fb_head, g_fb_tail;
+static pthread_mutex_t g_fb_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_fb_cond = PTHREAD_COND_INITIALIZER;
+static int g_fb_fd = -1;     // the connection's socket, under g_fb_lock
+static bool g_fb_run;        // the writer runs, under g_fb_lock
+static pthread_t g_fb_thread;
+// What DONE reported, for STATS.
+static uint64_t g_shown_total, g_dropped_total;
+
+static uint64_t wire_now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-/// Whether the bytes carry a slice NAL behind a start code of either
-/// length (HEVC: a two-byte header, the type in bits 1 to 6 of the first): the picture itself, not only a delimiter and
-/// parameter sets.
-static bool bytes_have_slice(const uint8_t *p, size_t n) {
-    for (size_t i = 0; i + 3 < n; i++) {
-        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1) {
-            if (nal_is_slice((p[i + 3] >> 1) & 0x3f))
-                return true;
-        }
+/// Queues one message for the writer; a full queue drops it (a report is
+/// worth less than the frames the queue would hold up).
+static void fb_push(const uint8_t *b, size_t n, bool pong) {
+    pthread_mutex_lock(&g_fb_lock);
+    unsigned next = (g_fb_tail + 1) % FEEDBACK_QUEUE;
+    if (g_fb_run && next != g_fb_head && n <= WIRE_APP_MAX) {
+        memcpy(g_fb[g_fb_tail].b, b, n);
+        g_fb[g_fb_tail].n = (uint8_t)n;
+        g_fb[g_fb_tail].pong = pong;
+        g_fb_tail = next;
+        pthread_cond_signal(&g_fb_cond);
     }
-    return false;
+    pthread_mutex_unlock(&g_fb_lock);
 }
 
-/// The access-unit splitter: a unit starts at a long start code ahead of
-/// an AUD (35), or of a parameter set (VPS, SPS, PPS: 32 to 34) after a
-/// slice; the tail is the start of a unit still arriving. `held` carries the bytes between reads.
-static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n) {
-    size_t total = *held_len + n;
-    uint8_t *buf = malloc(total);
-    memcpy(buf, held, *held_len);
-    memcpy(buf + *held_len, chunk, n);
-
-    size_t marks[512];
-    unsigned nmarks = 0;
-    // An AUD always starts a unit; a parameter set only after a slice, so
-    // a key frame's AUD, VPS, SPS, PPS, IDR stay one unit (the server's
-    // split_units rule).
-    bool has_slice = false;
-    for (size_t i = 0; i + 5 < total && nmarks < 512; i++) {
-        if (buf[i] == 0 && buf[i + 1] == 0 && buf[i + 2] == 0 &&
-            buf[i + 3] == 1) {
-            int t = (int)((buf[i + 4] >> 1) & 0x3f);
-            bool ends = t == 35 || (t >= 32 && t <= 34 && has_slice);
-            if (ends && i > 0) {
-                marks[nmarks++] = i;
-                has_slice = false;
+static void *fb_loop(void *unused) {
+    (void)unused;
+    uint64_t last_stats = wire_now(), shown_at_stats = g_shown_total;
+    pthread_mutex_lock(&g_fb_lock);
+    while (g_fb_run) {
+        if (g_fb_head == g_fb_tail) {
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_nsec += 250000000;
+            if (until.tv_nsec >= 1000000000) {
+                until.tv_sec++;
+                until.tv_nsec -= 1000000000;
             }
-            if (nal_is_slice(t))
-                has_slice = true;
+            pthread_cond_timedwait(&g_fb_cond, &g_fb_lock, &until);
         }
-    }
-
-    size_t start = 0;
-    for (unsigned m = 0; m < nmarks; m++) {
-        if (marks[m] > start) {
-            codec_feed(buf + start, marks[m] - start);
-            start = marks[m];
+        uint8_t msg[WIRE_APP_MAX];
+        size_t n = 0;
+        if (g_fb_head != g_fb_tail) {
+            memcpy(msg, g_fb[g_fb_head].b, g_fb[g_fb_head].n);
+            n = g_fb[g_fb_head].n;
+            if (g_fb[g_fb_head].pong) {
+                // the answer's own send time, as late as it can be taken
+                uint64_t t = wire_now();
+                for (int k = 0; k < 8; k++)
+                    msg[WIRE_HEADER_LEN + 24 + k] = (uint8_t)(t >> (8 * k));
+            }
+            g_fb_head = (g_fb_head + 1) % FEEDBACK_QUEUE;
         }
+        int fd = g_fb_fd;
+        pthread_mutex_unlock(&g_fb_lock);
+        uint64_t now = wire_now();
+        if (n == 0 && now - last_stats >= 1000000000ull) {
+            double secs = (double)(now - last_stats) / 1e9;
+            float fps = (float)((double)(g_shown_total - shown_at_stats) / secs);
+            n = wire_stats(msg, fps, 0.0f, g_shown_total, g_dropped_total);
+            last_stats = now;
+            shown_at_stats = g_shown_total;
+        }
+        if (n > 0 && !send_all(fd, msg, n)) {
+            // The reader sees the socket end and reconnects.
+            shutdown(fd, SHUT_RDWR);
+            pthread_mutex_lock(&g_fb_lock);
+            g_fb_run = false;
+            break;
+        }
+        pthread_mutex_lock(&g_fb_lock);
     }
-    // the last mark's unit (and any unmarked tail) waits for its end
-    size_t tail = total - start;
-    if (tail > HELD_MAX) {
-        LOGW("eyes: a %zu-byte unit with no end; dropped", tail);
-        tail = 0;
-    }
-    *held_len = tail;
-    memcpy(held, buf + start, tail);
-    free(buf);
+    pthread_mutex_unlock(&g_fb_lock);
+    return NULL;
+}
 
-    // The server sends one whole unit a chunk and does not wait for the
-    // next frame's delimiter to end it (head_eyes.rs, read_units): what
-    // is held at the end of a chunk is a complete frame once it has its
-    // slice, and goes to the decoder now rather than a frame interval
-    // later, when the next unit's delimiter would have cut it.
-    if (*held_len > 4 && held[0] == 0 && held[1] == 0 && held[2] == 0 && held[3] == 1 &&
-        bytes_have_slice(held, *held_len)) {
-        codec_feed(held, *held_len);
-        *held_len = 0;
+static bool fb_start(int fd) {
+    pthread_mutex_lock(&g_fb_lock);
+    g_fb_fd = fd;
+    g_fb_run = true;
+    g_fb_head = g_fb_tail = 0;
+    pthread_mutex_unlock(&g_fb_lock);
+    if (pthread_create(&g_fb_thread, NULL, fb_loop, NULL) != 0) {
+        pthread_mutex_lock(&g_fb_lock);
+        g_fb_run = false;
+        pthread_mutex_unlock(&g_fb_lock);
+        return false;
     }
+    return true;
+}
+
+static void fb_stop(void) {
+    pthread_mutex_lock(&g_fb_lock);
+    g_fb_run = false;
+    pthread_cond_signal(&g_fb_cond);
+    pthread_mutex_unlock(&g_fb_lock);
+    pthread_join(g_fb_thread, NULL);
+    pthread_mutex_lock(&g_fb_lock);
+    g_fb_fd = -1;
+    pthread_mutex_unlock(&g_fb_lock);
+}
+
+void stream_frame_done(uint64_t seq, enum wire_outcome outcome, uint64_t t_queued_ns,
+                       uint64_t t_decoded_ns, uint64_t t_latched_ns, uint64_t t_display_ns) {
+    if (outcome == WIRE_SHOWN)
+        g_shown_total++;
+    else if (outcome != WIRE_STALE)
+        g_dropped_total++;
+    uint8_t b[WIRE_APP_MAX];
+    size_t n = wire_done(b, seq, outcome, t_queued_ns, t_decoded_ns, t_latched_ns, t_display_ns);
+    fb_push(b, n, false);
+}
+
+void stream_recover(uint64_t last_good, bool key) {
+    uint8_t b[WIRE_APP_MAX];
+    LOGW("wire: a frame after %llu was lost; asking for a %s", (unsigned long long)last_good,
+         key ? "key" : "refresh");
+    fb_push(b, wire_recover(b, last_good, key), false);
+}
+
+// ---- the eye wire's reader ----
+
+/// The largest non-slice payload read whole (a FRAME with its record, a
+/// HUD's tiles); a slice is read straight to its destination.
+#define PAYLOAD_MAX (WIRE_FRAME_FIXED + 65536 + (4u << 20))
+
+/// Reads `n` bytes away: a dropped frame's slice, a message of a kind this
+/// app does not know.
+static bool discard(struct reader *r, uint8_t *scratch, size_t cap, size_t n) {
+    while (n > 0) {
+        size_t take = n < cap ? n : cap;
+        if (reader_take(r, scratch, take) != (ssize_t)take)
+            return false;
+        n -= take;
+    }
+    return true;
+}
+
+/// Opens the connection: the upgrade request and its 101.
+static bool wire_open(struct reader *r) {
+    static const char req[] = "GET " WIRE_PATH " HTTP/1.1\r\nhost: localhost\r\n"
+                              "upgrade: " WIRE_UPGRADE "\r\nconnection: upgrade\r\n\r\n";
+    if (!send_all(r->fd, req, sizeof(req) - 1))
+        return false;
+    char line[256];
+    if (reader_line(r, line, sizeof line) <= 0 || strncmp(line, "HTTP/1.1 101", 12) != 0) {
+        LOGW("wire: not an upgrade: %.48s", line);
+        return false;
+    }
+    ssize_t got;
+    while ((got = reader_line(r, line, sizeof line)) > 0) {
+    }
+    return got == 0;
 }
 
 static void *eyes_loop(void *unused) {
     (void)unused;
-    // On the heap: a key unit is far past a thread stack's comfort.
-    uint8_t *held = malloc(HELD_MAX);
-    size_t held_len = 0;
+    // On the heap: a HUD payload can run to megabytes.
+    uint8_t *payload = malloc(PAYLOAD_MAX);
+    // On the heap too: a buffered reader's 64 KiB is past a thread
+    // stack's comfort.
+    struct reader *r = malloc(sizeof *r);
 
     while (g_running) {
-        pthread_mutex_lock(&g_queue_lock);
-        g_eyes_ack = (struct eyes_ack){0};
-        pthread_mutex_unlock(&g_queue_lock);
         int fd = connect_server(false);
         if (fd < 0) {
             g_connected = false;
             sleep(2);
             continue;
         }
-        // `ten=0` once the decoder could not run Main10 (`codec_wants_eight_bit`).
-        const char *req = codec_wants_eight_bit()
-            ? "GET /eyes?profile=immersive&feedback=1&ten=0 HTTP/1.1\r\nhost: localhost\r\n\r\n"
-            : "GET /eyes?profile=immersive&feedback=1 HTTP/1.1\r\nhost: localhost\r\n\r\n";
-        if (!send_all(fd, req, strlen(req))) {
+        *r = (struct reader){.fd = fd, .wait_out_timeout = true};
+        if (!wire_open(r) || !fb_start(fd)) {
             close(fd);
             g_connected = false;
             sleep(2);
             continue;
         }
-
-        // A single buffered reader owns both headers and chunks: recv can
-        // include the first chunk header in the same read as the response.
-        struct reader r = {.fd = fd, .wait_out_timeout = true};
-        char line[256];
-        bool chunked = false;
-        uint64_t ticket = 0;
-        bool have_ticket = false;
-        ssize_t header_line;
-        while ((header_line = reader_line(&r, line, sizeof(line))) > 0) {
-            if (!strncasecmp(line, "transfer-encoding:", 18) &&
-                strstr(line, "chunked"))
-                chunked = true;
-            if (eyes_ticket_header(line, &ticket))
-                have_ticket = true;
-        }
-        if (header_line < 0 || !chunked) {
-            LOGW("eyes: not a chunked answer: %.32s", line);
-            close(fd);
-            g_connected = false;
-            sleep(2);
-            continue;
-        }
-        pthread_mutex_lock(&g_queue_lock);
-        g_eyes_ack = (struct eyes_ack){.ticket = ticket, .seq = 0, .valid = have_ticket};
-        pthread_mutex_unlock(&g_queue_lock);
+        // Main10 unless this headset cannot decode it (no hevc decoder
+        // lists it, or the decoder failed on it: `codec_wants_eight_bit`);
+        // the game streams 8-bit Main to a HELLO without the bit.
+        uint8_t hello[WIRE_APP_MAX];
+        uint16_t caps = codec_hevc_main10() != 0 && !codec_wants_eight_bit() ? WIRE_APP_CAP_MAIN10 : 0;
+        fb_push(hello, wire_app_hello(hello, caps, 0.0f, wire_now()), false);
         g_connected = true;
-        LOGI("eyes: streaming");
-        held_len = 0;
+        LOGI("wire: streaming");
         g_why = "the stream ended";
         struct timespec began;
         clock_gettime(CLOCK_MONOTONIC, &began);
-        unsigned long long got_bytes = 0, got_chunks = 0;
+        unsigned long long frames = 0, bytes = 0;
+        // The frame being read: its seq, the slices still to come, its
+        // first byte's time.
+        uint64_t cur_seq = 0, t_first = 0;
+        unsigned slices_left = 0;
 
-        bool open = true;
-        while (open && g_running) {
-            char size_line[128];
-            if (reader_line(&r, size_line, sizeof(size_line)) <= 0)
+        while (g_running) {
+            uint8_t hb[WIRE_HEADER_LEN];
+            if (reader_take(r, hb, sizeof hb) != (ssize_t)sizeof hb)
                 break;
-            uint64_t sz, seq;
-            bool has_seq;
-            if (!eyes_chunk_header(size_line, &sz, &seq, &has_seq)) {
-                g_why = "invalid chunk header";
-                break;
-            }
-            if (sz == 0) {
-                g_why = "the server ended the stream";
-                break; // the end chunk
-            }
-            static uint8_t chunk[HELD_MAX];
-            if (sz > sizeof(chunk)) {
-                LOGW("eyes: chunk %llu over the buffer", (unsigned long long)sz);
-                g_why = "a chunk over the buffer";
+            uint64_t t_arrive = wire_now();
+            struct wire_header h;
+            wire_header_parse(hb, &h);
+            if (h.len > WIRE_MAX_PAYLOAD) {
+                g_why = "a message over the limit";
                 break;
             }
-            if (reader_take(&r, chunk, sz) != (ssize_t)sz)
+            if (h.kind == WIRE_SLICE) {
+                uint8_t sh[WIRE_SLICE_FIXED];
+                if (h.len < WIRE_SLICE_FIXED || reader_take(r, sh, sizeof sh) != (ssize_t)sizeof sh) {
+                    g_why = "a broken slice";
+                    break;
+                }
+                struct wire_slice sl;
+                wire_slice_head_parse(sh, &sl);
+                size_t n = h.len - WIRE_SLICE_FIXED;
+                uint8_t *dst = sl.seq == cur_seq && slices_left ? codec_frame_at(sl.offset, n) : NULL;
+                if (dst ? reader_take(r, dst, n) != (ssize_t)n
+                        : !discard(r, payload, PAYLOAD_MAX, n))
+                    break;
+                bytes += n;
+                if (sl.seq == cur_seq && slices_left && --slices_left == 0) {
+                    uint64_t t_done = wire_now();
+                    uint8_t m[WIRE_APP_MAX];
+                    fb_push(m, wire_received(m, cur_seq, t_first, t_done), false);
+                    codec_frame_end(t_done);
+                    frames++;
+                    if (codec_take_reconnect()) {
+                        g_why = "the decoder asked for an 8-bit stream";
+                        goto closed; // around again, its HELLO without Main10
+                    }
+                }
+                continue;
+            }
+            if (h.len > PAYLOAD_MAX) {
+                if (!discard(r, payload, PAYLOAD_MAX, h.len))
+                    break;
+                continue;
+            }
+            if (reader_take(r, payload, h.len) != (ssize_t)h.len)
                 break;
-            char crlf[2];
-            if (reader_take(&r, (uint8_t *)crlf, 2) != 2 ||
-                crlf[0] != '\r' || crlf[1] != '\n') {
-                g_why = "invalid chunk terminator";
+            switch (h.kind) {
+            case WIRE_FRAME: {
+                struct wire_frame f;
+                if (!wire_frame_parse(payload, h.len, &f)) {
+                    g_why = "a broken frame header";
+                    goto closed;
+                }
+                struct render_record rec;
+                bool stamped = f.record_len && record_decode(f.record, f.record_len, &rec);
+                if (f.record_len && !stamped) {
+                    static int said;
+                    if (!said++)
+                        LOGW("wire: a render record of another version (%u bytes)", f.record_len);
+                }
+                if (slices_left)
+                    codec_frame_abort(); // the last frame's slices never all came
+                cur_seq = f.seq;
+                slices_left = f.slices;
+                t_first = t_arrive;
+                codec_frame_begin(&f, stamped ? &rec : NULL, t_first);
                 break;
             }
-            // The acknowledgement means the whole wire unit arrived, including
-            // its framing, even if the decoder subsequently drops it.
-            if (have_ticket && has_seq) {
-                pthread_mutex_lock(&g_queue_lock);
-                g_eyes_ack = (struct eyes_ack){.ticket = ticket, .seq = seq, .valid = true};
-                pthread_mutex_unlock(&g_queue_lock);
+            case WIRE_HUD:
+                if (h.len >= 8 && slices_left) {
+                    uint64_t seq = 0;
+                    for (int k = 0; k < 8; k++)
+                        seq |= (uint64_t)payload[k] << (8 * k);
+                    if (seq == cur_seq)
+                        codec_frame_hud(payload + 8, h.len - 8);
+                }
+                break;
+            case WIRE_PING: {
+                struct wire_ping ping;
+                if (wire_ping_parse(payload, h.len, &ping)) {
+                    uint8_t m[WIRE_APP_MAX];
+                    fb_push(m, wire_pong(m, ping.id, ping.server_ns, t_arrive, 0), true);
+                }
+                break;
             }
-            feed_units(held, &held_len, chunk, (size_t)sz);
+            case WIRE_HELLO: {
+                struct wire_hello hello_in;
+                if (wire_hello_parse(payload, h.len, &hello_in))
+                    LOGI("wire: game v%u, codec %u, %u-bit, caps %#x, %u Hz", hello_in.version,
+                         hello_in.codec, hello_in.bit_depth, hello_in.caps, hello_in.frame_rate);
+                break;
+            }
+            default:
+                break; // a kind this app does not know: skipped whole
+            }
             if (codec_take_reconnect()) {
                 g_why = "the decoder asked for an 8-bit stream";
-                break; // around again, with `ten=0`
+                break; // around again, its HELLO without Main10
             }
-            got_bytes += sz;
-            got_chunks++;
         }
-        pthread_mutex_lock(&g_queue_lock);
-        g_eyes_ack = (struct eyes_ack){0};
-        pthread_mutex_unlock(&g_queue_lock);
+    closed:
+        codec_frame_abort();
+        fb_stop();
         g_connected = false;
         struct timespec ended;
         clock_gettime(CLOCK_MONOTONIC, &ended);
-        LOGI("eyes: connection closed: %s (after %.1f s, %llu chunks, %llu bytes)",
-             g_why,
+        LOGI("wire: connection closed: %s (after %.1f s, %llu frames, %llu bytes)", g_why,
              (double)(ended.tv_sec - began.tv_sec) + (double)(ended.tv_nsec - began.tv_nsec) / 1e9,
-             got_chunks, got_bytes);
+             frames, bytes);
         close(fd);
         if (g_running)
             sleep(1); // and around again: the server serves a new one
     }
-    free(held);
+    free(payload);
+    free(r);
     return NULL;
 }
 
@@ -418,7 +541,6 @@ static void *pose_loop(void *unused) {
     int fd = -1;
     float dyaw = 0, dpitch = 0;
     bool have = false, recenter = false;
-    struct eyes_ack sent_ack = {0};
     struct reader response_reader = {.fd = -1};
 
     while (g_running) {
@@ -443,23 +565,19 @@ static void *pose_loop(void *unused) {
 
         // The immersive sample first: only the newest is ever sent.
         struct h2_immersive imm;
-        struct eyes_ack ack;
         bool imm_got;
         pthread_mutex_lock(&g_queue_lock);
         imm_got = pose_slot_take(&g_slot, &imm);
-        ack = g_eyes_ack;
         pthread_mutex_unlock(&g_queue_lock);
-        bool new_ack = ack.valid && ack.seq &&
-                       (ack.ticket != sent_ack.ticket || ack.seq != sent_ack.seq);
-        if (imm_got || new_ack) {
+        if (imm_got) {
             // A new connection never replays motion collected while offline.
-            if (fd < 0 && imm_got) imm.motion_count = 0;
+            if (fd < 0) imm.motion_count = 0;
             bool sent = false;
             if (fd < 0)
                 fd = connect_pose(&response_reader);
             if (fd >= 0) {
                 char body[12288];
-                int n = pose_json_ack(imm_got ? &imm : NULL, &ack, body, sizeof(body));
+                int n = pose_json(&imm, body, sizeof(body));
                 // Head and body in one send: two small ones leave the
                 // second waiting on the first's ACK where Nagle is on.
                 char request[12544];
@@ -489,8 +607,6 @@ static void *pose_loop(void *unused) {
                     answer_apply(&g_answer, accepted, imm_got, response.panel_valid,
                                  response.panel, response.rumble, view_now_ms());
                     pthread_mutex_unlock(&g_queue_lock);
-                    if (accepted)
-                        sent_ack = ack;
                     sent = accepted; // rejected requests keep their edges for retry
                 } else {
                     close(fd);

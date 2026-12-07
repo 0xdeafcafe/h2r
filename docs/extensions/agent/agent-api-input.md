@@ -1034,12 +1034,16 @@ the encoder's pool buffer), `window_age_ms`, `encoder_slot_replaced` and
 `eye_frames_skipped` (eye draws skipped with two eye frames still on the
 GPU: the GPU falling behind), and
 `client_decode_ms`/`client_display_ms`, the headset's own decode and display
-times for its newest acknowledged unit when its app puts `decode_ms` and
-`display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
+times for its newest frame from the eye wire's `DONE` messages (null
+until one arrives). A stage no frame had a
 stamp for is null. `perf` is the performance profile of the last window:
 `encoding` (codec, per-eye size, target and actual Mbit/s, bytes a frame
-p50/p95, keyframes, encoder queue depth), `transport` (bytes a second, `usb` or
-`lan` route, send backlog, stalls, ack round trip, pose-to-photon estimate, the
+p50/p95, keyframes, encoder queue depth), `wire` (the eye wire: protocol,
+clock offset and round trip, one-way, app queue, decode, display and
+measured pose-to-photon p50/p95, frames in flight and the window, the rate
+it set, whether long-term references are on, recoveries, keys asked and
+frames dropped on each side), `transport` (bytes a second, `usb` or
+`lan` route, send backlog, stalls, receipt round trip, pose-to-photon, the
 headset's own decode, display and frame figures), `frames` (game, stream and
 headset fps, dropped and skipped a second, the frame interval's stddev and
 p99 minus p50) and `process` (CPU total and by thread role, the hot threads,

@@ -81,7 +81,7 @@ fn wait(app: &mut App, id: u64) -> BakeStatus {
 }
 
 fn ask(bsps: Bsps) -> BakeAsk {
-    BakeAsk { map: "ascension".into(), bsps, tier: "standard".into(), pages: Vec::new(), background: false }
+    BakeAsk { map: "ascension".into(), bsps, tier: "standard".into(), pages: Vec::new(), background: false, memory: None, resume: false }
 }
 
 #[cfg(unix)]

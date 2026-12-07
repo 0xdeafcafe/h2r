@@ -47,7 +47,7 @@ static void panel_goes_stale(void) {
     CHECK(view_now_ms() > 0);
 }
 
-// An eyes-ack POST between two samples gets an answer with no panel and no
+// A POST with no sample between two samples gets an answer with no panel and no
 // rumble: it must not drop the panel the samples' answers placed.
 static void a_bare_ack_keeps_the_panel(void) {
     struct answer_state st = {0};

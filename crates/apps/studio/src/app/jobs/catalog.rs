@@ -233,6 +233,7 @@ pub const CATALOG: &[JobSpec] = &[
             flag("--pages", optional("pages", "lightmap pages of the BSP, comma separated")),
             flag("--gpu-share", optional("gpu_share", "full or low: low runs niced, beside the editor")),
             flag("--memory", optional("memory", "low, balanced or high")),
+            switch("--resume", optional("resume", "true: also keep a bundle of the same tier")),
         ],
     ),
     job(
