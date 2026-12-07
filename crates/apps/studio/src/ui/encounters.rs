@@ -187,7 +187,7 @@ fn live_toggle(ui: &Ui, on: bool, paired: bool, actions: &mut Vec<Action>) {
         }
     }
     ui.set_item_tooltip(if paired || on {
-        "Live AI: read the paired game's actors twice a second and draw what each is doing, where it stands and what it is looking at"
+        "Live AI: draw what each of the paired game's actors is doing, where and at what"
     } else {
         "Live AI: Play first; it reads the paired game's actors"
     });
@@ -803,7 +803,7 @@ fn commands(ui: &Ui, tool: &mut EncountersTool, state: &EncounterState, target: 
             if controls::action(ui, "Fill area", "enc-area-fill") {
                 push(Ea::Fill { zone: z, area: a });
             }
-            ui.set_item_tooltip("Firing positions round the area's, each bound to its pathfinding sector, as one undo step; again for another throw");
+            ui.set_item_tooltip("Firing positions round the area, each on its pathfinding sector, as one undo step");
         }
         Target::Position(..) => {
             if controls::action(ui, "Snap to ground", "enc-position-ground") {

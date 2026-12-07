@@ -441,14 +441,14 @@ fn whole_tools(ui: &Ui, t: &mut WholeTools, actions: &mut Vec<Action>) {
     if !t.paint && theme::segmented(ui, "whole-select-tool", &names, &mut at) {
         t.select = SelectTool::ALL[at];
     }
-    ui.set_item_tooltip("What a left drag in the World selects with: a box (B), a lasso, or a paint circle (C). Shift adds, Ctrl takes away");
+    ui.set_item_tooltip("Left-drag selects with a box (B), lasso or paint circle (C); Shift adds, Ctrl takes away");
     let width = ui.content_region_avail()[0].min(200.0);
     if t.select == SelectTool::Paint && !t.paint {
         let bar = theme::ValueBar { label: "Circle", lo: 0.1, hi: 20.0f32.max(t.select_radius), decimals: 1, unit: "wu" };
         controls::value_bar(ui, "whole-select-radius", &mut t.select_radius, width, bar);
     }
     controls::toggle(ui, "Proportional editing", "whole-soft", &mut t.soft);
-    ui.set_item_tooltip("O: a drag (G, R, S, the gizmo) moves the ground round the selection too, less the further it is");
+    ui.set_item_tooltip("O: a drag (G, R, S, gizmo) also moves nearby ground, less the further it is");
     if t.soft {
         let bar = theme::ValueBar { label: "Radius", lo: 0.05, hi: 50.0f32.max(t.radius), decimals: 2, unit: "wu" };
         controls::value_bar(ui, "whole-radius", &mut t.radius, width, bar);
@@ -473,7 +473,7 @@ fn whole_tools(ui: &Ui, t: &mut WholeTools, actions: &mut Vec<Action>) {
         }
     }
     controls::toggle(ui, "Paint the texture", "whole-paint", &mut t.paint);
-    ui.set_item_tooltip("P: a left drag paints the base map of the face under the pointer, with the Textures tool's brush");
+    ui.set_item_tooltip("P: left-drag paints the base map under the pointer with the Textures brush");
     if *t != before {
         actions.push(Action::Bsp(BspAction::WholeTools(t.clone())));
     }

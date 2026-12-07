@@ -172,7 +172,7 @@ impl Cx<'_, '_> {
         if ui.button("Normalise##math-normalise") {
             d.run(&Op::Normalise);
         }
-        ui.set_item_tooltip("A vector or quaternion to length 1, a colour into 0 to 1, an angle into half a turn either side");
+        ui.set_item_tooltip("Vectors to length 1, colours into 0 to 1, angles into half a turn either side");
         if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect) {
             ui.same_line();
             if ui.button("Swap min/max##math-swap") {
