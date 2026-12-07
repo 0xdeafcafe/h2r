@@ -1,6 +1,5 @@
 //! The Tags tool's field and resource windows: the Bench's tag sheet (its
-//! path row, Links and the form) and its Bytes lens, and the edit scope
-//! chip of the Bench head. Actions go through the same navigation and
+//! path row, edit line, Links and the form) and its Bytes lens. Actions go through the same navigation and
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -31,10 +30,6 @@ use crate::viewport::Gpu;
 mod disc;
 #[path = "tag_preview.rs"]
 pub(super) mod preview;
-
-/// The scope chip's room in the Bench head, points: under it the chip
-/// gives way to the name.
-pub(super) const SCOPE_CHIP_W: f32 = 84.0;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -78,6 +73,8 @@ pub struct TagsUi {
     links_open: HashSet<&'static str>,
     scopes: HashMap<(TagKey, String), Scope>,
     opening_for_edit: Option<EditScope>,
+    /// The folded lists' facts for the tag in front (`more`).
+    more: Option<MoreFacts>,
 }
 
 struct EditScope {
@@ -161,29 +158,46 @@ impl TagsUi {
     }
 }
 
-/// The edit scope chip in the Bench head (docs/apps/studio/tag-editing.md,
-/// "The tag sheet"): **This map** or **All maps**, what it means in its
-/// tooltip, and a click switches it. A tag this map may not write reads
-/// **Read only**, its reason the tooltip.
-pub(super) fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey) {
+/// The sheet's first row (docs/apps/studio/tag-editing.md, "The tag
+/// sheet"): where edits to the tag go, in words, and the scope chip that
+/// switches it. **Editing inside <map>** is the open map alone; **Editing
+/// in n maps** is every map that uses the tag. A map browsed without
+/// being open reads **Viewing in <map>** with **Edit in a map** beside it.
+/// A tag this map may not write says nothing here: the status line under
+/// it has **Read only** and the reason.
+fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Access, actions: &mut Vec<Action>) {
+    if let Some(map) = app.browsing().map(str::to_owned) {
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(format!("Viewing in {map}"));
+        edit_elsewhere(ui, app, st, key, true, actions);
+        return;
+    }
+    if *access != Access::Edit {
+        return;
+    }
     let address = Address::tag(key);
     let Some(scope) = app.frame.chain.current().filter(|l| l.address == address).map(|l| l.scope.clone()) else {
         return;
     };
-    let text = ::workspace::edits::key_text(key);
-    let access = {
-        let doc = app.shown_tags();
-        tag_api::find_tag(doc, &text).and_then(|id| doc.tag(id)).map(|t| t.access.clone())
+    let text = match &scope {
+        Scope::Level(m) => format!("Editing inside {m}"),
+        Scope::Everywhere => match app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len()) {
+            Some(1) => "Editing in 1 map".to_owned(),
+            Some(n) => format!("Editing in {n} maps"),
+            None => "Editing in every map that uses it".to_owned(),
+        },
     };
-    if app.browsing().is_some() || access != Some(Access::Edit) {
-        let why = match &access {
-            Some(Access::Read(why) | Access::None(why)) => short_reason(why).to_owned(),
-            _ => "A map browsed read only: Edit in a map opens one to edit".to_owned(),
-        };
-        theme::badge(ui, theme::DIM, "Read only");
-        ui.set_item_tooltip(why);
-        return;
-    }
+    ui.align_text_to_frame_padding();
+    ui.text(&text);
+    ui.same_line();
+    scope_chip(ui, app, st, key, scope);
+}
+
+/// The edit scope chip of [`edit_line`]: **This map** or **All maps**,
+/// what it means in its tooltip, and a click switches it; then **This map
+/// only** or **Only in <map>** for a tag one map alone holds.
+fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scope) {
+    let address = Address::tag(key);
     let package = app.patch_package(None);
     let here = app.loaded_map().map(str::to_owned);
     let maps = match app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len()) {
@@ -252,10 +266,11 @@ const WIDE: f32 = 760.0;
 const ASIDE: (f32, f32) = (260.0, 380.0);
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
-/// sheet"). The Bench head names the tag with its type and scope chips;
-/// the sheet goes on with the path row (the path cut in the middle, Copy,
-/// the size, the group's own editor and **Tag**), a status line only when
-/// the tag is not plainly editable, then the form, editable at once. A
+/// sheet"). The Bench head names the tag with its type chip; the sheet
+/// goes on with the path row (the path cut in the middle, Copy, the size,
+/// the group's own editor and **Tag**), the edit line (where edits go and
+/// the scope chip), a status line only when the tag is not plainly
+/// editable, then the form, editable at once. A
 /// wide sheet puts the preview, Links and the history beside the form; a
 /// narrow one stacks the preview and Links above it and the history under
 /// it. Export, import and favourites are on the **Tag** menu. A group with
@@ -289,9 +304,10 @@ pub fn fields(
         st.keep_scope(app, &key);
     }
     path_row(ui, app, st, &t, &heading, &address, dialogs, actions);
+    edit_line(ui, app, st, &key, &t.access, actions);
     heading.draw_status(ui);
-    if t.access != Access::Edit || app.browsing().is_some() {
-        edit_elsewhere(ui, app, st, &key, actions);
+    if t.access != Access::Edit && app.browsing().is_none() {
+        edit_elsewhere(ui, app, st, &key, false, actions);
     }
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
@@ -314,7 +330,7 @@ pub fn fields(
                     st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
                 }
                 links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
-                more(ui, app, &t, actions);
+                more(ui, app, st, &t, actions);
             },
         );
     } else {
@@ -327,7 +343,7 @@ pub fn fields(
         theme::section_gap(ui);
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
         ui.spacing();
-        more(ui, app, &t, actions);
+        more(ui, app, st, &t, actions);
     }
 }
 
@@ -365,42 +381,59 @@ fn path_row(
     ui.same_line();
     ui.align_text_to_frame_padding();
     ui.text_disabled(&facts);
+    // The developer facts: the datum, the address and the layout's coverage.
+    let mut dev = format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size);
+    if let Some(line) = coverage(app.shown_tags(), t.id) {
+        dev = format!("{dev} \u{b7} {line}");
+    }
+    ui.set_item_tooltip(dev);
     let editor = app.browsing().is_none();
     tag_actions(ui, app, st, t, address, editor, dialogs, actions);
 }
 
-/// Under the form or the aside: History and Resources, lists that fold,
-/// then the developer facts.
-fn more(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
-    theme::section_gap(ui);
-    if let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
-        let set = crate::app::assets::read_set(&app.data_root());
-        let rows = if t.name.starts_with('#') {
+/// What the sheet's folded lists hold for the tag in front, read once a
+/// tag and package set.
+struct MoreFacts {
+    key: (TagId, Option<String>, usize),
+    history: Vec<crate::app::mods::ChangedBy>,
+    resources: bool,
+}
+
+/// Under the form or the aside: History and Resources, lists that fold. A
+/// list with nothing in it is not drawn; the datum and the address are in
+/// the size's tooltip on the path row.
+fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
+    let set = app.package_set();
+    let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
+    let key = (t.id, map.clone(), std::sync::Arc::as_ptr(&set) as usize);
+    if st.more.as_ref().is_none_or(|m| m.key != key) {
+        let history = if t.name.starts_with('#') {
             Vec::new()
         } else {
-            let key = tags::repo::TagKey::new(t.group, t.name.clone());
-            crate::app::mods::changed_by(&set, &key, app.shown_map_name().or_else(|| app.session.map_name()), None)
+            crate::app::mods::changed_by(&set, &TagKey::new(t.group, t.name.clone()), map.as_deref(), None)
         };
-        if rows.is_empty() {
-            ui.text_disabled("No package changes found for this tag.");
-        } else {
-            let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
-            inspector::changed_by_rows(ui, &t.name, t.group, &rows, edit_map, actions);
-        }
+        let resources = tag_api::resources(app.shown_tags(), t.id)
+            .is_ok_and(|res| ["data", "raw"].iter().any(|k| res[*k].as_array().is_some_and(|a| !a.is_empty())));
+        st.more = Some(MoreFacts { key, history, resources });
+    }
+    let Some(facts) = &st.more else { return };
+    if facts.history.is_empty() && !facts.resources {
+        return;
+    }
+    theme::section_gap(ui);
+    if !facts.history.is_empty()
+        && let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty())
+    {
+        let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
+        inspector::changed_by_rows(ui, &t.name, t.group, &facts.history, edit_map, actions);
         if crate::ui::controls::ghost(ui, "Open project history", "open-project-history") {
             actions.push(Action::HistoryWindow(true));
         }
     }
-    if let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty()) {
+    if facts.resources
+        && let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty())
+    {
         resource_list(ui, app.shown_tags(), t.id);
-    }
-    // The datum, the address and the layout's coverage are developer
-    // facts: folded, never on screen until asked for.
-    if let Some(_dev) = crate::theme::tree_node(ui, "tag-dev", "Developer", dear_imgui_rs::TreeNodeFlags::empty()) {
-        ui.text_disabled(format!("Datum {:#010x}, at {:#010x}, {} bytes", t.id.0, t.address, t.size));
-        if let Some(line) = coverage(app.shown_tags(), t.id) {
-            ui.text_disabled(line);
-        }
     }
 }
 
@@ -512,10 +545,11 @@ fn dedicated_editor(
     }
 }
 
-/// **Edit in a map**, under the status line of a tag this sheet may not
-/// write (a browsed map, a read-only copy): the maps that hold it, and
-/// every map at once; a pick opens that map with the tag, its scope set.
-fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
+/// **Edit in a map**, for a tag this sheet may not write (a browsed map on
+/// the edit line, `inline`; a read-only copy under the status line): the
+/// maps that hold it, and every map at once. A pick opens that map with
+/// the tag's tab in front, its scope set (`TagsUi::follow_edit_scope`).
+fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, inline: bool, actions: &mut Vec<Action>) {
     if key.group.0 == *b"scnr" {
         return;
     }
@@ -524,15 +558,18 @@ fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions
     let total = maps.len();
     maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
     let Some(home) = maps.first().cloned() else { return };
+    if inline {
+        ui.same_line();
+    }
     let Some(_menu) = super::controls::menu(ui, "Edit in a map", "tag-edit-in", "Open a map that holds this tag, to edit it there") else {
         return;
     };
     let mut choice = None;
-    if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
+    if total > 1 && ui.selectable_config(format!("Edit in all {total} maps that use this tag")).build() {
         choice = Some((home.clone(), Scope::Everywhere));
     }
     for map in maps {
-        if ui.selectable_config(format!("Only {map}")).build() {
+        if ui.selectable_config(format!("Edit only in {map}")).build() {
             choice = Some((map.clone(), Scope::Level(map)));
         }
     }
@@ -1132,9 +1169,6 @@ impl<'a> TagHeader<'a> {
     /// where a change goes while a game is linked; then the shared-cache
     /// note when there is one.
     fn draw_status(&self, ui: &Ui) {
-        if let Some(map) = &self.browsed {
-            ui.text_disabled(format!("In {map}, browsed read only"));
-        }
         match self.access {
             Access::Read(why) => {
                 ui.text_disabled(format!("Read only \u{b7} {}", short_reason(why)));
@@ -1207,7 +1241,7 @@ pub(crate) fn link_lines(link: fields::Link) -> &'static [&'static str] {
     }
 }
 
-/// The layout's coverage, under the header's Developer details: how many
+/// The layout's coverage, in the size's tooltip on the path row: how many
 /// of its fields have names. None without a layout.
 pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
     let layout = doc.layout(id)?;

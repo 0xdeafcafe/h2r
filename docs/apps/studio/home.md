@@ -4,7 +4,7 @@ Status: Built. Halo 3 discs and retail Halo PC maps list and install but do not 
 Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
-Home is the page Studio opens on: **Tag Repository**, **Content
+Home is the page Studio opens on: **Tags**, **Content
 Packages**, **Game Types** and **Maps**. The Maps page shows everything
 the disc folder holds, as `h2 ark` finds it, one section per game, and
 opens any map Studio can read from there. A source that is not installed

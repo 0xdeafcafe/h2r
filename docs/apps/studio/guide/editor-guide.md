@@ -236,7 +236,7 @@ it and the Log says so; your edited map still plays.
 maps, open a disc or folder, or choose **New scenario**. Choose
 **Content Packages** to manage packages, their load order, and patches.
 
-**Tag Repository** opens the tag browser when a repository is ready.
+**Tags** opens the tag browser when a repository is ready.
 To set it up, choose a Halo 2 disc image, map file, or maps folder and
 select **Extract every map**. Studio extracts into the data directory
 or the configured `tags_root`. The status line shows progress while
