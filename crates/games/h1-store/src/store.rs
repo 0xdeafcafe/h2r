@@ -994,7 +994,10 @@ impl Store {
     /// Refused, and not entered, when its scenario is not stored
     /// ([`Error::NoScenario`]), when the closure reaches a key with a
     /// recorded error ([`Error::Errored`]; the level is listed in
-    /// `errors.txt`), or names a key the store lacks ([`Error::Missing`]).
+    /// `errors.txt`), names a key the store lacks ([`Error::Missing`]), or
+    /// reaches a Halo 1 tag of a [`crate::PAYLOAD_GROUPS`] group whose copy
+    /// it names (its variant, or the main file) has no payload
+    /// ([`Error::NoPayload`]): the build on load would refuse it.
     pub fn add_level(&mut self, entry: LevelEntry) -> Result<()> {
         let stem = entry.stem.clone();
         if self.repo.file(&entry.scenario)?.is_none() && !entry.variants.contains_key(&entry.scenario)
@@ -1035,6 +1038,22 @@ impl Store {
         if !c.missing.is_empty() {
             let keys = c.missing.into_iter().collect();
             return Err(Error::Missing { map: stem, keys });
+        }
+        // What `level_sandbox::settle` reads on load: a Halo 1 sound, string
+        // list or sky in the copy the level names must carry its payload.
+        let no_payload: Vec<TagKey> = c
+            .tags
+            .iter()
+            .filter(|t| {
+                self.game == Game::Halo1
+                    && self.game.owns(&t.key)
+                    && crate::PAYLOAD_GROUPS.contains(&t.key.group)
+                    && crate::payload_of(t).is_none()
+            })
+            .map(|t| t.key.clone())
+            .collect();
+        if !no_payload.is_empty() {
+            return Err(Error::NoPayload { map: stem, keys: no_payload });
         }
         self.errors
             .retain(|e| !matches!(e, ErrLine::Refused { level, .. } if *level == stem));

@@ -1048,3 +1048,37 @@ fn level_entries_of_every_game_are_read_and_listed() {
     assert!(LevelEntry::read(d.path(), "guardian").unwrap().is_some());
     assert!(LevelEntry::read(d.path(), "nowhere").unwrap().is_none());
 }
+
+/// A level whose closure reaches a Halo 1 `unic`, `snd!` or `sky ` without
+/// its payload in the copy it names is refused at entry, as the build would
+/// refuse it on load (`level_sandbox::settle`). Naming the variant with the
+/// payload enters it. A Halo 2 template of those groups needs none.
+#[test]
+fn a_level_naming_a_payload_less_copy_is_not_entered() {
+    let (_d, mut s) = open();
+    let a30 = src(SourceKind::Disc, "a30");
+    let text = key::key(g(b"unic"), "h1\\ui\\shell\\solo_game\\player_help\\player_help_text_b30").unwrap();
+    let h2_text = TagKey::new(g(b"unic"), "ui\\shell\\strings".to_owned());
+    s.repo().put(&tag(&h2_text, 0, &[])).unwrap();
+    let mut with_rows = tag(&text, 2, &[]);
+    if let Body::Tree(t) = &mut with_rows.body {
+        t.raws.push(tags::repo::RawRes {
+            origin: tags::repo::Origin::Local,
+            len: 4,
+            hash: tags::repo::sha256(b"rows"),
+        });
+    }
+    assert_eq!(s.put(&a30, 17, &tag(&text, 1, &[]), h(1)).unwrap(), Outcome::New);
+    let Outcome::Variant(v) = s.put(&a30, 20, &with_rows, h(2)).unwrap() else {
+        panic!("other bytes under the same key are a variant")
+    };
+    let scnr = key::key(g(b"scnr"), "levels\\b30\\b30").unwrap();
+    s.put(&a30, 20, &tag(&scnr, 1, &[&text, &h2_text]), h(3)).unwrap();
+    let e = s.add_level(entry("b30", &scnr)).unwrap_err();
+    assert!(matches!(&e, Error::NoPayload { keys, .. } if keys == std::slice::from_ref(&text)), "{e}");
+    assert!(s.level("b30").is_none());
+    let mut named = entry("b30", &scnr);
+    named.variants.insert(text.clone(), v);
+    s.add_level(named).unwrap();
+    assert!(s.level("b30").is_some());
+}
