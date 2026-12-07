@@ -45,6 +45,7 @@ workspace_library(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -71,6 +72,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
@@ -98,6 +100,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/scenario-edit:scenario-edit",
         ":level-frame",
     ],
@@ -126,6 +129,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/scenario-edit:scenario-edit",
         ":level-frame",
     ],

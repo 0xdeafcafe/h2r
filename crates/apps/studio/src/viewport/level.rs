@@ -275,6 +275,11 @@ pub(crate) const OBJECT_LIGHT_GAP: &str =
 pub(crate) struct SkyLayer {
     sky: HostSky,
     device: wgpu::Device,
+    /// The inputs' defaults the layer pass carries, from the executable
+    /// (`object_lighting::defaults_from_image`), as the game's walk reads
+    /// them from memory (`layer_inputs::read`): without them every pass
+    /// refuses (`LayerPlanRefusal::Defaults`).
+    defaults: Option<frame_scene::Defaults>,
     /// The material clock's zero.
     started: Instant,
     /// Why the last frame drew no sky, when a stage refused it.
@@ -295,7 +300,11 @@ impl SceneLayer for SkyLayer {
         camera: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
-        let inputs = frame_scene::LayerInputs { time: Some(self.started.elapsed().as_secs_f64()), ..Default::default() };
+        let inputs = frame_scene::LayerInputs {
+            time: Some(self.started.elapsed().as_secs_f64()),
+            defaults: self.defaults,
+            ..Default::default()
+        };
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         let stage = self.sky.stage(scene, camera.position, inputs, target);
         self.warming = matches!(stage, Ok(HostStage::Warming));
@@ -332,7 +341,7 @@ fn load_sky(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<S
     let files = scenario_edit::scene::resource_files(source);
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
     let sky = HostSky::load(map, files, palettes, session.stream_formats.clone(), sky, constants, &ctx.device, &ctx.queue)?;
-    Ok(SkyLayer { sky, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false })
+    Ok(SkyLayer { sky, device: ctx.device.clone(), defaults: session.object_defaults, started: Instant::now(), error: None, warming: false })
 }
 
 /// The world's phases as a stage.
@@ -671,7 +680,9 @@ mod tests {
         )
         .unwrap();
         assert!(host.gaps().is_empty(), "{:?}", host.gaps());
-        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false }));
+        let defaults = scenario_edit::native_view::object_defaults(&xbe);
+        assert!(defaults.is_some(), "the executable's inputs' defaults read");
+        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), defaults, started: Instant::now(), error: None, warming: false }));
         let mut renderer = Renderer::new(ctx, (640, 480));
         let frame = |scene: Vec<SharedScene>| LevelFrame {
             camera: level_frame::camera([0.0, 0.0, 20.0], [0.8, 0.0, 0.6], [0.0, 0.0, 1.0], 1.2),
