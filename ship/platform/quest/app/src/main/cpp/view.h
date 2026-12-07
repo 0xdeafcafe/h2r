@@ -63,4 +63,18 @@ static inline bool view_panel_fresh(uint64_t now_ms, uint64_t at_ms) {
     return at_ms != 0 && now_ms >= at_ms && now_ms - at_ms <= VIEW_PANEL_FRESH_MS;
 }
 
+/// How long a flat frame keeps the panel the game last named once the answers
+/// stop naming one. The frames drawn flat just before a cutscene or menu ends
+/// are still in flight when the answer drops its panel; they stay where they
+/// were instead of jumping to the screen's own place for a few frames.
+#define VIEW_PANEL_LINGER_MS 400
+
+/// Whether a flat frame stands on a panel: a fresh one, or the last one the
+/// game named within VIEW_PANEL_LINGER_MS (`last_ms` 0: none yet).
+static inline bool view_panel_stands(bool fresh, uint64_t now_ms, uint64_t last_ms) {
+    if (fresh)
+        return true;
+    return last_ms != 0 && now_ms >= last_ms && now_ms - last_ms <= VIEW_PANEL_LINGER_MS;
+}
+
 #endif
