@@ -489,8 +489,8 @@ fn with_a_catalogue_the_rows_carry_assets_and_where_used() {
         }
     };
     let form = |t: &::tags::repo::LooseTag| {
-        let mut tables = ::tags::repo::normal::Tables::none();
-        ::tags::repo::normal::form(t, &mut tables).unwrap()
+        let mut tables = ::tag_repo_build::normal::Tables::none();
+        ::tag_repo_build::normal::form(t, &mut tables).unwrap()
     };
     let rifle = key(b"weap", "objects\\weapons\\rifle");
     let pixels = key(b"bitm", "objects\\pixels");
@@ -529,9 +529,9 @@ fn with_a_catalogue_the_rows_carry_assets_and_where_used() {
         .unwrap();
     }
     let (c, report) =
-        ::tags::repo::catalogue::build(&root, &::tags::schema::Schema::default()).unwrap();
+        ::tag_repo_build::catalogue::build(&root, &::tags::schema::Schema::default()).unwrap();
     assert!(report.problems.is_empty(), "{:?}", report.problems);
-    ::tags::repo::catalogue::write(&root, &c).unwrap();
+    ::tag_repo_build::catalogue::write(&root, &c).unwrap();
 
     let mut api = Api::new();
     let row = |api: &mut Api, app: &mut App, query: &str| {
@@ -542,7 +542,7 @@ fn with_a_catalogue_the_rows_carry_assets_and_where_used() {
     let rifle_tag = tag(b"weap", "objects\\weapons\\rifle", 1, Some(&pixels));
     assert_eq!(
         r["hash"],
-        json!(::tags::repo::hex(&::tags::repo::normal::hash(&form(
+        json!(::tags::repo::hex(&::tag_repo_build::normal::hash(&form(
             &rifle_tag
         ))))
     );
@@ -609,10 +609,10 @@ fn a_catalogue_that_hashed_nothing_leaves_the_rows_as_files() {
     let root = app.tags_root();
     tree(&root);
     let (c, report) =
-        ::tags::repo::catalogue::build(&root, &::tags::schema::Schema::default()).unwrap();
+        ::tag_repo_build::catalogue::build(&root, &::tags::schema::Schema::default()).unwrap();
     assert_eq!(report.problems.len(), 6, "{:?}", report.problems);
     assert!(c.assets.is_empty());
-    ::tags::repo::catalogue::write(&root, &c).unwrap();
+    ::tag_repo_build::catalogue::write(&root, &c).unwrap();
     let mut api = Api::new();
     let v = call(
         &mut api,

@@ -1,6 +1,6 @@
 //! Tags out of a retail map ([`MapSource`]).
 //!
-//! Each tag is walked with its group's layout from [`crate::schema`]:
+//! Each tag is walked with its group's layout from [`tags::schema`]:
 //!
 //! - a tag [`Relocator::check`] accepts is taken whole;
 //! - a tag in a BSP region (`sbsp`, `ltmp`) is checked the same way against
@@ -10,7 +10,7 @@
 //!   checked on its own ([`Relocator::block_field`]). A block the scenario
 //!   editor grew outside every tag is read from the file when its layout has
 //!   no block or raw field. A block that cannot be taken is left empty and
-//!   recorded in [`super::Tree::losses`];
+//!   recorded in [`tags::repo::Tree::losses`];
 //! - a tag with no bytes of its own (index size 0) becomes an alias of the
 //!   tag holding its address.
 //!
@@ -21,18 +21,18 @@
 //! Otherwise the next raw start of the file gives the length.
 //!
 //! Versions: [`plan`] compares the tree's `extract.toml`
-//! ([`super::store::ExtractRecord`]) with the disc and this build's
+//! ([`tags::repo::store::ExtractRecord`]) with the disc and this build's
 //! [`EXTRACT_VERSION`], tag file format and per-group [`Layouts`], and
 //! [`update`] does the work: a map whole, or only the groups whose layout
 //! hash moved. A map is recorded after its manifest, so an interrupted run
 //! redoes the map it was in.
-use super::store::{MapSet, PutReport};
-use super::{
+use tags::repo::store::{MapSet, PutReport};
+use tags::repo::{
     Body, Error, LooseTag, Node, Origin, RawRes, Region, Result, TagKey, TagSource, Tree, Value,
     sha256,
 };
-use crate::bytes::u32_at;
-use crate::schema::{
+use tags::bytes::u32_at;
+use tags::schema::{
     Field, Memory, Refusal, Relocator, Schema, Struct, check_subtree_with, stray_with, visit, walk,
 };
 use map::{FourCC, Map, ResourceFile, TagId};
@@ -53,7 +53,7 @@ const SIZE_OVERRIDES: [SizeOverride; 2] = [
 
 /// Groups whose paired raw sizes are noise (one instance per map): the
 /// length is at least the distance to the next raw start. Their normal
-/// forms cut a resource back to the stored size (`super::normal`).
+/// forms cut a resource back to the stored size (`crate::normal`).
 pub(crate) const NOISY_SIZES: [&[u8; 4]; 2] = [b"matg", b"scnr"];
 
 /// One cache's file and its raw starts.
@@ -212,7 +212,7 @@ pub struct MapSource<'s, R> {
     replaced: Vec<(u32, u32)>,
     /// The map's low-detail region, read on first use (`Some(None)`: the
     /// map has none).
-    low_detail_region: Option<Option<super::LowDetail>>,
+    low_detail_region: Option<Option<tags::repo::LowDetail>>,
 }
 
 impl<'s, R: Read + Seek> MapSource<'s, R> {
@@ -685,7 +685,7 @@ impl<'a, 's, R: Read + Seek> Walker<'a, 's, R> {
         path: &[u32],
     ) -> std::result::Result<u32, WalkError> {
         let locale_len = (self.group == FourCC(*b"matg") && path.is_empty())
-            .then(|| crate::localization::matg_locale_raw_len(elem, o))
+            .then(|| tags::localization::matg_locale_raw_len(elem, o))
             .flatten();
         let p = if locale_len.is_some() {
             // Locale offsets are in this map's file, without a selector.
@@ -968,13 +968,13 @@ impl<R: Read + Seek> TagSource for MapSource<'_, R> {
     }
 
     /// Every tag of a map indexes the map's own region.
-    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<super::LowDetail>> {
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
         if !self.by_key.contains_key(key) {
             return Ok(None);
         }
         if self.low_detail_region.is_none() {
             let bytes = self.low_detail()?;
-            self.low_detail_region = Some((!bytes.is_empty()).then(|| super::LowDetail::new(bytes)));
+            self.low_detail_region = Some((!bytes.is_empty()).then(|| tags::repo::LowDetail::new(bytes)));
         }
         Ok(self.low_detail_region.clone().flatten())
     }
@@ -985,7 +985,7 @@ impl<R: Read + Seek> TagSource for MapSource<'_, R> {
 /// `verify`, each stored file is read back and must decode to the same tag.
 /// The manifest is written last.
 pub fn store_map<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     src: &mut MapSource<'_, R>,
     stem: &str,
     verify: bool,
@@ -996,13 +996,13 @@ pub fn store_map<R: Read + Seek>(
 /// [`store_map`] for a map of `set`: the manifest says which disc it came
 /// from.
 pub fn store_map_of<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     src: &mut MapSource<'_, R>,
     stem: &str,
     set: MapSet,
     verify: bool,
 ) -> Result<PutReport> {
-    use super::store::Manifest;
+    use tags::repo::store::Manifest;
     let mut report = PutReport::default();
     src.keep_raw = true;
     let h = src.map.map.header().clone();
@@ -1042,7 +1042,7 @@ pub fn store_map_of<R: Read + Seek>(
 /// extracted once from the same file). Its manifest keeps every other
 /// entry and is rewritten last; header, group table and string IDs stay.
 pub fn store_groups<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     src: &mut MapSource<'_, R>,
     stem: &str,
     groups: &BTreeSet<FourCC>,
@@ -1088,13 +1088,13 @@ pub fn store_groups<R: Read + Seek>(
 
 /// Extract and store one tag: its manifest entry, or why it was refused.
 fn store_one<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     src: &mut MapSource<'_, R>,
     id: TagId,
     verify: bool,
     report: &mut PutReport,
 ) -> Result<std::result::Result<(TagKey, Option<String>), (TagKey, String)>> {
-    use super::store::Stored;
+    use tags::repo::store::Stored;
     let tag = match src.extract(id)? {
         Ok(t) => t,
         Err(r) => {
@@ -1135,7 +1135,7 @@ fn store_one<R: Read + Seek>(
     };
     if verify {
         let p = repo.path_of(&tag.key, variant.as_deref());
-        let back = super::format::decode(&std::fs::read(&p)?)?;
+        let back = tags::repo::format::decode(&std::fs::read(&p)?)?;
         if back != tag {
             return Err(Error::Invalid(format!(
                 "{} did not read back the same",
@@ -1151,13 +1151,13 @@ fn store_one<R: Read + Seek>(
 /// the header, the BSP regions, the string tables and the tag index with
 /// the metadata are the skeleton; each raw resource read from the map's
 /// own file and present in `raw/` is an extent; every other range is
-/// stored in `raw/` as an extent of its own ([`super::skeleton::partition`]).
+/// stored in `raw/` as an extent of its own ([`tags::repo::skeleton::partition`]).
 pub fn store_skeleton<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     src: &mut MapSource<'_, R>,
     stem: &str,
     file: &str,
-) -> Result<super::skeleton::SkeletonReport> {
+) -> Result<tags::repo::skeleton::SkeletonReport> {
     // Resources a refused tag read before it was refused are stored too,
     // so every place read can be an extent.
     for (hash, bytes) in src.take_raw() {
@@ -1198,7 +1198,7 @@ pub fn store_skeleton<R: Read + Seek>(
             hash,
         };
         if repo.has_raw(&rr) {
-            named.push((offset, l, super::hex(&hash)));
+            named.push((offset, l, tags::repo::hex(&hash)));
         }
     }
     if h.low_detail_size > 0
@@ -1206,7 +1206,7 @@ pub fn store_skeleton<R: Read + Seek>(
     {
         named.push((h.low_detail_offset.into(), h.low_detail_size.into(), low));
     }
-    let parts = super::skeleton::partition(len, &structural, &named);
+    let parts = tags::repo::skeleton::partition(len, &structural, &named);
     let mut read = |o: u64, l: u64| -> Result<Vec<u8>> { Ok(map.read_storage_range(o, l)?) };
     repo.put_skeleton(stem, file, len, &parts, &mut read)
 }
@@ -1234,22 +1234,22 @@ fn extractor_extra(group: FourCC) -> String {
 }
 
 /// The layout hash of each group as this build extracts it: the schema's
-/// ([`crate::schema::hash`]) and the extractor's own additions.
+/// ([`tags::schema::hash`]) and the extractor's own additions.
 pub struct Layouts<'s> {
-    hashes: crate::schema::hash::LayoutHashes<'s>,
+    hashes: tags::schema::hash::LayoutHashes<'s>,
 }
 
 impl<'s> Layouts<'s> {
     /// Over `schema`.
     pub fn new(schema: &'s Schema) -> Self {
         Layouts {
-            hashes: crate::schema::hash::LayoutHashes::new(schema),
+            hashes: tags::schema::hash::LayoutHashes::new(schema),
         }
     }
 
     /// The hash of `group` (64 hex digits).
     pub fn hash(&self, group: FourCC) -> String {
-        super::hex(&self.hashes.of(group, &extractor_extra(group)))
+        tags::repo::hex(&self.hashes.of(group, &extractor_extra(group)))
     }
 }
 
@@ -1267,7 +1267,7 @@ pub enum Why {
     /// These groups' layout hashes moved.
     Layouts,
     /// Extracted, but with no skeleton or extent table
-    /// ([`super::skeleton`]): taken whole so the store can give the map
+    /// ([`tags::repo::skeleton`]): taken whole so the store can give the map
     /// back.
     Skeleton,
     /// Extracted as another disc's map: the same stem now comes from the
@@ -1293,7 +1293,7 @@ pub struct MapWork {
 /// What a run does to bring a tree up to date with a disc and this build.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
-    /// Empty the tree first ([`super::TagRepo::reset`]): no record, or one
+    /// Empty the tree first ([`tags::repo::TagRepo::reset`]): no record, or one
     /// under another extractor or format version.
     pub reset: bool,
     /// Maps to extract, in extraction order.
@@ -1314,7 +1314,7 @@ impl Plan {
 /// `force` every map is taken whole. A tree with no record, or one under
 /// another extractor or format version, is emptied and every map taken.
 pub fn plan(
-    repo: &super::TagRepo,
+    repo: &tags::repo::TagRepo,
     layouts: &Layouts<'_>,
     disc: &[(String, String)],
     force: bool,
@@ -1327,9 +1327,9 @@ pub fn plan(
 /// in extraction order, so the disc's contents stay the main files of the
 /// keys the two share. A map recorded under another set is taken whole
 /// ([`Why::Set`]). Stems are unique: a caller with one stem in both sets
-/// refuses it first ([`super::compile::prepare`] does).
+/// refuses it first ([`crate::compile::prepare`] does).
 pub fn plan_sets(
-    repo: &super::TagRepo,
+    repo: &tags::repo::TagRepo,
     layouts: &Layouts<'_>,
     disc: &[(String, String)],
     sets: &BTreeMap<String, MapSet>,
@@ -1339,10 +1339,10 @@ pub fn plan_sets(
     let record = repo.extract_record()?;
     let current = record
         .as_ref()
-        .filter(|r| r.extractor == EXTRACT_VERSION && r.format == super::format::VERSION);
+        .filter(|r| r.extractor == EXTRACT_VERSION && r.format == tags::repo::format::VERSION);
     let reset = current.is_none();
     let mut stems: Vec<String> = disc.iter().map(|(s, _)| s.clone()).collect();
-    stems.sort_by_key(|s| super::store::extraction_key(set_of(s), s));
+    stems.sort_by_key(|s| tags::repo::store::extraction_key(set_of(s), s));
     let mut maps = Vec::new();
     for stem in stems {
         let file = disc
@@ -1414,7 +1414,7 @@ pub fn file_hash(mut r: impl Read) -> Result<String> {
         }
         h.update(&buf[..n]);
     }
-    Ok(super::hex(&h.finalize()))
+    Ok(tags::repo::hex(&h.finalize()))
 }
 
 /// The record of a map after this run: groups taken in this run get this
@@ -1427,9 +1427,9 @@ fn map_record<R: Read + Seek>(
     set: MapSet,
     report: &PutReport,
     only: Option<&BTreeSet<FourCC>>,
-    old: Option<&super::store::MapRecord>,
-) -> super::store::MapRecord {
-    use super::store::{GroupRecord, MapRecord};
+    old: Option<&tags::repo::store::MapRecord>,
+) -> tags::repo::store::MapRecord {
+    use tags::repo::store::{GroupRecord, MapRecord};
     let mut groups: BTreeMap<FourCC, GroupRecord> = BTreeMap::new();
     for t in &src.tags {
         if only.is_some_and(|o| !o.contains(&t.group)) {
@@ -1474,8 +1474,8 @@ pub struct Updated {
     pub maps: usize,
     /// The tree was emptied first.
     pub reset: bool,
-    /// What settling the main files did ([`super::TagRepo::settle`]).
-    pub settled: super::store::Settled,
+    /// What settling the main files did ([`tags::repo::TagRepo::settle`]).
+    pub settled: tags::repo::store::Settled,
 }
 
 /// Run a [`plan`]: empty the tree if it says so, extract each map (whole,
@@ -1484,7 +1484,7 @@ pub struct Updated {
 /// `on_map` is told of each map done. An empty plan reads the manifests and
 /// writes nothing.
 pub fn update<R: Read + Seek>(
-    repo: &mut super::TagRepo,
+    repo: &mut tags::repo::TagRepo,
     plan: &Plan,
     layouts: &Layouts<'_>,
     schema: &Schema,
@@ -1494,7 +1494,7 @@ pub fn update<R: Read + Seek>(
     on_map: &mut dyn FnMut(&MapWork, &PutReport),
 ) -> Result<Updated> {
     if plan.reset {
-        repo.reset(EXTRACT_VERSION, super::format::VERSION)?;
+        repo.reset(EXTRACT_VERSION, tags::repo::format::VERSION)?;
     }
     for work in &plan.maps {
         let map = open(work.map.as_str())?;
@@ -1586,8 +1586,8 @@ pub fn compare<R1: Read + Seek, R2: Read + Seek>(
                 l,
             )
         };
-        let (cb, lb) = strip(super::canonical_with(&b, false));
-        let (cs, ls) = strip(super::canonical_with(&s, false));
+        let (cb, lb) = strip(tags::repo::canonical_with(&b, false));
+        let (cs, ls) = strip(tags::repo::canonical_with(&s, false));
         if cb != cs {
             let i = cb
                 .iter()
@@ -1609,7 +1609,7 @@ pub fn compare<R1: Read + Seek, R2: Read + Seek>(
             };
             let bytes = built.read_raw(file, offset, rs.len)?;
             out.raw_compared += 1;
-            if super::sha256(&bytes) != rs.hash {
+            if tags::repo::sha256(&bytes) != rs.hash {
                 ok = false;
                 break;
             }

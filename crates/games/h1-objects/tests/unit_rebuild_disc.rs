@@ -41,8 +41,9 @@ use h1_objects::rebuild::{
 use h1_objects::{Converted, h1};
 use map::{FourCC, Map, TagId};
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
-use tags::repo::extract::SharedFiles;
-use tags::repo::{Body, MapSource};
+use tag_repo_build::extract::SharedFiles;
+use tags::repo::Body;
+use tag_repo_build::MapSource;
 use tags::schema::Schema;
 
 fn disc(var: &str, name: &str) -> String {

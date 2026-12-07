@@ -31,7 +31,7 @@
 //! - [`build_map_streamed`]: [`build_map_settled`] on a map read by offset
 //!   ([`base::Base`]), leaving its raw data and BSP regions in the source:
 //!   the game's rewrite of a map of any size.
-//! - [`assets`]: the asset hashes of a base level (`tags::repo::normal`),
+//! - [`assets`]: the asset hashes of a base level (`tag_repo_build::normal`),
 //!   what a mod's `was` and `replaces` name.
 //! - [`cache_key`]: the key of a build's output.
 //! - [`Layered`]: tag sources in order, first hit wins.

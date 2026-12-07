@@ -6,7 +6,7 @@ from scratch and the asset catalogue. Proven offline on the owner's disc
 converter assembles its levels from the repository
 (`crates/games/h1-convert/src/scratch.rs`), and the builder's open points are in
 [map-builder.md](../map/map-builder.md), "Not verified".
-Code: `crates/formats/tags/src/repo.rs`, `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tags/src/repo/normal.rs` (normal forms), `crates/formats/tags/src/repo/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
+Code: `crates/formats/tags/src/repo.rs` (the data side: tag, file format, store), `crates/formats/tag-repo-build` (the builder side: `build.rs`, `extract.rs`, `compile.rs`, `laid.rs`), `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tag-repo-build/src/normal.rs` (normal forms), `crates/formats/tag-repo-build/src/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
 Evidence labels are those of
 [map-format.md](../map/map-format.md): **V** checked on the owner's disc, **Design**
 an implementation choice.
@@ -34,7 +34,7 @@ let c = closure(&mut repo, &[globals_key, scenario_key])?; // every tag reached;
 let (set, report) = to_tag_set(&mut repo, &c.tags, &opts)?; // a map::build::TagSet, nothing pinned
 let (bytes, _) = set.build()?;
 // a retail map's own scenario, with its manifest's options and variants:
-let (set, report, closure) = tags::repo::build::from_repo(dir, "scenarios\\multi\\lockout\\lockout", None)?;
+let (set, report, closure) = tag_repo_build::build::from_repo(dir, "scenarios\\multi\\lockout\\lockout", None)?;
 ```
 
 `TagSource` is the one trait over both kinds of source: `MapSource` (a
@@ -251,7 +251,7 @@ The tree is a cache of the disc under one build's knowledge of the
 formats. `extract.toml` says which disc and which knowledge:
 
 ```toml
-extractor = 1                    # tags::repo::EXTRACT_VERSION
+extractor = 1                    # tag_repo_build::EXTRACT_VERSION
 format = 1                       # the tag file format version
 
 [maps."lockout"]
@@ -359,7 +359,7 @@ beside-the-disc lookup off. `project::base_maps` lists the maps with
 
 ### Extraction on compile (`compile::prepare`)
 
-`tags::repo::compile::prepare` is the one call that brings a tree up to
+`tag_repo_build::compile::prepare` is the one call that brings a tree up to
 date: `h2 build`, the step before `h2 play`/`run`/`serve` and Studio's
 workspace make it ([asset-store.md](../../tools/workspace/asset-store.md), "Extraction
 on compile"). It takes `extract.lock` (a second caller waits, then finds
@@ -406,7 +406,7 @@ variants, closes over references from the globals and the scenario, and
   `IN_PLACE` (`phmo`, whose blocks the loader rewrites) and `OWN_BLOCKS`
   (`bitm`, whose blocks retail keeps inside the tag and
   `tags::DecodedTag` reads only from the tag's own bytes), both in
-  `crates/formats/tags/src/repo/build.rs`;
+  `crates/formats/tag-repo-build/src/build.rs`;
 - a `jmad`'s modes, classes, types, actions, overlays and damage sort by
   the build's string IDs, as `0x001dd560` binary-searches them (`sort_graph_lookups`);
 - local raw resources are copied in, once per hash, at `0x200`. Pointers
@@ -450,7 +450,7 @@ its import layers over the tree:
 | Mode | Over the tree | What it needs from the tree |
 |---|---|---|
 | `fresh` | `closure` from the globals, the scenario and the kept roots, then `to_tag_set`; a lossy tag in the closure refuses it by name | the base's manifest (globals, cache type, `index_word_14`, low-detail hash), header and `strings.txt` |
-| `onto` | `onto_retail_adding` over the changed tags only (`tags::repo::build::add_closure` is the same add for a closure taken from another repository), adding those the base lacks and every tag they reach that it lacks; one the base keeps pinned (BSP region, `scnr`, lossy, not movable) refuses it by name, and so does an added tag that is lossy or an alias | the base's skeleton and extent table, to reassemble the disc map |
+| `onto` | `onto_retail_adding` over the changed tags only (`tag_repo_build::build::add_closure` is the same add for a closure taken from another repository), adding those the base lacks and every tag they reach that it lacks; one the base keeps pinned (BSP region, `scnr`, lossy, not movable) refuses it by name, and so does an added tag that is lossy or an alias | the base's skeleton and extent table, to reassemble the disc map |
 
 An edit's `was` is a hash of the tag's canonical bytes
 (`tags::defs::canonical`), so a re-extraction that changes a tag
@@ -468,7 +468,7 @@ build is the stage kit of `h2 tags project build stage`.
 ## Proof
 
 ```sh
-H2_DISC=disc/halo2.iso cargo test --release -p tags --test tag_repo extract -- --ignored --nocapture
+H2_DISC=disc/halo2.iso cargo test --release -p tag-repo-build --test it tag_repo::extract -- --ignored --nocapture
 # H2_REPO_MAPS=all (default lockout,01a_tutorial), H2_REPO_DIR=keep it,
 # H2_REPO_COUNT_RAW=1 size raw without writing it (skips the rebuild)
 cargo test -p tags --lib repo   # unit tests, no disc

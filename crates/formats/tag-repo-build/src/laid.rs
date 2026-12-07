@@ -1,13 +1,13 @@
 //! A tag's tree laid out into blocks apart from any set: [`lay`] gives a
-//! [`Laid`], which [`super::build::to_tag_set_reusing`] turns into the
+//! [`Laid`], which [`crate::build::to_tag_set_reusing`] turns into the
 //! set's [`map::build::Block`]s. A laid tree names tags by key, raw
 //! resources by their record and a BSP descriptor by the keys its element
 //! names, so it follows from the tag alone and a build can keep it for the
 //! next one (docs/tools/workspace/tag-workspace.md, "Build speed").
 //!
 //! Its sharing keys are salted with the tag's key where a block must not
-//! be shared with another tag's ([`super::build::IN_PLACE`] and
-//! [`super::build::OWN_BLOCKS`] groups, BSP descriptors), never with the
+//! be shared with another tag's ([`crate::build::IN_PLACE`] and
+//! [`crate::build::OWN_BLOCKS`] groups, BSP descriptors), never with the
 //! tag's place in the set.
 //!
 //! The file form ([`Laid::encode`]): `LAID`, [`LAID_VERSION`] (u32), then
@@ -20,9 +20,9 @@ use std::hash::{Hash, Hasher};
 
 use map::FourCC;
 
-use super::build::{IN_PLACE, OWN_BLOCKS};
-use super::format::{file_code, file_of};
-use super::{Error, Origin, RawRes, Result, TagKey, Tree, Value};
+use crate::build::{IN_PLACE, OWN_BLOCKS};
+use tags::repo::format::{file_code, file_of};
+use tags::repo::{Error, Origin, RawRes, Result, TagKey, Tree, Value};
 
 /// Raised when a laid tree of the same tag would differ, or its file form
 /// changes.

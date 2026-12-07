@@ -4,7 +4,8 @@
 use h1_store::{Built, Error, Outcome, Refs, Source, SourceKind, Store, LevelKind, key};
 use map::build::{Block, RawId, RawRef};
 use map::{FourCC, TagId};
-use tags::repo::{Body, Origin, TagKey, Value, lay};
+use tags::repo::{Body, Origin, TagKey, Value};
+use tag_repo_build::lay;
 
 const SELF: TagId = TagId(0xfffe_fffe);
 

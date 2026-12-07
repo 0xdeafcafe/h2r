@@ -30,12 +30,12 @@
 //! nodes of one element, at offsets past the element's own bytes. [`hash`]
 //! is over a form's lines: two maps agree on an asset exactly when its
 //! content is the same.
-use crate::bytes::{u16_at, u32_at};
-use super::extract::NOISY_SIZES;
-use super::{
+use tags::bytes::{u16_at, u32_at};
+use crate::extract::NOISY_SIZES;
+use tags::repo::{
     Body, Error, LooseTag, Node, Origin, RawRes, Result, TagKey, Tree, Value, canonical, sha256,
 };
-use crate::schema::{Field, Schema, Struct};
+use tags::schema::{Field, Schema, Struct};
 use map::FourCC;
 
 /// Version of the normal forms. Raised when what a form holds changes:
@@ -479,7 +479,7 @@ fn cut(t: &mut Tree, at: u32, s: &Struct, root: bool, tables: &mut Tables<'_>) -
         }) else {
             continue;
         };
-        if root && crate::localization::matg_locale_raw_len(&node.bytes, *o).is_some() {
+        if root && tags::localization::matg_locale_raw_len(&node.bytes, *o).is_some() {
             continue;
         }
         let stored = u32_at(&node.bytes, element * size + size_at as usize);

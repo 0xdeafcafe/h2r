@@ -7,8 +7,8 @@
 //! shared caches stay pointers. Each scenario BSP descriptor names an
 //! `sbsp` and `ltmp`: that pair becomes a built BSP region, and the
 //! descriptor's words its [`FixupKind::Bsp`] fixups.
-use super::laid::{Laid, LaidField, lay};
-use super::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Region, Result, TagKey, TagSource};
+use crate::laid::{Laid, LaidField, lay};
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Region, Result, TagKey, TagSource};
 use map::build::{Block, BspField, FixupKind, RawId, RawRef, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 use std::collections::HashMap;
@@ -406,12 +406,12 @@ impl Ctx<'_> {
             if !fits(&r.bytes) {
                 return Err(Error::Invalid(format!(
                     "{picture} lies outside its map's region {} ({:#x} bytes)",
-                    super::hex(&r.hash),
+                    tags::repo::hex(&r.hash),
                     r.bytes.len()
                 )));
             }
             let bytes = &r.bytes[offset as usize..(offset + size) as usize];
-            let hash = super::sha256(bytes);
+            let hash = tags::repo::sha256(bytes);
             let placed = match ld.placed.get(&hash) {
                 Some(&at) => at,
                 None => {
@@ -572,8 +572,8 @@ pub fn from_repo(
     repo_root: &std::path::Path,
     scenario: &str,
     map: Option<&str>,
-) -> Result<(TagSet, BuildReport, super::Closure)> {
-    let base = super::TagRepo::open(repo_root)?;
+) -> Result<(TagSet, BuildReport, tags::repo::Closure)> {
+    let base = tags::repo::TagRepo::open(repo_root)?;
     let map = match map {
         Some(m) => m.to_owned(),
         None => base.map_of_scenario(scenario)?.ok_or_else(|| {
@@ -583,7 +583,7 @@ pub fn from_repo(
         })?,
     };
     let m = base.manifest(&map)?;
-    let mut repo = super::TagRepo::for_map(repo_root, &map)?;
+    let mut repo = tags::repo::TagRepo::for_map(repo_root, &map)?;
     let scenario = TagKey::new(FourCC(*b"scnr"), scenario);
     let globals = m
         .globals
@@ -614,7 +614,7 @@ pub fn from_repo(
 /// The format table of a set built from `tags` (a [`from_source`]
 /// closure): each tag in another game's format, by the datum the set gave
 /// it. A tag the set does not hold is left out.
-pub fn format_table(set: &TagSet, tags: &[LooseTag]) -> super::FormatTable {
+pub fn format_table(set: &TagSet, tags: &[LooseTag]) -> tags::repo::FormatTable {
     let by_key: HashMap<(FourCC, &str), TagId> = set
         .slots
         .iter()
@@ -624,7 +624,7 @@ pub fn format_table(set: &TagSet, tags: &[LooseTag]) -> super::FormatTable {
         })
         .collect();
     tags.iter()
-        .filter(|t| t.format() != super::TagFormat::Halo2)
+        .filter(|t| t.format() != tags::repo::TagFormat::Halo2)
         .filter_map(|t| {
             let id = by_key.get(&(t.key.group, t.key.path.as_str()))?;
             Some((id.0, t.format()))
@@ -636,8 +636,8 @@ pub fn from_source(
     src: &mut dyn TagSource,
     roots: &[TagKey],
     opts: &BuildOptions,
-) -> Result<(TagSet, BuildReport, super::Closure)> {
-    let closure = super::closure(src, roots)?;
+) -> Result<(TagSet, BuildReport, tags::repo::Closure)> {
+    let closure = tags::repo::closure(src, roots)?;
     if !closure.missing.is_empty() {
         let list: Vec<String> = closure
             .missing
@@ -846,7 +846,7 @@ pub struct OntoReport {
 
 /// The retail map decomposed with every tag pinned
 /// ([`TagSet::from_map`]), then every tag that can move
-/// ([`crate::schema::Relocator::movable`], slot 0 apart) and that `src` has
+/// ([`tags::schema::Relocator::movable`], slot 0 apart) and that `src` has
 /// exactly replaced by `src`'s tree, laid out anew. References resolve to
 /// the retail datums by key; local raw resources point at the retail
 /// file's copy (same bytes, by hash) instead of being copied. The BSP
@@ -854,7 +854,7 @@ pub struct OntoReport {
 /// test of the repository's contents that does not depend on the parts the
 /// schema cannot rebuild.
 pub fn onto_retail<R: std::io::Read + std::io::Seek>(
-    schema: &crate::schema::Schema,
+    schema: &tags::schema::Schema,
     retail: map::Map<R>,
     src: &mut dyn TagSource,
 ) -> Result<(TagSet, OntoReport)> {
@@ -867,12 +867,12 @@ pub fn onto_retail<R: std::io::Read + std::io::Seek>(
 /// already has is an error naming it. References between added and
 /// replaced tags resolve by key.
 pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
-    schema: &crate::schema::Schema,
+    schema: &tags::schema::Schema,
     mut retail: map::Map<R>,
     src: &mut dyn TagSource,
     add: &[TagKey],
 ) -> Result<(TagSet, OntoReport)> {
-    let rel = crate::schema::Relocator::new(schema, &mut retail)?;
+    let rel = tags::schema::Relocator::new(schema, &mut retail)?;
     let movable: std::collections::HashSet<TagId> = rel
         .movable()
         .into_iter()
@@ -883,9 +883,9 @@ pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
     set.reverse_built = true;
     let tags = retail.tags().to_vec();
     // Where the retail file holds each local resource, by hash.
-    let mut none = super::SharedFiles::default();
+    let mut none = crate::extract::SharedFiles::default();
     none.unread_ok = true;
-    let mut own = super::MapSource::new(schema, retail, &mut none)?;
+    let mut own = crate::extract::MapSource::new(schema, retail, &mut none)?;
     let mut in_prefix = HashMap::new();
     for t in &tags {
         if !movable.contains(&t.id) {

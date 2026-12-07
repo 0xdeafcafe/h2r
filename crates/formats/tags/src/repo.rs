@@ -8,39 +8,30 @@
 //! and SHA-256 (with where they came from). The layout comes from
 //! [`crate::schema`]; nothing else.
 //!
-//! Tags come from a [`TagSource`]: a retail map ([`MapSource`]) or a
-//! repository on disk ([`TagRepo`]). [`closure`] follows references from
-//! roots, and [`build::to_tag_set`] turns the tags into a
-//! [`map::build::TagSet`] the builder lays out from scratch, through each
-//! tag's [`laid`] tree, which a caller may keep and give back
-//! ([`build::to_tag_set_reusing`]). The file format
+//! Tags come from a [`TagSource`]: a retail map (`tag_repo_build::MapSource`)
+//! or a repository on disk ([`TagRepo`]). [`closure`] follows references
+//! from roots. This module is the data side: the tag, its file format, the
+//! store and the skeletons. The builder side lives in the `tag-repo-build`
+//! crate (`crates/formats/tag-repo-build`): `to_tag_set` turns the tags into
+//! a [`map::build::TagSet`] the builder lays out from scratch, through each
+//! tag's laid tree (`laid`), `extract` reads a map into tags and keeps a
+//! store current, `compile` prepares a store from a disc. The file format
 //! and the repository layout are in `docs/formats/tags/tag-repo.md`.
 //!
 //! An asset's identity is two things: its key, and its content as
-//! [`normal`] gives it without the map it was read from, hashed into the
-//! asset hash. [`catalogue`] lists, for a store, each asset by that hash
-//! and the maps reading it (docs/tools/workspace/asset-store.md).
+//! `tag_repo_build::normal` gives it without the map it was read from, hashed
+//! into the asset hash. `tag_repo_build::catalogue` lists, for a store, each
+//! asset by that hash and the maps reading it
+//! (docs/tools/workspace/asset-store.md).
 
 use map::FourCC;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-pub mod build;
-pub mod catalogue;
-pub mod compile;
 pub mod converted;
-pub mod extract;
 pub mod format;
-pub mod laid;
-pub mod normal;
 pub mod skeleton;
 pub mod store;
 
-pub use build::{BuildOptions, to_tag_set, to_tag_set_reusing};
-pub use laid::{Laid, lay};
-pub use extract::{
-    EXTRACT_VERSION, Layouts, MapSource, Plan, SharedFiles, compare, plan, plan_sets, store_map,
-    store_map_of, update,
-};
 pub use skeleton::StoreFile;
 pub use store::{ExtractRecord, MapSet, TagRepo};
 
@@ -431,7 +422,7 @@ impl LooseTag {
 
 /// Where tags come from: a retail map or a repository. Both give the same
 /// [`LooseTag`]s, so whatever assembles a map ([`closure`],
-/// [`to_tag_set`]) works on either.
+/// `to_tag_set`) works on either.
 pub trait TagSource {
     /// Every tag the source holds.
     fn keys(&self) -> Vec<TagKey>;
@@ -448,7 +439,7 @@ pub trait TagSource {
     /// when the source knows no such map (a tag made by a converter, or a
     /// source that does not track it); the builder then reads the
     /// pictures from the build's own region, if it has one
-    /// ([`build::BuildOptions::low_detail`]).
+    /// (`tag_repo_build::BuildOptions::low_detail`).
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<LowDetail>> {
         let _ = key;
         Ok(None)
@@ -610,9 +601,5 @@ pub fn canonical_with(tag: &LooseTag, full: bool) -> (Vec<String>, Vec<RawRes>) 
     }
 }
 
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod low_detail_tests;
 #[cfg(test)]
 mod format_tests;

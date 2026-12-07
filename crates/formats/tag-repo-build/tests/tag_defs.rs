@@ -22,8 +22,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
 use tags::defs::{self, Coverage, Defs, Str, StructDef, Target, Val, skeleton};
-use tags::repo::extract::SharedFiles;
-use tags::repo::{Body, LooseTag, MapSource};
+use tag_repo_build::extract::SharedFiles;
+use tag_repo_build::MapSource;
+use tags::repo::{Body, LooseTag};
 use tags::schema::Schema;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;

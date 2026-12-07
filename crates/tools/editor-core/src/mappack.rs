@@ -102,11 +102,11 @@ impl MapPack {
         Ok((m.file.clone(), m.region))
     }
 
-    /// The pack's maps as extraction inputs (`tags::repo::compile`): each
+    /// The pack's maps as extraction inputs (`tag_repo_build::compile`): each
     /// map's name in lower case, where its bytes are, and the Map Pack set,
     /// in name order. The tag tree extracts them beside the disc's maps
     /// (docs/formats/tags/tag-repo.md, "The Map Pack").
-    pub fn disc_maps(&self) -> Result<Vec<tags::repo::compile::DiscMap>> {
+    pub fn disc_maps(&self) -> Result<Vec<tag_repo_build::compile::DiscMap>> {
         let mut out = Vec::new();
         for name in self.map_names() {
             let (path, region) = self.location(&name)?;
@@ -119,7 +119,7 @@ impl MapPack {
                         .len(),
                 ),
             };
-            out.push(tags::repo::compile::DiscMap {
+            out.push(tag_repo_build::compile::DiscMap {
                 stem: name.to_ascii_lowercase(),
                 path,
                 base,

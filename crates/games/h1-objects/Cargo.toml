@@ -31,6 +31,7 @@ h1-contract.workspace = true
 h1-tags.workspace = true
 
 [dev-dependencies]
+tag-repo-build.workspace = true
 tag-defs-data.workspace = true
 tags-material.workspace = true
 xiso.workspace = true
