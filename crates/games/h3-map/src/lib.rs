@@ -31,6 +31,7 @@ pub mod biped;
 pub mod bitmap;
 pub mod def;
 pub mod disc;
+pub mod finder;
 mod header;
 pub mod level_info;
 mod map;

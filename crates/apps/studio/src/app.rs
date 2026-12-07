@@ -39,6 +39,7 @@ mod editing;
 mod library;
 pub mod loading;
 mod navigation;
+pub mod level_catalog;
 pub mod map_cards;
 pub mod map_pack;
 pub mod map_text;
@@ -2769,6 +2770,8 @@ mod sound_mouth_tests;
 pub(crate) mod map_cards_tests;
 #[cfg(test)]
 mod map_pack_tests;
+#[cfg(test)]
+pub(crate) mod level_catalog_tests;
 #[cfg(test)]
 pub(crate) mod shell_tests;
 #[cfg(test)]

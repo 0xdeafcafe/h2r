@@ -10,6 +10,8 @@ thiserror.workspace = true
 flate2 = "1"
 xiso.workspace = true
 xenos-ucode.workspace = true
+# The finder's registry (`finder`).
+level-sources = { path = "../../tools/level-sources" }
 
 [lints]
 workspace = true

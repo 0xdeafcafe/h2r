@@ -239,7 +239,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SOURCE_MAPS => {
             app.poll_cards();
+            app.poll_content();
+            let found = app.levels_json();
             Ok(json!({
+                "level_sources": found["sources"],
+                "levels": found["levels"],
+                "levels_scanning": app.content().is_none() && app.content_folder().is_some(),
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "maps": app.maps(),
                 "map_entries": source_entries(app.halo2_map_entries()),

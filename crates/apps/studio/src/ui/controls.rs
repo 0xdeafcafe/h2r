@@ -1038,7 +1038,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     // Breadcrumbs and document tabs name assets. Two open tags can share a
     // leaf name, and a document may be named after a fixed control.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
-        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)) {
+        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
+        // The Open level picker's game tabs are the games' names, which differ by a number.
+        && !d.label.contains("###here-tabs-")) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;
