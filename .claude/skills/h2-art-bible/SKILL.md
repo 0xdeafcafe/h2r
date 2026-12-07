@@ -149,3 +149,7 @@ quoting it.
 Attach: the brief digest and index revision, the articles read, the cards used and dropped,
 the cards you moved to `proposed` (with the `reference.check` output),
 and the renders of what you made from the brief.
+
+## Make one like an existing asset
+
+`make.like` and `make.code.*` ([asset makers](../../../docs/apps/studio/asset-makers.md)) cut the brief for you from the asset's measured traits: Halo 2 assets get the approved image cards, other games' assets get none unless you name cards, and the answer's `source`/`cite` says which. Report that line. Stop at the sheet or the run's preview; Keep is the owner's.

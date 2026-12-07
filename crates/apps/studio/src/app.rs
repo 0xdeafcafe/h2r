@@ -32,6 +32,7 @@ pub mod hud;
 pub mod kinds;
 pub mod live;
 pub mod image_gen;
+pub mod asset_maker;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -985,6 +986,8 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
+    pub maker: crate::asset_maker::Maker,
     /// The art bible's cards and picks (`app::reference`).
     pub reference: reference::Reference,
     /// How the field panel shows unnamed fields, saved with the layout
@@ -1162,6 +1165,7 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),

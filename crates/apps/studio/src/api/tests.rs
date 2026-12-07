@@ -32,6 +32,7 @@ mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
 mod ai_tests;
+mod asset_maker_tests;
 mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
@@ -768,6 +769,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"kind": "screen", "title": "Lobby rows", "note": "on the grid", "target": {"screen": screen}}),
             );
         }
+        n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
@@ -1916,6 +1918,13 @@ fn every_method_in_methods_has_a_test() {
                         // the real converters (api/tests/content_tests.rs
                         // checks the refusals).
                         | m::CONTENT_INSTALL
+                        // No candidate to keep without an owner; a script run needs
+                        // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
+                        | m::MAKE_LIKE_KEEP
+                        | m::MAKE_CODE_PARAMS
+                        | m::MAKE_CODE_RUN
+                        | m::MAKE_CODE_RESULT
+                        | m::MAKE_CODE_KEEP
                 ) && e.code == code::REFUSED => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).

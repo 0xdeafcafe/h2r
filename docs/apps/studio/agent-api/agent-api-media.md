@@ -204,6 +204,29 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
+## Asset makers
+
+`make.*` ([asset-makers.md](../asset-makers.md); `src/api/asset_maker.rs`) makes new assets like existing ones. Halo 1, Halo 2 and Halo 3 bitmaps of the open map work; the style source is stated in each answer's `source` (`cards` for Halo 2's approved image cards, `traits` for the measured traits alone).
+
+| Method | Does |
+|---|---|
+| `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
+| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. |
+| `make.like.keep {set, candidate, package, tag}` | Owner's. `import.bitmap` plus provenance with the cards cited. |
+| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
+| `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
+| `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
+| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
+| `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
+
+```sh
+h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
+h2 studio make.like.result '{"scale":2}'
+h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'
+h2 studio make.code.run '{"script":"content/mine/generators/radar.py","values":{"size":24}}'
+h2 studio make.code.result
+```
+
 ## Reviews
 
 ```mermaid

@@ -110,6 +110,17 @@ pub(super) fn body(
     if let Ok(slot) = &slot {
         editor.canvas(ui, gpu, app, slot);
     }
+    if ui.button(format!("{} Make one like this##gen-make-like", icon::ZAP)) {
+        app.maker.ui.like = Some((bitmap.clone(), image));
+        app.maker.ui.open = true;
+    }
+    ui.set_item_tooltip("Open the Make window on this image: a brief from its measured traits, candidates beside it");
+    ui.same_line();
+    if ui.button("Make with code##gen-make-code") {
+        app.maker.ui.like = Some((bitmap.clone(), image));
+        app.maker.ui.open = true;
+    }
+    ui.set_item_tooltip("Open the Make window: ask the Chat for a generator script");
     theme::section(ui, "Prompt");
     ui.input_text_multiline("##gen-prompt", &mut app.image_panel.prompt, [-1.0, 80.0])
         .build();
