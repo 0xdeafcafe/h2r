@@ -241,7 +241,7 @@ pub enum Action {
     /// Open a map of a disc folder source (Home's content cards): the
     /// source first when it is not the open one (`app::content_sources`).
     OpenContent {
-        kind: cmd_ark::Kind,
+        kind: cmd_import::Kind,
         path: PathBuf,
         map: String,
     },

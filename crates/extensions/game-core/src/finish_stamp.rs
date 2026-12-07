@@ -1,13 +1,13 @@
-//! The stamp of `h2 ark`'s "Finishing" step (docs/apps/cli/ark.md,
-//! "Finishing"): `<data>/ark-stamp.toml`, one inputs hash per step the
+//! The stamp of `h2 import`'s "Finishing" step (docs/apps/cli/import.md,
+//! "Finishing"): `<data>/finish-stamp.toml`, one inputs hash per step the
 //! import does so the launch does not. The launch reads the stamp, loads
 //! what the steps stored and computes nothing; a step whose hash differs
-//! from the current inputs is named by [`ark_pending`], which the
-//! pre-boot ark line prints.
+//! from the current inputs is named by [`finish_pending`], which the
+//! pre-boot import line prints.
 //!
 //! | Step | Stored result | Inputs |
 //! |---|---|---|
-//! | [`Step::Levels`] | `<data>/ark/store-keys.txt`, the tag store's key index | the store's `extract.toml` |
+//! | [`Step::Levels`] | `<data>/finish/store-keys.txt`, the tag store's key index | the store's `extract.toml` |
 //! | [`Step::Nav`] | `<data>/bots/*.bots`, the bots' nav meshes | the store's `extract.toml`, the mesh generator |
 //! | [`Step::Variants`] | the variant store's ported saves | the save files (names, sizes, times), [`PORT_VERSION`] |
 
@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use content_hash::Sha256;
 
 /// The file under the data root.
-pub const FILE: &str = "ark-stamp.toml";
+pub const FILE: &str = "finish-stamp.toml";
 
 /// Bumped when the variant port's output changes for the same saves.
 pub const PORT_VERSION: u32 = 1;
 
-/// The steps `h2 ark` finishes with.
+/// The steps `h2 import` finishes with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Levels,
@@ -146,10 +146,10 @@ pub fn write(data: &Path, stamp: &Stamp) -> std::io::Result<()> {
     bots::autonav::write_atomic(&path(data), stamp.to_text().as_bytes())
 }
 
-/// What the pre-boot ark line names as not finished: the labels of the
+/// What the pre-boot import line names as not finished: the labels of the
 /// steps whose results are out of date. Nothing is computed beyond the
 /// inputs' hashes, and nothing runs.
-pub fn ark_pending(data: &Path) -> Vec<&'static str> {
+pub fn finish_pending(data: &Path) -> Vec<&'static str> {
     pending_steps(&read(data), &Inputs::current(data)).into_iter().map(Step::label).collect()
 }
 
@@ -228,11 +228,11 @@ fn save_listing(data: &Path) -> Vec<(String, u64, u64)> {
 
 /// Where the levels step stores the tag store's key index.
 pub fn levels_index_path(data: &Path) -> PathBuf {
-    data.join("ark").join("store-keys.txt")
+    data.join("finish").join("store-keys.txt")
 }
 
 /// The launch's read path for the store levels: the index as stored, or
-/// `None` when `h2 ark` (or `h2 import`) has not written it. Never scans.
+/// `None` when `h2 import` has not written it. Never scans.
 /// A missing index with a store present is a warning: every store level
 /// then falls back to the main menu when requested.
 pub fn read_levels_index(data: &Path) -> Option<String> {
@@ -240,8 +240,8 @@ pub fn read_levels_index(data: &Path) -> Option<String> {
         Ok(t) => Some(t),
         Err(_) => {
             logging::warn!(
-                target: "ark",
-                "no store levels index at {}: no store level is served; run `h2 ark` or `h2 import`",
+                target: "import",
+                "no store levels index at {}: no store level is served; run `h2 import`",
                 levels_index_path(data).display()
             );
             None
@@ -249,7 +249,7 @@ pub fn read_levels_index(data: &Path) -> Option<String> {
     }
 }
 
-/// The levels step run outside `h2 ark` (by `h2 import` after it writes
+/// The levels step run outside the import (by `h2 import halo1|halo3` after it writes
 /// levels): stores the index `build` returns and stamps the step with the
 /// current inputs. `build` is `boot::store_status::build_levels_index`'s
 /// scan, passed in so this crate stays below `boot`.
@@ -334,23 +334,23 @@ mod tests {
 
     #[test]
     fn the_launch_reads_never_write() {
-        let d = std::env::temp_dir().join(format!("ark-stamp-launch-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("finish-stamp-launch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert!(read_levels_index(&d).is_none());
-        let _ = ark_pending(&d);
+        let _ = finish_pending(&d);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn an_imported_level_makes_the_levels_step_pending_until_refreshed() {
-        let d = std::env::temp_dir().join(format!("ark-stamp-import-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("finish-stamp-import-{}", std::process::id()));
         let levels = content::store::tags_root(&d).join("halo1").join("levels");
         std::fs::create_dir_all(&levels).unwrap();
         let before = Inputs::current(&d).levels;
         std::fs::write(levels.join("b30.toml"), "scenario = 'x'").unwrap();
         assert_ne!(Inputs::current(&d).levels, before, "a new level manifest moves the levels input");
-        assert!(ark_pending(&d).contains(&Step::Levels.label()));
+        assert!(finish_pending(&d).contains(&Step::Levels.label()));
         let n = refresh_levels(&d, |data| {
             write_levels_index(data, "k").map_err(|e| e.to_string())?;
             Ok(1)
@@ -358,7 +358,7 @@ mod tests {
         .unwrap();
         assert_eq!(n, 1);
         assert_eq!(read_levels_index(&d).as_deref(), Some("k"));
-        assert!(!ark_pending(&d).contains(&Step::Levels.label()));
+        assert!(!finish_pending(&d).contains(&Step::Levels.label()));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

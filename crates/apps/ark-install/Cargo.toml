@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # The scan, the kinds and the `Installer` trait this crate implements.
-cmd-ark = { path = "../cmd-ark" }
+cmd-import = { path = "../cmd-import" }
 # The converters: the Halo 1 and Halo 3 tag store imports (`h1_import`,
 # `h3_store_import`), the Map Pack install (`mappack_cmd`), the Halo 2 store
 # extract (`store_prepare`) and the bots' nav meshes (`bots_nav`).

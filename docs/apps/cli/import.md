@@ -1,0 +1,151 @@
+# h2 import
+
+Status: Built. One import per source, the picker, and the import `h2 play` does at start.
+Code: `crates/apps/cli/src/import_cmd.rs` (the parts, `run_stale`, `at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
+Switch: `H2_DISC` names the default folder; `--no-import`, `H2_IMPORT=0` skip the import at start ([switches](../../runtime/switches.md)).
+
+`h2 import` is the one way disc content gets into the data root. Every source
+is one **part**, and a part imports only what is stale and does nothing when it
+is current:
+
+| Part | `h2 import` word | What runs | Stale when |
+|---|---|---|---|
+| Halo 2 | `halo2` | the tag extract into `<data>/tags` (`store_prepare::prepare`, as `h2 tags extract --update`: only what moved) | a map file, the extractor version or a group's layout changed; never extracted is `new` |
+| Map Pack | `halo2` | the `map-pack` converter | its converter version or disc changed |
+| Halo 1 | `halo1` | the `halo1` converter: the tag store import (`h2 import halo1`) | `h1_store_import::converter_version()` (the asset, object and `LEVEL_CONVERTER` versions) or a source changed |
+| Halo 3 | `halo3` | the `halo3` converter: the tag store import | `h3_store_import::CONVERTER` or the disc changed |
+
+A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml`,
+`workspace::pending`): each unit's key covers the converter's version, the
+input's identity and the unit's own key, so raising any source's version makes
+every unit of it stale and the next import converts them again. The Halo 2
+extract is first, since Halo 1 and Halo 3 read its store.
+
+## Command
+
+| Form | Does |
+|---|---|
+| `h2 import` | scans the disc folder and opens the picker (below); `--list` prints it, `--yes` imports every part that is new or stale, no screen |
+| `h2 import halo2 [iso] [--data DIR] [--no-mappack]` | the Halo 2 extract and the Map Pack, each only if stale |
+| `h2 import halo1 ...`, `h2 import halo3 ...` | one source, with its own options (`--ce`, `--map`, `--force`, `--dry-run`, ...); a source already imported under the current converter is skipped ([Halo 1](../../games/h1/asset-store.md), [Halo 3](../../games/h3/import.md)) |
+| `h2 tags extract [--out REPO]` | the raw extractor; `REPO` defaults to `<data>/tags` |
+
+`h2 import [--disc DIR] [--list] [--yes]`: `--disc` is the folder to scan
+(default: the folder of `H2_DISC`, the path itself when it is a folder, else the
+repo's `disc/`). With stdout not a terminal, `--list` is implied unless `--yes`
+is given.
+
+## At start
+
+`h2 play`, `run` and `serve` import before they boot, with no question and no
+flag (`package_prepare::before_boot` -> `import_cmd::at_start`): the disc folder
+is scanned, every part it holds that is `new` or `stale` runs, and one
+`import: <part>: ...` line per part says `up to date`, `imported` or why it
+failed. A failure is a line; the game starts with what is there. The converters
+a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
+`H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
+the import whole (lab, CI).
+
+The scan, not a name, says what is there. The converter is handed the Halo 3 disc
+the scan found (`Opts::halo3_iso`, `Halo3::iso`), so a disc in a subfolder is the
+input; the other converters look beside the Halo 2 disc. No part is asked about
+and then dropped: a part the scan finds is stale-checked by its converter's own
+stamp, never by a state kept apart from the run.
+
+## Picker
+
+A Halo ring turning in 3D around a block "2r" (`crates/apps/cmd-import/src/ring.rs`:
+a shaded band with a z-buffer, so the near half passes in front of the
+glyph; cyan inner face, blue hull; 20 frames a second, and dropped on
+terminals under 30 rows). Then one section per game (Halo 1, Halo 2,
+Halo 3), each with its own two-line mark. One row per kind of source:
+two folders of Custom Edition maps are one row. Rows:
+
+| Row | Shown as |
+|---|---|
+| Halo 2 disc, Map Pack, h2x DLC | automatic; `✓ installed` when up to date. Enter imports the ones not up to date |
+| Halo 1 Xbox disc, Halo PC levels, Custom Edition maps, Halo 3 disc | a checkbox, the size, the map count and `new`, `stale` or `up to date`. New and stale rows start ticked |
+| Halo 2 Vista maps | `not supported yet`, never ticked |
+| Unknown files | dimmed at the bottom, with the reason |
+
+| Key | Action |
+|---|---|
+| up, down (`k`, `j`) | Move over the checkbox rows |
+| space | Toggle the row |
+| `a` | Tick all checkbox rows; again, clear all |
+| enter | Import what is ticked |
+| `q`, esc | Quit |
+
+While importing, the screen shows a gauge per picked item and a log pane; keys
+do nothing until the run ends, then any key quits. A gauge fills on the
+installer's `Progress` events, and a converter that reports none jumps to full
+when the item is done.
+
+`ui::render` is a pure function of `ui::State`; `State::key` and
+`State::apply` are the only changes, and the tests draw it on ratatui's
+`TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
+(`state`, `install`) is implemented in `import_cmd.rs` over `Work`, which `h2 import
+halo2` and the import at start use too. A kind maps to its part (`Part::of`:
+`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo1Xbox|Pc|Ce` to Halo 1,
+`Halo3Xbox`); its state is that part's staleness; a picked part runs
+`Work::import`, which is the converter's own skip-what-is-current.
+
+## Finishing
+
+After an import, the work that depends only on the disc imports runs, so a
+launch does not (`import_cmd::finish`; at start, when a disc is there and a step
+is pending). Each step stores its result where the launch reads it, and the
+stamp `<data>/finish-stamp.toml` (`game_core::finish_stamp`) holds the inputs hash
+each step was built from.
+
+| Step | Stored result | Inputs hashed | Launch reads it in |
+|---|---|---|---|
+| store levels | `<data>/finish/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` and its level manifests (`<store>/<game>/levels/*.toml`, `finish_stamp::level_manifests`) | `store_status::level_serve` (no store scan) |
+| bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; the in-game worker (`bots_nav_auto`) builds only a requested map whose file is missing or stale |
+| game variant port | the variant store's `ported/` (`game_variants::port::port_for_import`) | the save files' names, sizes and times, `PORT_VERSION` | `game_variants::install` opens the store |
+
+A step runs when its stamped hash differs from the current inputs and is
+stamped when it succeeds; one that stops is a line and stays pending. A missing
+result means the feature runs with nothing: no store levels served (a warning
+names the missing index, since a requested store level then falls back to the
+main menu), no saves ported (said once, at debug). `h2 import halo1|halo3` runs
+the levels step itself when it finishes (`finish_stamp::refresh_levels`, called
+from the CLI). The nav worker stays in the game for maps the import does not
+build (Studio package maps, mod maps, store levels, Map Pack maps;
+`H2_BOTS_NAV_AUTO=0` turns it off).
+
+The map stage (`packages::prepare_maps`) and the new-maps offers
+(`new_maps::install_at_boot`) stay at launch: Studio edits and Live mods
+change their inputs, and they are keyed.
+
+## Detection
+
+`scan(dir)` lists every source in `dir` and its immediate subfolders by
+contents, never by file name, so a disc renamed `halo3.iso` is still the Halo 1
+disc.
+
+| Source | Found by | Kind | Status |
+|---|---|---|---|
+| `.iso`, Map Pack layout | `/demos/dlc/<8 hex>/` packages with `ContentMeta.xbx` and maps (`xiso::mappack::is_map_pack`), checked first | `MapPack` | Supported |
+| `.iso`, XBE title `4D530064` | `default.xbe` certificate | `Halo2Xbox` | Supported |
+| `.iso`, XBE title `4D530004` | `default.xbe` certificate | `Halo1Xbox` | Supported |
+| `.iso`, `default.xex` | first `/maps/*.map` reads `head`, cache version 11 | `Halo3Xbox` | Supported |
+| folder of `.map`, `daeh` v`7` | cache version (`h1_map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
+| folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
+| folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
+| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Unsupported |
+
+A folder holding maps of two kinds gives one `Source` per kind. A source's
+`maps` are lower-case file stems; a map folder's `bytes` is the maps' total
+and its `mtime` the newest map's.
+
+## Rules and limits
+
+- `.iso` and `.map` files that match no row go in `Scan::unknown` with the
+  reason (not an Xbox image, other title ID, unknown cache version, a Halo 1
+  Xbox or Halo 3 map outside its disc). Other file types are ignored.
+- The Halo 3 disc is found by layout and map header; its XEX title ID is not read.
+
+## Related
+
+[Halo 1 import](../../games/h1/assets/map-format.md) · [Halo 2 map header](../../formats/map/map-format.md)

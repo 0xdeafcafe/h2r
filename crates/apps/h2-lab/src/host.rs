@@ -758,7 +758,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
                 "root": cfg.root,
                 "repo": cfg.repo,
                 "disc": cfg.disc,
-                // What the disc's folder holds (the sources `h2 ark` reads).
+                // What the disc's folder holds (the sources `h2 import` reads).
                 "disc_folder": disc_folder(&cfg.disc),
                 "h2": cfg.h2,
                 "active": active,
@@ -1817,7 +1817,7 @@ fn bake_command(cfg: &HostConfig, id: &str, bake: &BakeReq, image: &Image, run_d
     cmd
 }
 
-/// The disc folder `h2 ark` reads: the one holding the Halo 2 disc image.
+/// The disc folder `h2 import` reads: the one holding the Halo 2 disc image.
 fn disc_dir(cfg: &HostConfig) -> PathBuf {
     cfg.disc.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
@@ -1840,13 +1840,13 @@ fn disc_folder(disc: &Path) -> Vec<String> {
     names
 }
 
-/// `h2 ark --disc <the disc's folder> --yes` on the job's image, niced,
+/// `h2 import --disc <the disc's folder> --yes` on the job's image, niced,
 /// with the environment of an own-data run ([`proto::OWN_DATA_ENV`]) so it
 /// installs into the player's data root, like a bake. `--yes` installs only
 /// what is new or stale, so a no-op is a dry look at each source.
-fn ark_command(cfg: &HostConfig, id: &str, image: &Image, run_dir: &Path) -> Command {
+fn import_command(cfg: &HostConfig, id: &str, image: &Image, run_dir: &Path) -> Command {
     let mut cmd = cmd_drive::follow::niced(&image.h2);
-    cmd.arg("ark").arg("--disc").arg(disc_dir(cfg)).arg("--yes");
+    cmd.arg("import").arg("--disc").arg(disc_dir(cfg)).arg("--yes");
     for (k, _) in std::env::vars_os() {
         if k.to_str().is_some_and(|k| k.starts_with("H2_") && !proto::OWN_DATA_ENV.contains(&k)) {
             cmd.env_remove(k);
@@ -1860,23 +1860,23 @@ fn ark_command(cfg: &HostConfig, id: &str, image: &Image, run_dir: &Path) -> Com
 
 /// Installs every new or stale source in the disc's folder before a job
 /// that reads the player's maps, its output in the job log after an
-/// `ark |` prefix. A failure is a note on the job; only a stop ends it.
+/// `import |` prefix. A failure is a note on the job; only a stop ends it.
 fn install_sources(sh: &Arc<Shared>, id: &str, image: &Image, log: &File) -> Result<()> {
     let run_dir = sh.cfg.dir("runs").join(id);
-    let ark_log = run_dir.join("ark.log");
-    let result = File::create(&ark_log)
+    let import_log = run_dir.join("import.log");
+    let result = File::create(&import_log)
         .map_err(anyhow::Error::from)
-        .and_then(|f| sh.step(id, ark_command(&sh.cfg, id, image, &run_dir), &f));
+        .and_then(|f| sh.step(id, import_command(&sh.cfg, id, image, &run_dir), &f));
     let mut log = log;
-    for line in fs::read_to_string(&ark_log).unwrap_or_default().lines() {
-        let _ = writeln!(log, "ark | {line}");
+    for line in fs::read_to_string(&import_log).unwrap_or_default().lines() {
+        let _ = writeln!(log, "import | {line}");
     }
-    let _ = fs::remove_file(&ark_log);
+    let _ = fs::remove_file(&import_log);
     let note = match result {
         Err(e) if e.is::<Stopped>() => return Err(e),
-        Err(e) => format!("h2 ark could not run: {e:#}; maps from the disc folder may be missing"),
+        Err(e) => format!("h2 import could not run: {e:#}; maps from the disc folder may be missing"),
         Ok(st) if !st.success() => {
-            format!("h2 ark failed ({st}); maps from the disc folder may be missing (see the ark | lines of run.log)")
+            format!("h2 import failed ({st}); maps from the disc folder may be missing (see the import | lines of run.log)")
         }
         Ok(_) => return Ok(()),
     };
@@ -3371,11 +3371,11 @@ mod tests {
 
     /// A bake asks the player as a bake into their own data, never offered
     /// alongside their game.
-    /// The ark install is niced, reads the disc's folder and installs
+    /// The import is niced, reads the disc's folder and installs
     /// everything (`--yes`), keeping `H2_DATA` like an own-data run.
     #[test]
-    fn ark_runs_on_the_disc_folder_before_the_job() {
-        let root = std::env::temp_dir().join(format!("h2lab-ark-{}", std::process::id()));
+    fn import_runs_on_the_disc_folder_before_the_job() {
+        let root = std::env::temp_dir().join(format!("h2lab-import-{}", std::process::id()));
         let cfg = config(&root);
         let image = Image {
             h2: "/lab/h2".into(),
@@ -3383,11 +3383,11 @@ mod tests {
             env: BTreeMap::from([("H2_OPT".to_owned(), "2".to_owned())]),
         };
         let run_dir = cfg.dir("runs").join("0008");
-        let cmd = ark_command(&cfg, "0008", &image, &run_dir);
+        let cmd = import_command(&cfg, "0008", &image, &run_dir);
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         let folder = root.display().to_string();
         assert_eq!(cmd.get_program(), "nice");
-        assert_eq!(args, ["-n", "15", "/lab/h2", "ark", "--disc", folder.as_str(), "--yes"]);
+        assert_eq!(args, ["-n", "15", "/lab/h2", "import", "--disc", folder.as_str(), "--yes"]);
         let env: BTreeMap<String, Option<String>> = cmd
             .get_envs()
             .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))

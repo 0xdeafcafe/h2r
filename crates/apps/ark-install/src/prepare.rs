@@ -48,6 +48,7 @@ fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String
         game_disc: disc.to_owned(),
         data: data.to_owned(),
         force: o.force,
+        iso: None,
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),

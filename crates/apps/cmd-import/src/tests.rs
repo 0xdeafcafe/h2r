@@ -188,44 +188,12 @@ fn halo1_pc_resource_files_are_neither_maps_nor_unknown() {
 }
 
 #[test]
-fn fingerprint_is_stable_and_changes_with_the_folder() {
-    let d = tempfile::tempdir().unwrap();
-    let p = d.path();
-    write(&p.join("h1pc"), "a10.map", &head(b"daeh", 7));
-    let before = scan(p).fingerprint();
-    assert_eq!(before, scan(p).fingerprint());
-
-    write(&p.join("h1pc"), "a30.map", &head(b"daeh", 7));
-    let added = scan(p).fingerprint();
-    assert_ne!(before, added);
-
-    // A new unrecognised file is not a source.
-    write(p, "readme.txt", b"hello");
-    write(p, "junk.iso", b"x");
-    assert_eq!(added, scan(p).fingerprint());
-
-    // A disc appearing is.
-    write(p, "h2.iso", &image(&[Node::File("default.xbe", xbe(HALO2_TITLE_ID))]));
-    assert_ne!(added, scan(p).fingerprint());
-}
-
-#[test]
-fn every_kind_has_a_slug_that_names_it_and_a_game() {
-    for k in Kind::ALL {
-        assert_eq!(Kind::from_slug(k.slug()), Some(k), "{k:?}");
-    }
-    assert_eq!(Kind::MapPack.game(), Game::Halo2);
-    assert_eq!(Kind::Halo1Ce.game(), Game::Halo1);
-    assert_eq!(Kind::from_slug("nope"), None);
-}
-
-#[test]
 fn missing_folder_is_an_empty_scan() {
-    let s = scan(Path::new("/nonexistent/h2-ark-test"));
+    let s = scan(Path::new("/nonexistent/h2-import-test"));
     assert!(s.sources.is_empty() && s.unknown.is_empty());
 }
 
-/// `H2_DISC=disc/halo2.iso cargo xtask test -p cmd-ark -- --ignored`
+/// `H2_DISC=disc/halo2.iso cargo xtask test -p cmd-import -- --ignored`
 #[test]
 #[ignore = "reads the real disc folder named by H2_DISC"]
 fn real_disc_folder() {

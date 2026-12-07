@@ -13,6 +13,7 @@
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
+//! | a mix's player unit (`bipd`) whose `bipeds` sandbox and `hud` sandbox are not both Halo 3 or both not | its HUD interfaces (`unit +0x1a0`) the `hud` sandbox's player unit's ([`crate::sandbox::Sandbox::unit_huds`]) |
 //! | a mix's weapon (`weap`) whose `weapons` sandbox is not its `hud` sandbox | its HUD reference (`+0x2b0`) the `hud` sandbox's weapon of the same role's ([`crate::sandbox::Sandbox::weapon_huds`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -48,6 +49,9 @@ use crate::edit::def_of;
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_globals::{self as sheets, Copied};
+
+/// A player unit's HUD interfaces (`bipd`, `unit +0x1a0`).
+const UNIT_HUDS: &str = "unit.hud_interfaces";
 
 /// A scenario's placeable object kinds: the object type's index
 /// (`tags::object::OBJECT_TYPES`), the placement block and its palette.
@@ -100,6 +104,9 @@ pub struct Applied {
     /// Weapons given the HUD of the `hud` sandbox's weapon of their role
     /// ([`crate::sandbox::Sandbox::weapon_huds`]).
     pub weapon_huds: usize,
+    /// Player units given the HUD interfaces of the `hud` sandbox's player
+    /// unit ([`crate::sandbox::Sandbox::unit_huds`]).
+    pub unit_huds: usize,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
@@ -974,7 +981,9 @@ impl<S: TagSource> SandboxSource<S> {
             let units = [Some(target.player_multiplayer), Some(target.player_campaign), elite_unit];
             let mut huds: HashSet<TagKey> = elite_hud.into_iter().collect();
             for unit in units.into_iter().flatten() {
-                let Some(tag) = self.inner.read(&unit)? else { continue };
+                // The unit as the build gives it: its HUD may be the `hud`
+                // sandbox's ([`Self::unit_hud`]).
+                let Some(tag) = TagSource::read(self, &unit)? else { continue };
                 let rec = self.rec_of(&tag)?;
                 if let Some(Val::Block(interfaces)) = rec.at("unit.hud_interfaces") {
                     for i in interfaces {
@@ -1014,6 +1023,35 @@ impl<S: TagSource> SandboxSource<S> {
             return Ok(tag);
         }
         self.applied.health_huds += 1;
+        self.tag_of(&key, &tag, &rec)
+    }
+
+    /// The `hud` sandbox's player unit whose HUD interfaces the unit `key`
+    /// takes, in a mix ([`crate::sandbox::Sandbox::unit_huds`]).
+    fn unit_hud_of(&self, key: &TagKey) -> Option<TagKey> {
+        self.resolved.get(&self.target)?.unit_huds.get(key).cloned()
+    }
+
+    /// A player unit of a mix whose HUD is another game's: the HUD
+    /// interfaces of `from`, the `hud` sandbox's player unit, in place of
+    /// its own, so the HUD Halo 2's code draws for the unit (its shield
+    /// meter among the pieces) is the `hud` sandbox's. Everything else of
+    /// the unit stays.
+    fn unit_hud(&mut self, tag: LooseTag, from: &TagKey) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let Some(source) = self.inner.read(from)? else {
+            return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
+        };
+        let theirs = self.rec_of(&source)?;
+        let Some(interfaces) = theirs.at(UNIT_HUDS).cloned() else {
+            return Err(self.fail(&key, format!("{from} has no {UNIT_HUDS}")));
+        };
+        let mut rec = self.rec_of(&tag)?;
+        if rec.at(UNIT_HUDS) == Some(&interfaces) {
+            return Ok(tag);
+        }
+        rec.set(UNIT_HUDS, interfaces).map_err(|e| self.fail(&key, format!("{UNIT_HUDS}: {e}")))?;
+        self.applied.unit_huds += 1;
         self.tag_of(&key, &tag, &rec)
     }
 
@@ -1203,6 +1241,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"bipd")
+            && let Some(from) = self.unit_hud_of(key)
+        {
+            self.unit_hud(tag, &from)?
         } else if key.group == FourCC(*b"weap")
             && let Some(from) = self.weapon_hud_of(key)
         {

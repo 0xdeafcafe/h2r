@@ -111,7 +111,7 @@ tag's bytes after its root are another block's and are never read.
 The root is `0x360` long. Angles are radians, shown as degrees. Halo 3's
 melee damage references have Halo 2 fields of the same names
 (`melee_damage`, `landing_melee_damage`, ...), so they take the retail
-bytes and the extension has none. The same holds for the stunned movement
+bytes and the extension has none. A melee slot Halo 3 leaves empty (the multiplayer Spartan's `melee_damage`, `landing_melee_damage` and `flurry_melee_damage`) is written empty over the template's, named in the losses: Halo 2's hit test (`0xcf3d0`) falls back to the unit's `melee_damage` when the held weapon names no blow, so a Halo 2 melee would otherwise land from a Mongoose or Ghost seat, where Halo 3 lands none. The same holds for the stunned movement
 threshold (Halo 3 `unit +0x194`, Halo 2's `unit +0x128`) and for
 `biped_flags_2` bits 0 to 6 (Halo 2's `physics_flags`, `+0x264`).
 

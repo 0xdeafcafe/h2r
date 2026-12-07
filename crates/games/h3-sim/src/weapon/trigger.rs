@@ -309,6 +309,10 @@ impl Run<'_> {
         if r.state != states::IDLE || down || held {
             self.out.result = true;
         }
+        self.out.mirror.push(match r.state {
+            states::TRACKING | states::ACQUIRING | states::LOCKED | states::SEVEN => (r.state, r.countdown),
+            _ => (0, 0),
+        });
         self.w.triggers[i] = r;
         Ok(())
     }

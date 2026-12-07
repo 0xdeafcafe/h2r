@@ -24,7 +24,7 @@ disables kernel tracing and paces to real time. Requires --system-link.
 const USAGE: &str = "usage:
   h2 build <disc.iso|default.xbe> [--out DIR] [--jobs N] [--check] [--tier fast|clang] [--arch TARGET]
            [--profile host --coverage FILE]
-  h2 run   <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--fresh-data] [--slices N] [--transfers N] [--no-stopgaps] [--no-d3d] [--no-bink] [--no-dsound] [--no-xapi] [--no-mappack] [--no-halo1] [--no-halo3] [--no-ark-prompt] [--ark]
+  h2 run   <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--fresh-data] [--slices N] [--transfers N] [--no-stopgaps] [--no-d3d] [--no-bink] [--no-dsound] [--no-xapi] [--no-mappack] [--no-halo1] [--no-halo3] [--no-import]
            [--movies DIR | --no-movies] [--settings DIR] [--film FILE]
   h2 serve <disc.iso> [--socket PATH] [--system-link [--host-light [--host-bots]]] [run's options]
 
@@ -49,10 +49,10 @@ const USAGE: &str = "usage:
   for frame need it (and must not share a data directory while running).
   It refuses to when the disc, image or --out lies inside what it would empty.
 `run` installs a mappack.iso found next to the disc into --data (once; a warning
-never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md). On a terminal, a new
-thing in the disc folder is asked about once (`h2 ark`); --no-ark-prompt or
-H2_ARK_PROMPT=0 skips the question; --ark
-installs what is new or changed first, as `h2 ark --yes` does, without asking.
+never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
+At the start, anything in the disc folder that is new or stale (the Halo 2 tag
+store, the Map Pack, Halo 1, Halo 3) is imported with no question, one `import:`
+line per source (`h2 import`); --no-import or H2_IMPORT=0 skips it.
 `run` and `serve` import a halo1.iso found next to the disc into --data's tag
 store (`h2 import halo1`) when it is new or the converter changed (a warning
 never stops the run); --no-halo1 or H2_HALO1=0 skips that import
@@ -133,9 +133,8 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     #[cfg(feature = "desktop")]
     let mut no_halo3 = false;
     #[cfg(feature = "desktop")]
-    let mut no_ark_prompt = false;
+    let mut no_import = false;
     #[cfg(feature = "desktop")]
-    let mut ark = false;
     let mut tier = None;
     #[cfg(feature = "desktop")]
     let mut background = false;
@@ -190,11 +189,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             #[cfg(feature = "desktop")]
             "--no-halo3" => no_halo3 = true,
             #[cfg(feature = "desktop")]
-            "--no-ark-prompt" => no_ark_prompt = true,
+            "--no-import" => no_import = true,
             #[cfg(feature = "desktop")]
-            "--ark" => ark = true,
             #[cfg(not(feature = "desktop"))]
-            "--no-mappack" | "--no-halo1" | "--no-halo3" | "--no-ark-prompt" | "--ark" => {}
+            "--no-mappack" | "--no-halo1" | "--no-halo3" | "--no-import" => {}
             "--slices" => slices = val()?.parse()?,
             "--transfers" => transfers = val()?.parse()?,
             "-h" | "--help" => bail!("{USAGE}"),
@@ -328,7 +326,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     // The packages' convert items: the Map Pack and Halo 1 discs beside
     // the game disc (docs/apps/studio/studio-redesign.md, "Conversions").
     #[cfg(feature = "desktop")]
-    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_ark_prompt, ark);
+    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import);
     // The built-in Firefight kits build on a worker while the game boots.
     #[cfg(feature = "desktop")]
     crate::firefight_kits::start(&disc, &data);

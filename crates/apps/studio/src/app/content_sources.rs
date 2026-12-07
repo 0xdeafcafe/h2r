@@ -1,5 +1,5 @@
 //! What the disc folder holds, for Home's content sections
-//! (docs/apps/studio/home.md): `h2 ark`'s scan ([`cmd_ark::scan`]) and each
+//! (docs/apps/studio/home.md): `h2 ark`'s scan ([`cmd_import::scan`]) and each
 //! source's install state ([`ark_install::Ark`]), read on a worker thread at
 //! start and again whenever the folder's fingerprint ([`Scan::fingerprint`])
 //! changes. Installing a source is a console job (`install-content`,
@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cmd_ark::{Install, Installer, Kind, Scan, Source, Status};
+use cmd_import::{Install, Installer, Kind, Scan, Source, Status};
 use serde_json::{Value, json};
 
 use super::{Action, App};
@@ -107,7 +107,7 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
     let mut last = None;
     let mut force = true;
     loop {
-        let scan = cmd_ark::scan(&folder);
+        let scan = cmd_import::scan(&folder);
         let fp = scan.fingerprint();
         if force || last != Some(fp) {
             // The install states are dry runs of the converters.

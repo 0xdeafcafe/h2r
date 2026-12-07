@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
-use cmd_ark::{Event, Installer, Kind};
+use cmd_import::{Event, Installer, Kind};
 
 use super::log::Log;
 use super::task::Job;

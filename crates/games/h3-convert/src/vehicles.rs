@@ -338,6 +338,15 @@ pub const DRIVE_FIELDS: &[(&str, &[Pair])] = &[
             ("engine_moment", "engine_moment", Same),
             ("engine_maximum_angular_velocity", "engine_maximum_angular_velocity", Same),
             ("wheel_circumference", "wheel_circumferance", Same),
+            // The differential controller's steering limits: Halo 2's
+            // tank steers by the stick scaled and limited by the left and
+            // right slide (`unit +0x22c`, `+0x230`), and its tread update
+            // reads the slide acceleration and deceleration; Halo 3's
+            // forward differentials are the same four numbers.
+            ("maximum_left_differential", "maximum_left_slide", Same),
+            ("maximum_right_differential", "maximum_right_slide", Same),
+            ("differential_acceleration", "slide_acceleration", Same),
+            ("differential_deceleration", "slide_deceleration", Same),
         ],
     ),
     (

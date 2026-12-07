@@ -1,5 +1,5 @@
 //! The installs behind `h2 ark` and Studio's content home
-//! (docs/apps/cli/ark.md, "Installs"): [`Ark`] is the [`cmd_ark::Installer`]
+//! (docs/apps/cli/ark.md, "Installs"): [`Ark`] is the [`cmd_import::Installer`]
 //! both run, over the converters in [`prepare`]. It lives apart from the `h2`
 //! crate so Studio can link it: one install, two front ends.
 //!
@@ -8,8 +8,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use boot::ark_stamp::{self, Inputs, Step};
-use cmd_ark::{Event, Install, Installer, Kind};
+use boot::finish_stamp::{self, Inputs, Step};
+use cmd_import::{Event, Install, Installer, Kind};
 
 pub mod prepare;
 
@@ -77,7 +77,7 @@ fn store_state(disc: &Path, data: &Path) -> Install {
     if !disc.is_file() {
         return Install::New;
     }
-    let extracted = ark_stamp::store_revision(data) != "none";
+    let extracted = finish_stamp::store_revision(data) != "none";
     match catch_unwind(AssertUnwindSafe(|| cmd_dev::store_prepare::plan_only(disc, data))) {
         Ok(Ok(None)) if extracted => Install::UpToDate,
         Ok(Ok(Some(_))) if extracted => Install::Stale,
@@ -95,7 +95,7 @@ impl Ark {
     /// a dry run: seconds on a full disc folder, so a window calls it off
     /// its UI thread.
     pub fn at(folder: &Path, data: PathBuf) -> Ark {
-        let disc = cmd_ark::scan(folder)
+        let disc = cmd_import::scan(folder)
             .sources
             .into_iter()
             .find(|s| s.kind == Kind::Halo2Xbox)
@@ -188,7 +188,7 @@ fn run_step(step: Step, disc: &Path, data: &Path, log: &mut dyn FnMut(String)) -
             }
         }
         Step::Variants => {
-            let r = boot::game_variants::port::port_for_ark(data);
+            let r = boot::game_variants::port::port_for_import(data);
             log(r.line());
             Ok(format!("variant port: {} ported, {} already ported", r.ported, r.skipped))
         }
@@ -205,9 +205,9 @@ fn finish(
     progress: &mut dyn FnMut(Event),
 ) -> Vec<String> {
     let now = Inputs::current(data);
-    let mut stamp = ark_stamp::read(data);
+    let mut stamp = finish_stamp::read(data);
     let mut lines = Vec::new();
-    for step in ark_stamp::pending_steps(&stamp, &now) {
+    for step in finish_stamp::pending_steps(&stamp, &now) {
         progress(Event::Log(format!("Finishing: {}", step.label())));
         let r = catch_unwind(AssertUnwindSafe(|| run(step, &mut |l| progress(Event::Log(l)))));
         match r {
@@ -219,8 +219,8 @@ fn finish(
             Err(_) => lines.push(format!("{}: stopped; left pending", step.label())),
         }
     }
-    if let Err(e) = ark_stamp::write(data, &stamp) {
-        lines.push(format!("{}: {e}", ark_stamp::path(data).display()));
+    if let Err(e) = finish_stamp::write(data, &stamp) {
+        lines.push(format!("{}: {e}", finish_stamp::path(data).display()));
     }
     lines
 }
