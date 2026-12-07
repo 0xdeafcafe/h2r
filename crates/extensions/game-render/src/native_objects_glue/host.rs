@@ -114,13 +114,11 @@ impl HostSky {
     /// the rows its tags make for a camera at `camera`, and returns the
     /// game's stage that draws them (the objects' late run, for the
     /// frame's `AfterLights` slot). `target` is the device and formats
-    /// the pipelines are made for. `None`: nothing to draw this frame (no
-    /// layer-15 part, or a pipeline still compiling). An error names the
-    /// gap.
+    /// the pipelines are made for. An error names the gap.
     pub fn stage(
         &self, scene: &mut frame_scene::SceneBuilder, camera: [f32; 3], inputs: frame_scene::LayerInputs,
         target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
-    ) -> Result<Option<Box<dyn native_render::stage::Stage>>, String> {
+    ) -> Result<SkyStage, String> {
         let p = self.placement;
         let c = self.constants;
         let pose = TagSky { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
@@ -129,8 +127,20 @@ impl HostSky {
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
         Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, rows)? {
-            sky::Planned::Pass(pass) => Some(Box::new(pass)),
-            sky::Planned::Nothing | sky::Planned::Held => None,
+            sky::Planned::Pass(pass) => SkyStage::Draw(Box::new(pass)),
+            sky::Planned::Nothing => SkyStage::Nothing,
+            sky::Planned::Held => SkyStage::Warming,
         })
     }
+}
+
+/// What [`HostSky::stage`] gives a frame.
+pub enum SkyStage {
+    /// The game's stage that draws the sky.
+    Draw(Box<dyn native_render::stage::Stage>),
+    /// No part has a layer-15 pass: the game draws nothing either.
+    Nothing,
+    /// A pipeline is still compiling (they publish at a frame's end): a
+    /// later frame draws it.
+    Warming,
 }

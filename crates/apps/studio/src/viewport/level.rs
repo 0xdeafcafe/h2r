@@ -27,7 +27,7 @@ use std::time::Instant;
 
 use std::sync::Mutex;
 
-use game_render::native_objects_glue::host::{HostSky, MapReader};
+use game_render::native_objects_glue::host::{HostSky, MapReader, SkyStage};
 use level_frame::{LevelFrame, LevelLayer, Look, SceneLayer, Shared, SharedScene, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -115,6 +115,10 @@ impl Drawn {
     }
 }
 
+/// How many frames a one-shot picture (`view.snapshot`) draws at most while
+/// the sky's pipelines compile.
+pub(crate) const WARM_FRAMES: usize = 100;
+
 /// The renderer and the stages Studio's level feeds it.
 #[derive(Default)]
 pub(crate) struct LevelView {
@@ -129,6 +133,8 @@ pub(crate) struct LevelView {
     /// The scenario's sky model, loaded once per map ([`sky_key`]), or why
     /// it did not load.
     sky: Option<(String, Result<Arc<Mutex<SkyLayer>>, String>)>,
+    /// The last frame left the sky out while its pipelines compiled.
+    pub(crate) warming: bool,
 }
 
 /// The scenario's sky model as the game's sky stage draws it
@@ -142,6 +148,9 @@ pub(crate) struct SkyLayer {
     started: Instant,
     /// Why the last frame drew no sky, when a stage refused it.
     error: Option<String>,
+    /// The last frame's sky pipelines were still compiling: a later frame
+    /// draws it.
+    warming: bool,
 }
 
 impl SceneLayer for SkyLayer {
@@ -157,10 +166,16 @@ impl SceneLayer for SkyLayer {
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
         let inputs = frame_scene::LayerInputs { time: Some(self.started.elapsed().as_secs_f64()), ..Default::default() };
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
-        match self.sky.stage(scene, camera.position, inputs, target) {
-            Ok(stage) => {
+        let stage = self.sky.stage(scene, camera.position, inputs, target);
+        self.warming = matches!(stage, Ok(SkyStage::Warming));
+        match stage {
+            Ok(SkyStage::Draw(stage)) => {
                 self.error = None;
-                stage.map(|s| (frame_types::Slot::AfterLights, s)).into_iter().collect()
+                vec![(frame_types::Slot::AfterLights, stage)]
+            }
+            Ok(SkyStage::Nothing | SkyStage::Warming) => {
+                self.error = None;
+                Vec::new()
             }
             Err(why) => {
                 self.error = Some(why);
@@ -186,7 +201,7 @@ fn load_sky(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<S
     let files = scenario_edit::scene::resource_files(source);
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
     let sky = HostSky::load(map, files, palettes, session.stream_formats.clone(), sky, constants, &ctx.device, &ctx.queue)?;
-    Ok(SkyLayer { sky, device: ctx.device.clone(), started: Instant::now(), error: None })
+    Ok(SkyLayer { sky, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false })
 }
 
 /// The world's phases as a stage.
@@ -372,6 +387,11 @@ impl LevelView {
         if let Some(why) = sky.as_ref().and_then(|l| lock(l).error.clone()) {
             gaps.push(format!("sky model: {why}"));
         }
+        self.warming = sky.as_ref().is_some_and(|l| lock(l).warming);
+        if self.warming {
+            // The next frame draws the sky its pipelines were compiling for.
+            crate::perf::keep_drawing("sky");
+        }
         self.drawn = Some(Drawn {
             stages: hosted.report.stages,
             draws: hosted.report.draws,
@@ -475,7 +495,7 @@ mod tests {
         )
         .unwrap();
         assert!(host.gaps().is_empty(), "{:?}", host.gaps());
-        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), started: Instant::now(), error: None }));
+        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false }));
         let mut renderer = Renderer::new(ctx, (640, 480));
         let frame = |scene: Vec<SharedScene>| LevelFrame {
             camera: level_frame::camera([0.0, 0.0, 20.0], [0.8, 0.0, 0.6], [0.0, 0.0, 1.0], 1.2),
