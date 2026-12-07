@@ -399,6 +399,21 @@ frame only after the render thread published it. It does not nest, and no
 wgpu callback takes it. The samples behind it are in
 [the VR render-thread note](../../extensions/game/notes/2026-12-05-vr-render-thread.md).
 
+### Waiting on the GPU
+
+A thread that waits for GPU work it submitted (a blocking readback, the
+`render.picture` surface copy) waits on the work's callback, never inside
+`device.poll` with `PollType::Wait`: that holds the snatch lock for
+reading until the GPU has finished everything submitted before the work,
+so the window's present waits to write for as long, holding the turn, and
+the render thread's next submit waits behind both. With a stereo draw a
+frame or more behind on the GPU, every such wait stalls the render
+thread for that long. `gfx::readback::wait_for_callback` looks at the
+device (`PollType::Poll`, a short read) once a millisecond and waits on
+the callback's channel in between; `try_read_texture` and the picture's
+`SurfacePair::write` (`crates/apps/app/src/picture.rs`) use it. Tests and
+offline tools that own their device may still wait inside the poll.
+
 ## What the crate holds
 
 Draws are made by `native-render`'s stages; this crate supplies the retail
