@@ -174,11 +174,59 @@ and labels each member with its pack and map name. Each content rescan matches t
 package markers. Only packs whose members all have usable slots become
 folders. The active selection lasts for the game session.
 
-The list contains 50 slots. The Halo 2 disc uses 12, leaving 38 for added
-content. With the full nine-map Map Pack, 29 remain for Mods, converted
-Halo 1 and Halo 3 maps and any other content. When the list fills, the category
-shows `Mods (N mods not shown, list full)`. Overflow packages remain
-installed and can appear when a slot becomes available.
+### The slot list
+
+Retail's list has 50 slots: the Halo 2 disc uses 12, leaving 38 free, and
+the nine-map Map Pack takes 9 of them. The list is grown to fit what is
+installed. The install (`new_maps::install`) counts the offers (library
+packages, the store's multiplayer levels, other installed content), and the
+list becomes the retail 50 plus one slot each, rounded up to a multiple of
+32, at most 512 slots (`content::map_list::grown_len`, `MAX_SLOTS`).
+
+The install knows the length (`new_maps::list_slots`) before the game's files are
+served, and the one rewrite of the game's maps (`PackageRewrite`,
+`KitInputs::map_slots`) serves `mainmenu.map` with the block of slots at
+globals `+0x178`, element 0, `+0x10` grown to it
+(`campaign_cards::rewrite_mainmenu`, `campaign_cards::map_list::grow`): the
+retail slots are kept as they are, and each new one is free (map id `-1`) with
+a picture of its own, a new `bitm` shaped like the level pictures'
+template (the content scan copies a record's preview into its slot's own
+picture, so a slot cannot share one).
+
+The rewrite runs for the list alone
+when no campaign adds cards, and its cache key holds the length, so a map
+built for another length is built again. A list of 50 or fewer offers is
+served as the disc's.
+
+The ceiling is 512 slots. Each slot costs `0xc64` bytes of the map's tag
+memory and about 3.4 KiB with its picture's tag, so the ceiling is 1.7 MiB
+of the 8 MiB the arena has grown past retail's (`map::arena::GROWTH`); the
+pictures' pixels (`0x2d480` bytes a slot) are in the map file, not in tag
+memory. The Select Map dialog's string ids, the list's own array and the
+readers' bounds (`mod_slots::MAX_SLOTS`, `ui_levels::MAX_LEVELS`) are sized to
+it.
+
+Retail's code reads the list by its count. The two places that hold 50
+are replaced by the always-on `map-list-slots` feature
+(`crates/extensions/game-core/src/list_slots.rs`):
+
+| Retail | Holds | Replacement |
+|---|---|---|
+| `0x19bcd0` (`MP_LEVEL_LISTS_INIT`), the init that builds the arrays at start | the multiplayer array `[0x4ee4e4]` at `0x32` elements (`mov ebx, 0x32`, `0x19bd31`; `push 0x1e4`, `0x19bd0e`) | both arrays built in the feature's memory, the multiplayer one for 512 elements, with no allocator in the header (the dispose, `0x19bd50`, then frees nothing) |
+| `0x19c7e0` (`MP_LEVEL_BUILD`), the array's build | two unbounded stack buffers, 46 dwords for the sorted ids and 50 for the locked ones | the same array from the same slots: the used ids by sort order (`+0xc4c`), the lock byte `+2` set from bit 0 of `+0xc50` |
+
+Everything else that reads the list goes by its count or by map id:
+`0x19c5f0` (the slot of a map id, called from 22 places), `0x19c580` (the
+lowest id), `0x19be00` (the content scan's fill), `0x19a6f2` (the lobby's map
+setter, through `0x19c970`), `0x2afd70` (a slot's name) and the Select Map
+constructor `0x2c9928` (its list is sized from the array's high-water mark;
+its 14 item widgets are rows on screen, not a bound). Ties in the sort order
+are kept in slot order; retail's `qsort` (`0x321460`) leaves them in no set
+order.
+
+When the list fills, the category shows
+`Mods (N mods not shown, list full)`. Overflow packages remain installed
+and can appear when a slot becomes available.
 
 Installed mods appear in their own slots when space allows. See [generated offers](../../formats/content/maps-new-maps.md#package-offers) for slot
 allocation, IDs and load paths.

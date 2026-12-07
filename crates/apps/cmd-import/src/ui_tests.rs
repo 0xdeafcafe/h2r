@@ -7,7 +7,8 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
 
 use crate::run::{Args, Event, Install, Installer, parse_args, yes_picks};
-use crate::ui::{Action, Phase, State, render};
+use crate::log::{self, Full, Row};
+use crate::ui::{Action, Phase, State, render, spaced};
 use crate::{Kind, Scan, Source, Unknown};
 
 struct Fake;
@@ -75,7 +76,10 @@ fn state() -> State {
 fn a_short_terminal_drops_the_banner_not_the_list() {
     let s = draw(&state(), 90, 24);
     assert!(!s.contains("█▀▀"), "{s}");
-    assert!(s.lines().next().unwrap().contains("HALO: COMBAT EVOLVED"), "{s}");
+    assert!(
+        s.lines().next().unwrap().contains(&spaced("HALO: COMBAT EVOLVED")),
+        "{s}"
+    );
 }
 
 #[test]
@@ -127,9 +131,15 @@ fn the_picker_shows_art_rows_and_status() {
     let s = draw(&state(), 90, 40);
     assert!(s.contains("█▀▀") && s.contains("█████"), "the 2r:\n{s}");
     assert!(s.lines().take(13).any(|l| l.contains('@')), "the lit ring:\n{s}");
+    let (h1, h3, unknown) = (
+        spaced("HALO: COMBAT EVOLVED"),
+        spaced("HALO 3"),
+        spaced("NOT RECOGNISED"),
+    );
     for want in [
-        "HALO: COMBAT EVOLVED",
-        "HALO 3",
+        h1.as_str(),
+        h3.as_str(),
+        unknown.as_str(),
         "█ 1 █",
         "█ 3 █",
         "Halo 2 (Xbox disc)",
@@ -141,7 +151,6 @@ fn the_picker_shows_art_rows_and_status() {
         "new",
         "3.0 GB",
         "not supported yet",
-        "Not recognised",
         "mystery.iso  (not an Xbox image)",
         "enter install",
     ] {
@@ -149,8 +158,10 @@ fn the_picker_shows_art_rows_and_status() {
     }
     // Halo 2 comes between Halo 1 and Halo 3.
     let at = |t: &str| s.find(t).unwrap();
-    assert!(at("HALO: COMBAT") < at("installed with the game"));
-    assert!(at("installed with the game") < at("HALO 3"));
+    assert!(at(&h1) < at("installed with the game"));
+    assert!(at("installed with the game") < at(&h3));
+    // Thin rule lines under the headings, no boxes.
+    assert!(s.contains("────") && !s.contains('│'), "{s}");
 }
 
 #[test]
@@ -215,12 +226,25 @@ fn the_install_screen_shows_gauges_and_log() {
     st.apply(Event::Log("a10 converted".into()));
     st.apply(Event::Done(Kind::Halo2Xbox));
     let s = draw(&st, 90, 30);
-    assert!(s.contains("Installing") && s.contains("Log"), "{s}");
-    assert!(s.contains("Halo: Combat Evolved (Xbox disc)  50%"), "{s}");
-    assert!(s.contains("Halo 2 (Xbox disc) 100%"), "{s}");
+    assert!(
+        s.contains(&spaced("INSTALLING")) && s.contains(&spaced("LOG")),
+        "{s}"
+    );
+    assert!(s.contains("┌─") && s.contains("─┘") && !s.contains('│'), "corner brackets:\n{s}");
+    let row = |name: &str| {
+        s.lines()
+            .find(|l| l.contains(name) && l.contains('%'))
+            .unwrap_or("")
+            .to_owned()
+    };
+    let h1 = row("Halo: Combat Evolved (Xbox disc)");
+    assert!(h1.contains('━') && h1.contains('─') && h1.ends_with(" 50%"), "{s}");
+    assert!(row("Halo 2 (Xbox disc)").ends_with("100%"), "{s}");
     assert!(s.contains("a10 converted"), "{s}");
     st.finish(Err("boom".into()));
-    assert!(draw(&st, 90, 30).contains("failed: boom"));
+    // `failed: boom` is drawn as the log draws every entry: prefix, then message.
+    let done = draw(&st, 90, 30);
+    assert!(done.lines().any(|l| l.contains("failed") && l.contains("boom")), "{done}");
     assert_eq!(st.key(KeyCode::Char('x')), Action::Quit);
 }
 
@@ -263,4 +287,133 @@ fn yes_chooses_from_what_is_there() {
             Kind::Halo3Xbox
         ]
     );
+}
+
+/// The install screen with `lines` in its log, `w` by `h`.
+fn logged(lines: &[&str], w: u16, h: u16) -> (State, String) {
+    let mut st = state();
+    st.key(KeyCode::Enter);
+    for l in lines {
+        st.apply(Event::Log((*l).to_owned()));
+    }
+    let s = draw(&st, w, h);
+    (st, s)
+}
+
+/// The character column `pat` starts at in `line`.
+fn col(line: &str, pat: &str) -> Option<usize> {
+    line.find(pat).map(|b| line[..b].chars().count())
+}
+
+#[test]
+fn wrapping_keeps_the_indent() {
+    let row = Row {
+        prefix: "halo3 · chill".into(),
+        indent: 2,
+        text: "one two three four five six seven eight nine ten eleven twelve".into(),
+    };
+    let lines = log::wrap(&row, 40);
+    assert!(lines.len() > 1, "{lines:?}");
+    assert_eq!(lines[0].0, "halo3 · chill    ");
+    // Every later line hangs at the message's column, not the margin.
+    for (lead, text) in &lines[1..] {
+        assert_eq!(lead, &" ".repeat(row.lead()), "{lines:?}");
+        assert!(!text.starts_with(' ') && lead.len() + text.chars().count() <= 40);
+    }
+    let all: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(all.join(" "), row.text);
+
+    // On the screen too: the wrapped part starts under the message.
+    let long = format!("halo3: chill: {}", ["word"; 40].join(" "));
+    let (_, s) = logged(&[&long], 60, 30);
+    let v: Vec<&str> = s.lines().collect();
+    let first = v.iter().position(|l| l.contains("halo3 · chill")).unwrap();
+    let at = col(v[first], "word").unwrap();
+    assert_eq!(col(v[first + 1], "word"), Some(at), "{s}");
+    assert_eq!(col(v[first + 2], "word"), Some(at), "{s}");
+}
+
+#[test]
+fn a_semicolon_list_groups_by_message_with_counts() {
+    let bump = "the detail bump map (bump_detail_map): drawn with bump_map alone";
+    let mut items: Vec<String> = (0..63)
+        .map(|i| format!("halo3\\shaders\\s{i}@none.rmsh: {bump}"))
+        .collect();
+    items.extend((0..4).map(|i| format!("halo3\\p{i}.rmsh: parallax (height_map offset): drawn flat")));
+    items.push("halo3\\odd.rmsh: the meter's colour functions: drawn at their first values".into());
+    let entry = format!("halo3: chill:   objects: {}", items.join("; "));
+    let rows = log::rows(&entry);
+    let texts: Vec<String> = rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(
+        texts,
+        vec![
+            "objects: 68 items (keys in the full log)".to_owned(),
+            format!("{bump} ×63"),
+            "parallax (height_map offset): drawn flat ×4".to_owned(),
+            "halo3\\odd.rmsh: the meter's colour functions: drawn at their first values".to_owned(),
+        ]
+    );
+    assert_eq!(rows[0].prefix, "halo3 · chill");
+    assert_eq!(rows[0].indent, 2);
+    // The groups hang under the headline's message.
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|r| r.prefix.is_empty() && r.indent == rows[0].lead() + 2)
+    );
+
+    // A summary joined by `; ` without keys is left whole.
+    let sum = "halo3: chill: bitmaps new 3 reused 0 left out 0; sounds 2 looping; 0 conversion error(s)";
+    assert_eq!(log::rows(sum).len(), 1);
+
+    // The plain terminal prints the same rows, and the screen shows them.
+    let plain = log::plain(&entry, None);
+    assert_eq!(plain.len(), 4, "{plain:?}");
+    assert!(plain[0].starts_with("halo3 · chill    objects: 68 items"), "{plain:?}");
+    assert!(plain[1].ends_with("×63") && plain[1].starts_with("     "), "{plain:?}");
+    let (_, s) = logged(&[&entry], 120, 30);
+    assert!(s.contains("drawn with bump_map alone ×63"), "{s}");
+    assert!(!s.contains("s7@none"), "{s}");
+}
+
+#[test]
+fn two_writes_never_join_on_one_line() {
+    // The full log: each write ends its line.
+    let mut f = Full::new(Vec::new());
+    f.line("converting 1 of 1 from disc/halo3.iso");
+    f.line("halo3: chill: done");
+    f.line("two\nlines");
+    assert_eq!(
+        String::from_utf8(f.into_inner()).unwrap(),
+        "converting 1 of 1 from disc/halo3.iso\nhalo3: chill: done\ntwo\nlines\n"
+    );
+    // The screen: one line per entry; an embedded newline splits one.
+    let (st, s) = logged(
+        &["converting 1 of 1 from disc/halo3.iso", "halo3: chill: done", "a\nb"],
+        90,
+        30,
+    );
+    assert_eq!(
+        st.log[st.log.len() - 4..],
+        ["converting 1 of 1 from disc/halo3.iso", "halo3: chill: done", "a", "b"]
+    );
+    assert!(!s.contains("halo3.isohalo3"), "{s}");
+    let iso = s.lines().find(|l| l.contains("disc/halo3.iso")).unwrap();
+    assert!(!iso.contains("chill"), "{s}");
+}
+
+#[test]
+fn the_log_follows_the_tail_and_scrolls() {
+    let lines: Vec<String> = (0..80).map(|i| format!("line {i:02}")).collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (mut st, s) = logged(&refs, 90, 30);
+    assert!(s.contains("line 79") && !s.contains("line 10"), "{s}");
+    st.key(KeyCode::PageUp);
+    let s = draw(&st, 90, 30);
+    assert!(!s.contains("line 79") && s.contains("line 69"), "{s}");
+    st.key(KeyCode::End);
+    assert!(draw(&st, 90, 30).contains("line 79"));
+    // The footer names the full log.
+    st.log_path = Some(PathBuf::from("/data/logs/import-1.log"));
+    assert!(draw(&st, 90, 30).contains("/data/logs/import-1.log"));
 }
