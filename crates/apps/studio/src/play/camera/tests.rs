@@ -166,13 +166,28 @@ fn modes_parse_by_name() {
 fn the_lens_sent_is_the_viewports_in_the_games_measure_at_any_aspect() {
     // The game's own lens: 70 across 4:3 is 55.7 degrees vertical.
     let camera = Camera { fov_y: crate::camera::vertical_of(70.0), ..Camera::default() };
-    for aspect in [1.0, 4.0 / 3.0, 16.0 / 9.0, 2.4] {
+    for aspect in [4.0 / 3.0, 16.0 / 9.0, 2.4, 1920.0 / 800.0] {
         let pose = Pose::of(&camera, aspect).unwrap();
         assert!((pose.fov - 70.0).abs() < 1e-3, "{aspect}: {}", pose.fov);
-        // The game keeps the vertical field (Hor+): the panel's camera for
-        // the pose has the viewport's vertical lens back at any aspect.
+        // A picture as wide as 4:3 or wider keeps the vertical field: the
+        // panel's camera for the pose has the viewport's vertical lens back.
         let back = pose.camera(aspect);
         assert!((back.fov_y - camera.fov_y).abs() < 1e-4);
+    }
+    // A narrower picture keeps the 4:3 horizontal lens and grows the
+    // vertical one (`canvas_fit::Lens::for_window`), so the lens sent is
+    // the smaller one whose drawn vertical field is the viewport's, and
+    // the pose's camera draws that field back.
+    for (w, h) in [(1218.0f32, 1202.0f32), (1.0, 1.0), (3.0, 4.0)] {
+        let aspect = w / h;
+        let pose = Pose::of(&camera, aspect).unwrap();
+        assert!(pose.fov < 70.0, "{aspect}: {}", pose.fov);
+        let drawn = pose.camera(aspect).fov_y;
+        assert!((drawn - camera.fov_y).abs() < 1e-4, "{aspect}");
+        // The game's horizontal field there is the lens's 4:3 one.
+        let across = (drawn * 0.5).tan() * aspect;
+        let lens = (crate::camera::vertical_of(pose.fov) * 0.5).tan() * (4.0 / 3.0);
+        assert!((across - lens).abs() < 1e-3, "{aspect}: {across} {lens}");
     }
     // As the game turns it into its view record
     // (`spectator_view::vertical_fov`).

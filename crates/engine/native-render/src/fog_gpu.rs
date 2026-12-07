@@ -982,6 +982,11 @@ pub(crate) fn engine_stages(program: &MaterialProgram) -> [Option<u8>; 4] {
     })
 }
 
+/// The views one per-view texture group binds: the lightmap page's, each
+/// supplied engine stage's (by stage) and each animated frame stage's, and
+/// the Texture Filtering clamp their samplers were made for.
+type SuppliedBinds = (Option<wgpu::TextureView>, Vec<(usize, wgpu::TextureView)>, [Option<wgpu::TextureView>; 4], Option<u16>);
+
 struct FogMaterial {
     /// The passes in draw order, a placement's draws with the pass's
     /// rigid program when it compiled one.
@@ -996,6 +1001,11 @@ struct FogMaterial {
     /// A pass with animated frames too has one per choice of frame images
     /// (the key's last field, as `frame_groups`').
     supplied: HashMap<(Option<LightmapKey>, usize, [Option<u32>; 4]), wgpu::BindGroup>,
+    /// What each of `supplied`'s groups binds, by the same key: the group is
+    /// kept while the views it was made from are the ones the next
+    /// [`FogSet::supply`] is given, and made again when one differs
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    supplied_binds: HashMap<(Option<LightmapKey>, usize, [Option<u32>; 4]), SuppliedBinds>,
     /// Per pass, every image of each stage an animated frame reaches
     /// ([`FogProgram::frames`]), in image order; empty for the others.
     frame_views: Vec<[Vec<wgpu::TextureView>; 4]>,
@@ -1121,6 +1131,9 @@ pub struct FogSet {
     /// The lightmap page textures the groups bind, by page, for a live
     /// edit's rewrite ([`FogSet::page_textures`]).
     pages: HashMap<LightmapKey, wgpu::Texture>,
+    /// A view of each page the per-view groups bind, made once per page
+    /// texture ([`FogSet::supply`]).
+    page_views: HashMap<LightmapKey, (wgpu::Texture, wgpu::TextureView)>,
     /// The rasterizer data's default texture (`Selection::default_texture`,
     /// image 0), which a stage naming engine texture 18 or 27 samples when
     /// the frame's words choose it ([`crate::screen_look::bound`]): the
@@ -1146,7 +1159,8 @@ impl FogSet {
     /// (docs/engine/native-render/post/graphics-options.md, "Texture
     /// Filtering"). The pipelines stay; the groups bind the kept pages. A
     /// page whose groups do not bind again keeps the ones it had. The
-    /// per-view groups ([`FogSet::supply`]) are made each draw already.
+    /// per-view groups ([`FogSet::supply`]) are kept per view, so their
+    /// record is dropped and they are made again at the next one.
     /// Returns whether it bound them again.
     pub(crate) fn refilter(&mut self, device: &wgpu::Device) -> bool {
         let clamp = crate::options::texture_filtering_clamp();
@@ -1156,6 +1170,8 @@ impl FogSet {
         self.filtering = clamp;
         let pages = &self.pages;
         for m in self.materials.values_mut() {
+            // The per-view groups' samplers follow the row too.
+            m.supplied_binds.clear();
             let lightmaps: Vec<Option<LightmapKey>> = m.groups.keys().copied().collect();
             for lightmap in lightmaps {
                 let page = lightmap.and_then(|k| pages.get(&k)).map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
@@ -1315,7 +1331,7 @@ impl FogSet {
                 });
                 gpus.push((g, p.state, rigid));
             }
-            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new(), supplied: HashMap::new(), frame_views, frame_groups: HashMap::new() });
+            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new(), supplied: HashMap::new(), supplied_binds: HashMap::new(), frame_views, frame_groups: HashMap::new() });
         }
         // A placement part draws only when its material compiled a rigid
         // program for every pass; anything else stays on the D3D path (a
@@ -1376,7 +1392,7 @@ impl FogSet {
             kept
         });
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { draw_blended: true, ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, default_layers: None, refusals, filtering }
+        Self { draw_blended: true, ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, page_views: HashMap::new(), default_view: None, default_layers: None, refusals, filtering }
     }
 
     /// How many materials draw natively.
@@ -1414,7 +1430,7 @@ impl FogSet {
     pub fn supply(
         &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
     ) -> Result<(), &'static str> {
-        let Self { materials, parts, pages, default_view, default_layers, .. } = self;
+        let Self { materials, parts, pages, page_views, default_view, default_layers, .. } = self;
         let wanted: std::collections::BTreeSet<u16> =
             selected.iter().filter_map(|k| parts.get(k).map(|&(_, _, _, m)| m)).collect();
         for material in wanted {
@@ -1441,16 +1457,36 @@ impl FogSet {
                     };
                     supplied.insert(stage, view.clone());
                 }
+                let mut by_stage: Vec<(usize, wgpu::TextureView)> = supplied.iter().map(|(&k, v)| (k, v.clone())).collect();
+                by_stage.sort_by_key(|(k, _)| *k);
                 // One group per choice of frame images (one with none).
                 let counts = m.frame_views[n].each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
                 let choices = frame_choices(counts).ok_or("a pass's frame choices pass the limit")?;
                 for &lightmap in &pages_used {
-                    let page = lightmap.and_then(|k| pages.get(&k)).map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+                    let page = match lightmap.and_then(|k| pages.get(&k).map(|t| (k, t))) {
+                        Some((k, t)) => Some(match page_views.get(&k) {
+                            Some((held, view)) if held == t => view.clone(),
+                            _ => {
+                                let view = t.create_view(&wgpu::TextureViewDescriptor::default());
+                                page_views.insert(k, (t.clone(), view.clone()));
+                                view
+                            }
+                        }),
+                        None => None,
+                    };
                     for choice in &choices {
                         let chosen = std::array::from_fn(|k| choice[k].and_then(|i| m.frame_views[n][k].get(i as usize)));
+                        let key = (lightmap, n, *choice);
+                        let binds: SuppliedBinds = (page.clone(), by_stage.clone(), chosen.map(|v| v.cloned()), crate::options::texture_filtering_clamp());
+                        // The views are the ones the kept group was made
+                        // from: the same group, made nothing.
+                        if m.supplied.contains_key(&key) && m.supplied_binds.get(&key) == Some(&binds) {
+                            continue;
+                        }
                         let group = m.passes[n].0.textures_supplied_framed(device, page.as_ref(), &supplied, chosen)
                             .ok_or("a pass's engine texture group did not bind")?;
-                        m.supplied.insert((lightmap, n, *choice), group);
+                        m.supplied.insert(key, group);
+                        m.supplied_binds.insert(key, binds);
                     }
                 }
             }
@@ -2958,6 +2994,20 @@ mod selection_tests {
         let m = &set.materials[&0];
         assert!(m.supplied.contains_key(&(None, 0, [None; 4])));
         assert!(m.textures(&m.groups[&None], None, 0, None).is_ok());
+        // The same views again keep the group; another view makes a new
+        // one, which is then kept in turn.
+        let key = (None, 0, [None; 4]);
+        let first = set.materials[&0].supplied[&key].clone();
+        for _ in 0..4 {
+            set.supply(&ctx.device, &views, &selected).unwrap();
+            assert!(set.materials[&0].supplied[&key] == first, "the same views made another group");
+        }
+        let other = HashMap::from([(20u8, target.create_view(&layers))]);
+        set.supply(&ctx.device, &other, &selected).unwrap();
+        let second = set.materials[&0].supplied[&key].clone();
+        assert!(second != first, "another view binds another group");
+        set.supply(&ctx.device, &other, &selected).unwrap();
+        assert!(set.materials[&0].supplied[&key] == second);
     }
 
     /// An engine stage 18, 27 or 16 the frame's words send to the default

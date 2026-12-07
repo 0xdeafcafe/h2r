@@ -363,9 +363,15 @@ drawn.
 `free` and `editor` send the editor lens with every pose (`fov`): the
 Camera menu's **Field of view**, 70 degrees by default (30 to 110,
 `camera::DEFAULT_FOV`, `view.camera {fov}`), in the game's measure,
-horizontal degrees across a 4:3 picture. The game is Hor+, so a wider
-pane shows more at the sides at the same vertical lens, and Studio's own
-frame uses the same vertical lens (`camera::vertical_of`, `Pose::of`).
+horizontal degrees across a 4:3 picture. The game is Hor+ down to 4:3, so
+a wider pane shows more at the sides at the same vertical lens, and Studio's
+own frame uses the same vertical lens (`camera::vertical_of`, `Pose::of`). A
+pane narrower than 4:3 is the game's other half of the rule
+(`canvas_fit::Lens::for_window`): it keeps the 4:3 horizontal lens and grows
+the vertical one. `Pose::of` sends the smaller 4:3 lens whose drawn vertical
+field is the viewport's, and `Pose::camera` rebuilds the field the game draws
+(`camera::lens_vertical_for`, `camera::drawn_vertical`), so Edit, Render and
+the overlays agree at any aspect.
 The pose last sent (`Sync::drawn`) is then the whole camera the picture
 was drawn from, which editing in the panel needs.
 
@@ -577,7 +583,7 @@ is letterboxed at its own aspect (`play::pane_size::letterbox`).
 | Picture | Drawn at | Lens |
 |---|---|---|
 | Edit (Studio's frame) | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
-| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+: the same vertical lens at any aspect |
+| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown`, both aspects and `letterboxed`;
