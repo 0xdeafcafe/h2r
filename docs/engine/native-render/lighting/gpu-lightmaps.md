@@ -441,6 +441,19 @@ timed.
 | Bump maps | lit per texel and per channel, in sun and in shadow |
 | Mood | each cluster's mean luminance within 10% of retail with the authored lights and the fill at 1 (**Design**; the owner may move it) |
 
+### Seams measured
+
+`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
+
+| Step | Does |
+|---|---|
+| Edges | every world edge two triangles share, across all pages: positions welded by `receivers::SEAM_WELD`, a hard crease (vertex normals under `SEAM_NORMAL`) left out |
+| Points | 4 along each edge, stepped 0.25 retail texel into each triangle, the coordinate mapped to the bundle page by `packed::page_uv` and read bilinearly at mip 0: `ambient` luminance through the manifest's transfer, the first sun's `V`, and the retail page's luminance, each in 0 to 255 |
+| Rows | an edge's value is the mean over its points of the difference between its two sides |
+| Classes | same chart, chart to chart on one page, page to page; each kept (the page lists no charts in `Manifest::packed`) or repacked; each side's chart scale (`ChartRemap::scale`) is listed |
+
+It prints a table of edge count and the median, 95th percentile and maximum of each difference per class, then the 20 edges with the largest `ambient` step with their position, pages, charts and scales; `--tsv` writes every edge. The retail column is the floor: a bundle step well above it on the same class is the seam the bake adds.
+
 ### Tiers and times
 
 | Tier | Runs | Density | Sun rays | Path samples | Rays | Time |

@@ -15,6 +15,6 @@ pub(super) mod disc;
 pub(super) mod level_bake;
 pub(super) mod lightmaps;
 pub(super) mod rays;
-mod receivers_mesh;
+pub(super) mod receivers_mesh;
 
 pub(super) use light_bake::*;
