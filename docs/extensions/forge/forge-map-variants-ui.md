@@ -267,7 +267,7 @@ row. Each opening takes the latest published counts.
 
 Studio's Forge mode shows the same numbers: `forge::budget_of` is the function
 `Session::budget_for` calls, and Studio calls it over the open map's block
-counts (the object pool is the running game's).
+counts, and with the pool the paired game reports when one is running.
 
 The budget is a count, as Halo 3's is a counter
 ([forge-editing.md](forge-editing.md), "The object menu"). Moving,

@@ -289,8 +289,10 @@ impl Live {
     fn sun_on(&self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World) -> ([f32; 3], f32) {
         let yaw = self.yaw_now(now);
         if yaw.is_none() && self.pitch.is_none() {
+            // Under the 3D sky with a ring the ring's own day carries the
+            // sun (`sky_bodies::sun_at`), whatever the world.
             return match self.hours_at(now) {
-                Some(h) => world.sun_at(tag_to_sun, h),
+                Some(h) => crate::sky_bodies::sun_at(world, tag_to_sun, h),
                 None => (tag_to_sun, 1.0),
             };
         }
@@ -305,15 +307,24 @@ impl Live {
         &self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World, night: &crate::day_cycle::Night,
     ) -> crate::day_cycle::Light {
         let (sun, visible) = self.sun_on(tag_to_sun, now, world);
-        // Under the 3D sky the level's ring, planet and moon hide the sun
-        // as it passes behind them (the eclipse dims its light).
-        let visible = crate::sky_bodies::eclipse(sun, visible);
-        let by_time = self.yaw_now(now).is_none() && self.pitch.is_none();
-        let moon = match self.hours_at(now).filter(|_| by_time) {
-            Some(h) => world.moon_at(tag_to_sun, h, night.offset),
+        let hours = self.day_hours_at(now);
+        // Under the 3D sky the level's ring, planet and moon, where the
+        // day has turned them, hide the sun as it passes behind them (the
+        // eclipse dims its light, its shadows and its shafts).
+        let visible = crate::sky_bodies::eclipse(sun, visible, hours);
+        let moon = match hours {
+            Some(h) => crate::sky_bodies::moon_at(world, tag_to_sun, h, night.offset),
             None => Some(sun.map(|c| -c)),
         };
         crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world))
+    }
+
+    /// The clock hour at tick `now` while the time of day places the sun
+    /// (no yaw or pitch set by hand, no sweep): what the 3D sky's bodies
+    /// turn by.
+    pub fn day_hours_at(&self, now: u32) -> Option<f32> {
+        let by_time = self.yaw_now(now).is_none() && self.pitch.is_none();
+        self.hours_at(now).filter(|_| by_time)
     }
 
     pub fn snapshot_at(&self, now: u32) -> Snapshot {
@@ -585,6 +596,13 @@ pub fn time_now() -> Option<f32> {
     live().hours_at(tick())
 }
 
+/// The clock hour now while the time of day places the sun
+/// ([`Live::day_hours_at`]): the 3D sky's bodies turn by it
+/// (`sky_bodies::drawn`).
+pub fn day_hours() -> Option<f32> {
+    live().day_hours_at(tick())
+}
+
 /// Runs the clock at the world's own day length (`sun.time.real`).
 pub fn set_real(real: bool) {
     live().set_real_at(real, tick());
@@ -656,7 +674,7 @@ pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {
 pub fn light(tag_to_sun: [f32; 3]) -> crate::day_cycle::Light {
     let world = crate::day_cycle::world();
     let l = live();
-    if world.kind == crate::day_cycle::Kind::Fixed && l.clock.is_some() {
+    if world.kind == crate::day_cycle::Kind::Fixed && l.clock.is_some() && !crate::sky_bodies::spins() {
         logging::gap!((), "sun.time: this map's world is fixed (a station, a ship or an interior); its sun stays the tag's");
     }
     l.light_at(tag_to_sun, tick(), &world, &crate::day_cycle::night())

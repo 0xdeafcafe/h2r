@@ -114,10 +114,11 @@ struct Apply {
     sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
     sky_sun: vec4f,                // xyz towards the sun; w the repaint's share
     sky_disc: vec4f,               // rgb the sun's disc at its core; w its radius, radians
-    // The 3D sky's bodies (sky_bodies::rows): [0] rgb the sun's light through
-    // the air, w the count; then per body centre+radius, axis+half-width
-    // (0 a sphere), colour+ring flag. Megametres about the eye.
-    bodies: array<vec4f, 10>,
+    // The 3D sky's bodies (sky_bodies::rows): [0] rgb the sun's light on
+    // them (above the air), w the count; [1] rgb the sun's light through the
+    // air at the eye; then per body centre+radius, axis+half-width (0 a
+    // sphere), colour+ring flag. Megametres about the eye, to scale.
+    bodies: array<vec4f, 11>,
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -712,25 +713,30 @@ fn fs_sun_disc(@builtin(position) frag: vec4f) -> @location(0) vec4f {
 }
 
 // The 3D sky's bodies (sky_bodies.rs, docs/engine/native-render/notes/
-// 2026-12-07-3d-sky.md): the level's ring, planet and moon as distant
-// bodies about the eye, megametres. A sphere is a ray-sphere test; the
-// ring is the inside of a cylinder band the eye stands on.
+// 2026-12-07-3d-sky.md): the level's ring, planet and moon to scale about
+// the eye, megametres, where the day has turned them. Traced on the sky's
+// pixels in closed form, not rasterised: no near or far plane clips them
+// and their depth is their true distance. A sphere is a ray-sphere test;
+// the ring is the inside of a cylinder band the eye stands on. Both are
+// solved about the ray's closest approach, so a shadow ray from half a
+// million km off keeps its precision.
 fn body_count() -> u32 {
     return min(u32(apply.bodies[0].w + 0.5), 3u);
 }
 
 // How far along unit d from o body i is met; -1 when it is not.
 fn body_hit(i: u32, o: vec3f, d: vec3f) -> f32 {
-    let cr = apply.bodies[1u + 3u * i];
-    let ah = apply.bodies[2u + 3u * i];
+    let cr = apply.bodies[2u + 3u * i];
+    let ah = apply.bodies[3u + 3u * i];
     let q = o - cr.xyz;
-    if apply.bodies[3u + 3u * i].w < 0.5 {
-        let b = dot(q, d);
-        let disc = b * b - (dot(q, q) - cr.w * cr.w);
-        if disc < 0.0 {
+    if apply.bodies[4u + 3u * i].w < 0.5 {
+        let tc = -dot(q, d);
+        let near = q + d * tc;
+        let h2 = cr.w * cr.w - dot(near, near);
+        if h2 < 0.0 {
             return -1.0;
         }
-        let t = -b - sqrt(disc);
+        let t = tc - sqrt(h2);
         return select(-1.0, t, t > 0.0);
     }
     let a = ah.xyz;
@@ -740,15 +746,18 @@ fn body_hit(i: u32, o: vec3f, d: vec3f) -> f32 {
     if aa < 1e-9 {
         return -1.0;
     }
-    let b = dot(dp, qp);
-    let disc = b * b - aa * (dot(qp, qp) - cr.w * cr.w);
-    if disc < 0.0 {
+    let s = sqrt(aa);
+    let u = dp / s;
+    let tc = -dot(qp, u);
+    let near = qp + u * tc;
+    let h2 = cr.w * cr.w - dot(near, near);
+    if h2 < 0.0 {
         return -1.0;
     }
-    let s = sqrt(disc);
+    let h = sqrt(h2);
     let eps = 1e-4 * cr.w;
-    let t0 = (-b - s) / aa;
-    let t1 = (-b + s) / aa;
+    let t0 = (tc - h) / s;
+    let t1 = (tc + h) / s;
     let qa = dot(q, a);
     let da = dot(d, a);
     if t0 > eps && abs(qa + t0 * da) < ah.w {
@@ -779,9 +788,12 @@ fn body_first(o: vec3f, d: vec3f, skip: u32) -> vec2f {
     return best;
 }
 
-// A body over the sky, lit by the live sun (the light through the air at
-// the eye), in the shadow of the others, premultiplied: a ring's floor
-// with darker walls at its edges, a sphere with faint bands and a lit limb.
+// A body over the sky, lit by the live sun above the air (lit by day and
+// by night alike), in the shadow of the others and the ring in its own (the
+// ring's band across the planet, the planet's round shadow on the arch, the
+// near floor's on the far arch), premultiplied: a ring's floor with darker
+// walls at its edges, a sphere with faint bands and a lit limb. The CPU
+// twin is sky_bodies::seen.
 @fragment
 fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
@@ -800,13 +812,14 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         return vec4f(0.0);
     }
     let i = u32(hit.x);
-    let cr = apply.bodies[1u + 3u * i];
-    let ah = apply.bodies[2u + 3u * i];
-    let look = apply.bodies[3u + 3u * i];
+    let cr = apply.bodies[2u + 3u * i];
+    let ah = apply.bodies[3u + 3u * i];
+    let look = apply.bodies[4u + 3u * i];
     let x = d * hit.y;
     let q = x - cr.xyz;
     let to_sun = apply.sky_sun.xyz;
     let light = apply.bodies[0].rgb;
+    let eye_light = apply.bodies[1].rgb;
     var n: vec3f;
     var albedo = look.rgb;
     var rim = 0.0;
@@ -828,12 +841,15 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     }
     var lambert = max(dot(n, to_sun), 0.0);
     // The others' shadow: the ring's band across the planet, the planet's
-    // round shadow on the ring.
-    if lambert > 0.0 && body_first(x + n * (1e-3 * cr.w), to_sun, i).x >= 0.0 {
+    // round shadow on the ring; a sphere never shades itself past its
+    // terminator, the ring's band can (its near floor on the far arch).
+    let skip = select(i, 99u, look.w > 0.5);
+    if lambert > 0.0 && body_first(x + n * (1e-3 * cr.w), to_sun, skip).x >= 0.0 {
         lambert = 0.0;
     }
-    let day = clamp(dot(light, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    let ambient = apply.sky_floor.rgb + light * 0.03;
+    // The sky in front: as bright as the sun through the air at the eye.
+    let day = clamp(dot(eye_light, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    let ambient = apply.sky_floor.rgb + eye_light * 0.03;
     let lit = albedo * (light * lambert + ambient)
         + light * rim * 0.35 * smoothstep(-0.3, 0.3, dot(n, to_sun));
     // Into the horizon's haze; in a bright sky the air in front shows

@@ -47,7 +47,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
         let mut edit = serde_json::Map::new();
         let (mut yaw, mut pitch, mut sz, mut lean, mut colour) = (b.yaw, b.pitch, b.size, b.tilt, b.colour);
         // Distance as a power of ten: a bar from a thousand km to millions.
-        let mut log_km = b.distance_km.log10();
+        let mut log_km = b.distance_km().log10();
         if b.kind.sphere() {
             if controls::direction_ball(ui, &id("ball"), &mut yaw, &mut pitch, BALL, -90.0) {
                 edit.insert("yaw".into(), json!(yaw.rem_euclid(360.0)));
@@ -82,7 +82,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
             if controls::value_bar(ui, &id("distance"), &mut log_km, BAR, dist_bar) {
                 edit.insert("distance_km".into(), json!(10f32.powf(log_km.clamp(lo, hi))));
             }
-            ui.set_item_tooltip(format!("{:.0} km: what its shadows on the others and theirs on it go by", b.distance_km));
+            ui.set_item_tooltip(if b.kind == BodyKind::Ring { format!("{:.0} km: the ring's radius", b.distance_km()) } else { format!("{:.0} km off, {:.0} km in radius: farther keeps its size on screen and makes it larger", b.distance_km(), b.radius_km) });
         });
         if !edit.is_empty()
             && let Err(why) = sky3d::set_body(app, i, &serde_json::Value::Object(edit))
