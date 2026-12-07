@@ -184,20 +184,28 @@ Other levels open on the play space (`Session::opening_bounds`,
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
 Both fits use `Camera::fit_view`, which bisects the distance. The automatic
-opening view tries four sides at each of 25, 37, 49 and 61 degrees down. It
-lowers eyes above the play bounds' top plus 10 units.
+opening view first tries four sides at 25 and 37 degrees down, with eyes
+capped at 10 units above the play bounds. It keeps the first view that shows
+at least three quarters of the placements.
 
-A candidate needs a clear eye and an unobstructed view of an in-bounds
-placement in the picture.
-A level without in-bounds placements uses the centre of the bounds instead.
+When structure hides the play space, `Camera::frame_play_interior` samples
+eyes inside its bounds at several heights and beside clusters of placements.
+Each eye looks across the level toward the in-bounds placements' centroid
+with a 75-degree vertical field of view. The search ranks views by the
+fraction of placements visible in the picture, with rays across each
+marker's width to count partial visibility. For equal coverage it
+favours pitches from 15 to 40 degrees down, closest to 25 degrees.
 
-Both faces of structure triangles block rays. The view takes the first
-candidate that sees 3 in 4 of up to 24 sampled placements, or the candidate
-with the best coverage.
+A candidate needs clearance around the eye and an unbroken ray to an
+in-bounds placement in the picture. This connects the eye to playable air
+even if the centroid lies inside a tower. Both faces of opaque structure
+triangles block rays. A level without in-bounds placements uses the centre of
+the bounds as its sightline target.
 
-When the enclosing structure blocks every candidate, the search steps across
-surfaces towards the centre and checks again. If every orbit is blocked, the
-eye starts above the placement nearest the centre of the play bounds.
+An interior view takes precedence when it matches or improves the best low
+orbit's coverage. If neither search finds a usable view, the
+camera tries steeper fitted orbits, then steps across surfaces towards the
+centre. The last fallback starts above the placement nearest the centre.
 
 The automatic opening view fits again when the structure arrives after the
 placements and when the picture changes shape, until the camera is moved. Around the level the backdrop is the

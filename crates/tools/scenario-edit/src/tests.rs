@@ -1137,8 +1137,8 @@ fn the_opening_view_fills_the_picture_low_and_three_quarter() {
 /// Lockout and Ascension regressions: Lockout's camera opened under its
 /// cliff with a rock face over half the picture, and a few of its
 /// placements sit far outside the level; Ascension's rock pillars far
-/// round the tower shrank the level to the middle. The opening view frames
-/// the placements' trimmed box from open air, the placements in sight.
+/// round the tower shrank the level to the middle. The opening view
+/// shows at least half the placements in the picture from open air.
 #[test]
 #[ignore = "needs the owner's disc image"]
 fn disc_levels_open_on_their_placements_from_open_air() {
@@ -1151,17 +1151,31 @@ fn disc_levels_open_on_their_placements_from_open_air() {
         assert!(!s.world().0.is_empty(), "{name} has structure");
         let mut all = geometry::Bounds::EMPTY;
         s.markers().iter().for_each(|m| all.add(m.position));
-        s.frame_play(16.0 / 9.0);
+        let aspect = 16.0 / 9.0;
+        s.frame_play(aspect);
         let cam = *s.camera();
         let open = s.opening_bounds();
-        assert_eq!(cam.target, open.center(), "{name}: framed on the placements");
+        assert!(
+            open.contains(cam.target),
+            "{name}: framed on the placements"
+        );
         assert!(open.radius() < all.radius(), "{name}: the outliers are trimmed");
         let occluders = geometry::Occluders::new(s.world().0);
-        assert!(cam.eye_clear(&occluders), "{name}: the eye is in open air: {cam:?}");
         let looks = crate::session::opening_points(s.markers());
-        let seen = cam.sight(&occluders, &looks);
-        assert!(seen >= 0.5, "{name}: sees {seen} of its placements: {cam:?}");
+        let seen = cam
+            .opening_coverage(&occluders, &open, &looks, aspect)
+            .unwrap_or_else(|| panic!("{name}: the eye is cut off from the play space: {cam:?}"));
+        assert!(
+            seen >= 0.5,
+            "{name}: sees {seen} of its placements: {cam:?}"
+        );
         assert!(cam.eye()[2] > open.min[2] + 1.0, "{name}: over head height");
+        if name == "lockout" {
+            assert!(
+                open.contains(cam.eye()),
+                "{name}: eye outside the play space: {cam:?}"
+            );
+        }
     }
 }
 
@@ -1205,7 +1219,11 @@ fn the_opening_view_keeps_the_low_view_when_nothing_blocks_it() {
     assert_eq!(Camera::frame_play_clear(&bounds, 16.0 / 9.0, &[], &looks), low);
     let occluders = geometry::Occluders::new(&floor);
     assert!(low.eye_clear(&occluders));
-    assert_eq!(low.sight(&occluders, &looks), 1.0);
+    assert!(
+        low.opening_coverage(&occluders, &bounds, &looks, 16.0 / 9.0)
+            .unwrap()
+            >= geometry::PLAY_SEEN
+    );
 }
 
 #[test]
@@ -1236,13 +1254,88 @@ fn the_opening_view_enters_a_closed_shell_before_accepting_a_view() {
     let aspect = 16.0 / 9.0;
     let low = Camera::frame_play(&bounds, aspect);
     assert!(low.eye_clear(&occluders), "the shell crosses late in the ray");
-    assert_eq!(low.sight(&occluders, &looks), 0.0);
+    assert_eq!(
+        low.opening_coverage(&occluders, &bounds, &looks, aspect),
+        None
+    );
 
     let camera = Camera::frame_play_clear(&bounds, aspect, &world, &looks);
     assert!(camera.eye().iter().all(|z| z.abs() < 5.0), "eye outside the shell: {camera:?}");
     assert!(camera.eye_clear(&occluders), "{camera:?}");
-    assert_eq!(camera.sight(&occluders, &looks), 1.0);
+    assert_eq!(
+        camera.opening_coverage(&occluders, &bounds, &looks, aspect),
+        Some(1.0)
+    );
     assert_eq!(camera.target, bounds.center());
+}
+
+/// Walkways in an enclosed courtyard share a centre inside a solid tower.
+/// A camera can see across the courtyard even when the centre ray hits the tower.
+#[test]
+fn the_opening_view_looks_across_an_enclosed_courtyard() {
+    let aspect = 16.0 / 9.0;
+    let bounds = geometry::Bounds {
+        min: [-14.0, -14.0, -1.0],
+        max: [14.0, 14.0, 8.0],
+    };
+    let mut world = square([0.0, 0.0, -0.1], [0.0, 0.0, 1.0], 12.0).to_vec();
+    for axis in 0..3 {
+        for sign in [-1.0, 1.0] {
+            let mut normal = [0.0; 3];
+            normal[axis] = sign;
+            // The shell faces in and the tower faces out.
+            world.extend(square(
+                geometry::scale(normal, 12.0),
+                geometry::scale(normal, -1.0),
+                12.0,
+            ));
+            world.extend(
+                square(geometry::scale(normal, 2.0), normal, 2.0).map(|mut tri| {
+                    for p in &mut tri.p {
+                        p[2] = p[2] * 2.0 + 2.0;
+                    }
+                    tri
+                }),
+            );
+        }
+    }
+    let looks = [
+        [-5.0, -3.0, 0.0],
+        [-4.0, -3.0, 2.0],
+        [-5.0, 3.0, 0.0],
+        [-4.0, 3.0, 2.0],
+        [5.0, -3.0, 0.0],
+        [4.0, -3.0, 2.0],
+        [5.0, 3.0, 0.0],
+        [4.0, 3.0, 2.0],
+    ];
+    let occluders = geometry::Occluders::new(&world);
+    let camera = Camera::frame_play_clear(&bounds, aspect, &world, &looks);
+    assert_eq!(camera.target, [0.0, 0.0, 1.0]);
+    assert!(bounds.contains(camera.eye()), "{camera:?}");
+    assert!(camera.eye().iter().all(|v| v.abs() < 12.0), "{camera:?}");
+    assert!(
+        (15.0..=40.0).contains(&camera.pitch.to_degrees()),
+        "{camera:?}"
+    );
+    assert!(occluders.first_hit(camera.eye(), camera.target).is_some());
+    let seen = camera.opening_coverage(&occluders, &bounds, &looks, aspect);
+    assert!(
+        seen.is_some_and(|share| share >= 0.5),
+        "sees {seen:?}: {camera:?}"
+    );
+
+    let inside_tower = Camera {
+        target: [5.0, 0.0, 1.0],
+        yaw: 0.0,
+        pitch: 0.0,
+        distance: 5.0,
+        ..camera
+    };
+    assert_eq!(
+        inside_tower.opening_coverage(&occluders, &bounds, &looks, aspect),
+        None
+    );
 }
 
 /// A cliff between the low view's eye and the level (Lockout's rock face
@@ -1262,7 +1355,11 @@ fn the_opening_view_steps_round_a_cliff_in_front_of_it() {
     let c = Camera::frame_play_clear(&bounds, 16.0 / 9.0, &world, &looks);
     assert_ne!(c, low);
     assert!(c.eye_clear(&occluders), "{c:?}");
-    assert!(c.sight(&occluders, &looks) >= geometry::PLAY_SEEN, "{c:?}");
+    assert!(
+        c.opening_coverage(&occluders, &bounds, &looks, 16.0 / 9.0)
+            .is_some_and(|seen| seen >= geometry::PLAY_SEEN),
+        "{c:?}"
+    );
     assert_eq!(c.target, bounds.center(), "still framed on the level");
     assert!(c.pitch >= low.pitch, "never under the low view");
 }
