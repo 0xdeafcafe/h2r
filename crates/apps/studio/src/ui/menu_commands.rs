@@ -47,7 +47,7 @@ impl Studio {
             Edit => self.play.play.displayed_link(app).state.can_edit(),
             // Snapping back is always open; a pop-out needs the window.
             GameWindow => app.game_window.hosted() || app.game_window.popped(),
-            // The level's Light lens: time of day, sun, sky, atmosphere,
+            // The level's Environment tool: time of day, sun, sky, atmosphere,
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid

@@ -102,7 +102,7 @@ The knobs the Lighting row drives stay fields of `RenderOptions` with all their 
 | Knob | Values | Param (0 the row's) | Also set by | What for |
 |---|---|---|---|---|
 | `shadows` | Retail, High, Ultra, Off | `shadows.source`: 1 Retail, 2 High, 3 Ultra, 4 Off | `render.capture {options: {shadows}}` where the scene source draws it; tests | Ultra under Evolved (the renderer's cones cast, [vibey-lighting-cones.md](../lighting/vibey-lighting-cones.md)) and Off (no object shadows) are knob values alone |
-| `lightmaps` | Retail, Rebaked | `lightmap.source`: 1 Retail, 2 Rebaked | `render.capture {options}` | retail's pages against our bundle under one lighting; the Studio Light lens's Lightmaps group ([light-lens.md](../../../apps/studio/light-lens.md)) |
+| `lightmaps` | Retail, Rebaked | `lightmap.source`: 1 Retail, 2 Rebaked | `render.capture {options}` | retail's pages against our bundle under one lighting; the Studio Environment tool's Lightmaps group ([light-lens.md](../../../apps/studio/light-lens.md)) |
 | `ambient_occlusion` | Off, Contact | `ao.source`: 1 Off, 2 Contact | `render.capture {options}` | Contact against none under one lighting |
 
 `render.capture`'s top-level `lighting` names the lights alone (`retail`, `vibey`, `dynamic`, the relight values; `evolved` reads as `vibey`); `options.lighting` names the row, which brings its knobs.

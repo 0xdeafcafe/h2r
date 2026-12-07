@@ -209,33 +209,56 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     app.dispatch(Action::OpenSource(temp.path("")));
     let mut api = crate::api::Api::new();
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Scenario"}))),
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"outliner"}))),
         code::REFUSED,
     );
     app.dispatch(Action::SelectMap("alpha".into()));
     for tab in LevelTab::ALL {
-        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": tab.label()}));
-        assert_eq!(v["level_tab"], tab.label());
+        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": tab.id()}));
+        assert_eq!((v["level_tab"].clone(), v["home"].clone()), (json!(tab.id()), json!("map")));
         assert_eq!(app.level_tab(), Some(tab));
     }
+    // The labels the row shows name the tools too; the removed tag-type
+    // tabs do not.
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Map tags"}))["level_tab"], "tags");
+    for gone in ["Scenario", "Bitmaps", "Models", "HUD", "Animations"] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": gone}))),
+            code::INVALID_PARAMS,
+            "{gone}",
+        );
+    }
+    // The two homes: Tags keeps the level open, Map comes back to its tool.
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "tags"}))["home"], "tags");
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "map"}));
+    assert_eq!((v["home"].clone(), v["level_tab"].clone()), (json!("map"), json!("tags")));
+    assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"home": "library"}))), code::INVALID_PARAMS);
+    for drawer in ["console", "problems", "jobs"] {
+        assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
+    }
+    for gone in ["library", "map-tags", "patches", "generate"] {
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
+    }
+    call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));
     assert_eq!(
         code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Sky"}))),
         code::INVALID_PARAMS,
     );
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Scenario", "drawer":"typo"}))),
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"outliner", "drawer":"typo"}))),
         code::INVALID_PARAMS,
     );
-    assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
+    assert_eq!(app.level_tab(), Some(LevelTab::Cinematics));
     app.dispatch(Action::SelectMap("beta".into()));
-    assert_eq!(app.level_tab(), Some(LevelTab::Scenario));
-    app.choose_level_tab(LevelTab::Bitmaps);
+    assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+    app.choose_level_tab(LevelTab::Geometry);
     app.dispatch(Action::SelectMap("alpha".into()));
-    assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
+    assert_eq!(app.level_tab(), Some(LevelTab::Cinematics));
 }
 
 #[test]
-fn the_layout_switches_the_level_sidebar_to_the_maps_tags_and_filters_them() {
+fn the_layout_shows_the_maps_tags_and_filters_them() {
     use scenario_edit::BlockKind;
     let temp = GraphTemp::new("sidebar-tags");
     for name in ["alpha.map", "beta.map"] {
@@ -245,22 +268,22 @@ fn the_layout_switches_the_level_sidebar_to_the_maps_tags_and_filters_them() {
     app.set_data_root(temp.path("data"));
     app.dispatch(Action::OpenSource(temp.path("")));
     let mut api = crate::api::Api::new();
-    // No level: the switch and filters answer, with no groups.
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"sidebar": "tags"}));
-    assert_eq!((v["sidebar"].clone(), v["tags"]["groups"].clone()), (json!("tags"), Value::Null));
+    // No level: the filters answer, with no groups.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
+    assert_eq!((v["level_tab"].clone(), v["tags"]["groups"].clone()), (Value::Null, Value::Null));
     assert_eq!(
         code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"tags": {"uses": "weap"}}))),
         code::REFUSED,
     );
     app.dispatch(Action::SelectMap("alpha".into()));
 
-    // Every tag of the map, one group per type.
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
+    // Every tag of the map, one group per type, the scenario's among them.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "tags"}));
     let groups: Vec<_> = v["tags"]["groups"].as_array().unwrap().iter().map(|g| g["group"].as_str().unwrap().to_owned()).collect();
     assert_eq!(groups.len(), 4, "{groups:?}");
     assert!(["matg", "scnr", "weap", "itmc"].iter().all(|g| groups.iter().any(|x| x == g)));
     assert_eq!((v["tags"]["shown"].clone(), v["tags"]["total"].clone()), (json!(4), json!(4)));
-    assert_eq!(app.frame.map_tags.sidebar, crate::app::map_tags::Sidebar::Tags);
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Tags));
 
     // A type chip, then the path words.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": ["Weapon"]}}));
@@ -269,7 +292,7 @@ fn the_layout_switches_the_level_sidebar_to_the_maps_tags_and_filters_them() {
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": [], "text": "test kit"}}));
     assert_eq!(v["tags"]["groups"][0]["group"], "itmc");
     assert_eq!(v["tags"]["shown"], 1);
-    for bad in [json!({"tags": {"types": ["sprite"]}}), json!({"tags": {"types": "weapon"}}), json!({"tags": 3}), json!({"sidebar": "outline"})] {
+    for bad in [json!({"tags": {"types": ["sprite"]}}), json!({"tags": {"types": "weapon"}}), json!({"tags": 3}), json!({"level_tab": "sidebar"})] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
     assert_eq!(app.frame.map_tags.text, "test kit", "a refused call changes nothing");
@@ -279,8 +302,8 @@ fn the_layout_switches_the_level_sidebar_to_the_maps_tags_and_filters_them() {
     assert!(v["tags"]["uses"].as_str().is_some_and(|id| id.starts_with("0x")));
     assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)) && app.highlighted.contains(&(BlockKind::Weapons, 1)));
     assert!(v["tags"]["groups"].as_array().unwrap().iter().all(|g| g["group"] != "weap"));
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"uses": null}, "sidebar": "hierarchy"}));
-    assert_eq!((v["tags"]["uses"].clone(), v["sidebar"].clone(), v["tags"]["shown"].clone()), (Value::Null, json!("hierarchy"), json!(4)));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"uses": null}, "level_tab": "outliner"}));
+    assert_eq!((v["tags"]["uses"].clone(), v["level_tab"].clone(), v["tags"]["shown"].clone()), (Value::Null, json!("outliner"), json!(4)));
     assert!(app.highlighted.is_empty());
-    assert_eq!(call(&mut api, &mut app, m::CHAIN_GET, json!({}))["layout"]["sidebar"], "hierarchy");
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_GET, json!({}))["layout"]["level_tab"], "outliner");
 }

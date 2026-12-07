@@ -1,4 +1,4 @@
-//! The Light lens's per-light inspector (docs/apps/studio/light-lens.md,
+//! The Environment tool's per-light inspector (docs/apps/studio/light-lens.md,
 //! "Per-light inspector"): a light picked in the World (the Inspect tool's
 //! next click, armed here) or chosen from the game's `sim.lights` list, with
 //! its colour, radius, cone and source, and **Frame**. The state is
@@ -12,7 +12,7 @@ use crate::theme;
 
 /// Draws the inspector.
 pub fn draw(ui: &Ui, app: &mut App) {
-    theme::section(ui, "Lights");
+    theme::group_header(ui, "Lights");
     let t = &mut app.pairing.light_tools.inspect;
     t.wanted = true;
     let armed = t.armed;

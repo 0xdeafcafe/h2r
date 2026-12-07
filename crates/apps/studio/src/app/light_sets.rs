@@ -1,4 +1,4 @@
-//! The Light lens's power tools (docs/apps/studio/light-lens.md, "Quick row",
+//! The Environment tool's power tools (docs/apps/studio/light-lens.md, "Quick row",
 //! "A/B" and "Term views"): the owner's most-turned dials pinned in one row,
 //! named dial sets saved per map with an A|B flip, and one-click views of
 //! Dynamic's terms.

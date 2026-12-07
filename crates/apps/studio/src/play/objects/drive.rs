@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Ack, Change, Frame, Key, LayoutIndex, Op, Rows, SampleIndex, diff, document, respawn};
 use crate::app::App;
-use crate::play::{Play, PUSH_EVERY, link::{ObjectDispatch, Purpose}, tag_sync};
+use crate::play::{MOVE_EVERY, Play, link::{ObjectDispatch, Purpose}, tag_sync};
 
 mod outcome;
 mod placements;
@@ -459,7 +459,7 @@ impl Play {
                     }
                 }
                 if !final_move && let Some(last) = self.objects.last_move.get(&id) {
-                    let due = *last + PUSH_EVERY;
+                    let due = *last + MOVE_EVERY;
                     if now < due {
                         self.objects.retry_at = Some(self.objects.retry_at.map_or(due, |old| due.min(old)));
                         continue;

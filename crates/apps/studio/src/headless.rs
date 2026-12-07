@@ -794,10 +794,11 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 4).unwrap();
         let before = h.scene.find("win:viewport").unwrap().0;
-        app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+        // The map's tags are the Map home's own tool, its scenario among them.
+        assert!(app.choose_level_tab(crate::app::level_tab::LevelTab::Tags));
         h.frames(&mut app, 2).unwrap();
-        assert!(h.studio.map_tags.shown().iter().any(|tag| tag.starts_with("tag:scnr:")));
-        app.frame.drawer = None;
+        assert!(h.scene.find("win:level-map-tags").is_ok());
+        app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.frame.panels[1].browser_on_right = true;
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;

@@ -195,8 +195,8 @@ load drops what is queued:
   native world and objects redraw after the refresh, the same frame or the
   next. The guest's visibility walk reads the cluster bounds and placement
   spheres from the tag (`engine::render_loop::world_walk`), which the same
-  batch wrote. The editor sends a drag at its push interval (one batch per
-  200 ms, `play/sync.rs`) and the released state last. **Shows: next
+  batch wrote. The editor sends a drag as it goes, one batch in flight at a
+  time (`Play::fan_out`), and the released state last. **Shows: next
   frame.**
 - **A compression box that grew** requantises every section of the model:
   one batch with a `raw` entry per section. Same path, larger batch.
@@ -413,8 +413,8 @@ that contains the level, a `raw` entry with owner `pixels`.
   water and layer stage images, the objects', the first-person models',
   the light passes' stage textures and gels, and the decorators' stage
   textures (see "The native refresh").
-- During a stroke the editor sends mip 0's changed bytes at the push
-  interval, and the rebuilt mips at the stroke's end. A request line is at
+- During a stroke the editor sends mip 0's changed bytes as the stroke
+  goes, one request in flight at a time, and the rebuilt mips at the stroke's end. A request line is at
   most 1 MiB (`MAX_LINE`, `crates/extensions/agent/src/server.rs`), so
   the editor splits a larger plan into batches of at most 256 KiB of raw
   bytes (`raw_sync::BATCH_RAW_BYTES`); each raw entry stands alone, so a
@@ -667,8 +667,8 @@ reads the new bytes and writes its own copy at the same boundary.
   `evict` naming the section. A block appended this map is reused while
   the same block is wanted; undoing the growth writes the file's pointer
   word back and evicts again.
-- Raw requests go when no field batch is waiting, one at a time, at the
-  push interval. During a stroke only mip 0's bytes go; the other levels
+- Raw requests go when no field batch is waiting, one at a time, on the
+  frame the documents change. During a stroke only mip 0's bytes go; the other levels
   go at the stroke's end. A plan larger than 256 KiB of raw bytes goes as
   several batches, the tag writes and evictions with the last.
 - A refusal or `MISMATCH` holds every geometry and pixel row in Pending

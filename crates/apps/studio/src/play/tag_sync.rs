@@ -1023,11 +1023,13 @@ impl super::Play {
             }
             match d.route {
                 Route::Reread | Route::Pending => {}
-                // An attached game in Edit takes these by its own push.
-                Route::EditBatch | Route::RawEdit if target == Target::Own => {
+                // The own game, and an attached game in Edit (the only
+                // targets these routes are given for), take them on this
+                // frame: a drag reaches the game as it goes, one send in
+                // flight at a time.
+                Route::EditBatch | Route::RawEdit => {
                     app.live.owed.send = true;
                 }
-                Route::EditBatch | Route::RawEdit => {}
                 Route::BuildLoad => {
                     app.live.owed.send = true;
                     app.live.owed.build = true;
@@ -1047,7 +1049,9 @@ impl super::Play {
         }
         if app.live.owed.send && !self.edits.interrupted_write() {
             app.live.owed.send = false;
-            self.refresh_pending(app, true);
+            // An attached game put back in View since the change sends nothing.
+            let send = !matches!(target, Target::Attached { edit: false });
+            self.refresh_pending(app, send);
         }
         if app.live.owed.build && !app.live.owed.send && !self.edits.interrupted_write() {
             app.live.owed.build = false;
@@ -1523,6 +1527,27 @@ mod fan_out_tests {
         assert_eq!(row["class"], "field");
         assert_eq!(delivered(&app, View::Attached, Class::Field), vec![Route::Pending]);
         assert!(delivered(&app, View::Game, Class::Field).is_empty());
+    }
+
+    /// An attached game in Edit takes a field write from the fan-out, on
+    /// the frame it is made, with no push interval coming due: a drag
+    /// reaches it as it goes.
+    #[test]
+    fn a_field_write_goes_at_once_to_an_attached_game_in_edit() {
+        use std::time::{Duration, Instant};
+        let (_t, game, mut app, mut play, _) = paired("fan-field-attached-edit", false);
+        play.live_edits = true;
+        speed(&mut app);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while game.calls("edit.batch").is_empty() || play.edits.sent.is_some() {
+            assert!(Instant::now() < deadline, "waiting for the field's batch");
+            // Hold the pairing's own push off: only the fan-out may send.
+            play.next_push = Some(Instant::now() + Duration::from_secs(60));
+            play.update(&mut app);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(game.calls("edit.batch").len(), 1);
+        assert_eq!(delivered(&app, View::Attached, Class::Field), vec![Route::EditBatch]);
     }
 
     /// A Host change is one reload call in the own game; in an attached

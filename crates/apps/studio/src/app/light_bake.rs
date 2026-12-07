@@ -1,4 +1,4 @@
-//! The Light lens's Bake (docs/apps/studio/light-lens.md, "Bake"): the
+//! The Environment tool's Bake (docs/apps/studio/light-lens.md, "Bake"): the
 //! map's lightmaps baked by `h2 lighting lightmaps` as a console job
 //! (`app::jobs`, catalogue key [`BAKE_LIGHTMAPS`]), its log read into
 //! each BSP's phases and outcome, and the paired game told to reread
@@ -117,7 +117,7 @@ pub struct LightBake {
     pub pick_tier: usize,
     /// The lens's last refusal or save, under its rows.
     pub note: Option<String>,
-    /// The recipe editor of the lens's map, read on first show.
+    /// The recipe editor of the tool's map, read on first show.
     pub recipe: Option<Result<RecipeEdit, String>>,
     /// Recipe writes so far; a bake started after the last one clears
     /// [`Self::rebake_needed`] when it succeeds.

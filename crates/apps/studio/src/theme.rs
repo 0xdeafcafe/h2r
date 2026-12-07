@@ -1818,6 +1818,16 @@ pub(crate) fn document_tab_marked(
     clicked
 }
 
+/// After a home's tab on the document strip: the rule under it in the
+/// home's accent, drawn while that home is the one shown.
+pub(crate) fn home_rule(ui: &Ui, colour: [f32; 4]) {
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    paint()
+        .add_rect([min[0] + 2.0, max[1] - 2.0], [max[0] - 2.0, max[1]], ink(colour))
+        .filled(true)
+        .build();
+}
+
 /// The width [`document_tab_marked`] takes, without the spacing after it.
 pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
     let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);

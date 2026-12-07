@@ -225,12 +225,9 @@ pub struct Studio {
     pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
-    pub(crate) map_tags: library::LibraryUi,
     /// The level sidebar's Tags list (`sidebar_tags`).
     sidebar_tags: sidebar_tags::SidebarTagsUi,
-    /// The level's lens at Here (`frame::LEVEL_LENSES`).
-    level_lens: usize,
-    /// The level's Light lens: its save under review (`ui::light`).
+    /// The level's Environment tool: its save under review (`ui::light`).
     light: light::LightUi,
     level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
@@ -411,9 +408,7 @@ impl Studio {
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
-            map_tags: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
-            level_lens: 0,
             light: light::LightUi::default(),
             level_assets: Default::default(),
             outline_empty: false,
@@ -605,8 +600,7 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "browser" | "library" => Some(Drawer::Library),
-            "patches" => Some(Drawer::Patches),
+            "patches" | "jobs" | "generate" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
@@ -616,6 +610,7 @@ impl Studio {
             return;
         }
         match bare.as_str() {
+            "browser" | "library" => frame::show_repository(app),
             "review" => self.show_review = true,
             "chat" => self.show_chat = true,
             "game" | "viewport" => {
@@ -1244,7 +1239,7 @@ impl Studio {
 
     fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
         if !hierarchy { interact::panel(ui, interact::Panel::Outliner); }
-        // The level sidebar's switch names the Hierarchy (`sidebar_tags::switch`).
+        // The Outliner tool names itself on its tab; a raw Halo 1 map heads its list.
         if !hierarchy {
             theme::group_header(ui, "Find placements");
         } else if app.halo1_view().is_some() {

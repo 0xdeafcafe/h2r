@@ -12,7 +12,7 @@
 //! | Library when no level     |||                            |
 //! +---------------------------+-+----------------------------+
 //! | drawer body (when a tab is open)                         |
-//! | Library | Patches | Problems | Generate | Console   note |
+//! | Console | Problems | Jobs                           note |
 //! +----------------------------------------------------------+
 //! ```
 use std::cell::Cell;
@@ -190,9 +190,7 @@ fn active_drawer(app: &App) -> Option<Drawer> {
     if app.frame.home {
         return None;
     }
-    app.frame.drawer.filter(|drawer| {
-        *drawer != Drawer::MapTags || !repository(app) && app.session.is_open()
-    })
+    app.frame.drawer
 }
 
 /// The workspace uses the repository layout when the global browser is
@@ -209,36 +207,45 @@ pub(super) fn show_repository(app: &mut App) {
     }) {
         app.frame.chain.restore(None);
     }
-    if matches!(app.frame.drawer, Some(Drawer::Library | Drawer::MapTags)) {
-        app.frame.drawer = None;
+}
+
+/// The Map home: back to the open level, on the tool it was left on. The
+/// scenario's own tag editor (its Fields) gives way to the level.
+pub(super) fn show_map(app: &mut App) {
+    let tab = app.level_tab().unwrap_or_default();
+    if !app.choose_level_tab(tab) {
+        app.frame.home = false;
+        app.frame.repository = false;
     }
 }
 
-/// Cmd+L (`toggle`) and **Content → Map tags** in a level: the map's
-/// tags, first class. With one of its tags on the Bench, the Map tags
-/// column beside it shows (Cmd+L hides it again); else the Scenario column
-/// switches to its Tags list, the Bench brought back to the level (Cmd+L
-/// on that list goes back to the Hierarchy).
+/// Cmd+L (`toggle`) in a level: the map's tags. With one of its tags on
+/// the Bench, the Map tags column beside it shows (Cmd+L hides it again);
+/// else the Map home shows its **Map tags** tool (Cmd+L on it goes back to
+/// the Outliner).
 pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
-    use crate::app::map_tags::Sidebar;
+    use crate::app::level_tab::LevelTab;
     app.frame.home = false;
     app.frame.repository = false;
-    if matches!(app.frame.drawer, Some(Drawer::MapTags)) {
-        app.frame.drawer = None;
-    }
     if app.frame.chain.current().is_some_and(tag_head) {
         app.frame.tags_column_hidden = toggle && !app.frame.tags_column_hidden;
         return;
     }
     app.frame.tags_column_hidden = false;
-    let at_level = app.frame.chain.current().is_none_or(scenario_head);
-    if toggle && app.frame.map_tags.sidebar == Sidebar::Tags && at_level {
-        app.frame.map_tags.sidebar = Sidebar::Hierarchy;
-        return;
-    }
-    app.frame.map_tags.sidebar = Sidebar::Tags;
-    let scenario = app.scenario_link();
-    app.frame.chain.restore(scenario);
+    let next = if toggle && app.level_tab() == Some(LevelTab::Tags) { LevelTab::Outliner } else { LevelTab::Tags };
+    app.choose_level_tab(next);
+}
+
+/// **Open in Tags**: the Tags home at `a`, the global view of the same tag.
+pub(super) fn open_in_tags(app: &mut App, library: &mut super::library::LibraryUi, a: &Address) {
+    library.select(a);
+    show_repository(app);
+    app.frame.chain.open(frame::Link {
+        address: a.clone(),
+        lens: "primary".into(),
+        selection: None,
+        scope: frame::Scope::Everywhere,
+    });
 }
 
 /// The type a bench shows, for its header and lenses.
@@ -272,15 +279,20 @@ fn tag_form(link: &frame::Link) -> bool {
         && (link.lens == "fields" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
 }
 
-/// A tag (not a level's scenario) heads with one head in every lens: the
-/// name and where it lives with the asks at the right, then the lens tabs.
+/// A tag heads with one head in every lens: the name and where it lives
+/// with the asks at the right, then the lens tabs. A level's scenario is a
+/// tag like any other in its tag lenses (Fields, Bytes, Live, Patches); its
+/// `primary` lens is the level, the Map home.
 fn tag_head(link: &frame::Link) -> bool {
-    matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
+    match &link.address {
+        Address::Tag { key, .. } => key.group.0 != *b"scnr" || frame::TAG_LENSES.contains(&link.lens.as_str()),
+        _ => false,
+    }
 }
 
-/// The scenario inspector fits on one header row.
+/// The level: its scenario's link outside the tag lenses.
 fn scenario_head(link: &frame::Link) -> bool {
-    matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
+    matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr") && !tag_head(link)
 }
 
 /// A wide sheet has room for tabs. A narrow one uses a single view picker.
@@ -331,19 +343,11 @@ fn bench_of(app: &App) -> Bench {
 fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
-        // The level's way in (docs/apps/studio/frame.md, "Opening a
-        // level"): the scenario's placements by kind, its scripts, its
-        // cinematics, then the tag's own lenses.
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => vec![
-            ("primary", "Overview"),
-            ("playtest", "Playtest"),
-            ("scripts", "Scripts"),
-            ("cinematics", "Cinematics"),
-            ("fields", "Fields"),
-            ("bytes", "Bytes"),
-            ("live", "Live"),
-            ("patches", "Patches"),
-        ],
+        // A scenario is a tag in its tag lenses; the level it roots is
+        // the Map home (`level_panel`), not a lens of the tag.
+        Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
+            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+        }
         Address::Tag { key, .. } if t == NodeType::TAG && key.group.0 == *b"weap" => vec![
             ("primary", "Fields"),
             ("vr", "VR poses"),
@@ -394,9 +398,6 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
     }
     facts
 }
-
-/// The level's lenses at Here.
-pub(super) const LEVEL_LENSES: [&str; 6] = ["Overview", "Playtest", "Light", "Cinematics", "Scripts", "Live"];
 
 /// A chip pairs a coloured type glyph with a neutral name. Space peeks at its destination.
 pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
@@ -530,7 +531,8 @@ impl Studio {
             && app.halo2_map_entries().is_empty()
     }
 
-    /// ` steps the divider; Cmd+L opens and closes the Library.
+    /// ` steps the divider; Cmd+L shows the map's tags in a level and the
+    /// Tags home outside one.
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
         if io.want_text_input() || app.pairing.input.captured() {
@@ -546,10 +548,7 @@ impl Studio {
             if !repository(app) && app.session.is_open() {
                 show_map_tags(app, true);
             } else {
-                app.frame.drawer = match app.frame.drawer {
-                    Some(Drawer::Library) => None,
-                    _ => Some(Drawer::Library),
-                };
+                show_repository(app);
             }
         }
     }
@@ -654,10 +653,10 @@ impl Studio {
             return;
         }
         let head_lines = match &bench {
-            Bench::Empty => 0.0,
+            // The level's own column has no head: the Map home's tool row
+            // names it (`level_panel`).
+            Bench::Empty | Bench::Level => 0.0,
             Bench::Link(l) if tag_head(l) => 2.0,
-            // The scenario title and its view picker share one row.
-            Bench::Level => 1.0,
             Bench::Link(l) if scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
             _ if r.size[0] > 640.0 => 2.0,
@@ -696,17 +695,7 @@ impl Studio {
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
         match bench {
             Bench::Empty => {}
-            Bench::Level => {
-                if let Some(i) = self.name_row(
-                    ui,
-                    "Scenario",
-                    &LEVEL_LENSES,
-                    "level-lens",
-                    app.frame.level_lens,
-                ) {
-                    app.frame.level_lens = i;
-                }
-            }
+            Bench::Level => {}
             Bench::Link(l) => {
                 if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
                     let _title = ui.push_font(self.fonts.title);
@@ -718,24 +707,14 @@ impl Studio {
                     ui.text("Fonts");
                     return;
                 }
-                if let Address::Tag { key, .. } = &l.address
-                    && key.group.0 != *b"scnr"
-                {
+                if tag_head(l) {
                     self.tag_head_rows(ui, app, l);
                     return;
                 }
                 if scenario_head(l) {
                     let name = crate::app::crumbs::own_name(l, app.loaded_map())
                         .map_or_else(|| frame::short_name(&l.address), str::to_owned);
-                    let lenses = lenses(&l.address);
-                    let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
-                    let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-                    if let Some(i) = self.name_row(ui, &name, &labels, "lens", on)
-                        && let Some(c) = app.frame.chain.cursor
-                        && let Some(link) = app.frame.chain.links.get_mut(c)
-                    {
-                        link.lens = lenses[i].0.to_owned();
-                    }
+                    self.name_row(ui, &name, &[], "lens", 0);
                     return;
                 }
                 let index = app.index().ok();
@@ -998,43 +977,8 @@ impl Studio {
                     self.run_window_item(WindowItem::QuickOpen, app, actions);
                 }
             }
-            // A volume, a surface or a nav pick has no chain link: the
-            // level's inspector shows it in the Bench over the lenses.
-            Bench::Level
-                if app.session.selected_volume().is_some()
-                    || app.session.selected_surface().is_some()
-                    || app.session.selected_nav().is_some() =>
-            {
-                self.place_window(ui, app, gpu, r, actions)
-            }
-            Bench::Level => match LEVEL_LENSES[app.frame.level_lens.min(LEVEL_LENSES.len() - 1)] {
-                "Overview" => self.scenario_window(ui, app, gpu, r, actions),
-                "Playtest" => {
-                    let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
-                    window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
-                }
-                "Light" => {
-                    let run = self.play.run_label();
-                    let offered = self.play.play.engine_offered();
-                    let window = pinned(ui.window(&self.keys.light), r, WindowFlags::empty());
-                    let light = &mut self.light;
-                    let asked = window.build(|| super::light::draw(ui, app, light, run, offered)).flatten();
-                    if let Some(super::light::Request::Start) = asked {
-                        self.play.start_from_light(app);
-                    }
-                }
-                "Cinematics" => {
-                    app.sync_cinematics();
-                    let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                    let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                    self.cinematic_request(request);
-                }
-                "Scripts" => self.scripts_bench(ui, app, r, actions),
-                _ => {
-                    let map = crate::app::places::here_map(app).unwrap_or_default();
-                    self.live_window(ui, app, &Address::Map(map), r);
-                }
-            },
+            // The level outside the Map home's column (`level_panel`).
+            Bench::Level => self.scenario_window(ui, app, gpu, r, actions),
             Bench::Link(l) => self.link_body(ui, app, gpu, l, r, actions),
             Bench::Tool => {}
         }
@@ -1078,23 +1022,15 @@ impl Studio {
             // level's inspector shows it over the scenario's lens.
             (Address::Tag { key, .. }, "primary")
                 if key.group.0 == *b"scnr"
+                    && !repository(app)
                     && (app.session.selected_volume().is_some()
                         || app.session.selected_surface().is_some()
                         || app.session.selected_nav().is_some()) =>
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
-            (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" => self.scenario_window(ui, app, gpu, r, actions),
-            (Address::Tag { key, .. }, "playtest") if key.group.0 == *b"scnr" => {
-                let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
-                window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
-            }
-            (Address::Tag { key, .. }, "scripts") if key.group.0 == *b"scnr" => self.scripts_bench(ui, app, r, actions),
-            (Address::Tag { key, .. }, "cinematics") if key.group.0 == *b"scnr" => {
-                app.sync_cinematics();
-                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(request);
+            (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" && !repository(app) => {
+                self.scenario_window(ui, app, gpu, r, actions)
             }
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
@@ -1104,7 +1040,13 @@ impl Studio {
             // The structure BSP's World lens is a summary; the form is Fields.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
                 let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
-                window.build(|| super::bsp_summary::draw(ui, app, key, actions));
+                window.build(|| {
+                    super::bsp_summary::draw(ui, app, key, actions);
+                    if controls::action(ui, "Edit geometry", "bsp-open-geometry") {
+                        app.choose_level_tab(crate::app::level_tab::LevelTab::Geometry);
+                    }
+                    ui.set_item_tooltip("The Map home's Geometry tool: pick an area in the viewport and edit its mesh");
+                });
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
@@ -1126,6 +1068,15 @@ impl Studio {
             }
             (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
                 self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
+            }
+            // A model of the open map: its preview and its mesh sections.
+            (Address::Tag { key, .. }, "primary")
+                if matches!(&key.group.0, b"hlmt" | b"mode") && super::level_assets::map_tag(app, key).is_some() =>
+            {
+                let Some(id) = super::level_assets::map_tag(app, key) else { return };
+                let _dense = theme::density(ui, theme::Density::Compact);
+                let window = pinned(ui.window("Model###bench-model"), r, WindowFlags::empty());
+                window.build(|| self.model_bench(ui, app, gpu, id, actions));
             }
             (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
@@ -1362,19 +1313,15 @@ impl Studio {
                 .build();
             let y = (theme::DRAWER_ROW - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([theme::BAR_PAD_X, y]);
-            let map_tags = !repository(app) && app.session.is_open();
-            for (i, d) in Drawer::ALL.into_iter()
-                .filter(|&d| d != Drawer::MapTags || map_tags)
-                .enumerate()
-            {
+            for (i, d) in Drawer::ALL.into_iter().enumerate() {
                 if i > 0 {
                     ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
                 }
                 let label = match d {
-                    // "All": the Bench's Patches lens is one node's.
-                    Drawer::Patches => counted("All patches", app.patch_view().rows.len()),
+                    // The edits waiting for the game are jobs: work not done yet.
+                    Drawer::Jobs => counted("Jobs", app.patch_view().rows.len()),
                     Drawer::Problems => counted("Problems", app.problems.rows.len()),
-                    _ => d.label().to_owned(),
+                    Drawer::Console => d.label().to_owned(),
                 };
                 let on = app.frame.drawer == Some(d);
                 if controls::tab(ui, &label, &format!("drawer-{}", d.id()), on) {
@@ -1412,30 +1359,18 @@ impl Studio {
             return;
         };
         match d {
-            Drawer::Library => {
-                let window = pinned(ui.window("Library###drawer-library"), r, WindowFlags::empty());
-                window.build(|| {
-                    let repo = repository(app);
-                    super::library::draw(ui, app, &mut self.library, "drawer", repo, gpu, &mut self.map_list, actions)
-                });
-            }
-            Drawer::MapTags => {
-                let window = pinned(ui.window("Map tags###drawer-map-tags"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::library::draw(ui, app, &mut self.map_tags, "map-tags", false, gpu, &mut self.map_list, actions)
-                });
-            }
-            Drawer::Patches => {
-                next(r);
-                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-            }
             Drawer::Problems => {
                 next(r);
                 self.problems_window(ui, app, actions);
             }
-            Drawer::Generate => {
+            // The work waiting or running: the edits not yet in the game,
+            // and the generation jobs beside them.
+            Drawer::Jobs => {
+                let (waiting, generate) = r.split_x(r.size[0] * 0.5);
+                next(waiting);
+                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
                 let dialogs = self.dialogs;
-                let window = pinned(ui.window("Generate###drawer-generate"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
             }
             Drawer::Console => {

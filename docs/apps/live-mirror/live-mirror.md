@@ -32,7 +32,7 @@ tag editor, and Halo 1 tags are in [click-to-edit.md](../studio/click-to-edit.md
 | Pause, step, resume, go to player, teleport | Built: each step sends its frame | `play.rs`; `session.claim`, `pause`, `step`, `sim.state.set`; `mirror.control` |
 | The game's cameras in the editor | Built: the `camera` layer from the last sealed `FrameScene`, a frustum per game view, Follow, Through its eyes and Game camera | `scene_glue::install_cameras`, `play/presence/camera.rs`, `viewport/mirror.rs`, `geometry::Exact` |
 | A paired editor with no window | Built: `h2-editor --serve` runs the game link between requests | `Api::serve_once` (`crates/apps/studio/src/api/mod.rs`) |
-| Placement field edits sent live | Built: a diff against `sync::Baseline` every 200 ms, one conditional `edit.batch` with the tag document’s fields and raw placement paths on the game’s `scnr`; shows when the object is next made | `play/sync.rs` |
+| Placement field edits sent live | Built: a diff against `sync::Baseline` on each frame the document changes (and every 200 ms, `PUSH_EVERY`), one conditional `edit.batch` in flight at a time with the tag document’s fields and raw placement paths on the game’s `scnr`; shows when the object is next made | `play/sync.rs` |
 | Geometry and painted pixels sent live | Built: a diff of the Modeling tool's patches and the Textures tool's encoded tiles against `raw_sync::RawBaseline`, sent as `edit.batch` `raw` entries with the bounds as `writes`; a grown section as `edit.raw.append`, then the batch with `evict`; shows on the next frame ([realtime-edits.md](../studio/realtime-edits.md)) | `play/raw_sync.rs` |
 | Move, delete and remake live objects | In Edit the streamed placement object follows a move or delete. Respawn reads the loaded scenario entry and returns an unlinked preview. | `crates/apps/studio/src/play/objects.rs`, [Object edits](../../extensions/agent/agent-api-sim.md#object-edits) |
 | Add and remove placements live | In Edit an added, removed, undone or redone entry is one `world.placement.edit` on its block; the receipt advances the loaded layout | `crates/apps/studio/src/play/objects/drive/placements.rs`, `play/sync.rs` (`Baseline::transaction`), [Placement edits](../../extensions/agent/agent-api-sim.md#placement-edits) |
@@ -334,9 +334,10 @@ evidence, as names have theirs, and the table in
 its first content. A field with none is `not_known`.
 
 **Placements.** In Edit, dragging a placement writes its scenario fields
-and moves its linked object with `world.object.set`. The editor sends at
-most one move per object per push interval during a drag. The released
-frame follows its scenario field acknowledgement.
+and moves its linked object with `world.object.set`. The editor sends
+at most one move per object a frame during a drag (`play::MOVE_EVERY`,
+16 ms), one object call in flight at a time, so the object follows the
+drag. The released frame follows its scenario field acknowledgement.
 
 Adding or removing a placement, and undoing or redoing either, changes the
 block's layout revision. When the game offers `world.placement.edit`

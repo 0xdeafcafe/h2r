@@ -828,7 +828,7 @@ answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
 
 `lighting.reload` (act, `{bsp?, bsps?}`) rereads `<data>/lightmaps` after
 a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio's Light lens sends it,
+ends; Studio's Environment tool sends it,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's

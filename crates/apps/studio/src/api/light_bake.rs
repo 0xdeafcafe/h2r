@@ -1,7 +1,7 @@
 //! `lighting.bake`, `.bake.result`, `.bake.cancel`, `.bake.reload`,
 //! `lighting.recipe` and `.recipe.set` (docs/apps/studio/light-lens.md,
 //! "Bake" and "Recipe"; docs/apps/studio/agent-api/agent-api-workspace.md):
-//! the Light lens's bake as a console job, its phases and outcome, the
+//! the Environment tool's bake as a console job, its phases and outcome, the
 //! paired game's `lighting.reload`, and the map's lightmap recipe. The
 //! window's Bake row and recipe editor run the same `App` functions
 //! (`app::light_bake`, `app::light_recipe`).

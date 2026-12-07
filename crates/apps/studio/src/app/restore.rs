@@ -34,7 +34,7 @@ impl App {
             "package": self.opened_package,
             "tool": self.tool.title(),
             "split": self.bench_share.json(),
-            "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.label()))).collect::<serde_json::Map<_, _>>(),
+            "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
             "home": self.frame.home,
             "repository": self.frame.repository,
@@ -166,8 +166,8 @@ mod tests {
         app.set_data_root(data.path().to_owned());
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         crate::app::bench_share::set_user(&mut app, Split::Narrow);
-        app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Models);
-        app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Hud);
+        app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
+        app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
