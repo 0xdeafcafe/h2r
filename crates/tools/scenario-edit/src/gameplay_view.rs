@@ -7,7 +7,9 @@
 //! with one draw call each, and one more each with x-ray.
 //!
 //! Studio includes a generic glyph for unmodelled placements of unknown kinds.
+mod density;
 mod fallback;
+pub use density::{Cluster, Projected, pack_projected};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::BlockKind;
