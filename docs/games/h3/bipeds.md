@@ -339,12 +339,14 @@ Code: `crates/engine/sim-objects/src/biped/step_host.rs` (game-neutral), `crates
 
 ```text
 dd360 (Halo 2 update)
-  facing, look, animation: Halo 2's, always
+  facing: Halo 2's unless the step owns it (MovementStep::owns_facing)
+  look, animation: Halo 2's, always
   registered step under halo3?
     prepare: bipd, pill, ground contacts (hulls + rays)
     motion:  body fields -> Motion
     step:    MovementStep::step(kind, object, StepHost)
     finish:  Motion -> body, slide the pill, write position
+             (Motion::placed: the step moved it; position as given, no slide)
   dd990 (post update): skips Halo 2's character physics once stepped
 ```
 
@@ -352,6 +354,7 @@ dd360 (Halo 2 update)
 |---|---|
 | `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player), the biped part (kept contact normal), the landing speed in the body tail |
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
+| a step that moves the biped itself | `Motion::placed` (Halo 1's biped move collides with the structure through the lent `StructureView`, `BipedHost::step_structure`): `finish` writes `position` and `velocity` and slides no pill; `MovementStep::owns_facing` skips Halo 2's facing update before the step |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |
 | contacts and the slide | exact `step_hulls` when the host has them, and against the level's structure and objects a sphere sweep (`step_host::sweep_sphere`: each pill sphere advanced by its gap to the nearest surface, from `BipedHost::step_surface_near`, the guest sphere contact query `0x16a8e0`: an edge or a corner stops it). A host with no sweep (`step_sweeps` false) falls back to the guest `collision_query` (`0x1697c0`) rays from the sphere centres |

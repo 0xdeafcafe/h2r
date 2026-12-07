@@ -12,6 +12,7 @@ Reference for [h1-physics](../physics.md). Commit 6cfb99a77e.
 | `unit` | the unit block (`+0x17c..+0x2f0`; its blocks keep their counts only) | acceleration words, aiming and looking limits and rates, the seat list's order (pairs a rider with its seat) |
 | `materials` | the vehicle terrain words (`+0x94`) of `matg`'s 32 material rows (`+0x194`, `0x374` each) | ground friction, normal, depth and damping scales per material type |
 | `nodes` | the model's node names in Halo 1's order | pairs a mass point's node with the converted model's node |
+| `player` | the first `0x88` bytes of `matg`'s player information element (`+0x170`; the step reaches it as `[[0x39be4c] +0x174]`, `0x4c14f`, **E**), empty for a `matg` with none | walking, double, run and sneak speeds and accelerations, airborne acceleration, stun movement and jumping penalties (`h1_contract::physics::player`) |
 
 The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair
 at `obje +0xa4`, the four characters `H1MV` and the entry's datum (the route

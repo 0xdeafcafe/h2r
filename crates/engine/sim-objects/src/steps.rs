@@ -31,7 +31,7 @@ pub enum Step {
 /// (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md, "Ground step").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
-    /// The object's position (in).
+    /// The object's position (in; out when [`Motion::placed`]).
     pub position: [f32; 3],
     /// The object's velocity (in and out).
     pub velocity: [f32; 3],
@@ -133,6 +133,10 @@ pub struct Motion {
     /// full-speed factor is `(multiplier - 1) x ramp + full_speed`.
     pub full_speed_multiplier: f32,
     pub full_speed_ramp: f32,
+    /// The step moved the object through the structure itself (out): the
+    /// host places it at `position` with `velocity` and runs no move of its
+    /// own (a game whose step collides, as Halo 1's biped move does).
+    pub placed: bool,
 }
 
 /// What the ground carry cap reads (`0x820e81e4`), the vectors of the
@@ -195,6 +199,7 @@ impl Default for Motion {
             tick: 0,
             full_speed_multiplier: 1.0,
             full_speed_ramp: 0.0,
+            placed: false,
         }
     }
 }
@@ -376,6 +381,13 @@ pub trait MovementStep: Send + Sync {
     fn claims(&self, format: TagFormat) -> bool;
     /// One tick of `object`, with what the host lets it reach.
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
+    /// Whether the step turns an object of `kind` itself (its own
+    /// orientation and facing): the host's facing update does not run
+    /// before it. A step that does not keeps the host's facing.
+    fn owns_facing(&self, kind: Kind) -> bool {
+        let _ = kind;
+        false
+    }
 }
 
 /// The registered steps, one per model key.

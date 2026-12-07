@@ -287,6 +287,22 @@ pub trait BipedHost {
         None
     }
 
+    /// Runs `f` over the loaded map's tags for a registered step
+    /// ([`crate::steps::StepHost::with_tags`]); `false` for a host with
+    /// none.
+    fn step_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// Runs `f` over the level's structure for a registered step
+    /// ([`crate::steps::StepHost::with_structure`]); `false` for a host
+    /// with none.
+    fn step_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
+        let _ = f;
+        false
+    }
+
     /// Whether the host runs a move for a registered step: it has a
     /// collision world to slide the biped's pill through
     /// ([`Self::step_hulls`], [`Self::step_ray`]). A host without one gives

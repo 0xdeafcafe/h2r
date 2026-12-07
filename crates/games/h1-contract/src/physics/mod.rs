@@ -11,6 +11,7 @@
 //! | `unit` | [`unit`] | `+0x17c..+0x2f0`, the unit block |
 //! | `materials` | [`materials`] | each `matg` material row's vehicle terrain words |
 //! | `nodes` | [`nodes`] | the model's (`mod2`) node names, in Halo 1's order |
+//! | `player` | [`player`] | the head of the `matg` player information element |
 //!
 //! A part is bytes in Halo 1's layout. Two kinds of word are the map's and
 //! not the tag's, so a part clears them and keeps every other byte: a block
@@ -31,6 +32,7 @@ pub mod h2_materials;
 pub mod materials;
 pub mod nodes;
 pub mod phys;
+pub mod player;
 pub mod unit;
 pub mod vehicle;
 

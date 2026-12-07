@@ -471,6 +471,9 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
 /// A move that met a floor while the velocity pointed down leaves the fall
 /// speed in the body's speed word, which the next tick's [`motion`] reads as
 /// the landing.
+///
+/// A step that moved the biped itself ([`Motion::placed`]) is placed at
+/// its position with its velocity, and the pill does not slide.
 pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared, before: &Motion, after: &Motion) {
     set_unit(host, object, UnitPart::CROUCH, after.crouch);
     let bits = |v: [f32; 3]| v.map(f32::to_bits);
@@ -492,7 +495,13 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         set_part(host, object, BipedPart::FLAGS, flags);
     }
     let mut velocity = after.velocity;
-    if let Some(pill) = prepared.pill {
+    if after.placed {
+        // The step moved the biped through the structure itself: it is
+        // placed where the step left it, and no pill slides.
+        set_core(host, object, ObjectCore::POSITION, after.position);
+        let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
+        host.step_place(object, after.position, forward, up).await;
+    } else if let Some(pill) = prepared.pill {
         let delta = scale(velocity, TICK);
         let moved = slide(host, &pill, delta).await;
         let position = core(host, object, ObjectCore::POSITION);
@@ -525,11 +534,15 @@ pub(crate) struct StepView<'a, H: BipedHost> {
     prepared: &'a Prepared,
     before: Option<Motion>,
     after: Option<Motion>,
+    /// The step's model and the biped's definition datum, for its named
+    /// gaps ([`StepHost::note_gap`]) and [`StepHost::definition`].
+    model: MovementModel,
+    datum: u32,
 }
 
 impl<'a, H: BipedHost> StepView<'a, H> {
-    pub(crate) fn new(host: &'a mut H, prepared: &'a Prepared) -> Self {
-        StepView { host, prepared, before: None, after: None }
+    pub(crate) fn new(host: &'a mut H, prepared: &'a Prepared, model: MovementModel, datum: u32) -> Self {
+        StepView { host, prepared, before: None, after: None, model, datum }
     }
 
     /// The motion the step read and the one it wrote back.
@@ -555,6 +568,20 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
     }
     fn contacts(&mut self, _: u32) -> Option<Contacts> {
         self.prepared.contacts.clone()
+    }
+    fn definition(&mut self, _: u32) -> Option<u32> {
+        Some(self.datum)
+    }
+    fn with_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        self.host.step_tags(f)
+    }
+    fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
+        self.host.step_structure(f)
+    }
+    fn note_gap(&mut self, why: &'static str) {
+        crate::steps::note_unported(self.model, "biped", why);
+        let (model, datum) = (self.model, self.datum);
+        logging::gap!((), "{model} biped (definition {datum:#010x}): {why}")
     }
 }
 
@@ -604,7 +631,7 @@ pub(crate) async fn run<H: BipedHost>(host: &mut H, steps: &MovementSteps, model
         mark_stepped(object, false);
         return crate::steps::ran(ans, model, "biped", datum);
     };
-    let mut view = StepView::new(host, &prepared);
+    let mut view = StepView::new(host, &prepared, model, datum);
     let ans = steps.step(model, Kind::Biped, object, &mut view);
     let motions = view.motions();
     let ran = crate::steps::ran(ans, model, "biped", datum);
@@ -1116,6 +1143,43 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
         assert!(take_stepped(o), "the post update is told");
         assert!(!take_stepped(o), "and only once");
+    }
+
+    /// A step that moves the biped through the structure itself: it places
+    /// it two units up and asks for no slide, and reads the definition.
+    struct Placer;
+
+    impl crate::steps::MovementStep for Placer {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            assert_eq!(host.definition(object), Some(0x1234));
+            m.position[2] += 2.0;
+            m.velocity = [0.0, 0.0, 60.0];
+            m.placed = true;
+            host.set_motion(object, &m);
+            Step::Ran
+        }
+    }
+
+    #[test]
+    fn a_step_that_places_the_biped_is_not_slid() {
+        let (mut f, o) = standing(5.0);
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Placer));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[2], 7.0, 1e-6);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 0.0, 60.0]);
+        take_stepped(o);
     }
 
     /// A step that stands the biped still on its ground: its velocity is the

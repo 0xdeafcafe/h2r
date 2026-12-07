@@ -671,6 +671,19 @@ impl BipedHost for BipedCalls {
         crate::tag_store::record::<sim_tags::generated::Bipd>(&self.cx, definition)
     }
 
+    fn step_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        // The loaded map's tags over guest memory, as the vehicle host lends
+        // them (`sim_vehicle`).
+        self.cx.read(|m| f(&sim_objects::defs::GuestTags(m)));
+        true
+    }
+
+    fn step_structure(&mut self, f: &mut dyn FnMut(&sim_objects::steps::StructureView<'_>)) -> bool {
+        // The active structure, its tables read once per structure
+        // (crate::step_structure), as the vehicle host lends it.
+        self.cx.read(|m| crate::step_structure::lend(m, f))
+    }
+
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),

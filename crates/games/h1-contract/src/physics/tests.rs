@@ -201,6 +201,24 @@ fn materials_keep_one_terrain_row_per_type_and_refuse_another_count() {
     assert!(matches!(materials::part(&matg, &map.resolve()), Err(Error::Block { .. })));
 }
 
+#[test]
+fn the_player_part_keeps_the_information_head_and_is_empty_without_one() {
+    let (mut matg, _) = matg_tag();
+    let map = Map { blocks: vec![(0x7000, pattern(player::LEN, 3))] };
+    assert_eq!(player::part(&matg, &map.resolve()).unwrap(), Vec::<u8>::new());
+    assert_eq!(player::read(&[]).unwrap(), None);
+    block(&mut matg, player::MATG_PLAYER_INFORMATION, 1, 0x7000);
+    let mut head = pattern(player::LEN, 3);
+    putf(&mut head, player::RUN, 0.25);
+    putf(&mut head, player::STUN_JUMPING_PENALTY, 0.5);
+    let map = Map { blocks: vec![(0x7000, head.clone())] };
+    let part = player::part(&matg, &map.resolve()).unwrap();
+    assert_eq!(part, head);
+    let p = player::read(&part).unwrap().unwrap();
+    assert_eq!((p.run[0], p.stun_jumping_penalty), (0.25, 0.5));
+    assert!(matches!(player::read(&part[1..]), Err(Error::TooShort { .. })));
+}
+
 fn vehicle_entry(kind: u16) -> Result<Entry> {
     let (phys, mut map) = phys_tag();
     let (matg, rows) = matg_tag();

@@ -70,6 +70,7 @@ shared by the converter, the system and Studio.
 | `vehicle`, `biped`, `unit` | the type and movement words of `vehi` (`+0x2f0..+0x3b0`), `bipd` (`+0x2f0..+0x4f4` and the contact points) and the unit block (`+0x17c..+0x2f0`) |
 | `materials` | the vehicle terrain words of Halo 1's 32 `matg` material rows |
 | `nodes` | the model's node names in Halo 1's order |
+| `player` | the head of `matg`'s player information element (`+0x170`), the words a player's biped reads |
 
 A part keeps every byte of its span but the map's own words: a block's address (its count stays) and a reference's name and id (its group stays). The converted `vehi` or `bipd` names its `h1mv` entry in the spare word pair at `obje +0xa4` (an always-empty block on the Halo 2 disc): the four characters `H1MV` and the entry's datum, the route `H1PC` and `H1PP` take (`crates/formats/tags/src/effects/h1_attachment.rs`). A unit the step cannot run gets no entry and no mark, and its error is recorded against the entry's key in the store's `errors.txt`.
 

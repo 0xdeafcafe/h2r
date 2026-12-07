@@ -31,7 +31,7 @@ impl Tags {
     /// after it, the root's data fields naming them.
     fn entry(&mut self, datum: u32, address: u32, e: &Entry) {
         let mut root = e.root();
-        let parts = [&e.phys, &e.words, &e.unit, &e.materials, &e.nodes];
+        let parts = [&e.phys, &e.words, &e.unit, &e.materials, &e.nodes, &e.player];
         for (i, (at, p)) in entry::PARTS.iter().zip(parts).enumerate() {
             let a = address + 0x1_0000 * (i as u32 + 1);
             root[at + 4..at + 8].copy_from_slice(&a.to_le_bytes());
@@ -72,6 +72,7 @@ fn vehicle_entry(kind: u16) -> Entry {
         unit: vec![0u8; unit::LEN],
         materials: vec![0u8; materials::TYPES * materials::WORDS_LEN],
         nodes: Vec::new(),
+        player: Vec::new(),
     }
 }
 
@@ -412,9 +413,13 @@ fn the_seam_reads_a_vehicle_it_meets_first_into_the_hosts_store() {
     assert_eq!(step.step(Kind::Vehicle, 0x000b_0001, &mut host), Step::Unported(crate::seam::NO_ENTRY));
     assert!(host.store.as_ref().unwrap().objects().next().is_none());
 
-    // A biped is its slices' gap.
+    // A biped reads the host's motion first: a host with none stops there,
+    // its state back in the store.
     let mut host = Host::new(VEHI);
-    assert_eq!(step.step(Kind::Biped, 0x000c_0001, &mut host), Step::Unported(crate::biped::NO_FRAME));
+    assert_eq!(step.step(Kind::Biped, 0x000c_0001, &mut host), Step::Unported(crate::seam::NO_MOTION));
+    assert!(host.store.as_ref().unwrap().get(0x000c_0001).is_some());
+    // Halo 1's biped turns itself; its vehicles do not take the host's facing.
+    assert!(step.owns_facing(Kind::Biped) && !step.owns_facing(Kind::Vehicle));
 }
 
 #[test]
