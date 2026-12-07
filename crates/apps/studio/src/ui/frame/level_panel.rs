@@ -260,6 +260,7 @@ impl Studio {
         let window = format!("{}###level-editor-{}", tab.label(), tab.label());
         pinned(ui.window(&window), body, WindowFlags::empty()).build(|| match tab {
             LevelTab::Scenario => unreachable!(),
+            LevelTab::Encounters => self.level_encounters(ui, app, actions),
             LevelTab::Cinematics => self.level_cinematics(ui, app, actions),
             LevelTab::Animations => self.level_animations(ui, app, gpu, actions),
             LevelTab::Hud => self.level_hud(ui, app, gpu, actions),

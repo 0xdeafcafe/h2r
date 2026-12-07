@@ -409,6 +409,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-install"
+version = "0.1.0"
+dependencies = [
+ "boot",
+ "cmd-dev",
+ "cmd-drive",
+ "cmd-h1",
+ "cmd-import",
+ "cmd-live",
+ "content",
+ "workspace",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9799,6 +9813,7 @@ name = "sky-light"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "serde_yaml_ng",
 ]
 
@@ -10347,6 +10362,7 @@ dependencies = [
  "anim-edit",
  "anyhow",
  "app-icon",
+ "ark-install",
  "assets",
  "audio",
  "base64 0.22.1",
@@ -10354,6 +10370,7 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "cmd-import",
  "content",
  "content-hash",
  "content-kit",
@@ -10364,6 +10381,7 @@ dependencies = [
  "dev-texture",
  "editor-core",
  "firefight-kit",
+ "font",
  "forge",
  "forge-doc",
  "forge-shapes",
@@ -10406,6 +10424,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "sky-clouds",
+ "sky-light",
  "sound-clips",
  "sound-edit",
  "starter-map",

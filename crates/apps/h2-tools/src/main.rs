@@ -27,6 +27,7 @@ mod package_cmd;
 mod rules_cmd;
 mod rules_editors;
 mod rules_lsp;
+mod sandbox_cmd;
 mod scripts;
 mod shader;
 mod siege_cmd;
@@ -73,6 +74,8 @@ sits beside h2 (docs/apps/h2-tools/cli-tools.md).
   package check <dir>...  what is wrong with package folders, before any map
   package build <dir>... --base <map> -o <out.map>  apply packages to a map
                           (docs/apps/studio/studio-redesign.md, Packages)
+  sandbox explain <sandbox|mix>  the role ladder's facet fills for a sandbox or
+                          a mix, and its gaps (docs/dev/cross-game-data.md)
   collision <map> <tag>   summarise a coll/phmo tag; --obj FILE exports geometry
   collision --all <map|all>  validate every coll/phmo tag (all = every disc map)
   siege layout <map>      scaffold a Siege layout from the map's flags and
@@ -125,6 +128,7 @@ fn main() -> Result<()> {
         "firefight" => firefight_cmd::run(rest),
         "forge" => forge_cmd::run(rest),
         "package" => package_cmd::run(rest),
+        "sandbox" => sandbox_cmd::run(rest),
         "map" => map_testbuild::run(rest),
         "testmap" => testmap_cmd::run(rest),
         "tags" if tag_repo_cmd::handles(&rest) => tag_repo_cmd::run(rest),

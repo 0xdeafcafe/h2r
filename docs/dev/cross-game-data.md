@@ -1,7 +1,8 @@
 # Cross-game data: facets, filled once, resolved by role
 
-Status: Design. Nothing here is built; "Today's patches" lists the code it replaces.
-Code: none yet. It replaces parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
+Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud` and `weapon.hud`); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
+Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
+Tests: `crates/tools/workspace/src/{facets_tests,sandbox_unit_hud_tests,sandbox_weapon_hud_tests,sandbox_tests,level_sandbox_tests}.rs`.
 Switch: none.
 
 Any game's bipeds, weapons, vehicles, HUDs and globals join any sandbox mix
@@ -66,16 +67,22 @@ another game's units.
 
 ### Catalogue
 
+The catalogue is data: `crates/tools/workspace/src/facets.yaml`, read by
+`workspace::facets::catalogue`. A row there is a facet; `ladder: true`
+marks the facets the build resolves by the ladder (`unit.hud`,
+`weapon.hud`). The rest are listed by `h2 sandbox explain` with the axis
+whose sandbox gives them through its own tables.
+
 | Kind | Facet | Holds | Axis | Fit |
 |---|---|---|---|---|
-| unit | `unit.hud` | the HUD the unit draws | `hud` | portable |
+| unit | `unit.hud` | the HUD the unit draws (ladder) | `hud` | portable |
 | | `unit.movement` | jump, landing, slopes, crouch, gravity scale | `gameplay` | portable |
 | | `unit.vitality` | body and shield points, recharge, stun, the health model | `gameplay` | portable |
 | | `unit.melee` | reach, lunge, damage, the empty and clash blows | `gameplay` | portable |
 | | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
 | | `unit.camera` | standing and crouched heights | `bipeds` | portable |
 | | `unit.body` | shapes, seats, first-person arms and graphs | `bipeds` | bound |
-| weapon | `weapon.hud` | the panel and crosshair it draws | `hud` | portable |
+| weapon | `weapon.hud` | the panel and crosshair it draws (ladder) | `hud` | portable |
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
@@ -122,44 +129,67 @@ home `halo2`, with no converter.
 
 ## How the build resolves a mix
 
-The build asks each object of the closure one question per facet: does the
-model that will run it have what it needs? The steps a game registers
-declare their needs (`needs(kind) -> facets`), so the question is data.
+The build asks each object of the target one question per ladder facet:
+is its facet at home under the axis's model? The objects are the player
+units, the multiplayer Elite (in a multiplayer build only, where it is
+placed) and each `weapon.*` role's tag and precision tag
+(`facets::subjects`). The model of the hud axis is the axis's sandbox's
+`hud` word; an object's sandbox is the one whose prefix starts its path,
+else the set's sandbox with no prefix (`facets::owner`). Once the steps a
+game registers declare their needs (`needs(kind) -> facets`, slice 5), the
+question covers the closure.
 
 ```mermaid
 flowchart TD
-  o[object O, facet F, axis X of the mix, model M] --> a{O has F at home M,<br/>or F belongs to an axis O is native to?}
+  o[object O, facet F, axis X of the mix, model M] --> a{O's sandbox is X's,<br/>or its homes for F hold M?}
   a -- yes --> keep[1 keep O's own]
   a -- no --> fit{F portable?}
   fit -- no --> bound[5 run by the bound rule: see Runtime]
-  fit -- yes --> r{X's sandbox has O's role?}
-  r -- yes --> donor[2 fill from that row's object]
-  r -- no --> al{an alias for the role?}
-  al -- yes --> alias[3 fill from the alias's object]
-  al -- no --> k{X's sandbox names a donor for the kind?}
-  k -- yes --> kind[4 fill from the kind donor]
-  k -- no --> err[error: object, facet, axis]
+  fit -- yes --> r{X's sandbox's row for O's role?}
+  r -- an object at home --> donor[2 fill from that row's object]
+  r -- none --> absent[none-row: keep O's own]
+  r -- no row, or borrowed --> al{an alias for the role?}
+  al -- an object at home --> alias[3 fill from the alias's object]
+  al -- none --> absent
+  al -- no --> k{X's sandbox's donors row for the kind?}
+  k -- an object at home --> kind[4 fill from the kind donor]
+  k -- no --> err[gap: an error naming object, facet, axis]
 ```
 
-| Rung | Source | Replaces today |
+| Rung | Source | Built for |
 |---|---|---|
-| 1 | the object's own facet | no change |
-| 2 | the axis's sandbox, same role | `Sandbox::weapon_huds`, `Sandbox::unit_huds` |
-| 3 | the axis's sandbox, the role's alias | the alias half of `weapon_huds` |
-| 4 | the axis's sandbox's kind donor (`donors: {unit: player.multiplayer}`) | the match's movement table, `player.elite.{camera,vitality,hud}` |
-| 5 | bound: no fill | the vehicle rows of `movement::route` |
-| none | a named error; nothing falls back in silence | "a role with no row is an error" |
+| 1 | the object's own facet | `unit.hud`, `weapon.hud` |
+| 2 | the axis's sandbox, same role | `unit.hud`, `weapon.hud` |
+| 3 | the axis's sandbox, the role's alias | `weapon.hud` (no unit role has an alias) |
+| none-row | the axis's sandbox says `none` for the role: the object's own | `weapon.hud` |
+| 4 | the axis's sandbox's kind donor (`donors: { unit: player.multiplayer }`) | `unit.hud`; later the match's movement table, `player.elite.{camera,vitality}` |
+| 5 | bound: no fill | later the vehicle rows of `movement::route` |
+| gap | a named error (`facets::Gap`: object, role, facet, axis, sandbox); nothing falls back in silence | every ladder facet |
+
+A donor must itself be at home under the axis's model: an object a
+sandbox borrows (Halo 1's Elite is Halo 2's `elite_mp`, outside Halo 1's
+prefix) is not its own role's donor, and climbs to the kind donor. Two
+sandbox rows feed the ladder:
+
+| Row | Means | Shipped |
+|---|---|---|
+| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Halo 1: `unit.hud: [halo1, halo2]`, the pair `hud_swap` picks from at game start |
+| `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4) | all three: `unit: player.multiplayer` |
 
 Worked rows, all from the one ladder:
 
 | Mix | Object, facet | Rung | Result |
 |---|---|---|---|
 | `hud=halo2,bipeds=halo3` | Halo 3's Spartan, `unit.hud` | 2 | Halo 2's player unit's HUD |
-| `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 3 | the HUD of Halo 2's weapon the role aliases to |
+| `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 1 | its own (Halo 1's `homes` hold `halo2`) |
+| `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
+| `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
+| `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
+| `hud=halo2,weapons=halo3` | Halo 3's Elite, `unit.hud` | 4 | Halo 2's multiplayer Chief's (Halo 2 has no Elite row) |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
 | the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
 | `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
-| a sandbox with no Elite of its own | the borrowed Elite, `unit.camera`, `unit.vitality`, `unit.hud` | 4 | its own player's |
+| `halo1` | the borrowed Elite, `unit.hud` | 4 | the multiplayer cyborg's (`unit.camera` and `unit.vitality` stay Elite row fields until slice 4) |
 | `vehicles=halo2,gameplay=halo3` | Halo 2's Warthog, `vehicle.drive` | 5 | bound: see Runtime |
 
 A HUD part works the same way in both directions. A model declares the
@@ -168,14 +198,52 @@ sandbox's HUD lists the parts it has, and may list a part it only shows
 when a model asks. The build adds a needed part and removes one no model
 asks for. No code tests which game either side is.
 
-The build writes each fill into the image's copy of the tag, as
-`SandboxSource` edits tags today, and records it:
+`SandboxSource` resolves the ladder when it opens (a gap fails the build
+there) and writes each fill into the image's copy of the tag as it reads
+it, by the facet's writer (`SandboxSource::fill`: `unit.hud` copies the
+donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference,
+`weap +0x2b0`). It records:
 
 | Record | Where | Read by |
 |---|---|---|
-| per datum: each facet's home after the fill | the image entry, in place of `formats` | the seams' routing |
-| per fill: object, facet, rung, donor | the build report (`Applied`) | `h2 sandbox explain`, tests |
+| per datum: each ladder facet's home after the build (`unit.hud` to `halo2`) | the image entry's `homes`, beside `formats` (`ImageEntry::homes`) | nothing yet; the seams' routing reads it in slice 5 |
+| per fill: object, facet, rung, donor (a fill whose value the object already had is left out) | `Applied::fills` | tests |
 | the resolved rows | the image id | a changed donor is a new image |
+
+### `h2 sandbox explain`
+
+`h2 sandbox explain <sandbox|mix> [--content DIR] [--store DIR] [--campaign]`
+(`h2-tools`, `sandbox_cmd.rs`) reads the sandbox files under
+`content/<package>/sandboxes/`, resolves them against a store (or, with no
+`--store`, as if it held every named tag), and prints `facets::Report`: the
+axes, then per ladder facet one line per object (rung, role, object,
+`<- donor`, `[axis: sandbox, home model]`), the gaps, and the facets still
+given by an axis's own tables. A gap exits 1. `native` is the sandbox with
+no prefix.
+
+```
+mix:hud=halo2,weapons=halo1,vehicles=halo2,bipeds=halo2,gameplay=halo2,campaign=halo2
+axes: hud=halo2 weapons=halo1 vehicles=halo2 bipeds=halo2 gameplay=halo2
+
+unit.hud
+  1 own     player.multiplayer           objects\characters\masterchief\masterchief_mp.bipd  [hud: halo2, home halo2]
+  1 own     player.campaign              objects\characters\masterchief\masterchief.bipd  [hud: halo2, home halo2]
+  1 own     player.elite                 objects\characters\elite\elite_mp.bipd  [hud: halo2, home halo2]
+
+weapon.hud
+  2 role    weapon.rifle.automatic       halo1\weapons\assault rifle\assault rifle.weap <- objects\weapons\rifle\smg\smg.weap  [hud: halo2, home halo2]
+  ...
+```
+
+The check of slice 0 is a test over every mix of the shipped sandboxes'
+`hud`, `weapons` and `bipeds` axes
+(`sandbox_the_ladder_fills_todays_mixes_as_the_patches_did`): the ladder
+fills the player units' and weapons' HUDs as the patches it replaced did,
+except that Halo 2's units under Halo 1's HUD draw Halo 1's (the patch
+left them Halo 2's, though Halo 2's units carry no Halo 1 HUD to swap
+to). The Elite follows the `hud` axis
+(`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`); the patch drew
+the `weapons` axis's Elite HUD row whatever the HUD.
 
 ## Runtime: where per-game behaviour stays
 
@@ -205,12 +273,10 @@ for a shader family's claim. The simulation stops reading it.
 
 | Patch | Where | Why it does not scale | Becomes |
 |---|---|---|---|
-| A player unit takes the other sandbox's HUD when exactly one side is Halo 3 | `Sandbox::unit_huds`, `SandboxSource::unit_hud` (branch `worktree-agent-a3b5c21792e4c1e03`) | a test on a named pair | `unit.hud`, rung 2 |
-| A weapon takes the HUD of the `hud` sandbox's weapon of its role | `Sandbox::weapon_huds`, `SandboxSource::weapon_hud` | right idea, one facet only | `weapon.hud`, rungs 2 and 3 |
 | Halo 1's and Halo 2's HUDs swap at game start from a manifest | `game_core::hud_swap` | a third HUD needs a third manifest field | `unit.hud` and `weapon.hud` at build; the swap stays only for packaged maps |
 | The health widget is added or removed by which game `health` is | `workspace::sandbox_health` | one widget, one game's layout | `hud.parts`, a need of the model |
 | The sensor centre is a constant per HUD style | `hud_swap::Sensor`, `HALO3_SENSOR` | an enum arm per game | `hud.sensor` |
-| The Elite row carries camera, vitality and HUD overrides | `sandbox::Elite`, `EliteDoc` | fields for one borrowed unit | rung 4 for a borrowed role |
+| The Elite row carries camera and vitality overrides | `sandbox::Elite`, `EliteDoc` | fields for one borrowed unit | rung 4 for a borrowed role |
 | The match carries one game's movement numbers in the globals | the `matg` movement extension, `steps::MovementTable`, `movement::Data::globals` | one block per game, bipeds only | `unit.movement`, rungs 2 and 4 |
 | Globals parts are four struct fields | `sandbox::GlobalSheets`, `sandbox_globals` | a new part is a new field and branch | `globals.*` facets with an axis each |
 | Halo 3's materials are appended for a Halo 3 level | `SandboxSource` (`Game::Halo3.owns`) | asks which game a level is | `globals.materials`, a need of the level's tags |
@@ -224,8 +290,8 @@ it replaces in the same branch.
 
 | # | Slice | Adds | Deletes | Check |
 |---|---|---|---|---|
-| 0 | Registry and report | the facet catalogue as data, `h2 sandbox explain <mix>`, the home table beside `formats` | nothing | the report of today's mixes matches what the patches do |
-| 1 | HUD references | the ladder for `unit.hud` and `weapon.hud` | `unit_huds`, `weapon_huds`, `Elite::hud` | the three existing HUD test files pass on the ladder |
+| 0 | Registry and report (built) | the facet catalogue as data (`facets.yaml`), `h2 sandbox explain <mix>`, the home table beside `formats` (`ImageEntry::homes`) | nothing | the report of today's mixes matches what the patches did, one difference named (`sandbox_the_ladder_fills_todays_mixes_as_the_patches_did`) |
+| 1 | HUD references (built) | the ladder for `unit.hud` and `weapon.hud`, `homes` and `donors` in the sandbox files | `Sandbox::unit_huds`, `Sandbox::weapon_huds`, `Elite::hud` (`player.elite.hud`) | the HUD tests pass on the ladder (`sandbox_unit_hud_tests`, `sandbox_weapon_hud_tests`, the Elite HUD test in `level_sandbox_tests`) |
 | 2 | HUD parts and sensor | `hud.parts`, `hud.sensor`, `hud.alarms` in the sandbox files | `sandbox_health`, the sensor constants, `HudStyle`'s game arms | `hud.render` of each mix in Studio |
 | 3 | Globals | `globals.*` with axes | `GlobalSheets`' fields, the level-game test for materials | `sandbox_globals_tests` |
 | 4 | Unit feel | fills for `unit.movement`, `.vitality`, `.melee`, `.camera`; `donors` in the sandbox files | the `matg` movement block, `MovementTable`, `Data::globals`, `Elite::{camera,vitality}` | the headless behaviour suite per Gameplay |
@@ -356,9 +422,9 @@ Chosen: **a**. The script's model is a part of the mix the lobby builds for.
 | Claim | Label |
 |---|---|
 | The mix axes and what each takes | **Code** `vfs::level_map::Mix`, [asset-store.md](../games/h1/asset-store.md#mixed-sandboxes) |
-| Weapon HUDs resolve by role and alias today | **Code** `crates/tools/workspace/src/sandbox.rs` (`weapon_huds`) |
+| The ladder, its rungs and gaps; unit and weapon HUDs resolve by it | **Code** `crates/tools/workspace/src/facets.rs`, `sandbox_source.rs` (`fill`) |
 | The match's movement table, and that a vehicle keeps its own numbers | **Code** `crates/engine/sim-objects/src/movement.rs`, `steps.rs` (`MovementTable`) |
 | Steps claim by format and model | **Code** `crates/engine/sim-objects/src/{steps,damage_steps,grenade_steps,weapon_steps,vehicle_behaviour}.rs` |
 | The Halo 1 and Halo 2 HUD swap and the sensor centres | **Code** `crates/extensions/game-core/src/hud_swap.rs`, [hud.md](../games/h3/hud.md) |
 | What Halo 3's sandbox converts and loses | [sandbox-audit.md](../games/h3/sandbox-audit.md) |
-| Everything under "The facet" to "Scaling" | **Design** |
+| Everything under "The facet" to "Scaling" beyond slices 0 and 1 | **Design** |

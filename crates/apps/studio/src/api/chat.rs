@@ -177,9 +177,12 @@ fn approve(app: &mut App, p: &P) -> Reply {
     Ok(json!({"resolved": true}))
 }
 
-/// What the model is told of Studio each turn: the scope, the front
-/// document, the selection and the pairing.
-fn system_prompt(context: &str) -> String {
+/// What the model is told of Studio each turn: how to work, the tools by
+/// task with a how-to for each everyday flow ([`FLOWS`]), the getting-started
+/// guide built from the repo's Studio skills ([`crate::ai::guide`]), then
+/// Studio now (the scope, the front document, the view and its aim, the
+/// selection and the pairing).
+pub(crate) fn system_prompt(context: &str) -> String {
     format!(
         "You drive h2 Studio, the content editor, for its owner. Your tools are Studio's own \
          agent API methods (a tool `image__generate` is the method `image.generate`). Every call \
@@ -187,12 +190,96 @@ fn system_prompt(context: &str) -> String {
          Read before you write, change what was asked and no more, and say in a line what you \
          did. A call that writes files, exports, or starts or pairs a game waits for the \
          owner's approval unless they turned auto on: say what it is for first. The tool list \
-         is cut to the scope's methods; `session.methods` lists them all.\n\nStudio now:\n{context}"
+         is cut to the scope's methods; `session.methods` lists them all.\n\n\
+         When a call fails its result is {{\"error\": {{code, message}}}}: read the message, \
+         fix the arguments and call again once or twice. If it still fails, or the owner's ask \
+         cannot be done, say so plainly in one line: what failed and why. Never claim a step \
+         you did not see succeed, and never place or change something else in its stead \
+         without saying so.\n\n{FLOWS}\n\n{}\n\nStudio now:\n{context}",
+        crate::ai::guide::guide()
     )
 }
 
+/// The tools by task, and how the everyday asks are done.
+pub(crate) const FLOWS: &str = "\
+Tools by task:
+- Where the owner looks: view.aim (the camera, the aim point under the view's centre and the \
+selection, also under Studio now), view.camera (move or frame the view).
+- Find content: tag.search (plain words: game words halo 1, 2, 3 and type words biped, weapon, \
+vehicle, scenery pick the game and the group; each hit's `palette` says whether this level \
+places it), tag.read (one tag's fields).
+- Place: place.scatter (many at once, one undo step), scenario.list, scenario.get and \
+scenario.select (what is placed), doc.undo.
+- Time of day and sky: env.get, env.set (time), clouds.params, clouds.set.
+- Check and review: check.run, playtest.static (spawns, reach, sight lines, game type \
+readiness), view.snapshot (a picture of the level from a camera, shown to the owner inline).
+
+How to:
+- Review player spawns (\"review player spawns\"): scenario.list {block: starting_locations}, \
+playtest.static, check.run; then view.snapshot of each spawn (camera target its position \
+raised 0.7, distance 3, yaw its facing, pitch 15), at most 8. Answer with the count, each \
+spawn by index and position with its findings, the totals of errors and warnings, and what to \
+fix first. The pictures show under your calls.
+- Place things where the owner looks (\"place 10 halo 3 elites\", any count, any thing): take \
+the aim point from Studio now (or view.aim). tag.search with the owner's words; pick the best \
+hit whose `palette` is not null. place.scatter {item: {tag: <the hit's tag>}, area: {circle: \
+{center: <aim point>, radius: r}}, count: n, spacing: 1.5}, r about 2 + 1.5 * sqrt(n) world \
+units. Say how many it placed and where (its `placed`, and `short` when fewer fit). If no hit \
+has a palette, say plainly that this level cannot place it yet and name the closest hit it can \
+place; place nothing else unasked.
+- Time of day (\"change the time to evening\"): env.set {time: \"evening\"} (words: dawn 6, \
+sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, \
+midnight 0; or hours, or 18:30). With no game paired env.set is refused unless save: true, \
+which keeps it for the map and asks the owner first. Say the new time as a clock.
+- Clouds (\"more cloudy\", \"clear skies\"): env.set's cloud parameter when env.get lists one; \
+else clouds.params, then clouds.set {name: coverage, value} up or down by about 0.2 (0 clear, \
+1 overcast). Say the new cover.";
+
+/// `view.aim`'s answer as context lines: the map, the camera, the aim
+/// point and the selected placements.
+fn view_lines(v: &Value) -> String {
+    let xyz = |v: &Value| {
+        let a: Vec<String> = v
+            .as_array()
+            .map(|a| a.iter().map(|x| format!("{:.2}", x.as_f64().unwrap_or(0.0))).collect())
+            .unwrap_or_default();
+        format!("[{}]", a.join(", "))
+    };
+    let c = &v["camera"];
+    let a = &v["aim"];
+    let mut lines = vec![
+        format!("- map: {}", v["map"].as_str().unwrap_or("none")),
+        format!(
+            "- camera: eye {}, facing heading {} degrees (from +x round +z), pitch {} degrees down",
+            xyz(&c["eye"]),
+            c["heading"],
+            c["pitch"],
+        ),
+        format!(
+            "- aim (the point under the view's centre; place things around it): {} on {}, {} units from the eye",
+            xyz(&a["point"]),
+            a["on"].as_str().unwrap_or("?"),
+            a["distance"],
+        ),
+    ];
+    let items = v["selection"]["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if !items.is_empty() {
+        let named: Vec<String> = items
+            .iter()
+            .map(|i| {
+                let at = if i["position"].is_null() { String::new() } else { format!(" at {}", xyz(&i["position"])) };
+                format!("{} {} ({}){at}", i["block"].as_str().unwrap_or("?"), i["index"], i["label"].as_str().unwrap_or(""))
+            })
+            .collect();
+        lines.push(format!("- selected placements ({}): {}", v["selection"]["count"], named.join("; ")));
+    }
+    lines.join("\n")
+}
+
 impl Api {
-    /// What the model is told of Studio now.
+    /// What the model is told of Studio now: the scope, the front
+    /// document, the map and the view (`view.aim`), the selection and the
+    /// pairing.
     fn chat_context(&mut self, app: &mut App) -> String {
         let front = app
             .front_doc()
@@ -212,8 +299,12 @@ impl Api {
             }
             Err(_) => "not paired".to_owned(),
         };
+        let view = match self.call(app, m::VIEW_AIM, json!({})) {
+            Ok(v) => view_lines(&v),
+            Err(e) => format!("- view: no level open ({})", e.message),
+        };
         format!(
-            "- scope: {}\n- front document: {front}\n- selection: {selection}\n- game pairing: {pairing}",
+            "- scope: {}\n- front document: {front}\n{view}\n- selection: {selection}\n- game pairing: {pairing}",
             app.scope().id()
         )
     }
@@ -261,10 +352,19 @@ impl Api {
             Ok((method, _)) if method.starts_with("chat.") => {
                 Err("the chat's own methods are not tools".to_owned())
             }
+            Ok((method, _)) if tools::OWNER_ONLY.contains(&method.as_str()) => Err(format!(
+                "{method} is the owner's verdict, not a tool: put the work up with review.add and \
+                 tell the owner what to open"
+            )),
             Ok((method, params)) => {
                 app.info(format!("Chat called {method}"));
-                self.call(app, &method, params)
-                    .map_err(|e| json!({"error": {"code": e.code, "message": e.message}}).to_string())
+                self.call(app, &method, params).map_err(|e| {
+                    json!({
+                        "error": {"code": e.code, "message": e.message, "data": e.data},
+                        "hint": "fix the arguments and call again, or say plainly that this step failed",
+                    })
+                    .to_string()
+                })
             }
         };
         match outcome {

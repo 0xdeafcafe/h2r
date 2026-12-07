@@ -28,16 +28,22 @@ player:
     vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
     unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
-    # The cyborg's converted Halo 1 unit HUD (shield, health, motion
-    # sensor, grenades), in every HUD interface of the Elite: `elite_mp`'s
-    # own is Halo 2's Arbiter HUD. Without it in the store the row is
-    # dropped by name and the Elite keeps Halo 2's.
-    hud:       { group: nhdt, path: 'halo1\ui\hud\cyborg_h1_hud' }
   # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),
   # as the import stores them: one sheet per Halo 1 unit HUD.
   alarms:
     multiplayer: { group: hudg, path: 'halo1\ui\hud\cyborg_mp' }
     campaign:    { group: hudg, path: 'halo1\ui\hud\cyborg' }
+# The role ladder (docs/dev/cross-game-data.md, workspace::facets).
+# Halo 1's units carry Halo 1's and Halo 2's HUD (the converter's pair,
+# which game_core::hud_swap picks from at game start), so a Halo 1 unit
+# keeps its own HUD under either.
+homes:
+  unit.hud: [halo1, halo2]
+# A unit whose facet this sandbox has no role for takes its multiplayer
+# player's: the borrowed Elite (`elite_mp`, Halo 2's Arbiter HUD) draws the
+# multiplayer cyborg's converted Halo 1 unit HUD in every HUD interface.
+donors:
+  unit: player.multiplayer
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage
 # (docs/games/h1/assets/global-sounds.md).

@@ -50,6 +50,10 @@ player:
   elite:
     unit:      { group: bipd, path: 'b\mpelite' }
     arms:      { group: mode, path: 'b\fpelite' }
+homes:
+  unit.hud: [halo1, halo2]
+donors:
+  unit: player.multiplayer
 roles:
   rifle: { group: weap, path: 'b\ar' }
   gone:  { group: weap, path: 'b\health' }
@@ -160,8 +164,6 @@ fn fixture(name: &str) -> Fx {
         ("weap", "a\\smg"),
         ("weap", "a\\extra"),
         ("vehi", "a\\car"),
-        ("bipd", "a\\mp"),
-        ("bipd", "a\\camp"),
         ("bipd", "a\\elite"),
         ("char", "a\\ai\\elite"),
         ("bipd", "a\\mpa"),
@@ -175,6 +177,12 @@ fn fixture(name: &str) -> Fx {
         ("mode", "a\\fpa"),
     ] {
         repo.put(&plain(&k(g, p), &[])).unwrap();
+    }
+    // aa's player units are whole bipeds: a mix under bb's HUD gives them
+    // bb's units' HUD interfaces (`unit.hud`, rung 2).
+    for path in [r"a\mp", r"a\camp"] {
+        let key = k("bipd", path);
+        repo.put(&tag_of(&key, &default_record(def_of(key.group).unwrap()))).unwrap();
     }
     // Distinct standing heights catch a cross-species copy of either
     // field (the two retail standing heights happen to match).
@@ -694,27 +702,32 @@ fn level_sandbox_the_elite_takes_element_3_with_its_own_arms() {
     assert_eq!(reps[3], pair("b\\mp", "b\\fp"), "no Elite: element 3 is the cyborg");
 }
 
-/// A sandbox whose Elite names a HUD (`player.elite.hud`, Halo 1's: the
-/// cyborg's converted unit HUD on Halo 2's `elite_mp`) gives every HUD
-/// interface of the Elite biped that HUD in a multiplayer build, with the
-/// Elite's arms in representation element 3; the unit's own HUD is left
-/// out of the map. Without the HUD in the store the row is dropped by name
-/// and the Elite keeps its own.
+/// A sandbox whose Elite is another sandbox's unit (Halo 1's: Halo 2's
+/// `elite_mp`) gives every HUD interface of the Elite biped its kind
+/// donor's (`donors: { unit: player.multiplayer }`, rung 4 of `unit.hud`)
+/// in a multiplayer build, with the Elite's arms in representation element
+/// 3; the unit's own HUD is left out of the map. Without a kind donor the
+/// Elite's HUD is a gap: the build fails naming the Elite, the facet and
+/// the axis.
 #[test]
 fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
     let fx = fixture("elite_hud");
     let (elite, own, hud) = (k("bipd", "a\\mpe"), k("nhdt", "a\\hude"), k("nhdt", "b\\hud"));
-    let elite_arms = k("mode", "b\\efp");
+    let (donor, elite_arms) = (k("bipd", "b\\mp"), k("mode", "b\\efp"));
     {
         let mut repo = tags::repo::TagRepo::open(&fx.root).unwrap();
         let def = def_of(elite.group).unwrap();
-        let mut unit = default_record(def);
-        unit.set(
-            "unit.hud_interfaces",
-            block(def, "unit.hud_interfaces", 2, |_, r| r.set("hud_interface", as_ref(&own)).unwrap()),
-        )
-        .unwrap();
-        repo.put(&tag_of(&elite, &unit)).unwrap();
+        // The Elite names its own HUD; the multiplayer unit, the kind
+        // donor, names bb's in both interfaces.
+        for (unit_key, h) in [(&elite, &own), (&donor, &hud)] {
+            let mut unit = default_record(def);
+            unit.set(
+                "unit.hud_interfaces",
+                block(def, "unit.hud_interfaces", 2, |_, r| r.set("hud_interface", as_ref(h)).unwrap()),
+            )
+            .unwrap();
+            repo.put(&tag_of(unit_key, &unit)).unwrap();
+        }
         for h in [&own, &hud] {
             repo.put(&tag_of(h, &default_record(def_of(h.group).unwrap()))).unwrap();
         }
@@ -724,16 +737,16 @@ fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
     // shield meter for Halo 1's health widget to follow.
     let cc = BB.replace("sandbox: bb", "sandbox: cc").replace("health: halo1", "health: halo2").replace(
         "    unit:      { group: bipd, path: 'b\\mpelite' }\n    arms:      { group: mode, path: 'b\\fpelite' }\n",
-        "    unit: { group: bipd, path: 'a\\mpe' }\n    arms: { group: mode, path: 'b\\efp' }\n    hud:  { group: nhdt, path: 'b\\hud' }\n",
+        "    unit: { group: bipd, path: 'a\\mpe' }\n    arms: { group: mode, path: 'b\\efp' }\n",
     );
-    assert!(cc.contains("b\\hud"), "{cc}");
-    let set_with = |store: &BTreeSet<TagKey>| {
+    assert!(cc.contains("a\\mpe") && cc.contains("unit: player.multiplayer"), "{cc}");
+    let set_with = |cc: &str| {
         resolve(
             vec![
                 Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
-                Sandbox::parse("cc.sandbox.yaml", &cc).unwrap(),
+                Sandbox::parse("cc.sandbox.yaml", cc).unwrap(),
             ],
-            store,
+            &keys(&fx.root),
         )
         .unwrap()
     };
@@ -758,24 +771,25 @@ fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
             })
             .collect::<Vec<_>>()
     };
-    let set = set_with(&keys(&fx.root));
-    assert_eq!(set.get("cc").unwrap().player_elite.as_ref().and_then(|e| e.hud.clone()), Some(hud.clone()));
+    let set = set_with(&cc);
     let built = build_file(&fx.root, &set, &l, "cc").unwrap();
+    let fill = built.applied.fills.iter().find(|f| f.object == elite).expect("the Elite's HUD is filled");
+    assert_eq!((fill.facet.as_str(), fill.rung, fill.donor.clone()), ("unit.hud", crate::facets::Rung::Donor, Some(donor.clone())));
     let mut map = Map::from_reader(Cursor::new(built.bytes)).unwrap();
     let reps = representations(&mut map);
     assert_eq!(reps[3], (Some("a\\mpe".to_owned()), Some("b\\efp".to_owned())), "the Elite and its arms");
     assert_eq!(huds(&mut map), vec![Some("b\\hud".to_owned()); 2], "every HUD interface the sandbox's");
     let n = names(&map);
     assert!(n.contains("b\\hud") && !n.contains("a\\hude"), "{n:?}");
-    // The store without the HUD: the row is dropped by name and the Elite
-    // draws its own.
-    let mut store = keys(&fx.root);
-    assert!(store.remove(&hud));
-    let set = set_with(&store);
-    assert!(set.unavailable.iter().any(|(_, row, key)| row == "player.elite.hud" && *key == hud));
-    assert!(set.get("cc").unwrap().player_elite.is_some(), "the Elite stays");
-    let mut map = Map::from_reader(Cursor::new(build_file(&fx.root, &set, &l, "cc").unwrap().bytes)).unwrap();
-    assert_eq!(huds(&mut map), vec![Some("a\\hude".to_owned()); 2]);
+    // The home table names the Elite's datum: unit.hud at home in cc's model.
+    let datum = map.tags().iter().find(|t| t.name.as_deref() == Some("a\\mpe")).unwrap().id.0;
+    assert_eq!(built.homes.get(&datum).and_then(|h| h.get("unit.hud")).map(String::as_str), Some("halo1"));
+    // Without a kind donor the Elite's HUD is a gap: the build names it.
+    let set = set_with(&cc.replace("donors:\n  unit: player.multiplayer\n", ""));
+    let why = build_file(&fx.root, &set, &l, "cc").unwrap_err();
+    for want in ["a\\mpe", "player.elite", "unit.hud", "axis hud", "sandbox cc"] {
+        assert!(why.contains(want), "{want}: {why}");
+    }
 }
 
 /// No quiet fallback: without the shared map a Halo 1 level is not built,

@@ -655,10 +655,12 @@ Reading and converting Halo 1 data:
 - [editor-guide-troubleshooting.md](apps/studio/guide/editor-guide-troubleshooting.md): editor guide, section 12: troubleshooting
 - [editor.md](apps/studio/editor.md): the editor for developers (`crates/apps/studio`, Dear ImGui + wgpu): window, the tools, Halo 1 maps and converting, the playlist format rules, code layout, scripted headless screenshots (`--do`, `--crop`, `--callout`), viewport gaps
 - [editor-scenario.md](apps/studio/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
+- [home.md](apps/studio/home.md): Studio Home: the Maps page's disc folder sections by game (`h2 ark`'s scan), Install and Update as a console job, opening a source's map
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, game variants and playlists
 - [editor-tags.md](apps/studio/editor-tags.md): the editor for developers, the Tags tool: field registry, document, bundles, windows and panel
 - [project-history.md](apps/studio/project-history.md): a project's history in Git: the authoring root, ignore and LFS rules, status, diff, stage, commit, restore, per-asset log
+- [encounters.md](tools/scenario-edit/encounters.md): a campaign level's encounter blocks read, edited as one undo step and written in place or grown
 - [scenario-editor.md](tools/scenario-edit/scenario-editor.md): the scenario placement editor (`crates/tools/scenario-edit`): blocks, fields, save rules, packages
 - [rules-editors.md](formats/rules/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](formats/variants/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
@@ -678,7 +680,9 @@ Reading and converting Halo 1 data:
 - [live-mirror.md](apps/live-mirror/live-mirror.md): paired game discovery, live world state, conditional edit batches, undo and conflict handling
 - [click-to-edit.md](apps/studio/click-to-edit.md): placement-to-tag navigation, editable tag documents, references and the remaining unified Map work
 - [tag-editing.md](apps/studio/tag-editing.md): design for the tag field panel: rows in plain words, when a change takes effect, folded unnamed fields, lists, pickers, search, the naming workflow and the API additions
-- [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, script source and compiler, sounds with mouth curves, recordings, and what each can write
+- [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, the effect, particle, decal, sky, flare and light tabs, script source and compiler, sounds with mouth curves, recordings, and what each can write
+- [encounters.md](apps/studio/encounters.md): the Encounters level tab: squads, spawns, zones, areas, firing positions and orders in an outliner, the viewport and `encounters.*`
+- [main-menu.md](apps/studio/main-menu.md): the main menu's screens in Studio: elements with text, place and bitmap, model scenes and background listed, `menu.read` and `menu.set`
 - [cinematics.md](apps/studio/cinematics.md): cutscenes in Studio: the timeline read from a script, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](tools/mesh-edit/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures
 - [model-editor.md](apps/studio/model-editor.md): the model editor: a render model's section in its own window, solid, wire or textured, Blender selection and modal G, R, S, ops as undo steps, live counts, `mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, and the save into the edit target as a `map-patch` item
@@ -694,6 +698,7 @@ Reading and converting Halo 1 data:
 - [game-view.md](apps/studio/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode, the one game session (launched or connected), input and cameras
 - [Game view cost and latency](apps/studio/notes/game-view.md) records how to measure the Studio frame stream.
 - [Gamma and translucent tokens](apps/studio/notes/2026-12-06-gamma-and-translucent-tokens.md)
+- [fonts.md](apps/studio/fonts.md): the Font editor: Halo 2's packed fonts (not tags), the glyph grid, brush, metrics, kerning, the sample as the game lays it out, TTF/OTF import, the italic slant for Halo 1's HUD, Save, `font.*`
 - [pixels.md](apps/studio/pixels.md): the Pixels bench of a bitmap tag: paint layers, strokes into the paired game, import, mips, resize and format, UV wires, Save as a `raw` patch
 - [texture-editor.md](apps/studio/texture-editor.md): the Bitmaps tab as a texture editor: zoom, pan, pixel grid, channel and mip views, the 3 x 3 tiled preview with its seams, the tools, the selection's move, copy and paste, adjustments with a live preview, the save cost, PNG drop, `bitmap.move`, `bitmap.adjust.preview`, `bitmap.save`
 - [Studio design standards](apps/studio/design-standards.md) for colours, control states, spacing and icons

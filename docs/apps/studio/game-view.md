@@ -169,12 +169,15 @@ sealed scene at a tick, not whatever was last presented.
 |---|---|
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
+| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`) |
+| Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
+| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads `Loading <level>… (<stage>, <n>%)`. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
@@ -507,6 +510,11 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 `view.lighting`, the Draft's own view.
 
 #### Sun
+
+The map's time of day is set first on the level viewport's time-of-day bar
+and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
+"Time of day"); a paired game follows each frame. The Sun strip below is
+the game's live sun for a look that is not saved with the map.
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
 (`ui::play::sun_strip`); the level's **Light** lens draws the same strip

@@ -12,7 +12,8 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::cinematics::{NONE, Placed, Refusal, Row};
+use crate::app::cinematics::set_piece::SetPiece;
+use crate::app::cinematics::{Landed, NONE, Placed, Refusal, Row};
 
 const LIST: MethodDef = def(
     m::CINEMATIC_LIST,
@@ -70,12 +71,28 @@ const UNDO: MethodDef = def(
     "{}",
 );
 
+const CINE_READ: MethodDef = def(
+    m::CINE_READ,
+    "One cutscene as a set piece, read from its source as it is now (a pending edit's, else the map's): its shots (each camera_set or camera animation to the next, with the camera points, travel ticks, the literal sleep that sets its length, and open when an untimed wait or a branch makes a tick a lower bound), its actors (the objects, units and squads its recording, animation, teleport, create and ai_place calls name, each cue with its tick and what it plays, a recording's own length, and where it stands at `tick`: pose is always schematic, at its last teleport's cutscene flag or its placement, since a recording holds control input and not positions), its lines (sounds, dialogue lines and titles) and every call with its tick and track. pending is a shot edit the map's scripts did not compile, with why",
+    r#"{"name?":"string (default the shown one)","tick?":"integer (default the playhead)"}"#,
+    r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","tick":"integer","shots":"[{index,call,start,ticks,points,travel?,span,open,sleep?:{tick,ticks,span}}]","actors":"[{name,kind,named,start,end,cues:[{tick,call,source?,ticks?,after_open}],pose:schematic,at:flag|placement|null,position:[x,y,z]|null}]","lines":"[{tick,call,sound?,text?,span,after_open}]","calls":"[{tick,track,call,args,span,after_open,top}]","pending?":"{why,source}"}"#,
+    r#"{"name":"intro"}"#,
+);
+
+const CINE_SET: MethodDef = def(
+    m::CINE_SET,
+    "Edit a cutscene's set piece, one undo step each. shot with ticks retimes a shot by rewriting the literal (sleep N) that sets its length (INVALID_PARAMS for a shot no sleep on the script's own sequence times). add_shot inserts (camera_set point travel)(sleep ticks) after shot `after`; the point must be one the map has (a new camera point grows the block, which Studio does not write). Both are source edits compiled into the map's scripts as script.compile does (landed compiled, unsaved); where the scripts do not compile here the edit is held as the cutscene's pending source (landed pending, with why) and the timeline shows it. point moves or turns a camera key as cinematic.point.set does. undo takes back the last shot edit. Answers with the set piece as cine.read reads it",
+    r#"{"name?":"string (default the shown one)","shot?":"integer","ticks?":"integer","add_shot?":"{after,point,ticks,travel?}","point?":"{name,position?,orientation?}","undo?":"boolean"}"#,
+    r#"{"landed":"compiled|pending|point|undo","why?":"string","changed?":"boolean","piece":"cine.read's answer"}"#,
+    r#"{"name":"intro","shot":0,"ticks":45}"#,
+);
+
 /// The Cinematics panel's provider.
 pub struct Cinematics;
 
 impl Provider for Cinematics {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, PLAY, STOP, SCRUB, POINT_SET, UNDO]
+        vec![LIST, READ, PLAY, STOP, SCRUB, POINT_SET, UNDO, CINE_READ, CINE_SET]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -87,6 +104,8 @@ impl Provider for Cinematics {
             m::CINEMATIC_SCRUB => Some(scrub(app, &P(params))),
             m::CINEMATIC_POINT_SET => Some(point_set(app, &P(params))),
             m::CINEMATIC_UNDO => Some(undo(app, &P(params))),
+            m::CINE_READ => Some(cine_read(app, &P(params))),
+            m::CINE_SET => Some(cine_set(app, &P(params))),
             _ => None,
         }
     }
@@ -397,4 +416,203 @@ fn undo(app: &mut App, p: &P) -> Reply {
     open(app)?;
     let changed = app.cinematic_step(redo).map_err(refusal)?;
     Ok(json!({"changed": changed}))
+}
+
+/// The cutscene a `cine.*` call names: `name`, else the shown one.
+fn cine_name(app: &mut App, p: &P) -> Result<String, RpcError> {
+    let name = p.opt_str("name")?.map(str::to_owned);
+    open(app)?;
+    match name {
+        Some(name) => Ok(row(app, &name)?.name),
+        None => {
+            // Without a name, the shown one (and the map's scripts must read).
+            match app.cinematics.selected.clone() {
+                Some(name) => Ok(name),
+                None => {
+                    if let Some(Err(why)) = app.cinematics.rows.as_ref() {
+                        return Err(err(code::REFUSED, why.clone()));
+                    }
+                    Err(err(code::INVALID_PARAMS, "name: no cutscene is shown"))
+                }
+            }
+        }
+    }
+}
+
+fn sleep_json(s: &crate::app::cinematics::set_piece::Sleep) -> Value {
+    json!({"tick": s.tick, "ticks": s.ticks, "span": [s.span.0, s.span.1]})
+}
+
+/// `piece` as `cine.read` answers it, with the actors where they stand at
+/// `tick`.
+pub(crate) fn piece_json(app: &App, piece: &SetPiece, tick: u32) -> Value {
+    let flags = app.cinematics.level().map_or(&[][..], |l| l.flags.as_slice());
+    let kind = match app.cinematics.rows.as_ref() {
+        Some(Ok(rows)) => rows
+            .iter()
+            .find(|r| r.name.eq_ignore_ascii_case(&piece.name))
+            .map(|r| r.kind.clone()),
+        _ => None,
+    };
+    let shots: Vec<Value> = piece
+        .shots
+        .iter()
+        .map(|s| {
+            let mut v = json!({
+                "index": s.index, "call": s.call, "start": s.start, "ticks": s.ticks,
+                "points": s.points, "span": [s.span.0, s.span.1], "open": s.open,
+            });
+            if let Some(t) = s.travel {
+                v["travel"] = json!(t);
+            }
+            if let Some(sl) = &s.sleep {
+                v["sleep"] = sleep_json(sl);
+            }
+            v
+        })
+        .collect();
+    let actors: Vec<Value> = piece
+        .actors
+        .iter()
+        .map(|a| {
+            let (start, end) = a.span();
+            let stand = a.stand_at(tick, flags);
+            let cues: Vec<Value> = a
+                .cues
+                .iter()
+                .map(|c| {
+                    let mut v = json!({"tick": c.tick, "call": c.call, "after_open": c.after_open});
+                    if let Some(s) = &c.source {
+                        v["source"] = json!(s);
+                    }
+                    if let Some(t) = c.ticks {
+                        v["ticks"] = json!(t);
+                    }
+                    v
+                })
+                .collect();
+            json!({
+                "name": a.name, "kind": a.kind.name(), "named": a.named,
+                "start": start, "end": end, "cues": cues,
+                "pose": "schematic",
+                "at": stand.map(|s| s.at),
+                "position": stand.map(|s| s.position),
+            })
+        })
+        .collect();
+    let lines: Vec<Value> = piece
+        .lines
+        .iter()
+        .map(|l| {
+            let mut v = json!({
+                "tick": l.tick, "call": l.call, "span": [l.span.0, l.span.1], "after_open": l.after_open,
+            });
+            if let Some(s) = &l.sound {
+                v["sound"] = json!(s);
+            }
+            if let Some(t) = &l.text {
+                v["text"] = json!(t);
+            }
+            v
+        })
+        .collect();
+    let calls: Vec<Value> = piece
+        .calls
+        .iter()
+        .map(|c| {
+            json!({
+                "tick": c.tick, "track": c.track, "call": c.call, "args": c.args,
+                "span": [c.span.0, c.span.1], "after_open": c.after_open, "top": c.top,
+            })
+        })
+        .collect();
+    let mut out = json!({
+        "name": piece.name,
+        "kind": kind,
+        "ticks": piece.ticks,
+        "open": piece.open,
+        "tick": tick,
+        "shots": shots,
+        "actors": actors,
+        "lines": lines,
+        "calls": calls,
+    });
+    if let Some(p) = app.cinematics.pending_of(&piece.name) {
+        out["pending"] = json!({"why": p.why, "source": p.source});
+    }
+    out
+}
+
+fn cine_read(app: &mut App, p: &P) -> Reply {
+    let tick = p.opt_u64("tick")?;
+    let name = cine_name(app, p)?;
+    let piece = app.cinematic_piece(&name).map_err(refusal)?;
+    let tick = tick.map_or(app.cinematics.playhead, |t| u32::try_from(t).unwrap_or(u32::MAX));
+    Ok(piece_json(app, &piece, tick))
+}
+
+fn landed(l: Landed) -> Value {
+    match l {
+        Landed::Compiled => json!({"landed": "compiled"}),
+        Landed::Pending(why) => json!({"landed": "pending", "why": why}),
+    }
+}
+
+fn cine_set(app: &mut App, p: &P) -> Reply {
+    let shot = p.opt_usize("shot")?;
+    let ticks = p.opt_u64("ticks")?;
+    let add = p.get("add_shot").cloned();
+    let point = p.get("point").cloned();
+    let undo = p.bool("undo")?;
+    let asked = [shot.is_some(), add.is_some(), point.is_some(), undo];
+    if asked.iter().filter(|&&a| a).count() != 1 {
+        return Err(err(
+            code::INVALID_PARAMS,
+            "one of shot (with ticks), add_shot, point or undo",
+        ));
+    }
+    let name = cine_name(app, p)?;
+    let tick32 = |k: &str, v: Option<u64>| -> Result<u32, RpcError> {
+        let v = v.ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is required")))?;
+        u32::try_from(v)
+            .ok()
+            .filter(|&t| t <= 1_000_000)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("{k}: {v} ticks is past any cutscene")))
+    };
+    let mut out = if let Some(shot) = shot {
+        let ticks = tick32("ticks", ticks)?;
+        landed(app.cinematic_retime(&name, shot, ticks).map_err(refusal)?)
+    } else if let Some(add) = add {
+        let a = P(&add);
+        let after = a.usize("after")?;
+        let point = a.str("point")?.to_owned();
+        let ticks = tick32("add_shot.ticks", a.opt_u64("ticks")?)?;
+        let travel = tick32("add_shot.travel", Some(a.opt_u64("travel")?.unwrap_or(0)))?;
+        landed(
+            app.cinematic_add_shot(&name, after, &point, ticks, travel)
+                .map_err(refusal)?,
+        )
+    } else if let Some(point) = point {
+        let a = P(&point);
+        let key = a.str("name")?.to_owned();
+        let (position, orientation) = (a.opt_vec3("position")?, a.opt_vec3("orientation")?);
+        if position.is_none() && orientation.is_none() {
+            return Err(err(code::INVALID_PARAMS, "point: position or orientation: nothing to set"));
+        }
+        let index = app
+            .cinematics
+            .level()
+            .and_then(|l| l.point(&key))
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("point: no camera point {key:?}")))?;
+        app.cinematic_point_set(index, position, orientation, false)
+            .map_err(refusal)?;
+        app.cinematic_push_live(index);
+        json!({"landed": "point"})
+    } else {
+        let changed = app.cinematic_shot_undo().map_err(refusal)?;
+        json!({"landed": "undo", "changed": changed})
+    };
+    let piece = app.cinematic_piece(&name).map_err(refusal)?;
+    out["piece"] = piece_json(app, &piece, app.cinematics.playhead);
+    Ok(out)
 }

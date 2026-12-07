@@ -199,15 +199,29 @@ it with **Edit > Undo**, and see it in the **Log** as `Chat called
 1. Add an OpenAI key to the macOS Keychain under service `openai`. The
    panel says so when it is missing.
 2. Open **Chat** and type what you want. **Enter** sends, **Shift+Enter**
-   adds a line. The model sees the scope, the front document, your
-   selection and the game pairing.
+   adds a line. The model sees the scope, the front document, the level,
+   where the viewport looks (the camera and the point under the view's
+   centre), your selection and the game pairing.
 3. Read the answer as it streams. Each call it makes is a row with the
-   method and its state; open a row for the arguments and the result.
+   method and its state; open a row for the arguments and the result. A
+   call that failed says what failed in red under its row, and the model
+   tries again or tells you. Pictures a call makes (a
+   `view.snapshot`) show under its row.
 4. A call that writes files, exports, or starts or pairs a game asks
    first. Press **Allow** or **Deny** in the row under the history.
    **Auto** (top left) stops the asking for every call.
 5. **Stop** ends the turn: the calls not run are denied. **New chat**
    forgets the conversation.
+
+Things to ask for:
+
+| Type | What happens |
+|---|---|
+| place 10 halo 3 elites | Finds the tag by your words across every game's tags (`tag.search`) and scatters ten round the point you look at (`place.scatter`), one undo step. A thing this level cannot place yet is said, with the closest it can |
+| change the time to evening | Sets the time of day on the paired game (`env.set`): dawn 6:00, noon, evening 18:30, night 22:00, or a clock. With no game paired it offers to save it for the map, which asks first |
+| more cloudy | Raises the paired game's cloud cover (`clouds.set`) |
+| review player spawns | Lists the spawns, runs the spawn and content checks (`playtest.static`, `check.run`), takes a picture of each spawn and answers with the counts and what to fix first |
+| make a new multiplayer map, small island, forerunner structure, 2v2 ctf | Works through the same steps the repo's Studio skills give an agent: says its plan, makes the map, briefs from the visual bible, drafts the plan, generates the block-out and shows it, then stops at your Accept. Accept, Key, picks, Settle and package export stay yours: it puts the work in **Review** and tells you what to open |
 
 `H2_CHAT_MODEL` picks another model than `gpt-6.2-sol`
 ([switches](../../../runtime/switches.md)). Agents use the same chat through

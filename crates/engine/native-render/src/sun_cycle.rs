@@ -1,5 +1,5 @@
 //! The day's shape Studio's Environment timeline draws
-//! (docs/apps/studio/light-lens.md, "Environment"): sunrise at 06:00 due +x
+//! (docs/apps/studio/light-lens.md, "Time of day"): sunrise at 06:00 due +x
 //! (yaw 0), noon at 12:00 overhead, sunset at 18:00 due -x (yaw 180), the
 //! yaw linear in the hour and the pitch a sine, below the horizon at night.
 //! Between 06:00 and 18:00 it is the Sun strip's slider at

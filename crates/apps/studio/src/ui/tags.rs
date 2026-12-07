@@ -59,6 +59,9 @@ pub struct TagsUi {
     /// The Shader tab's state: the preview shape, its picture and the
     /// bitmap picker (docs/apps/studio/rich-editors.md, "Shaders").
     pub shader: fields::shader::ShaderUi,
+    /// The effects family's views' state (rich-editors.md, "Effects,
+    /// particles, decals and sky").
+    pub fx: fields::fx::FxUi,
     visual: preview::Visual,
     sound: preview::Sound,
     links: Option<(Address, Option<Value>)>,
@@ -822,6 +825,7 @@ fn tag_fields(
             pictures,
             panel: &mut st.panel,
             shader: &mut st.shader,
+            fx: &mut st.fx,
         };
         (view.draw)(ui, app, id, &mut cx, actions);
         st.panel.store(app);

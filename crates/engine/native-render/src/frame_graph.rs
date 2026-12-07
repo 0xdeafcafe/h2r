@@ -1677,6 +1677,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_world::set_receive_live(options.lighting == crate::lighting::Lighting::Dynamic);
         // The live sun's sweeps run on this tick (`sun_live`), not the wall clock.
         crate::sun_live::note_tick(frame.scene.id.tick);
+        // A script's cloud-cover fade runs on it too (`cloud_cover`).
+        crate::cloud_cover::advance(frame.scene.id.tick);
         // The live sun's bounce runs once in this walk, whatever its views.
         crate::live_bounce::note_frame();
         // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic

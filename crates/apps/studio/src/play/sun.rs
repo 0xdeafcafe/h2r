@@ -109,7 +109,18 @@ impl Sun {
             return;
         }
         match &mut self.pending {
-            Some(Value::Object(old)) => old.extend(new),
+            Some(Value::Object(old)) => {
+                // The later of a time and a hand-set angle wins: the game
+                // turns the time off on a yaw or pitch, so one frame never
+                // carries both.
+                if new.contains_key("time") {
+                    old.remove("yaw");
+                    old.remove("pitch");
+                } else if new.contains_key("yaw") || new.contains_key("pitch") {
+                    old.remove("time");
+                }
+                old.extend(new);
+            }
             _ => self.pending = Some(Value::Object(new)),
         }
     }
@@ -243,6 +254,19 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_frame_carries_the_later_of_a_time_and_an_angle() {
+        let mut s = Sun::default();
+        s.set_yaw(30.0);
+        s.set_time(0.75);
+        let v = s.take().unwrap();
+        assert!(v.get("yaw").is_none() && v.get("time").is_some(), "{v}");
+        s.set_time(0.25);
+        s.set_pitch(10.0);
+        let v = s.take().unwrap();
+        assert!(v.get("time").is_none() && v.get("pitch").is_some(), "{v}");
+    }
 
     #[test]
     fn the_slider_is_a_whole_day_in_clock_hours() {

@@ -125,6 +125,7 @@ pub mod lightmap;
 pub mod project;
 pub mod project_build;
 mod recipe;
+pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;

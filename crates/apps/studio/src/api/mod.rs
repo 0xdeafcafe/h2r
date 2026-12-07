@@ -26,6 +26,7 @@ use studio_proto::{code, method as m};
 use crate::App;
 
 mod ai;
+mod aim;
 mod anim;
 mod areas;
 mod bsp_mesh;
@@ -57,7 +58,10 @@ mod shader;
 mod h1_look;
 mod h1_shaders;
 mod curves;
+mod fx;
+mod fonts;
 mod docs;
+mod content;
 mod disc;
 mod forge_variants;
 mod game_script;
@@ -102,6 +106,7 @@ mod playlists;
 mod playtest;
 mod scenario;
 pub(crate) mod cinematics;
+pub(crate) mod encounters;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod scope;
@@ -118,6 +123,7 @@ pub(crate) mod sound_measure;
 mod tag_fields;
 mod tag_io;
 mod tag_names;
+mod tag_search;
 mod tags;
 mod ui_check;
 mod ui_kit;
@@ -128,6 +134,7 @@ mod ui_retail;
 mod ui_rules;
 mod ui_setting;
 mod ui_screens;
+mod menu;
 mod variants;
 mod view;
 mod voice;
@@ -640,7 +647,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Cinematics, Animations, HUD, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
+        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Encounters, Cinematics, Animations, HUD, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
         r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string","sidebar?":"hierarchy|tags","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
         r#"{"here":"integer","drawer":"string|null","level_tab":"string|null","sidebar":"hierarchy|tags","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"library"}"#,
@@ -1200,6 +1207,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"level":"bloodgulch","out":"$OUT/card.png","size":[88,83]}"#,
     ),
     def(
+        m::VIEW_PICK,
+        "What a plain left click at `uv` (0..1 over the viewport's picture, x right, y down) would pick, tested in the viewport's order (docs/apps/studio/light-lens.md, \"Sky, clouds and sun in the viewport\"): `bar` (the time-of-day bar along the foot), `sun` or `moon` (their handle, within 14 points), `live` (a live object), `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (a collision surface's `index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (cloud fields set, or a paired game listing clouds.*), `sky` below. `select: true` does what the click does: sun, moon, sky and clouds go to the inspector's Sky, Clouds and Sun panels (`picked`), the sky and the clouds clearing the selection; anything else is selected as a click selects it and lets go of the pick. `size` is the picture's in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a uv outside 0 to 1",
+        r#"{"uv":"[u,v] (0..1)","select?":"boolean","size?":"[w,h] points"}"#,
+        r#"{"kind":"bar|sun|moon|live|placement|volume|nav|surface|none|sky|clouds","uv":"[u,v]","size":"[w,h]","ray":"{origin,dir}","elevation":"number (degrees)","clouds_above":"number","has_clouds":"boolean","sun":"[yaw,pitch]|null","block?":"string","index?":"integer","nav?":"string","point?":"[x,y,z]","live?":"object","selected":"boolean","picked":"sky|clouds|sun|null"}"#,
+        r#"{"uv":[0.5,0.1]}"#,
+    ),
+    def(
         m::VIEW_STATS,
         "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, and gameplay annotation counts from the last evaluated frame",
         "{}",
@@ -1528,6 +1542,7 @@ impl Api {
             m::VIEW_LAYERS => view::layers(app, p),
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
+            m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self
                     .gpu

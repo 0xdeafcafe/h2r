@@ -182,6 +182,11 @@ fn install_with_clock(
     window: Option<EditorLink>,
     now: impl Fn() -> Instant + Send + 'static,
 ) {
+    // The game's thread answers these; a map load holds it, so they are
+    // refused at once then (`code::LOADING`) and the editor asks again.
+    for name in [method::LINK, method::FOCUS, method::MARKS] {
+        agent.refuse_while_loading(name);
+    }
     let link = window.clone();
     agent.add_method(method::LINK, Access::Read, move |params| {
         if !params.is_object() {

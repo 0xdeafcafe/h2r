@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps opens a sourced map or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
+Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -402,6 +402,9 @@ to every map that uses the tag, and a click switches it.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language and click a result to copy its text.
+
+**Content → Fonts** opens the Font editor on the open source's `maps/fonts`
+([fonts.md](fonts.md)).
 
 To place editor text, choose **More → Add map text…** in the map viewport
 and click a surface. Text opens **Map annotations** with that position. Save

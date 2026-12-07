@@ -46,6 +46,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `rules check\|build\|run\|sim\|caps\|builtin\|settings\|lsp\|editors` | `rules_cmd.rs`, `rules_lsp.rs`, `rules_editors.rs` |
 | `variants port\|from-script` | `variants_cmd.rs` |
 | `package check\|build` | `package_cmd.rs` (over `crates/tools/workspace`; [studio-redesign.md](../studio/studio-redesign.md), "Packages") |
+| `sandbox explain` | `sandbox_cmd.rs` (the role ladder of a sandbox or mix, `workspace::facets`; [cross-game-data.md](../../dev/cross-game-data.md)) |
 | `firefight kit` | `firefight_cmd.rs` |
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `tags`, `tag` | `maps.rs`, `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |
@@ -63,7 +64,8 @@ install`, which runs the game's own installer (`boot::new_maps`,
 `crates/apps/cli/src/maps.rs`), `h2 forge looks`, which reads the disc
 the way Live's art extractor does (`crates/apps/cmd-live/src/forge_looks.rs`),
 and `h2 package prepare`, which runs the packages' `convert` items with the
-Halo 1 and Map Pack converters (`crates/apps/cli/src/package_prepare.rs`).
+Halo 1, Halo 3 and Map Pack converters (`crates/apps/cli/src/package_prepare.rs`
+over `crates/apps/ark-install/src/prepare.rs`).
 
 `cli-common` holds what both binaries use: the default disc (`$H2_DISC`,
 else the Halo 2 `.iso` in the checkout's `disc/`), opening a disc image or

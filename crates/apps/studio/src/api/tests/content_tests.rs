@@ -1,0 +1,109 @@
+//! `content.*` over an invented disc folder: map headers written to a temp
+//! folder, as cmd-ark's own tests write them (no real disc is read).
+use super::*;
+
+/// A map header of `version` (the `daeh` signature, little-endian) with the
+/// Halo 2 build string `build` at 0x120.
+fn head(version: u32, build: &str) -> Vec<u8> {
+    let mut b = vec![0u8; 0x800];
+    b[0..4].copy_from_slice(b"daeh");
+    b[4..8].copy_from_slice(&version.to_le_bytes());
+    b[0x120..0x120 + build.len()].copy_from_slice(build.as_bytes());
+    b
+}
+
+/// An invented disc folder: a folder of two Custom Edition maps, a folder
+/// of one Halo 2 Vista map, and a `.map` that is no map.
+pub(super) fn folder(dir: &Path) {
+    let ce = dir.join("ce");
+    let vista = dir.join("vista");
+    std::fs::create_dir_all(&ce).unwrap();
+    std::fs::create_dir_all(&vista).unwrap();
+    std::fs::write(ce.join("Alpha.map"), head(h1_map::CE_VERSION, "")).unwrap();
+    std::fs::write(ce.join("beta.map"), head(h1_map::CE_VERSION, "")).unwrap();
+    std::fs::write(vista.join("lockout.map"), head(8, "11081.07.04.30.0934.main")).unwrap();
+    std::fs::write(dir.join("junk.map"), b"not a map at all").unwrap();
+}
+
+fn sources(api: &mut Api, app: &mut App, dir: &Path) -> Value {
+    call(api, app, m::CONTENT_SOURCES, json!({"folder": dir.display().to_string(), "wait": true}))
+}
+
+#[test]
+fn content_sources_names_each_source_by_its_contents() {
+    let t = Temp::new("content-sources");
+    let dir = t.path("disc");
+    folder(&dir);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let r = sources(&mut api, &mut app, &dir);
+    assert_eq!(r["scanning"], false, "{r}");
+    assert_eq!(r["folder"], dir.display().to_string());
+    let rows = r["sources"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{r}");
+    let ce = rows.iter().find(|s| s["kind"] == "ce").expect("the Custom Edition folder");
+    assert_eq!(ce["game"], "Halo 1");
+    assert_eq!(ce["maps"], json!(["alpha", "beta"]));
+    assert_eq!(ce["opens"], true);
+    assert_eq!(ce["state"], "new", "nothing is installed under the test's data root");
+    assert_eq!(ce["id"], format!("ce:{}", dir.join("ce").display()));
+    let vista = rows.iter().find(|s| s["kind"] == "halo2-vista").expect("the Vista folder");
+    assert_eq!(vista["game"], "Halo 2");
+    assert_eq!(vista["state"], "unsupported");
+    assert_eq!(vista["opens"], false);
+    assert!(vista["why_not"].as_str().unwrap().contains("Vista"));
+    let unknown = r["unknown"].as_array().unwrap();
+    assert_eq!(unknown.len(), 1, "{r}");
+    assert!(unknown[0]["reason"].as_str().unwrap().contains("not a map"));
+    // Another folder replaces the look.
+    let empty = t.path("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let r = sources(&mut api, &mut app, &empty);
+    assert_eq!(r["sources"], json!([]));
+    assert_eq!(r["folder"], empty.display().to_string());
+}
+
+#[test]
+fn content_install_refuses_what_it_cannot_install() {
+    let t = Temp::new("content-install");
+    let dir = t.path("disc");
+    folder(&dir);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    // Nothing read yet: no folder named.
+    assert_eq!(code_of(api.call(&mut app, m::CONTENT_INSTALL, json!({"source": "ce"}))), code::REFUSED);
+    sources(&mut api, &mut app, &dir);
+    for source in ["halo2-vista", "halo3", "nope", "ce:/not/there"] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::CONTENT_INSTALL, json!({"source": source}))),
+            code::REFUSED,
+            "{source}"
+        );
+    }
+    let e = api.call(&mut app, m::CONTENT_INSTALL, json!({"source": "halo2-vista"})).unwrap_err();
+    assert!(e.message.contains("not supported"), "{e}");
+    // The install job's form is in the catalogue the console shows.
+    let forms = call(&mut api, &mut app, m::JOB_LIST, json!({}));
+    assert!(forms["catalog"].as_array().unwrap().iter().any(|f| f["key"] == "install-content"));
+}
+
+#[test]
+fn a_kind_names_its_source_when_the_folder_holds_one() {
+    let t = Temp::new("content-kind");
+    let dir = t.path("disc");
+    folder(&dir);
+    // A second Custom Edition folder: `ce` is no longer one source.
+    let more = dir.join("ce2");
+    std::fs::create_dir_all(&more).unwrap();
+    std::fs::write(more.join("gamma.map"), head(h1_map::CE_VERSION, "")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    app.set_content_folder(dir.clone());
+    assert!(app.content_wait(std::time::Duration::from_secs(10)));
+    let e = app.content_source("ce").unwrap_err();
+    assert!(e.contains("more than one"), "{e}");
+    let id = format!("ce:{}", more.display());
+    assert_eq!(app.content_source(&id).unwrap().maps, vec!["gamma".to_owned()]);
+}

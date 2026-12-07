@@ -341,12 +341,17 @@ pub(crate) mod fake {
         pub(crate) moved: Arc<AtomicBool>,
         thread: Option<thread::JoinHandle<()>>,
         calls: Arc<Mutex<Vec<(String, Value)>>>,
+        /// The map load the game says it is inside ([`Game::loading`]).
+        load: Arc<Mutex<Option<agent_proto::LoadState>>>,
     }
 
     impl Game {
         pub(crate) fn start(tag: &str, map: &str, kind: SessionKind) -> Game {
             let path = std::env::temp_dir().join(format!("h2e-{}-{tag}.sock", std::process::id()));
             let agent = Agent::new();
+            let load: Arc<Mutex<Option<agent_proto::LoadState>>> = Arc::default();
+            let probe = Arc::clone(&load);
+            agent.set_load_probe(move || probe.lock().unwrap().clone());
             let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
             let rec = |name: &'static str| {
                 let calls = Arc::clone(&calls);
@@ -592,7 +597,19 @@ pub(crate) mod fake {
                 moved,
                 thread: Some(thread),
                 calls,
+                load,
             }
+        }
+
+        /// The game is inside a map load at `stage` (`None`: none runs), as
+        /// the real game's `render_bridge::load_progress` says. Hold
+        /// [`Game::boundary`] too for a load's thread that answers nothing.
+        pub(crate) fn loading(&self, stage: Option<&str>) {
+            *self.load.lock().unwrap() = stage.map(|stage| agent_proto::LoadState {
+                stage: stage.to_owned(),
+                fraction: 0.45,
+                elapsed_ms: 1200,
+            });
         }
 
         /// Register presentation on this game before the editor asks for its methods.

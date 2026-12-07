@@ -14,6 +14,7 @@ pub mod sound_mouth;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
@@ -50,7 +51,9 @@ pub mod look;
 pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
+pub mod clouds;
 pub mod environment;
+pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
 pub mod model_edit;
@@ -63,10 +66,13 @@ pub mod rules_edit;
 pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub mod encounters;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
+pub mod fx;
+pub mod font_edit;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;
@@ -125,6 +131,7 @@ pub use edit_target::{EditChoice, EditState, Picker};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
+pub use encounters::{EncounterAction, EncountersTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -231,6 +238,15 @@ pub enum Action {
     OpenSource(PathBuf),
     /// Open a map from the source's list.
     SelectMap(String),
+    /// Open a map of a disc folder source (Home's content cards): the
+    /// source first when it is not the open one (`app::content_sources`).
+    OpenContent {
+        kind: cmd_import::Kind,
+        path: PathBuf,
+        map: String,
+    },
+    /// Install a disc folder source by its id, as a console job.
+    InstallContent(String),
     /// Save the map to its current destination, or write the edit lines to
     /// the edit target (asking for one first when there is none).
     Save,
@@ -432,6 +448,8 @@ pub enum Action {
     SetTool(ToolKind),
     OpenEngineVr,
     OpenText,
+    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    OpenFonts,
     PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
@@ -619,6 +637,9 @@ pub enum Action {
     /// A Cinematics panel command: show a cutscene, scrub it, play it in
     /// the paired game, move a camera point (docs/apps/studio/cinematics.md).
     Cinematic(CinematicAction),
+    /// An Encounters editor command: select, set fields, add or remove a
+    /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
+    Encounter(EncounterAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -661,7 +682,7 @@ impl Action {
             Action::Quit | Action::RestartStudio => {
                 ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t))
             }
-            Action::OpenSource(_) => dirty_map(),
+            Action::OpenSource(_) | Action::OpenContent { .. } => dirty_map(),
             // A dropped file that is no source file opens as a source.
             Action::DropFile { file, .. } if assets::DropKind::of(file).is_none() => dirty_map(),
             Action::Drop { payload, .. } => app.drop_discards(payload),
@@ -851,8 +872,12 @@ pub struct App {
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
+    /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    pub font_edit: font_edit::FontEdit,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
+    /// The Encounters editor: the open campaign level's squads and zones.
+    pub encounters: EncountersTool,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
@@ -867,6 +892,8 @@ pub struct App {
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     pub jobs: jobs::Jobs,
+    /// The disc folder's sources for Home (`content_sources`).
+    content: content_sources::ContentSources,
     /// The Light lens's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -988,6 +1015,7 @@ impl App {
             tool: ToolKind::Scenario,
             problems: Default::default(),
             jobs: Default::default(),
+            content: Default::default(),
             light_bake: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
@@ -1045,8 +1073,10 @@ impl App {
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
+            font_edit: font_edit::FontEdit::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
+            encounters: EncountersTool::default(),
             pairing: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
@@ -1487,10 +1517,10 @@ impl App {
 
     fn run_action(&mut self, action: Action) {
         if matches!(&action,
-            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_)
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1500,6 +1530,12 @@ impl App {
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
+            Action::OpenContent { kind, path, map } => self.open_content(kind, &path, &map),
+            Action::InstallContent(id) => {
+                if let Err(e) = self.content_install(&id) {
+                    self.error(format!("install: {e}"));
+                }
+            }
             // Re-picking the open map keeps it (and its edits).
             Action::SelectMap(name)
                 if self.loaded.as_deref() == Some(name.as_str())
@@ -1628,12 +1664,21 @@ impl App {
             } => self.move_placement(block, index, position, ypr),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
             Action::Select(sel) => {
+                // Selecting a placement lets go of a picked sky, clouds or
+                // sun (app::sky_pick); a click on open sky clears the
+                // selection with `Select(None)` and keeps its pick.
+                if sel.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let before = self.nav_location();
                 self.session.select(sel);
                 self.record_placement_selection(before);
                 self.set_highlighted_uses(Vec::new());
             }
             Action::SelectVolume(index) => {
+                if index.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let count = self.session.volumes().map_or(0, |v| v.triggers.len());
                 if let Some(i) = index.filter(|&i| i >= count) {
                     return self.error(format!("no trigger volume {i} (the map has {count})"));
@@ -1643,6 +1688,9 @@ impl App {
                 self.record_placement_selection(before);
             }
             Action::SelectSurface(index) => {
+                if index.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let count = self.session.collision().map_or(0, |c| c.surfaces.len());
                 if let Some(i) = index.filter(|&i| i >= count) {
                     return self.error(format!("no collision surface {i} (the map has {count})"));
@@ -1652,6 +1700,9 @@ impl App {
                 self.record_placement_selection(before);
             }
             Action::SelectNav(pick) => {
+                if pick.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
                     return self.error(format!("no {} {} on this map", p.kind(), p.index()));
                 }
@@ -1704,6 +1755,7 @@ impl App {
                 }
             }
             Action::ToggleSelect(e) => {
+                self.pairing.environment.picked = None;
                 let before = self.nav_location();
                 self.session.toggle_select(e);
                 self.record_placement_selection(before);
@@ -1782,6 +1834,15 @@ impl App {
                 self.frame.peek = None;
                 self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenFonts => {
+                self.frame.peek = None;
+                self.frame.chain.open(frame::Link {
+                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
                     lens: "primary".into(),
                     selection: None,
                     scope: frame::Scope::Everywhere,
@@ -1875,6 +1936,7 @@ impl App {
             Action::Tag(a) => self.run_tag(a),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
+            Action::Encounter(a) => self.run_encounter(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

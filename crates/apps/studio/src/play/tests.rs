@@ -1750,7 +1750,7 @@ fn the_pill_says_starting_through_a_launch_then_one_game_running() {
     let other = Game::start("launch-other", "example", SessionKind::Local);
     let mut app = editor(&t);
     let mut play = Play::new();
-    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap());
+    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap().into());
     play.child_endpoint = Some(Endpoint::Unix(own.path.clone()));
     play.own_game = Some(("example".into(), true));
     play.waiting = Waiting::Launch;
@@ -1791,7 +1791,7 @@ fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
     let own = Game::start("capture-own", "example", SessionKind::Local);
     let mut app = editor(&t);
     let mut play = Play::new();
-    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap());
+    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap().into());
     play.child_endpoint = Some(Endpoint::Unix(own.path.clone()));
     play.own_game = Some(("example".into(), true));
     play.waiting = Waiting::Launch;
@@ -1859,5 +1859,43 @@ fn a_bare_capture_queues_no_preview_start() {
         !app.pairing.requests.iter().any(|r| matches!(r, pair::Request::StartPreview)),
         "{:?}",
         app.pairing.requests
+    );
+}
+
+/// A game inside a map load answers nothing on its own thread until the
+/// load ends. A call already waiting there (queued as the load began) must
+/// not hold back the status poll too: Studio then reads the load's stage,
+/// keeps quiet about refusals that only say "loading", and asks again once
+/// the level has loaded.
+#[test]
+fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
+    use crate::play::link::Purpose;
+
+    let (_t, game, mut app, mut play) = paired("loading-status", "example", SessionKind::Local);
+    game.agent.add_method("render.view", agent::Access::Act, |_| Ok(json!({})));
+    game.agent.refuse_while_loading("render.view");
+    let lines = app.log().len();
+    game.loading(Some("activate"));
+    let boundary = game.boundary.lock().unwrap();
+    // The game's thread reaches no boundary from here, as in a load.
+    thread::sleep(Duration::from_millis(300));
+    // A read that waits for the game's thread, ahead of every status poll.
+    play.call(agent_proto::method::WORLD_COUNT, Value::Null, Purpose::Other);
+    until(&mut play, &mut app, "the load's stage in the status", |p, _| {
+        p.game_load().is_some_and(|l| l.stage == "activate")
+    });
+    assert_eq!(play.status.as_ref().unwrap().at.phase, agent_proto::Phase::Loading);
+    // A method that needs the level is refused at once, with the load.
+    play.call("render.view", json!({}), Purpose::Control("camera"));
+    until(&mut play, &mut app, "the refused view", |p, _| p.camera_refused.is_some());
+    game.loading(None);
+    drop(boundary);
+    until(&mut play, &mut app, "the load's end in the status", |p, _| {
+        p.game_load().is_none() && p.map() == Some("example")
+    });
+    let said: Vec<String> = app.log()[lines..].iter().map(|l| l.status.text().to_string()).collect();
+    assert!(
+        !said.iter().any(|l| l.contains("render.view") || l.contains("loading its level") || l.contains("no answer")),
+        "a load refusal is not a problem: {said:?}"
     );
 }

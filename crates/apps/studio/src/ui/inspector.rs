@@ -8,6 +8,8 @@
 //! - A trigger volume, a collision surface and a pathfinding pick are read
 //!   here.
 //! - The referenced tag chain follows, with its fields.
+//! - While the viewport has picked the sky, the clouds or the sun, their
+//!   panels (`sky.rs`) take the inspector's place.
 //!
 //! With many selected, only the fields every one has are shown; a field
 //! whose values differ reads "Mixed", and an edit writes only what was
@@ -15,6 +17,7 @@
 //! edit is one undo step; a drag is one step however long.
 mod area;
 mod placement;
+mod sky;
 
 use crate::ui::controls;
 use std::collections::HashMap;
@@ -56,6 +59,8 @@ pub struct InspectorState {
     /// (`app::mods::changed_by`), read when the document's revision moves:
     /// a change to the packages by the API shows at the next edit or reopen.
     changed: Option<(u64, HashMap<TagId, Vec<ChangedBy>>)>,
+    /// The Sky, Clouds and Sun panels' state.
+    sky: sky::SkyUi,
 }
 
 /// A field's heading in the inspector.
@@ -565,6 +570,10 @@ fn nav_pick(ui: &Ui, fonts: &theme::Fonts, app: &mut App, pick: scenario_edit::n
 
 /// Draw the inspector for the selection and apply its edits.
 pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorState) {
+    if let Some(pick) = app.pairing.environment.picked {
+        sky::draw(ui, app, &mut state.sky, pick);
+        return;
+    }
     if let Some(index) = app.session.selected_volume() {
         volume(ui, fonts, app, index);
         return;

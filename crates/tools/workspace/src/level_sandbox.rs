@@ -42,7 +42,10 @@
 //! read. Its `formats` is the image's format table: each tag in Halo 1's or
 //! Halo 3's format by datum (`tag_repo_build::build::format_table`), which the
 //! game installs at each start for the native simulation
-//! (`sim_tags::formats`).
+//! (`sim_tags::formats`). Its `homes` is the home table beside it: each
+//! object the role ladder resolved, by datum, with the model each of its
+//! ladder facets is at home in after the build (`crate::facets`,
+//! docs/dev/cross-game-data.md).
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -101,6 +104,12 @@ pub struct ImageEntry {
     /// tag not here is Halo 2's.
     #[serde(default)]
     pub formats: BTreeMap<u32, String>,
+    /// The home table: each object the role ladder resolved, by datum, to
+    /// its ladder facets and the model word each is at home in after the
+    /// build (`unit.hud` to `halo2`; [`crate::facets::Step::home`]). An
+    /// object not in the image is left out.
+    #[serde(default)]
+    pub homes: BTreeMap<u32, BTreeMap<String, String>>,
 }
 
 impl ImageEntry {
@@ -112,11 +121,7 @@ impl ImageEntry {
 }
 
 fn game_word(g: Game) -> &'static str {
-    match g {
-        Game::Halo1 => h1_store::key::Game::Halo1.dir(),
-        Game::Halo2 => "halo2",
-        Game::Halo3 => h1_store::key::Game::Halo3.dir(),
-    }
+    g.word()
 }
 
 /// `<images>/<id>.entry`.
@@ -500,6 +505,27 @@ pub struct BuiltFile {
     pub skies: usize,
     /// Each tag in another game's format, by the datum the build gave it.
     pub formats: tags::repo::FormatTable,
+    /// The home table ([`ImageEntry::homes`]).
+    pub homes: BTreeMap<u32, BTreeMap<String, String>>,
+}
+
+/// [`ImageEntry::homes`] of a set built with the ladder's `steps`.
+fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTreeMap<String, String>> {
+    let by_key: std::collections::HashMap<(FourCC, &str), u32> = set
+        .slots
+        .iter()
+        .filter_map(|s| {
+            let t = s.tag.as_ref()?;
+            Some(((t.group, s.name.as_deref()?), t.id.0))
+        })
+        .collect();
+    let mut out: BTreeMap<u32, BTreeMap<String, String>> = BTreeMap::new();
+    for step in steps {
+        if let Some(datum) = by_key.get(&(step.object.group, step.object.path.as_str())) {
+            out.entry(*datum).or_default().insert(step.facet.clone(), step.home.clone());
+        }
+    }
+    out
 }
 
 /// Build `level` under sandbox `target` of `set` from the store's tags.
@@ -584,6 +610,7 @@ pub fn build_file(
         .collect();
     let applied = src.applied().clone();
     let formats = tag_repo_build::build::format_table(&tagset, &closure.tags);
+    let homes = home_table(&tagset, src.steps());
     Ok(BuiltFile {
         bytes,
         raw,
@@ -594,6 +621,7 @@ pub fn build_file(
         strings: parts.strings,
         skies: parts.skies,
         formats,
+        homes,
     })
 }
 
@@ -825,6 +853,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             revision: revision.clone(),
             starting,
             formats: BTreeMap::new(),
+            homes: BTreeMap::new(),
         })
     };
     let sandbox = sandboxes
@@ -853,6 +882,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
     .map_err(|e| err(&level.stem, e))?;
     let mut entry = entry_of(sandbox)?;
     entry.formats = built.formats.words();
+    entry.homes = built.homes.clone();
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),

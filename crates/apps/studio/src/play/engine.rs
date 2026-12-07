@@ -603,11 +603,9 @@ impl Play {
     /// new game (and give it back what was set here), step a sweep, and send
     /// what changed as one `render.sun`.
     fn sun_pump(&mut self, app: &mut App, now: Instant) {
+        // Sent whatever Studio last chose: the game may be on Dynamic by its
+        // own settings or menu, and it ignores the sun outside Dynamic.
         let e = &mut app.pairing.engine;
-        if e.lighting != Some(Lighting::Dynamic) {
-            e.sun.discard();
-            return;
-        }
         if e.sun.read_for != Some(self.launches) {
             e.sun.read_for = Some(self.launches);
             e.sun.resend();

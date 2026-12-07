@@ -20,6 +20,18 @@
 //! `crate::api::cinematics::game_call`). Scrubbing is Studio's own: the
 //! camera the timeline has at a tick ([`pose_at`]), shown through the Game
 //! panel's free view.
+//!
+//! The shown cutscene is also read as a set piece ([`set_piece`]): shots,
+//! actors, lines and calls. A shot retimed or added is a source edit of
+//! the script, compiled into the map through the Scripts tool's compiler
+//! ([`super::App::script_compile`]); a map whose scripts do not compile
+//! here keeps the edit as the cutscene's pending source
+//! ([`CinematicsTool::pending`]), shown on its timeline and named by
+//! `cine.read`, until the compile goes through.
+
+pub mod set_piece;
+
+use std::collections::BTreeMap;
 
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::cinematic::{self, Form, Timeline};
@@ -174,6 +186,50 @@ pub enum CinematicAction {
     Play(String),
     /// Stop the played cutscenes in the paired game.
     Stop,
+    /// Make shot `shot` of the shown cutscene `ticks` long (a set piece's
+    /// shot dragged at its end): one undo step.
+    Retime { shot: usize, ticks: u32 },
+    /// Add a shot to the shown cutscene after shot `after`: a cut (or a
+    /// move over `travel` ticks) to camera point `point`, held `ticks`.
+    AddShot {
+        after: usize,
+        point: String,
+        ticks: u32,
+        travel: u32,
+    },
+    /// Undo the last shot edit.
+    ShotUndo,
+}
+
+/// A source edit that did not compile into the map: what the cutscene's
+/// source is now, and why the map does not have it yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub source: String,
+    pub why: String,
+}
+
+/// One shot edit, for its undo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShotStep {
+    /// Compiled into the map: the Scripts tool's undo takes it back.
+    Compiled,
+    /// Held as pending source: what cutscene `name` held before (`None`:
+    /// no pending source, the map's own).
+    Pending {
+        name: String,
+        before: Option<Pending>,
+    },
+}
+
+/// How a shot edit went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Landed {
+    /// The map's script tables have it (unsaved), one Scripts undo step.
+    Compiled,
+    /// Held as the cutscene's pending source, with why the compile did
+    /// not take it.
+    Pending(String),
 }
 
 /// The panel's state.
@@ -199,6 +255,16 @@ pub struct CinematicsTool {
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
+    /// The shown cutscene as a set piece, read again whenever its source
+    /// or the map changes; `Err` why it does not read.
+    pub piece: Option<Result<set_piece::SetPiece, String>>,
+    /// Source edits that did not compile, by cutscene name (lower case).
+    pub pending: BTreeMap<String, Pending>,
+    /// Shot edits, latest last.
+    pub shot_undo: Vec<ShotStep>,
+    /// The world revision the tool was read at: a re-read at the same one
+    /// (a compile) keeps the selection, the playhead and the shot edits.
+    read_rev: Option<u64>,
 }
 
 impl CinematicsTool {
@@ -215,6 +281,16 @@ impl CinematicsTool {
 
     pub fn level(&self) -> Option<&Level> {
         self.level.as_ref()?.as_ref().ok()
+    }
+
+    /// The shown cutscene's set piece, when it reads.
+    pub fn piece(&self) -> Option<&set_piece::SetPiece> {
+        self.piece.as_ref()?.as_ref().ok()
+    }
+
+    /// The pending source of cutscene `name`, if an edit is held.
+    pub fn pending_of(&self, name: &str) -> Option<&Pending> {
+        self.pending.get(&name.to_ascii_lowercase())
     }
 
     /// The camera at the playhead of the shown cutscene.
@@ -464,8 +540,21 @@ impl super::App {
         if self.cinematics.for_rev == Some(rev) {
             return;
         }
+        // A re-read at the revision already read is a compile's: the
+        // shown cutscene, its playhead and the shot edits stay.
+        let same = rev.is_some() && self.cinematics.read_rev == rev;
+        let kept = same.then(|| {
+            let t = &mut self.cinematics;
+            (
+                t.selected.take(),
+                t.playhead,
+                std::mem::take(&mut t.pending),
+                std::mem::take(&mut t.shot_undo),
+            )
+        });
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
+            read_rev: rev,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -505,6 +594,21 @@ impl super::App {
         self.cinematics.rows = Some(rows);
         self.cinematics.unread = unread;
         self.cinematics.level = Some(level);
+        if let Some((selected, playhead, pending, shot_undo)) = kept {
+            self.cinematics.pending = pending;
+            self.cinematics.shot_undo = shot_undo;
+            let names: Vec<String> = self.cinematics.pending.keys().cloned().collect();
+            for name in names {
+                self.cinematic_pending_timeline(&name);
+            }
+            if let Some(name) = selected
+                && self.cinematic_has_row(&name)
+            {
+                self.cinematics.selected = Some(name);
+                self.cinematics.playhead = playhead;
+            }
+        }
+        self.cinematic_read_piece();
     }
 
     fn cinematic_level(&mut self) -> Result<&mut Level, Refusal> {
@@ -650,6 +754,7 @@ impl super::App {
             })?;
         self.cinematics.selected = Some(row.name.clone());
         self.cinematics.playhead = 0;
+        self.cinematic_read_piece();
         self.cinematic_show();
         Ok(())
     }
@@ -798,6 +903,20 @@ impl super::App {
                 });
                 Ok(())
             }
+            CinematicAction::Retime { shot, ticks } => self
+                .cinematic_selected_name()
+                .and_then(|name| self.cinematic_retime(&name, shot, ticks))
+                .map(|landed| self.cinematic_landed(landed)),
+            CinematicAction::AddShot {
+                after,
+                point,
+                ticks,
+                travel,
+            } => self
+                .cinematic_selected_name()
+                .and_then(|name| self.cinematic_add_shot(&name, after, &point, ticks, travel))
+                .map(|landed| self.cinematic_landed(landed)),
+            CinematicAction::ShotUndo => self.cinematic_shot_undo().map(|_| ()),
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {
@@ -812,6 +931,243 @@ impl super::App {
         };
         if let Err(e) = done {
             self.error(format!("Cinematics: {}", e.message()));
+        }
+    }
+}
+
+impl super::App {
+    fn cinematic_has_row(&self, name: &str) -> bool {
+        matches!(&self.cinematics.rows, Some(Ok(rows)) if rows.iter().any(|r| r.name.eq_ignore_ascii_case(name)))
+    }
+
+    fn cinematic_selected_name(&self) -> Result<String, Refusal> {
+        self.cinematics
+            .selected
+            .clone()
+            .ok_or_else(|| Refusal::refused("no cutscene is shown"))
+    }
+
+    /// Whether `name` is one of the map's scripts.
+    fn script_names(&self) -> Vec<String> {
+        self.scripts_loaded()
+            .map(|l| {
+                l.entries
+                    .iter()
+                    .filter(|e| e.kind != "global")
+                    .map(|e| e.source.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Cutscene `name`'s source as it is now: its pending source, else the
+    /// map's decompiled one.
+    pub fn cinematic_source(&self, name: &str) -> Result<String, Refusal> {
+        if let Some(p) = self.cinematics.pending_of(name) {
+            return Ok(p.source.clone());
+        }
+        let l = self.scripts_loaded().map_err(Refusal::Refused)?;
+        l.entries
+            .iter()
+            .find(|e| e.kind != "global" && e.source.name.eq_ignore_ascii_case(name))
+            .map(|e| e.source.source.clone())
+            .ok_or_else(|| Refusal::Params(format!("no cutscene {name:?} (cinematic.list names them)")))
+    }
+
+    /// Cutscene `name` as a set piece: from its source as it is now, with
+    /// its recordings' lengths and its actors' placements from the map.
+    pub fn cinematic_piece(&self, name: &str) -> Result<set_piece::SetPiece, Refusal> {
+        let source = self.cinematic_source(name)?;
+        let row = match &self.cinematics.rows {
+            Some(Ok(rows)) => rows.iter().find(|r| r.name.eq_ignore_ascii_case(name)),
+            _ => None,
+        };
+        let name = row.map_or(name, |r| r.name.as_str());
+        let scripts = self.script_names();
+        let is_script = |n: &str| scripts.iter().any(|s| s.eq_ignore_ascii_case(n));
+        let mut piece = set_piece::read(&source, name, &is_script).map_err(Refusal::Refused)?;
+        if let Ok(rows) = self.recordings_loaded() {
+            piece.time_recordings(&|n: &str| {
+                rows.iter()
+                    .find(|r| r.recorded.name.eq_ignore_ascii_case(n))
+                    .and_then(|r| u32::try_from(r.recorded.ticks).ok())
+            });
+        }
+        for a in &mut piece.actors {
+            if a.named {
+                a.placed = self.object_named(&a.name);
+            }
+        }
+        Ok(piece)
+    }
+
+    /// Where the scenario places the object named `name`: its object
+    /// name's placement, as the viewport has it.
+    pub fn object_named(&self, name: &str) -> Option<Vec3> {
+        let s = self.session.scenario()?;
+        let n = (0..s.names.len()).find(|&n| s.names.name(n).is_some_and(|t| t.eq_ignore_ascii_case(name)))?;
+        let (ty, index) = s.names.target(n)?;
+        let index = usize::try_from(index).ok()?;
+        let kind = s.blocks.iter().find(|b| b.def.object_type == Some(ty))?.def.kind;
+        self.session
+            .markers()
+            .iter()
+            .find(|m| m.block == kind && m.index == index)
+            .map(|m| m.position)
+    }
+
+    /// Read the shown cutscene's set piece again.
+    pub(crate) fn cinematic_read_piece(&mut self) {
+        self.cinematics.piece = self
+            .cinematics
+            .selected
+            .clone()
+            .map(|name| self.cinematic_piece(&name).map_err(|e| e.message().to_owned()));
+    }
+
+    /// Put cutscene `name`'s pending source's timeline on its row, so the
+    /// playhead and the camera follow the edit.
+    fn cinematic_pending_timeline(&mut self, name: &str) {
+        let Some(source) = self.cinematics.pending_of(name).map(|p| p.source.clone()) else {
+            return;
+        };
+        let scripts = self.script_names();
+        let is_script = |n: &str| scripts.iter().any(|s| s.eq_ignore_ascii_case(n));
+        let Some(Ok(rows)) = self.cinematics.rows.as_mut() else {
+            return;
+        };
+        if let Some(row) = rows.iter_mut().find(|r| r.name.eq_ignore_ascii_case(name))
+            && let Ok(timeline) = cinematic::timeline(&source, &row.name, &is_script)
+        {
+            row.timeline = timeline;
+        }
+    }
+
+    /// Give cutscene `name` the source `new`: compiled into the map when
+    /// the compiler takes it, else held as pending source. One undo step.
+    fn cinematic_source_edit(&mut self, name: &str, new: String) -> Result<Landed, Refusal> {
+        let key = name.to_ascii_lowercase();
+        let before = self.cinematics.pending.get(&key).cloned();
+        let landed = match self.script_compile(&new, Some(name), true) {
+            Ok(_) => Landed::Compiled,
+            Err(e) => Landed::Pending(e.line()),
+        };
+        // A compile re-reads the tool (same revision: the edits stay).
+        self.sync_cinematics();
+        match &landed {
+            Landed::Compiled => {
+                self.cinematics.pending.remove(&key);
+                self.cinematics.shot_undo.push(ShotStep::Compiled);
+            }
+            Landed::Pending(why) => {
+                self.cinematics.pending.insert(
+                    key,
+                    Pending {
+                        source: new,
+                        why: why.clone(),
+                    },
+                );
+                self.cinematics.shot_undo.push(ShotStep::Pending {
+                    name: name.to_owned(),
+                    before,
+                });
+                self.cinematic_pending_timeline(name);
+            }
+        }
+        self.cinematic_hold_playhead();
+        self.cinematic_read_piece();
+        Ok(landed)
+    }
+
+    fn cinematic_hold_playhead(&mut self) {
+        if let Some(r) = self.cinematics.row() {
+            let ticks = r.timeline.ticks;
+            self.cinematics.playhead = self.cinematics.playhead.min(ticks);
+        }
+    }
+
+    /// Make shot `shot` of cutscene `name` last `ticks`
+    /// ([`set_piece::retime`]).
+    pub fn cinematic_retime(&mut self, name: &str, shot: usize, ticks: u32) -> Result<Landed, Refusal> {
+        self.sync_cinematics();
+        let source = self.cinematic_source(name)?;
+        let piece = self.cinematic_piece(name)?;
+        if piece.shots.get(shot).is_some_and(|s| s.ticks == ticks) {
+            return Err(Refusal::Params(format!("shot {shot} is already {ticks} ticks")));
+        }
+        let new = set_piece::retime(&source, &piece, shot, ticks).map_err(Refusal::Params)?;
+        self.cinematic_source_edit(&piece.name, new)
+    }
+
+    /// Add a shot to cutscene `name` after shot `after`
+    /// ([`set_piece::add_shot`]). The camera point must be one the map
+    /// has: a new point grows the scenario's camera point block, which
+    /// Studio does not write.
+    pub fn cinematic_add_shot(
+        &mut self,
+        name: &str,
+        after: usize,
+        point: &str,
+        ticks: u32,
+        travel: u32,
+    ) -> Result<Landed, Refusal> {
+        self.sync_cinematics();
+        let level = self.cinematic_level()?;
+        let Some(i) = level.point(point) else {
+            return Err(Refusal::Params(format!(
+                "no camera point {point:?}: a shot cuts to a point the map has (a new point grows the camera point block, which Studio does not write)"
+            )));
+        };
+        let point = level.points[i].name.clone();
+        let source = self.cinematic_source(name)?;
+        let piece = self.cinematic_piece(name)?;
+        let new = set_piece::add_shot(&source, &piece, after, &point, ticks, travel)
+            .map_err(Refusal::Params)?;
+        self.cinematic_source_edit(&piece.name, new)
+    }
+
+    /// Undo the last shot edit; `false` when there is none.
+    pub fn cinematic_shot_undo(&mut self) -> Result<bool, Refusal> {
+        self.sync_cinematics();
+        let Some(step) = self.cinematics.shot_undo.pop() else {
+            return Ok(false);
+        };
+        match step {
+            ShotStep::Compiled => {
+                if let Err(e) = self.script_step(false) {
+                    self.cinematics.shot_undo.push(ShotStep::Compiled);
+                    return Err(Refusal::Refused(e.line()));
+                }
+                self.sync_cinematics();
+            }
+            ShotStep::Pending { name, before } => {
+                let key = name.to_ascii_lowercase();
+                match before {
+                    Some(p) => {
+                        self.cinematics.pending.insert(key, p);
+                        self.cinematic_pending_timeline(&name);
+                    }
+                    None => {
+                        self.cinematics.pending.remove(&key);
+                        // The row's timeline goes back to the map's.
+                        self.cinematics.for_rev = None;
+                        self.sync_cinematics();
+                    }
+                }
+            }
+        }
+        self.cinematic_hold_playhead();
+        self.cinematic_read_piece();
+        Ok(true)
+    }
+
+    /// The panel's line for a shot edit.
+    fn cinematic_landed(&mut self, landed: Landed) {
+        match landed {
+            Landed::Compiled => self.info("Shot edit compiled into the map's scripts (unsaved)"),
+            Landed::Pending(why) => self.info(format!(
+                "Shot edit held as pending source: the scripts do not compile here ({why})"
+            )),
         }
     }
 }

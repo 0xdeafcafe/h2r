@@ -58,6 +58,9 @@
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
 //! - **Recordings** (the open map's recorded animations, read):
 //!   `recording.list` and `recording.read` ([`super::recordings`]).
+//! - **Encounters** (a campaign level's squads and zones):
+//!   `encounters.list`, `select` and `edit`, through `Action::Encounter`'s
+//!   commands ([`super::encounters`]).
 //! - **Cinematics** (the open map's cutscenes): `cinematic.list`, `read`,
 //!   `play`, `stop`, `scrub`, `point.set` and `undo` through
 //!   `Action::Cinematic`'s commands ([`super::cinematics`]).
@@ -115,6 +118,9 @@ pub fn register(api: &mut Api) {
     // Every colour field of a tag, with its form and hex (rich editors
     // C1).
     api.register(Box::new(super::colours::Colours));
+    // The effects family's tabs (rich editors, "Effects, particles,
+    // decals and sky"): what each shows, and a level's placed decals.
+    api.register(Box::new(super::fx::Fx));
     // The Shader tab (rich editors S1): a shad's slots read and written
     // through tag.set, and the material drawn alone (app::shader).
     api.register(Box::new(super::shader::Shader::default()));
@@ -126,6 +132,8 @@ pub fn register(api: &mut Api) {
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
     api.register(Box::new(super::jobs::JobApi));
+    // Home's content: the disc folder's sources and their installs.
+    api.register(Box::new(super::content::ContentApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // The World's source, a gizmo move as a level patch, and the Engine bench.
@@ -136,6 +144,11 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::environment::EnvApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
+    // view.aim: where the owner looks, the Chat's context every turn.
+    api.register(Box::new(super::aim::AimApi));
+    // tag.search: tags by plain words, name, type and game, across every
+    // game's tags.
+    api.register(Box::new(super::tag_search::TagSearch));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
     // studio.perf: the window's frame timing (crate::perf).
@@ -159,6 +172,14 @@ pub fn register(api: &mut Api) {
     // The Cinematics panel: the open map's cutscenes, camera points and
     // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
+    // The Encounters editor: a campaign level's squads, spawns, zones,
+    // areas, firing positions and orders (docs/apps/studio/encounters.md).
+    api.register(Box::new(super::encounters::Encounters));
+    // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    api.register(Box::new(super::fonts::Fonts));
+    // menu.read and menu.set: the main menu's screens as elements, edited
+    // through the UI Screens tool (docs/apps/studio/main-menu.md).
+    api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

@@ -3,9 +3,16 @@
 //! with a playhead, play and stop in the paired game, and the camera
 //! points' fields. [`bars`] and [`tick_at`] place the timeline from the
 //! document alone, so tests read them without a window.
-use dear_imgui_rs::{MouseButton, Ui};
+//!
+//! Under it, the shown cutscene's set piece (docs/apps/studio/cinematics.md,
+//! "Set pieces"): its shots as bars whose right edge drags to retime the
+//! shot ([`drag_ticks`], one `CinematicAction::Retime` when the drag
+//! ends), **Add shot**, a row for each actor, the lines and the other
+//! calls.
+use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
 
+use crate::app::cinematics::set_piece::SetPiece;
 use crate::app::cinematics::{CinematicAction, CinematicsTool, NONE, Row};
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
@@ -123,6 +130,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest
         }
         if let Some(row) = tool.row() {
             timeline(ui, tool, row, actions);
+            set_piece(ui, tool, actions);
             events(ui, tool, row, actions);
         }
         theme::section(ui, "Camera points");
@@ -296,6 +304,222 @@ fn timeline(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>
     }
 }
 
+/// The length a shot starting at `start` has when its right edge is
+/// dragged to `x` along a strip `width` wide for `total` ticks. A drag
+/// past the strip's end lengthens it; one before the shot's start is 0.
+pub fn drag_ticks(x: f32, width: f32, total: u32, start: u32) -> u32 {
+    if width <= 0.0 || !x.is_finite() {
+        return 0;
+    }
+    let tick = (x / width).max(0.0) * total.max(1) as f32;
+    (tick.round() as i64 - i64::from(start)).clamp(0, 1_000_000) as u32
+}
+
+/// The set piece's rows: shots (each drags at its end), each actor, the
+/// lines and the other calls; **Add shot** after the playhead's shot.
+fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+    let Some(piece) = tool.piece.as_ref() else {
+        return;
+    };
+    theme::section(ui, "Set piece");
+    let piece: &SetPiece = match piece {
+        Ok(p) => p,
+        Err(why) => {
+            ui.text_colored(theme::WARN, format!("The set piece does not read: {why}"));
+            return;
+        }
+    };
+    if let Some(p) = tool.pending_of(&piece.name) {
+        ui.text_colored(
+            theme::WARN,
+            format!(
+                "Pending: the map's scripts do not compile the edit here ({}). The timeline shows it; the map keeps its own source.",
+                p.why
+            ),
+        );
+    }
+    let after = piece
+        .shot_at(tool.playhead)
+        .map_or(piece.shots.len().saturating_sub(1), |s| s.index);
+    let points: Vec<String> = tool
+        .level()
+        .map(|l| l.points.iter().map(|p| p.name.clone()).collect())
+        .unwrap_or_default();
+    let add_off = if piece.shots.is_empty() {
+        Some("The cutscene has no shot to add after")
+    } else if points.is_empty() {
+        Some("The map has no camera point to cut to")
+    } else {
+        None
+    };
+    if add_off.is_none() {
+        if let Some(_menu) = super::controls::menu(
+            ui,
+            "Add shot",
+            "cine-add-shot",
+            "Cut to a camera point after the playhead's shot, held two seconds",
+        ) {
+            for p in &points {
+                if ui.menu_item(format!("{p}##cine-add-{p}")) {
+                    actions.push(Action::Cinematic(CinematicAction::AddShot {
+                        after,
+                        point: p.clone(),
+                        ticks: 2 * TICKS_PER_SECOND,
+                        travel: 0,
+                    }));
+                }
+            }
+        }
+    } else {
+        super::controls::action_off(ui, "Add shot", "cine-add-shot-off", add_off);
+    }
+    ui.same_line();
+    if super::controls::action_off(
+        ui,
+        "Undo shot edit",
+        "cine-shot-undo",
+        tool.shot_undo.is_empty().then_some("No shot edit to undo"),
+    ) {
+        actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+    }
+
+    let total = piece.ticks.max(1);
+    let origin = ui.cursor_screen_pos();
+    let width = (ui.content_region_avail()[0] - LABELS - 8.0).max(64.0);
+    let x0 = origin[0] + LABELS;
+    let rows = 3 + piece.actors.len();
+    let height = ROW * rows as f32;
+    let at = |tick: u32| x0 + (tick as f32 / total as f32).min(1.0) * width;
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x0, origin[1]], [x0 + width, origin[1] + height], theme::RAISED)
+        .filled(true)
+        .build();
+    let row_y = |i: usize| origin[1] + ROW * i as f32;
+    let label = |i: usize, text: &str| {
+        let shown = super::controls::fit_text(ui, text, LABELS - 6.0);
+        dl.add_text([origin[0], row_y(i) + 3.0], theme::DIM, &shown);
+    };
+    label(0, "shots");
+    for (i, a) in piece.actors.iter().enumerate() {
+        label(1 + i, &a.name);
+    }
+    label(1 + piece.actors.len(), "lines");
+    label(2 + piece.actors.len(), "calls");
+
+    // Shots: alternating fills, the right edge a handle.
+    for s in &piece.shots {
+        let y = row_y(0);
+        let a = at(s.start);
+        let mut ticks = s.ticks;
+        let end = at(s.start.saturating_add(s.ticks));
+        let handle = s.sleep.is_some();
+        if handle {
+            ui.set_cursor_screen_pos([end - 3.0, y]);
+            ui.invisible_button(format!("##cine-shot-edge-{}", s.index), [6.0, ROW]);
+            if ui.is_item_hovered() || ui.is_item_active() {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            }
+            if ui.is_item_active() {
+                ticks = drag_ticks(ui.io().mouse_pos()[0] - x0, width, total, s.start);
+            }
+            if ui.is_item_deactivated() {
+                let to = drag_ticks(ui.io().mouse_pos()[0] - x0, width, total, s.start);
+                if to != s.ticks {
+                    actions.push(Action::Cinematic(CinematicAction::Retime {
+                        shot: s.index,
+                        ticks: to,
+                    }));
+                }
+            }
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(format!(
+                    "Shot {}: {}. Drag to retime (rewrites its last sleep)",
+                    s.index,
+                    clock(ticks)
+                ));
+            }
+        }
+        let z = (x0 + (s.start.saturating_add(ticks) as f32 / total as f32) * width).max(a + 3.0);
+        let fill = if s.open {
+            theme::WARN
+        } else if s.index % 2 == 0 {
+            theme::ACCENT
+        } else {
+            theme::OK
+        };
+        dl.add_rect([a, y + 3.0], [z, y + ROW - 3.0], fill).filled(true).build();
+        let name = s.points.first().map_or(s.call.as_str(), String::as_str);
+        if z - a > 24.0 {
+            let shown = super::controls::fit_text(ui, name, z - a - 6.0);
+            dl.add_text([a + 3.0, y + 3.0], [0.1, 0.1, 0.1, 1.0], &shown);
+        }
+        if handle {
+            dl.add_line([z, y + 1.0], [z, y + ROW - 1.0], theme::TEXT)
+                .thickness(2.0)
+                .build();
+        }
+    }
+    // Actors: from their first cue to the end of the longest one timed.
+    for (i, a) in piece.actors.iter().enumerate() {
+        let y = row_y(1 + i);
+        let (start, end) = a.span();
+        let (l, r) = (at(start), at(end).max(at(start) + 3.0));
+        dl.add_rect([l, y + 4.0], [r, y + ROW - 4.0], theme::WARN)
+            .filled(true)
+            .build();
+        for c in &a.cues {
+            let x = at(c.tick);
+            dl.add_line([x, y + 2.0], [x, y + ROW - 2.0], theme::TEXT).build();
+        }
+    }
+    let marks = |row: usize, ticks: &mut dyn Iterator<Item = u32>, colour: [f32; 4]| {
+        let y = row_y(row);
+        for t in ticks {
+            let x = at(t);
+            dl.add_rect([x - 1.5, y + 4.0], [x + 1.5, y + ROW - 4.0], colour)
+                .filled(true)
+                .build();
+        }
+    };
+    marks(1 + piece.actors.len(), &mut piece.lines.iter().map(|l| l.tick), theme::OK);
+    marks(
+        2 + piece.actors.len(),
+        &mut piece.calls.iter().filter(|c| c.track == "call").map(|c| c.tick),
+        theme::DIM,
+    );
+    let x = x0 + (tool.playhead as f32 / total as f32).min(1.0) * width;
+    dl.add_line([x, origin[1]], [x, origin[1] + height], theme::TEXT)
+        .thickness(2.0)
+        .build();
+    ui.set_cursor_screen_pos([origin[0], origin[1] + height + 4.0]);
+    ui.dummy([1.0, 1.0]);
+    // What the rows say, in words.
+    for a in &piece.actors {
+        let what = a
+            .cues
+            .iter()
+            .filter_map(|c| c.source.as_deref())
+            .collect::<Vec<_>>()
+            .join(", ");
+        ui.text_disabled(format!(
+            "{} ({}, schematic{}){}",
+            a.name,
+            a.kind.name(),
+            if a.placed.is_some() { ", placed" } else { "" },
+            if what.is_empty() { String::new() } else { format!(": {what}") },
+        ));
+    }
+    for l in &piece.lines {
+        let what = l.text.as_deref().or(l.sound.as_deref()).unwrap_or("");
+        ui.text_disabled(format!(
+            "{}{}  {} {what}",
+            if l.after_open { ">= " } else { "" },
+            clock(l.tick),
+            l.call
+        ));
+    }
+}
+
 /// Each call in order; a click puts the playhead on it.
 fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
     theme::section(ui, format!("{} ({})", row.name, row.kind));
@@ -395,6 +619,18 @@ mod tests {
         // An empty timeline draws nothing and divides by nothing.
         assert!(bars(&Timeline::default()).is_empty());
         assert!(tracks(&Timeline::default()).is_empty());
+    }
+
+    #[test]
+    fn a_dragged_shot_edge_reads_as_the_shots_new_length() {
+        // A 120-tick strip 240 wide: 2 points a tick.
+        assert_eq!(drag_ticks(120.0, 240.0, 120, 30), 30);
+        assert_eq!(drag_ticks(240.0, 240.0, 120, 30), 90);
+        // Past the end lengthens the last shot; before its start is 0.
+        assert_eq!(drag_ticks(300.0, 240.0, 120, 30), 120);
+        assert_eq!(drag_ticks(20.0, 240.0, 120, 30), 0);
+        assert_eq!(drag_ticks(f32::NAN, 240.0, 120, 30), 0);
+        assert_eq!(drag_ticks(10.0, 0.0, 120, 0), 0);
     }
 
     #[test]

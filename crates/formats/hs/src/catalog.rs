@@ -59,6 +59,42 @@ pub const HOST_BUILTINS: &[HostBuiltin] = &[
         parameters: &[],
         usage: "(sun_reset): gives back the tag's sun at full strength",
     },
+    HostBuiltin {
+        name: "time_of_day_set",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(time_of_day_set <hours>): sets the render-only time-of-day clock (0 to 24, wrapped), keeping its speed",
+    },
+    HostBuiltin {
+        name: "time_of_day_speed",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(time_of_day_speed <hours_per_second>): runs the time-of-day clock, in clock hours a game second (0 holds it)",
+    },
+    HostBuiltin {
+        name: "time_of_day_fade",
+        return_type: VOID,
+        parameters: &[REAL, REAL],
+        usage: "(time_of_day_fade <hours> <seconds>): glides the clock forward through the day to `hours` over `seconds` of game time, then holds it",
+    },
+    HostBuiltin {
+        name: "time_of_day_get",
+        return_type: REAL,
+        parameters: &[],
+        usage: "(time_of_day_get): the clock hour, 0 to 24; -1 when no time of day is set",
+    },
+    HostBuiltin {
+        name: "cloud_cover_set",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(cloud_cover_set <coverage>): sets the clouds' coverage, 0 to 1, like the clouds.coverage param",
+    },
+    HostBuiltin {
+        name: "cloud_cover_fade",
+        return_type: VOID,
+        parameters: &[REAL, REAL],
+        usage: "(cloud_cover_fade <coverage> <seconds>): glides the clouds' coverage to the target over `seconds` of game time, then holds it",
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

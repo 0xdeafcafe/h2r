@@ -267,7 +267,7 @@ impl Dial {
 
 /// The name a dial shows: the parameter without its group's prefix, words
 /// spaced, the first capitalised (`clouds.wind.x` is `Wind x`).
-fn label_of(name: &str, group: Group) -> String {
+pub(crate) fn label_of(name: &str, group: Group) -> String {
     let rest = match group {
         Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
         Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
@@ -445,14 +445,14 @@ impl SavePlan {
 
 /// The map's bare name: `ascension` for `maps/Ascension.map` (as
 /// `game::sky_clouds_package` reads names).
-fn bare(map: &str) -> String {
+pub(crate) fn bare(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
 
 /// Whether an item's `maps` take `map` (a bare name), as the game's loader
 /// reads them (`sky_clouds_package::takes`).
-fn takes(maps: &content::package::Maps, map: &str) -> bool {
+pub(crate) fn takes(maps: &content::package::Maps, map: &str) -> bool {
     use content::package::{MapScope, Maps};
     let scope = match map {
         "mainmenu" => MapScope::Mainmenu,

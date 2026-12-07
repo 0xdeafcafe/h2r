@@ -16,12 +16,20 @@
 //! carries [`state`] as its `sky_light` key: the item in force with the
 //! session's dial overrides, its file and what did not read, which Studio's
 //! Save to map reads.
+//!
+//! The same load puts the map's saved time of day and cloud cover in force
+//! ([`start_environment`], `<data root>/environment/<map>.json`,
+//! `sky_light::environment`; docs/apps/studio/light-lens.md, "Time of day"):
+//! `sun.time` and `sun.time.speed`, a dragged sun's angles, the sun's
+//! strength and `clouds.coverage`, so a map loads at its own time of day
+//! with Studio paired or not.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest};
 use serde_json::{Value, json};
 use sky_light::SkyLight;
+use sky_light::environment::{EnvDoc, Start};
 use sky_light::world::SkyWorld;
 
 use crate::sky_clouds_package::{DIR, bare, takes};
@@ -161,6 +169,8 @@ pub struct Installed {
     /// The package's folder read.
     pub package: PathBuf,
     pub loaded: Loaded,
+    /// The map's saved environment put in force, or why it did not read.
+    pub environment: Result<Option<EnvDoc>, String>,
 }
 
 static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
@@ -179,8 +189,65 @@ pub fn ensure(map: &str, generation: u64) {
     #[cfg(not(feature = "gpu"))]
     let package = PathBuf::from(DIR);
     let loaded = install(&package, map);
+    let environment = start_environment(&content::store::default_data_root(), map);
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some(Installed { map: map.to_owned(), generation, package, loaded });
+        Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
+}
+
+/// The cloud fields the last map load set from its saved environment, so
+/// the next map without them gives the layer's own back.
+static CLOUDS_SET: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Reads `map`'s saved environment under `data_root` and puts its
+/// [`Start`] on the live sun and the clouds: the time of day and the
+/// clock's speed, or a dragged sun's angles, the sun's strength and the
+/// cloud fields set over the layer's (`sky_clouds::set_override`). Nothing saved: the map's own sky. A file that does not
+/// read is logged once and changes nothing.
+pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, String> {
+    let map = bare(map);
+    let doc = sky_light::environment::load(data_root, &map);
+    let start = match &doc {
+        Ok(Some(d)) => d.start(),
+        Ok(None) => Start::default(),
+        Err(why) => {
+            logging::gap!((), "map environment: {why}; {map} keeps its own sky");
+            Start::default()
+        }
+    };
+    put_start(&start);
+    doc
+}
+
+/// Puts one [`Start`] in force.
+fn put_start(start: &Start) {
+    #[cfg(feature = "gpu")]
+    {
+        use native_render::sun_live;
+        if let Some([yaw, pitch]) = start.angles {
+            sun_live::set(yaw.to_radians(), pitch.to_radians());
+        }
+        if let Some(t) = start.time {
+            sun_live::set_time(t);
+        }
+        if let Some(v) = start.speed {
+            sun_live::set_speed(v);
+        }
+        if let Some(s) = start.scale {
+            sun_live::set_scale(s);
+        }
+    }
+    let had = std::mem::replace(
+        &mut *CLOUDS_SET.lock().unwrap_or_else(|e| e.into_inner()),
+        start.clouds.keys().cloned().collect(),
+    );
+    for field in had.iter().filter(|f| !start.clouds.contains_key(*f)) {
+        let _ = sky_clouds::set_override(field, None);
+    }
+    for (field, v) in &start.clouds {
+        if let Err(why) = sky_clouds::set_override(field, Some(*v)) {
+            logging::warn!(target: "clouds", "the map's saved clouds.{field} not set: {why}");
+        }
+    }
 }
 
 /// `render.clouds`' `sky_light` key: the item in force (the renderer's
@@ -232,6 +299,10 @@ pub fn report(installed: Option<&Installed>, in_force: SkyLight, overrides: &[(&
         "path": i.loaded.source,
         "problems": i.loaded.problems,
         "package": i.package,
+        "environment": match &i.environment {
+            Ok(doc) => doc.as_ref().map_or(Value::Null, EnvDoc::json),
+            Err(why) => json!({"error": why}),
+        },
     })
 }
 
@@ -276,6 +347,24 @@ mod tests {
         let z = load_dir(&d, "zanzibar");
         assert_eq!((z.item, z.source), (None, None));
         assert_eq!(z.problems.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_map_load_reads_its_saved_environment() {
+        let d = temp("environment");
+        assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(None), "nothing saved: the map's own sky");
+        let doc = EnvDoc {
+            kind: sky_light::environment::CycleKind::Cycle,
+            start_hour: 18.0,
+            clouds: std::collections::BTreeMap::from([("coverage".to_owned(), 0.6)]),
+            ..EnvDoc::default()
+        };
+        sky_light::environment::save(&d, "ascension", &doc).unwrap();
+        assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(Some(doc)), "read by the map's bare name");
+        std::fs::write(sky_light::environment::path(&d, "zanzibar"), "{\"cycle\": \"spin\"}").unwrap();
+        assert!(start_environment(&d, "zanzibar").is_err(), "a bad file is named and changes nothing");
+        let _ = sky_clouds::set_override("coverage", None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -329,6 +418,7 @@ mod tests {
                 world: None,
                 problems: Vec::new(),
             },
+            environment: Ok(None),
         };
         let in_force = SkyLight { mie: 2.0, ..SkyLight::default() };
         let r = report(Some(&installed), in_force, &[("atmo.mie", 2.0)]);

@@ -86,6 +86,66 @@ impl Kind {
             _ => Status::Supported,
         }
     }
+
+    /// Every kind.
+    pub const ALL: [Kind; 8] = [
+        Kind::Halo2Xbox,
+        Kind::MapPack,
+        Kind::Halo2XboxDlc,
+        Kind::Halo2Pc,
+        Kind::Halo1Xbox,
+        Kind::Halo1Pc,
+        Kind::Halo1Ce,
+        Kind::Halo3Xbox,
+    ];
+
+    /// A stable short name: the agent API's (Studio's `content.sources`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Kind::Halo2Xbox => "halo2",
+            Kind::MapPack => "mappack",
+            Kind::Halo2XboxDlc => "dlc",
+            Kind::Halo2Pc => "halo2-vista",
+            Kind::Halo1Xbox => "halo1-xbox",
+            Kind::Halo1Pc => "halo1-pc",
+            Kind::Halo1Ce => "ce",
+            Kind::Halo3Xbox => "halo3",
+        }
+    }
+
+    /// The kind [`Kind::slug`] names.
+    pub fn from_slug(slug: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.slug().eq_ignore_ascii_case(slug))
+    }
+
+    /// The game it belongs to.
+    pub fn game(self) -> Game {
+        match self {
+            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Pc => Game::Halo2,
+            Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Game::Halo1,
+            Kind::Halo3Xbox => Game::Halo3,
+        }
+    }
+}
+
+/// The game a source belongs to, in the order a list shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Game {
+    Halo2,
+    Halo1,
+    Halo3,
+}
+
+impl Game {
+    pub const ALL: [Game; 3] = [Game::Halo2, Game::Halo1, Game::Halo3];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Game::Halo2 => "Halo 2",
+            Game::Halo1 => "Halo 1",
+            Game::Halo3 => "Halo 3",
+        }
+    }
 }
 
 /// One thing the folder holds.
@@ -116,6 +176,32 @@ pub struct Scan {
     pub sources: Vec<Source>,
     /// `.iso` and `.map` files no kind matched, sorted by path.
     pub unknown: Vec<Unknown>,
+}
+
+impl Scan {
+    /// A stable hash of every source's kind, path, size and mtime (FNV-1a;
+    /// the same across runs and builds). It changes when a source is added,
+    /// removed, resized or touched, and the maps' list is part of the size
+    /// and time of a map folder. Studio's content home rescans on a change.
+    pub fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut eat = |b: &[u8]| {
+            for &x in b {
+                h ^= u64::from(x);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            h ^= 0xff;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for s in &self.sources {
+            eat(format!("{:?}", s.kind).as_bytes());
+            eat(s.path.to_string_lossy().as_bytes());
+            eat(&s.bytes.to_le_bytes());
+            eat(&s.mtime.to_le_bytes());
+            eat(&(s.maps.len() as u64).to_le_bytes());
+        }
+        h
+    }
 }
 
 /// Lists every source in `dir` and its immediate subfolders. A missing or

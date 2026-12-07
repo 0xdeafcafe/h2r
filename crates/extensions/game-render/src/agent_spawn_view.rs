@@ -356,6 +356,16 @@ impl SpawnViews {
     pub fn install_method(self: &Arc<Self>, agent: &agent::Agent) {
         self.install_current(agent);
         self.install_flycam(agent);
+        // Each places or reads a view in the loaded scenario: during a map
+        // load they are refused at once (`code::LOADING`), not held.
+        for name in [
+            method::RENDER_SPAWN_VIEW,
+            method::RENDER_VIEW,
+            method::RENDER_VIEW_CURRENT,
+            method::RENDER_FLYCAM,
+        ] {
+            agent.refuse_while_loading(name);
+        }
         let views = self.clone();
         agent.add_game_method(
             method::RENDER_SPAWN_VIEW,

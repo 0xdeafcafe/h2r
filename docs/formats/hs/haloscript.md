@@ -349,18 +349,25 @@ bound by name, never through the guest. The game's script runtime
 (`engine::hs_runtime`), Studio's script editor and `h2 scripts` build their
 builtin table with them.
 
-| Call | Parameters (degrees, seconds) | Effect on the render-only live sun |
+| Call | Parameters (degrees, hours, seconds) | Effect on the render-only live sun, its clock and the clouds |
 |---|---|---|
 | `(sun_set <yaw> <pitch>)` | real, real | points the sun (`sun_live::set`); stops a sweep |
 | `(sun_sweep <from_yaw> <to_yaw> <seconds>)` | real, real, real | sweeps the yaw over `seconds` of game time (30 ticks a second) from the current tick (`sun_live::sweep`); a pause stops it |
 | `(sun_strength <scale>)` | real | multiplies the sun's strength; 1 is the tag's (`sun_live::set_scale`) |
 | `(sun_reset)` | none | gives back the tag's sun at full strength (`sun_live::reset`) |
+| `(time_of_day_set <hours>)` | real | sets the clock hour, 0 to 24 and wrapped, keeping its speed (`sun_live::set_time`); drops a set yaw and pitch, like `sun.time` |
+| `(time_of_day_speed <hours_per_second>)` | real | runs the clock in clock hours a game second; 0 holds it (`sun_live::set_speed`, `sun.time.speed`) |
+| `(time_of_day_fade <hours> <seconds>)` | real, real | glides the clock from its hour to `hours` over `seconds` of game time, always forward through the day (past midnight when `hours` is earlier), then holds it at speed 0 (`sun_live::fade_time`, `Live::fade_at`); from 12 when no time is set; 0 seconds sets it at once; a later speed or hour replaces the glide |
+| `(cloud_cover_set <coverage>)` | real | sets the clouds' coverage, clamped 0 to 1, as the `clouds.coverage` param does (`cloud_cover::set`, `sky_clouds::set_override`); stops a fade |
+| `(cloud_cover_fade <coverage> <seconds>)` | real, real | glides the coverage from its value now to the target over `seconds` of game time (30 ticks a second; `cloud_cover::fade`, run each frame by `cloud_cover::advance`), then holds it; 0 seconds sets it at once; a pause stops it |
+| `(time_of_day_get)` | none | answers the clock hour as a real, 0 to 24, or -1 when no time of day is set or no hook is installed (`sun_live::time_now`) |
 
-Each returns void and never touches sim state. The engine has no render
+Each returns void, bar `time_of_day_get`, and never touches sim state. The engine has no render
 dependency: `engine::hs_runtime::render_calls` turns a call into a `SunCall`
 for the hook the game installs (`set_sun_hook`, from
-`game::registration::register_sun_hook`). With no hook installed a call does
-nothing and logs once.
+`game::registration::register_sun_hook`). `time_of_day_get` asks a second
+hook (`set_time_hook`) for the hour. With no hook installed a call does
+nothing and logs once (`time_of_day_get` answers -1).
 
 ## Compiling source
 

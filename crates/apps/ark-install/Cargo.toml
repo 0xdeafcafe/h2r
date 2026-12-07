@@ -1,0 +1,27 @@
+[package]
+name = "ark-install"
+description = "The installs behind h2 ark and Studio's content home: the disc folder's sources into the data root (docs/apps/cli/ark.md, \"Installs\")"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The scan, the kinds and the `Installer` trait this crate implements.
+cmd-import = { path = "../cmd-import" }
+# The converters: the Halo 1 and Halo 3 tag store imports (`h1_import`,
+# `h3_store_import`), the Map Pack install (`mappack_cmd`), the Halo 2 store
+# extract (`store_prepare`) and the bots' nav meshes (`bots_nav`).
+cmd-h1 = { path = "../cmd-h1", default-features = false, features = ["desktop"] }
+cmd-live = { path = "../cmd-live", default-features = false, features = ["desktop"] }
+cmd-dev = { path = "../cmd-dev", default-features = false, features = ["desktop"] }
+cmd-drive = { path = "../cmd-drive", default-features = false, features = ["desktop"] }
+# The baked packages, the ark stamp, the store levels index and the variant port.
+boot = { path = "../boot", default-features = false }
+# The game's package set and its `convert` items.
+workspace = { path = "../../tools/workspace" }
+# The default data root (`content::store::default_data_root`).
+content.workspace = true
+
+[lints]
+workspace = true

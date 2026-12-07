@@ -41,20 +41,24 @@ mapping](../objects/models.md#first-person-graphs). A store without the
 arms or the unit drops the Elite by name and element 3 is the cyborg
 ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
 
-**The Elite's HUD (Built: `player.elite.hud`).** `elite_mp` names Halo 2's
-`ui\hud\dervish` in both HUD interfaces (`unit +0x1a0`). The Halo 1
-sandbox's Elite row names the cyborg's converted unit HUD,
-`halo1\ui\hud\cyborg_h1_hud`. A multiplayer build writes it into every
-HUD interface of the Elite biped (`workspace::sandbox_source`,
-`elite_biped`), so both species draw Halo 1's unit HUD. Weapon HUDs
-belong to the weapon, so the Elite draws the cyborg's weapon panels.
+**The Elite's HUD (Built: the role ladder's `unit.hud`).** `elite_mp` names Halo 2's
+`ui\hud\dervish` in both HUD interfaces (`unit +0x1a0`). It lies outside
+the Halo 1 sandbox's prefix, so it is borrowed: its HUD is not at home under
+Halo 1's model, and the Elite row is its own object, no donor. The ladder
+takes the sandbox's kind donor, `donors: { unit: player.multiplayer }`:
+a multiplayer build writes the multiplayer cyborg's HUD interfaces into the
+Elite biped (`workspace::facets`, `SandboxSource::fill`;
+[cross-game-data.md](../../../dev/cross-game-data.md)), so both species draw
+Halo 1's unit HUD. Weapon HUDs belong to the weapon, so the Elite draws the
+cyborg's weapon panels.
 
 Halo 2 draws a sequence's second sprite or image for an Elite player
 (`hud_kit_core::walk::pick`, the player state `0x0022acb4`). Each static
 and meter widget of the converted unit and weapon HUDs draws a sequence
 of one sprite or one image (V: the owner's store), so the Elite draws
-what the cyborg does. A store without the HUD drops the row by name, and
-the Elite keeps Halo 2's. `level_sandbox_the_elite_draws_the_sandboxs_unit_hud`
+what the cyborg does. A sandbox with no kind donor fails the build, naming
+the Elite, `unit.hud` and the `hud` axis.
+`level_sandbox_the_elite_draws_the_sandboxs_unit_hud`
 (`crates/tools/workspace/src/level_sandbox_tests.rs`) checks a built map.
 
 A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).

@@ -819,6 +819,14 @@ pub(crate) fn run_with_theater(
         // A tool holds this game: no window of its own unless asked, and
         // a focus change never pauses it.
         config.hidden = !mode.window;
+        // Owned by the tool: never in the Dock or the app switcher, never
+        // taking focus from it.
+        config.tool_owned = true;
+        // It ends when the editor that started it goes.
+        #[cfg(unix)]
+        if let Some(parent) = editor::Parent::from_env() {
+            editor::watch_parent(parent);
+        }
         // The level boots straight in, with no loading screen; --editor-hold
         // pauses it once loaded (docs/apps/studio/game-view.md, "Own mode").
         boot::level_boot::set_editor(mode.hold);

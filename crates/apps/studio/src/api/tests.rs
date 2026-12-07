@@ -42,8 +42,10 @@ mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
+mod encounters_tests;
 mod light_tools_tests;
 mod env_tests;
+mod view_pick_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
@@ -60,6 +62,7 @@ mod edit_target_tests;
 mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;
+mod content_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod pixels_tests;
@@ -174,6 +177,11 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
         text = text.replace("$DISC", &disc.display().to_string());
     }
     text = text.replace("$OUT", &out.display().to_string());
+    if text.contains("$CONTENT") {
+        let folder = t.path("content");
+        content_tests::folder(&folder);
+        text = text.replace("$CONTENT", &folder.display().to_string());
+    }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
@@ -548,11 +556,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_STOP
         | m::CINEMATIC_SCRUB
         | m::CINEMATIC_POINT_SET
-        | m::CINEMATIC_UNDO => {
+        | m::CINEMATIC_UNDO
+        | m::CINE_READ
+        | m::CINE_SET => {
             // The invented map with a cutscene and two camera points.
             let dir = t.path("cinematics");
             std::fs::create_dir_all(&dir).unwrap();
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT => {
+            // The invented campaign encounter (two squads, one zone).
+            let map = t.path("encounters.map");
+            std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
         m::SCRIPT_LIST
@@ -1793,11 +1809,16 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
-                        // A time of day goes to a game (api/tests/env_tests.rs).
+                        // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
+                        | m::ENV_SUN
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
+                        // No disc folder is read here; installing one runs
+                        // the real converters (api/tests/content_tests.rs
+                        // checks the refusals).
+                        | m::CONTENT_INSTALL
                 ) && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
@@ -1835,7 +1856,16 @@ fn every_method_in_methods_has_a_test() {
                         | m::UI_SET_SKIN
                         | m::UI_SET_IMAGE
                         | m::UI_APPLY_EDITS
+                        // The main menu is the disc's mainmenu.map; no disc here
+                        // (api/menu.rs and app/ui_screens/menu.rs test the rest).
+                        | m::MENU_READ
+                        | m::MENU_SET
                 ) && e.code == code::REFUSED => {}
+            // No fonts folder beside the invented map: a font is not open
+            // (api/fonts/tests.rs opens invented fonts by path).
+            (None, Err(e))
+                if matches!(d.name, m::FONT_READ | m::FONT_GLYPH_SET | m::FONT_IMPORT | m::FONT_SAVE)
+                    && e.code == code::REFUSED => {}
             // A new multiplayer map is built over the disc's coagulation,
             // which the invented source lacks (the refusal is
             // `map_new_names_why_it_cannot_start`).

@@ -1,15 +1,17 @@
 //! A mix's player unit draws the HUD of the `hud` sandbox's player unit
-//! when exactly one of the two sandboxes is Halo 3's (`Sandbox::unit_huds`,
-//! the build's `bipd` `unit +0x1a0`), on invented tags. No game data.
+//! when its own sandbox carries no HUD for the `hud` sandbox's model
+//! (`unit.hud` on the role ladder, `crate::facets`; the build's `bipd`
+//! `unit +0x1a0`), on invented tags. No game data.
 
 use std::collections::BTreeSet;
 
 use map::FourCC;
 use tags::defs::{Target, Val, decode, default_record, encode};
-use tags::repo::{LooseTag, RawRes, Region, TagKey, TagSource};
+use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
 use vfs::level_map::Mix;
 
 use crate::edit::def_of;
+use crate::facets::Rung;
 use crate::sandbox::{Sandbox, resolve};
 use crate::sandbox_source::SandboxSource;
 
@@ -68,9 +70,15 @@ fn marker_of(tag: &LooseTag) -> Option<Val> {
 }
 
 fn sandbox(id: &str, prefix: &str, hud: &str) -> Sandbox {
+    sandbox_with(id, prefix, hud, "")
+}
+
+/// As [`sandbox`], with more rows after `player`'s units (an Elite, then
+/// top-level rows such as `homes` and `donors`).
+fn sandbox_with(id: &str, prefix: &str, hud: &str, more: &str) -> Sandbox {
     let text = format!(
         "sandbox: {id}\nname: {id}\nprefix: '{prefix}'\nhealth: halo2\nhud: {hud}\nplayer:\n  \
-         multiplayer: {{ group: bipd, path: '{prefix}unit' }}\n  campaign: {{ group: bipd, path: '{prefix}unit' }}\n"
+         multiplayer: {{ group: bipd, path: '{prefix}unit' }}\n  campaign: {{ group: bipd, path: '{prefix}unit' }}\n{more}"
     );
     Sandbox::parse(&format!("{id}.sandbox.yaml"), &text).unwrap()
 }
@@ -86,9 +94,15 @@ fn mix(hud: &str, bipeds: &str) -> Mix {
     }
 }
 
+/// The `unit.hud` fills the build wrote.
+fn filled(src: &SandboxSource<Mem>) -> usize {
+    src.applied().fills.iter().filter(|f| f.facet == "unit.hud").count()
+}
+
 /// Halo 3's Spartan under Halo 2's HUD draws Halo 2's player HUD, with
 /// the shield meter Halo 2's HUD code draws itself; Halo 2's Spartan under
-/// Halo 3's HUD draws Halo 3's; one sandbox leaves the unit as stored.
+/// Halo 3's HUD draws Halo 3's (rung 2: the `hud` sandbox's unit of the
+/// same role); one sandbox leaves the unit as stored (rung 1).
 #[test]
 fn a_mixed_player_unit_draws_the_hud_sandboxs_player_hud_when_one_is_halo_3() {
     let (h2_unit, h2_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
@@ -110,38 +124,105 @@ fn a_mixed_player_unit_draws_the_hud_sandboxs_player_hud_when_one_is_halo_3() {
     let spartan = src.read(&h3_unit).unwrap().unwrap();
     assert_eq!(huds_of(&spartan), vec![h2_hud.clone()]);
     assert_eq!(marker_of(&spartan), Some(Val::Float(2.0)));
-    assert_eq!(src.applied().unit_huds, 1);
+    assert_eq!(filled(&src), 1);
+    let fill = &src.applied().fills[0];
+    assert_eq!((fill.object.clone(), fill.rung, fill.donor.clone()), (h3_unit.clone(), Rung::Role, Some(h2_unit.clone())));
     // The HUD sandbox's own unit is as stored.
     assert_eq!(huds_of(&src.read(&h2_unit).unwrap().unwrap()), vec![h2_hud]);
-    assert_eq!(src.applied().unit_huds, 1);
+    assert_eq!(filled(&src), 1);
 
     // Halo 2's biped under Halo 3's HUD: Halo 3's.
     let mut src = build(&mix("hh", "aa"));
     assert_eq!(huds_of(&src.read(&h2_unit).unwrap().unwrap()), vec![h3_hud.clone()]);
-    assert_eq!(src.applied().unit_huds, 1);
+    assert_eq!(filled(&src), 1);
 
     // One sandbox: every unit keeps its own HUD.
     let r = resolve(set.clone(), &held).unwrap();
     let mut src = SandboxSource::new(Mem(tags.clone()), r, "hh", scnr, matg).unwrap();
     assert_eq!(huds_of(&src.read(&h3_unit).unwrap().unwrap()), vec![h3_hud]);
-    assert_eq!(src.applied().unit_huds, 0);
+    assert_eq!(filled(&src), 0);
+    assert!(src.steps().iter().all(|s| s.rung == Rung::Own), "{:?}", src.steps());
 }
 
-/// Two sandboxes neither of which is Halo 3's pair by their package
-/// manifests at game start, not here.
+/// Halo 1's units carry Halo 1's and Halo 2's HUD (`homes: unit.hud:
+/// [halo1, halo2]`: the pair the package manifest swaps at game start), so
+/// under Halo 2's HUD they keep their own (rung 1). Halo 2's units carry
+/// Halo 2's only: under Halo 1's HUD they draw Halo 1's player HUD.
 #[test]
-fn a_mix_without_halo_3_leaves_the_player_unit_its_hud() {
+fn a_unit_that_carries_the_hud_models_hud_keeps_its_own() {
     let (a_unit, a_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
     let (b_unit, b_hud) = (k(b"bipd", r"b\unit"), k(b"nhdt", r"b\hud"));
     let tags = vec![biped(&a_unit, &a_hud, 1.0), biped(&b_unit, &b_hud, 2.0)];
     let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
-    let set = vec![sandbox("aa", "", "halo2"), sandbox("bb", r"b\", "halo1")];
-    let mut r = resolve(set, &held).unwrap();
-    let m = mix("aa", "bb");
-    r.add_mix(&m).unwrap();
+    let set = vec![
+        sandbox("aa", "", "halo2"),
+        sandbox_with("bb", r"b\", "halo1", "homes:\n  unit.hud: [halo1, halo2]\n"),
+    ];
     let scnr = k(b"scnr", r"levels\test\test");
     let matg = k(b"matg", r"globals\globals");
-    let mut src = SandboxSource::new(Mem(tags), r, &m.id(), scnr, matg).unwrap();
-    assert_eq!(huds_of(&src.read(&b_unit).unwrap().unwrap()), vec![b_hud]);
-    assert_eq!(src.applied().unit_huds, 0);
+    let build = |m: &Mix| {
+        let mut r = resolve(set.clone(), &held).unwrap();
+        r.add_mix(m).unwrap();
+        SandboxSource::new(Mem(tags.clone()), r, &m.id(), scnr.clone(), matg.clone()).unwrap()
+    };
+    let mut src = build(&mix("aa", "bb"));
+    assert_eq!(huds_of(&src.read(&b_unit).unwrap().unwrap()), vec![b_hud.clone()]);
+    assert_eq!(filled(&src), 0);
+    let step = src.steps().iter().find(|s| s.object == b_unit).unwrap();
+    assert_eq!((step.rung, step.home.as_str()), (Rung::Own, "halo2"));
+    // The other way: Halo 2's unit under Halo 1's HUD.
+    let mut src = build(&mix("bb", "aa"));
+    assert_eq!(huds_of(&src.read(&a_unit).unwrap().unwrap()), vec![b_hud]);
+    assert_eq!(filled(&src), 1);
+}
+
+/// The Elite is a subject of a multiplayer build only. A borrowed Elite
+/// (outside its sandbox's prefix) takes the kind donor's HUD there; with no
+/// kind donor it is a gap, and the build refuses it by object, facet and
+/// axis. A campaign build leaves the Elite as stored.
+#[test]
+fn a_borrowed_elite_takes_the_kind_donors_hud_in_multiplayer() {
+    let (a_unit, a_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
+    let (b_unit, b_hud) = (k(b"bipd", r"b\unit"), k(b"nhdt", r"b\hud"));
+    let elite = k(b"bipd", r"objects\elite_mp");
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let elite_row = "  elite:\n    unit: { group: bipd, path: 'objects\\elite_mp' }\n    arms: { group: mode, path: 'b\\efp' }\n";
+    for (mode, donors, ok) in [
+        (1, "donors:\n  unit: player.multiplayer\n", true),
+        (0, "", true),
+        (1, "", false),
+    ] {
+        let def = def_of(scnr.group).unwrap();
+        let mut rec = default_record(def);
+        rec.set("scenario_type", Val::Int(mode)).unwrap();
+        let tags = vec![
+            biped(&a_unit, &a_hud, 1.0),
+            biped(&b_unit, &b_hud, 2.0),
+            biped(&elite, &a_hud, 3.0),
+            encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+            LooseTag { key: k(b"mode", r"b\efp"), body: Body::Tree(Default::default()) },
+        ];
+        let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+        let bb = sandbox_with("bb", r"b\", "halo1", &format!("{elite_row}{donors}"));
+        let r = resolve(vec![sandbox("aa", "", "halo2"), bb], &held).unwrap();
+        assert!(r.get("bb").unwrap().player_elite.is_some(), "the Elite is offered");
+        match SandboxSource::new(Mem(tags), r, "bb", scnr.clone(), matg.clone()) {
+            Ok(mut src) => {
+                assert!(ok, "mode {mode}, {donors:?}: the build should fail");
+                let want = if mode == 1 { b_hud.clone() } else { a_hud.clone() };
+                let read = src.read(&elite).unwrap().unwrap();
+                assert_eq!(huds_of(&read), vec![want], "mode {mode}");
+                assert_eq!(marker_of(&read), Some(Val::Float(3.0)));
+                assert_eq!(filled(&src), usize::from(mode == 1));
+            }
+            Err(e) => {
+                assert!(!ok, "mode {mode}, {donors:?}: {e}");
+                let e = e.to_string();
+                for want in [r"objects\elite_mp", "player.elite", "unit.hud", "axis hud", "donors.unit"] {
+                    assert!(e.contains(want), "{want}: {e}");
+                }
+            }
+        }
+    }
 }
