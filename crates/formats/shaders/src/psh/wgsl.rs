@@ -407,6 +407,16 @@ pub struct LightmapArm {
 /// none), then the arm's block ([`LightmapArmBlock`]).
 pub const LIGHTMAP_ARM_BINDINGS: [u32; 7] = [16, 17, 18, 19, 20, 21, 22];
 
+/// The group 1 binding a program with [`PixelOptions::lightmap_arm`] adds
+/// after [`SKY_VISIBILITY_BINDINGS`]: the bundle page's chart remap
+/// (`R32Uint`, read with `textureLoad`;
+/// `level_packs::lightmap_bundle::packed::remap_texels`). The arm reads
+/// every bundle layer at the stage's coordinates through it
+/// ([`LIGHTMAP_ARM_WGSL`]'s `xps_lm_packed`), and the stage's own page at
+/// the coordinates as they are (docs/engine/native-render/lighting/gpu-lightmaps.md,
+/// "Repacked charts").
+pub const LIGHTMAP_REMAP_BINDING: u32 = 27;
+
 /// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds
 /// after [`LIGHTMAP_ARM_BINDINGS`]: the cloud shadow map (`R16Float`, the
 /// cloud layer's optical depth towards the sun over the BSP, read with
@@ -732,6 +742,27 @@ const XPS_LM_SPREAD: f32 = 4.0;
 @group(1) @binding(20) var xps_lm_sun: texture_2d<f32>;
 @group(1) @binding(21) var xps_lm_shade: texture_2d<f32>;
 @group(1) @binding(22) var<uniform> xps_lm: XpsLmArm;
+@group(1) @binding(27) var xps_lm_remap: texture_2d<u32>;
+
+// Word l of the page's chart remap (row-major, the texture's width a row).
+fn xps_lm_word(l: u32) -> u32 {
+    let w = textureDimensions(xps_lm_remap, 0).x;
+    return textureLoad(xps_lm_remap, vec2u(l % w, l / w), 0).r;
+}
+
+// The retail page's coordinates on the bundle page: the entry of the
+// retail texel uv falls in (its chart's, or 0, the identity), uv * k + o
+// (the CPU reference is level_packs::lightmap_bundle::packed::RemapTexels::remap).
+fn xps_lm_packed(uv: vec2f) -> vec2f {
+    let rows = xps_lm_word(0u);
+    let size = vec2i(i32(xps_lm_word(1u)), i32(xps_lm_word(2u)));
+    let t = clamp(vec2i(floor(uv * vec2f(size))), vec2i(0), size - vec2i(1));
+    let e = textureLoad(xps_lm_remap, vec2u(u32(t.x), rows + u32(t.y)), 0).r;
+    let l = 4u + 4u * e;
+    let k = vec2f(bitcast<f32>(xps_lm_word(l)), bitcast<f32>(xps_lm_word(l + 1u)));
+    let o = vec2f(bitcast<f32>(xps_lm_word(l + 2u)), bitcast<f32>(xps_lm_word(l + 3u)));
+    return uv * k + o;
+}
 
 // The sun's shade from a shade texel's [d, p] (the CPU reference is
 // level_packs::lightmap_bundle::irradiance::shade_of): sd is the signed
@@ -2268,7 +2299,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             }
                             None => "vec3f(0.0, 0.0, 1.0)".to_string(),
                         };
-                        let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
+                        // Every bundle layer at the bundle page's coordinates.
+                        let layer = |t: &str| format!("{func}({t}, xps_samp{i}, luv{lod})");
                         // The edge is never narrower than a screen pixel
                         // (a compute entry has no derivatives: no floor).
                         let floor = if options.explicit_lod {
@@ -2277,7 +2309,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        var lm_a: vec4f;\n        if xps_lm.s.y > 0.5 {{\n            lm_a = xps_bicubic(xps_lm_ambient, xps_samp{i}, suv);\n        }} else {{\n            lm_a = {};\n        }}\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade, xps_lm.s.x > 0.5);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let luv = xps_lm_packed(suv);\n        let page = {};\n        var lm_a: vec4f;\n        if xps_lm.s.y > 0.5 {{\n            lm_a = xps_bicubic(xps_lm_ambient, xps_samp{i}, luv);\n        }} else {{\n            lm_a = {};\n        }}\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = luv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, luv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade, xps_lm.s.x > 0.5);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

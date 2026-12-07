@@ -156,6 +156,21 @@ fn tiers_rank_and_take_their_density() {
 }
 
 #[test]
+fn texels_per_metre_reads_hashes_and_scales_by_tier() {
+    let doc = RecipeDoc::parse("texels_per_metre: 24").unwrap();
+    let r = doc.over(Recipe::default());
+    assert_eq!(r.texels_per_metre, Some(24.0));
+    assert!(RecipeDoc::parse("texels_per_metre: 0").is_err());
+    assert!(RecipeDoc::parse("texels_per_metre: -3").is_err());
+    let base = hash(&Recipe::default(), &lights(0.5), 9);
+    assert_ne!(base, hash(&r, &lights(0.5), 9), "a target is a state");
+    // Final's density is 2: Standard's pages are half as wide, so half the texels a metre.
+    assert_eq!(r.texels_per_metre_at(Tier::Final), Some(24.0));
+    assert_eq!(r.texels_per_metre_at(Tier::Standard), Some(12.0));
+    assert_eq!(Recipe::default().texels_per_metre_at(Tier::Final), None, "the default fills the pages");
+}
+
+#[test]
 fn scope_words_take_their_maps() {
     assert!(Maps::Scope(MapScope::Campaign).takes("03a_oldmombasa"));
     assert!(!Maps::Scope(MapScope::Campaign).takes("zanzibar"));

@@ -595,3 +595,23 @@ fn drifting_clouds_keep_the_trickle_and_a_restart_bursts() {
     s.restart();
     assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).bounce, Some((1, 0)), "a restart bursts");
 }
+
+#[test]
+fn a_repacked_page_reads_each_texel_from_its_charts_retail_point() {
+    use crate::lightmap_bundle::ChartRemap;
+    // An 8 by 4 grid on an 8 by 4 retail page, gather y * 8 + x; the
+    // bundle page is 16 by 8 and retail texels 0..2 by 0..2 are drawn
+    // doubled at (10, 4): grid texels 5..7 by 2..4.
+    let page = Page { page: 2, grid: [8, 4], crop: [0, 0, 8, 4], texels: (0..32).collect() };
+    let chart = ChartRemap { page: 2, rect: [0, 0, 2, 2], at: [10, 4], scale: 2.0 };
+    let out = page.repacked(&[chart], [8, 4], [16, 8]);
+    assert_eq!(out.grid, [8, 4]);
+    assert_eq!(out.gather_at(5, 2), Some(0));
+    assert_eq!(out.gather_at(6, 2), Some(1));
+    assert_eq!(out.gather_at(5, 3), Some(8));
+    assert_eq!(out.gather_at(6, 3), Some(9));
+    // The gutter beside the chart takes its edge; far from it, nothing.
+    assert_eq!(out.gather_at(4, 2), Some(0));
+    assert_eq!(out.gather_at(0, 0), None);
+    assert_eq!(page.repacked(&[], [8, 4], [16, 8]), page, "no charts: as it is");
+}

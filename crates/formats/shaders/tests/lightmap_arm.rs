@@ -16,13 +16,14 @@
 
 mod common;
 
+use level_packs::lightmap_bundle::packed::{RemapTexels, remap_texels};
 use level_packs::lightmap_bundle::{
-    Bundle, HALO2_VECTOR_SCALE, Level, Manifest, Page, Sample, Shade, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_pack,
+    Bundle, ChartRemap, HALO2_VECTOR_SCALE, Level, Manifest, Page, Sample, Shade, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_pack,
     snorm8_unpack,
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -54,7 +55,7 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("xps_sun_d"), "the arm reads no direct page");
@@ -204,7 +205,7 @@ fn dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow() {
     assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
     common::check(&ps.module());
     assert!(ps.body.contains("fn xps_lm_smooth("));
-    assert!(ps.body.contains("let lm_sn = xps_lm_smooth(lm_n, textureSampleBias(xps_lm_shade, xps_samp1, suv, "), "the smooth normal at the page's coordinates");
+    assert!(ps.body.contains("let lm_sn = xps_lm_smooth(lm_n, textureSampleBias(xps_lm_shade, xps_samp1, luv, "), "the smooth normal at the bundle page's coordinates");
     assert!(ps.body.contains("fn xps_sun_lit_soft("));
     assert!(
         ps.body.contains("lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos)"),
@@ -233,6 +234,7 @@ fn harness(@builtin(global_invocation_id) id: vec3u) {
 
 /// The invented wall: four texels in a row, the last two under the
 /// occluder (`V` 0), each with its own bump normal and layers.
+#[derive(Clone)]
 struct Wall {
     bump: Vec<[u8; 4]>,
     page: Vec<[u8; 4]>,
@@ -244,6 +246,8 @@ struct Wall {
     /// black texel where the page has none.
     shade: Vec<[u8; 2]>,
     shade_size: [u32; 2],
+    /// The bundle page's chart remap; `None` keeps retail's coordinates.
+    remap: Option<RemapTexels>,
 }
 
 const TEXELS: usize = 4;
@@ -264,6 +268,7 @@ fn wall() -> Wall {
         k: [0.35, 0.3, 0.25],
         shade: vec![[0, 0]],
         shade_size: [1, 1],
+        remap: None,
     };
     for x in 0..TEXELS {
         let n = [rng.f(-0.4, 0.4), rng.f(-0.4, 0.4), 1.0];
@@ -466,6 +471,26 @@ fn draw_pass_view(
         t.create_view(&wgpu::TextureViewDescriptor::default())
     };
     let sky_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
+    // The chart remap: the wall's, else the identity.
+    let remap = {
+        let r = w.remap.clone().unwrap_or_else(|| remap_texels(&[], [1, 1], [1, 1]));
+        let t = d.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: r.width, height: r.height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: F::R32Uint,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &r.words.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>(),
+        );
+        t.create_view(&wgpu::TextureViewDescriptor::default())
+    };
     // Per fragment: the coordinates of both stages at the texel's centre,
     // then the fragment's position (world x at the same texel).
     let input: Vec<f32> = (0..TEXELS)
@@ -536,6 +561,7 @@ fn draw_pass_view(
             buf(cblock, &cloud_buf),
             view(smap, &sky_tops),
             buf(sblock, &sky_buf),
+            view(LIGHTMAP_REMAP_BINDING, &remap),
             buf(30, &input),
             buf(31, &out),
         ],
@@ -801,7 +827,8 @@ fn gpu_a_page_without_a_shade_layer_draws_sun_w_whatever_the_bound_texel() {
 fn the_arm_reads_the_shade_in_the_page_stage_and_floors_the_edge_by_the_pixel() {
     let ps = psh::translate(&def(), &options(Some(ARM)));
     assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
-    assert!(ps.body.contains("let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;"));
+    assert!(ps.body.contains("let luv = xps_lm_packed(suv);"), "the bundle's layers through the chart remap");
+    assert!(ps.body.contains("let cuv = luv * xps_lm.c.xy + xps_lm.c.zw;"));
     assert!(ps.body.contains("let lm_fw = fwidth(cuv * xps_lm.h.xy);"), "the floor is the screen pixel's half footprint");
     assert!(ps.body.contains("select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live)"));
     common::check(&ps.module());
@@ -1150,4 +1177,35 @@ fn gpu_the_offset_bump_lights_at_its_normal_and_the_retail_block_draws_the_offse
         }
     }
     assert!(bumped > 0, "the bump offsets the retail page");
+}
+
+/// A bundle page whose two charts swap places (retail texels 0..2 drawn
+/// at 2..4 and 2..4 at 0..2), with its remap, draws as the page on
+/// retail's coordinates: the arm reads every bundle layer through the
+/// remap and the stage's own page (its alpha) and the bump where they are.
+#[test]
+fn gpu_the_arm_reads_the_bundle_layers_through_the_chart_remap() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let w = wall();
+    let block = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false);
+    let plain = draw(&gpu, &w, block, false);
+    let mut packed = w.clone();
+    let half = TEXELS / 2;
+    packed.ambient.rotate_left(half);
+    for c in &mut packed.vectors {
+        c.rotate_left(half);
+    }
+    packed.sun.rotate_left(half);
+    let charts = [
+        ChartRemap { page: 0, rect: [0, 0, 2, 1], at: [2, 0], scale: 1.0 },
+        ChartRemap { page: 0, rect: [2, 0, 4, 1], at: [0, 0], scale: 1.0 },
+    ];
+    let size = [TEXELS as u32, 1];
+    packed.remap = Some(remap_texels(&charts, size, size));
+    assert_eq!(draw(&gpu, &packed, block, false), plain, "the remap puts each texel back");
+    packed.remap = None;
+    assert_ne!(draw(&gpu, &packed, block, false), plain, "without it the halves draw swapped");
 }
