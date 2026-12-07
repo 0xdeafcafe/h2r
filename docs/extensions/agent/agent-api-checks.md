@@ -109,7 +109,7 @@ the world's lights store). Code: `crates/extensions/game-render/src/lights_agent
 | `count`, `lights` | the guest's live lights in slot order |
 | `store_count` | the lights the sim's table holds |
 | `store_only` | handles the table holds and the guest's array does not |
-| `glow_count`, `glow` | the glow lights the last frames drew, each view's: lights the renderer adds for glowing objects under Lighting Evolved and Dynamic ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)); empty under Retail and with `glow.lights` 0. Each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `position`, `radius`, `colour` (linear, full weight), `strength`, `weight` (its fade) |
+| `glow_count`, `glow` | the glow lights the last frames drew, each view's: lights the renderer adds for the glowing regions of objects under Lighting Evolved and Dynamic ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)); empty under Retail and with `glow.lights` 0. Each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `region` (which of its model's glowing regions), `position` (the region's centre on its node's pose), `radius`, `area` (the region's glowing area, world units squared), `colour` (linear, full weight), `strength`, `weight` (its fade) |
 
 Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the

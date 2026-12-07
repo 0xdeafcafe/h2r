@@ -264,7 +264,7 @@ from the fit's `Baseline`.
 |---|---|---:|---|
 | Sky visibility (`b`, `o`; `sky_word`) | gather (texel), surfel | 4 | the receivers' and surfels' links to the 32 sky senders |
 | Lamp taps (`lamp`: light, unorm16 share) | gather | 4 a tap, at most 8 | `light_bake::placed::light_share` at unit strength |
-| Lamp strengths | placed light | 12 | each definition's fitted scale (`Baseline::lights`) |
+| Lamp strengths | placed light | 12 | each definition's fitted scale (`Baseline::lights`), one strength in its `ligh` tag's colour ([fit-tints.md](fit-tints.md)) |
 | Lamp footprints | surfel | 4 a light | the transport's `footprints` |
 | Fill `F` | gather | 12 | `Baseline::fill`, as irradiance |
 | Glow `M_glow` | surfel | 12 | each surfel's emission times its group's fitted scale (`Baseline::glows`) |

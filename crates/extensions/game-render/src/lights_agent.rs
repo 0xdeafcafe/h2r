@@ -200,8 +200,9 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
 }
 
 /// One glow light as `sim.lights`' `glow` row: source `glow`, the object
-/// that glows, where the light is, how far it reaches, its colour at full
-/// weight and its fade weight (docs/engine/native-render/lighting/glow-lights.md).
+/// that glows and which of its model's glowing regions, where the light
+/// is, how far it reaches, the region's area, its colour at full weight and
+/// its fade weight (docs/engine/native-render/lighting/glow-lights.md).
 #[cfg(feature = "desktop-runtime")]
 fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
     json!({
@@ -210,8 +211,10 @@ fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
         "object": format!("{:#010x}", g.handle),
         "definition": handle(g.definition),
         "model": handle(g.model),
+        "region": g.region,
         "position": g.origin,
         "radius": g.radius,
+        "area": g.area,
         "colour": g.colour,
         "strength": g.strength,
         "weight": g.weight,
@@ -351,8 +354,10 @@ mod tests {
             handle: 0xe1a0_0012,
             definition: 0xe200_0100,
             model: 0xe300_0200,
+            region: 0,
             origin: [106.0, -108.0, 2.0],
             radius: 1.8,
+            area: 0.12,
             colour: [0.2, 0.45, 1.0],
             strength: 0.4,
             weight: 1.0,
@@ -364,5 +369,6 @@ mod tests {
         assert_eq!(row["object"], "0xe1a00012");
         assert_eq!(row["position"], json!([106.0, -108.0, 2.0]));
         assert_eq!(row["colour"][2], 1.0);
+        assert_eq!((row["region"].as_u64(), row["area"].as_f64().map(|a| (a * 100.0).round())), (Some(0), Some(12.0)));
     }
 }
