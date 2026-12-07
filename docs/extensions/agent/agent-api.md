@@ -770,6 +770,16 @@ light their lightmap stage drew, so a check of the Lightmaps and Lighting
 rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
+`dynamic` says whether Lighting Dynamic draws its live bounce and, if not,
+why (`game_render::dynamic_prep`): `state` is `off` (Lighting is not
+Dynamic), `preparing` (the bake of the live bounce file runs beside the
+game; `percent` is its progress), `waiting`, `loading` (the file is there,
+the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
+with, the bake failed, or the bundle has no sun). Under Dynamic the game
+starts that bake itself, once a BSP, when the active BSP has no `.h2lb`
+beside its bundle (the `lighting.rebake` path, so the world reloads in
+place when it ends); there is no step to run.
+
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",

@@ -609,6 +609,11 @@ pub(crate) fn cancel() -> Result<Value, String> {
     Ok(v)
 }
 
+/// Whether a rebake runs now.
+pub(crate) fn running() -> bool {
+    job(|j| j.state == State::Running)
+}
+
 /// Whether `map`'s BSP `bsp` draws retail lightmaps while its rebake runs
 /// (`relight::load_bundle`).
 pub(crate) fn holds_retail(map: &str, bsp: u16) -> bool {

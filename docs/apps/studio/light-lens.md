@@ -50,6 +50,10 @@ to bottom in the order a user reaches for it:
 | Lighting and bake | Bake and Recipe | the lighting choice, the lightmap and live bounce dials, [Bake](#bake) and [Recipe](#recipe) |
 | Power tools | no | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
 
+Under the Lighting menu the tool carries Dynamic's one status line: the
+game's bake of the live bounce with its progress, or why Dynamic is not
+live ([game-view.md](game-view.md), "Lighting").
+
 The hour, the presets, the day's length and the cycle type have one set
 of controls, the viewport's time bar. The tool reads them back in one
 line and does not repeat them. The sun's yaw and pitch by hand are the

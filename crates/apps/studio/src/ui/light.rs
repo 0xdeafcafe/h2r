@@ -57,6 +57,9 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     // need Dynamic; with or without a game, the choice waits for the next.
     theme::section(ui, "Lighting");
     super::play::lighting_menu(ui, app);
+    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    }
     theme::section(ui, "Time and weather");
     super::light_env::time(ui, app);
     let asked = if !paired || !offered {
