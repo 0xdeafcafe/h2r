@@ -478,11 +478,16 @@ pub fn vtol_drag(v: f32, drag: f32, constant: f32) -> f32 {
 /// terminal speed, the Halo 2 speed limit it is written as. `None` when
 /// the drag never reaches `accel`.
 pub fn terminal_speed(accel: f32, drag: f32, constant: f32) -> Option<f32> {
+    terminal_speed_by(accel, |v| vtol_drag(v, drag, constant))
+}
+
+/// The speed at which `decel` (rising with speed) meets thrust `accel`.
+fn terminal_speed_by(accel: f32, decel: impl Fn(f32) -> f32) -> Option<f32> {
     if accel <= 0.0 {
         return Some(0.0);
     }
     let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    while vtol_drag(hi, drag, constant) < accel {
+    while decel(hi) < accel {
         hi *= 2.0;
         if hi > 1.0e6 {
             return None;
@@ -490,13 +495,64 @@ pub fn terminal_speed(accel: f32, drag: f32, constant: f32) -> Option<f32> {
     }
     for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
-        if vtol_drag(mid, drag, constant) < accel {
+        if decel(mid) < accel {
             lo = mid;
         } else {
             hi = mid;
         }
     }
     Some(0.5 * (lo + hi))
+}
+
+/// `alien_scout_type.specific_type` of a hovercraft (the Prowler): the
+/// scout update (`0x823714e8`, `*(char *)(block + 0x28) == 4`) thrusts it
+/// by `speed_acceleration` forward and `speed_deceleration` in reverse
+/// (times the throttle, the driver's power and the mass), with no slide
+/// thrust and none of the speed fields the Ghost's branch reads.
+pub const SCOUT_HOVERCRAFT: i64 = 4;
+
+/// The scout update's drag on a speed `v` (`0x823714e8`, after the thrust):
+/// the velocity is normalised (`0x8209b308` returns the length and scales
+/// the vector to one) and its opposite scaled by `(drag v)^2 + clamp(constant
+/// - (drag v)^2, 0, ticks v)`: an acceleration, the same for every mass, whose
+/// clamp is the speed one tick would take off whole.
+pub fn scout_drag(v: f32, drag: f32, constant: f32) -> f32 {
+    let quad = (drag * v) * (drag * v);
+    quad + (constant - quad).clamp(0.0, H3_TICK_RATE * v)
+}
+
+/// A hovercraft's speed limits from its thrust and drag: `(forward,
+/// reverse)`, each the speed at which that thrust meets [`scout_drag`]
+/// (the Prowler's 10 and 5 against drag 0.45 and 2.5 settle at 7.03 and
+/// 4.97). `None` for a scout of another specific type (the Ghost and
+/// Wraith carry their speed fields) or a drag that never meets the thrust.
+pub fn hover_speeds(drive: &Fields) -> Option<[f32; 2]> {
+    if int_of(drive, "specific_type") != SCOUT_HOVERCRAFT {
+        return None;
+    }
+    let f = |name: &str| match drive.get(name) {
+        Some(H3Val::Num(Num::Float(x))) => *x,
+        _ => 0.0,
+    };
+    let (drag, constant) = (f("drag_coeficient"), f("constant_deceleration"));
+    let terminal = |accel: f32| terminal_speed_by(accel, |v| scout_drag(v, drag, constant));
+    Some([terminal(f("speed_acceleration"))?, terminal(f("speed_deceleration"))?])
+}
+
+/// A scout or tank block's Halo 3 numbers that reach no Halo 2 field:
+/// those `pairs` do not carry and a hovercraft's derived speeds do not
+/// read (the other blocks name their losses with their extension).
+pub fn dropped_drive(block: &str, drive: &Fields, pairs: &[Pair]) -> Vec<String> {
+    if !matches!(block, "alien_scout_type" | "human_tank_type") {
+        return Vec::new();
+    }
+    let hover = hover_speeds(drive).is_some();
+    drive
+        .keys()
+        .filter(|k| !pairs.iter().any(|(_, h3, _)| *h3 == k.as_str()))
+        .filter(|k| !(hover && matches!(k.as_str(), "drag_coeficient" | "constant_deceleration" | "specific_type")))
+        .cloned()
+        .collect()
 }
 
 /// Type 3's speed limits from the Hornet's thrust and drag: forward and
@@ -984,6 +1040,26 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     // A number Halo 3 holds at zero (or lacks) where Halo 2 divides by it or
     // stands still on it keeps the template's: named, not copied.
     let mut drive = src.drive.clone();
+    // A hovercraft (the Prowler) has no speed fields: Halo 3's scout
+    // update thrusts it against drag, so its speeds are where the two
+    // meet, with no slide.
+    if let Some([forward, reverse]) = hover_speeds(&src.drive) {
+        for (n, v) in [
+            ("maximum_forward_speed", forward),
+            ("maximum_reverse_speed", reverse),
+            ("maximum_left_slide", 0.0),
+            ("maximum_right_slide", 0.0),
+        ] {
+            drive.insert(n.into(), H3Val::Num(Num::Float(v)));
+        }
+        losses.push(format!(
+            "speeds derived from Halo 3's thrust and drag: forward {forward:.2}, reverse {reverse:.2}, no slide; the Ghost template's are not kept"
+        ));
+    }
+    let lost = dropped_drive(&src.type_block, &src.drive, pairs);
+    if !lost.is_empty() {
+        losses.push(format!("{} numbers with no Halo 2 field, not carried: {}", src.type_block, lost.join(", ")));
+    }
     for n in drive_problems(&src.type_block, &src.drive) {
         drive.remove(n);
         losses.push(format!("{} {n} is not above zero: the template's value is kept", src.type_block));
