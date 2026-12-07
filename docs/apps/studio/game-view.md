@@ -474,6 +474,16 @@ Its visibility grids were the single largest cost of the level's load, and
 a game at rest runs no bot. The background lighting rebuild (the scan and
 the bakes, `auto_rebake::wait_for_play`) waits for the same first mount, as
 it competes with the first frames and nothing at rest reads its bakes.
+An editor game imports nothing, whatever the store holds: no Halo 2, Map
+Pack, Halo 1 or Halo 3 import, no "Finishing" step (store levels, nav
+meshes, variant port) and no built-in Firefight kit build run before the
+boot (`play_cmd::editor::boot_work`). It plays the store as it is. A store
+the current converter would call stale (a new converter version, a missing
+sheet) still boots; a level the store lacks is one line, `<level> is not in
+the store ...; run the import from Studio's Jobs` (`editor::missing_level`),
+and the import is Studio's `install-content` job, with its progress in Jobs.
+Studio opening a disc or map starts no import either: its content scan and
+tag extraction run on workers and an install is a job the owner starts.
 Theater's film, Live, telemetry and the host lobby start nothing in an
 editor game (`editor mode records no film`, the Live flags refused, no
 upload config); Forge's and Firefight's hooks are in the hook plan, which

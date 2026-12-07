@@ -52,6 +52,38 @@ pub struct Asked {
     pub walkthrough: bool,
 }
 
+/// The start-up work a launch does before the level boots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootWork {
+    /// The import of every stale source in the disc folder (halo2 tags, map
+    /// pack, Halo 1, Halo 3) with its "Finishing" steps (store levels, nav
+    /// meshes, variant port), and the built-in Firefight kits.
+    pub imports: bool,
+}
+
+/// What a launch does before the level boots. A game a tool holds
+/// (`--editor`) converts nothing: it uses the store as it is, so a stale or
+/// missing import never delays its first picture. Studio runs the import as
+/// a job (docs/apps/studio/game-view.md, "The game at rest"). The nav
+/// worker, the lighting rebuild and bot data wait for Play
+/// (`sim_mount::on_next_mount`).
+pub fn boot_work(editor: bool) -> BootWork {
+    BootWork { imports: !editor }
+}
+
+/// An editor game's level that does not resolve, in one line that says the
+/// game imports nothing and where the import is; any other launch's error
+/// is unchanged.
+pub fn missing_level(editor: bool, name: &str, e: anyhow::Error) -> anyhow::Error {
+    if !editor {
+        return e;
+    }
+    let first = e.to_string().lines().next().unwrap_or_default().to_owned();
+    anyhow::anyhow!(
+        "{name} is not in the store ({first}); the editor game imports nothing: run the import from Studio's Jobs"
+    )
+}
+
 /// The mode for these flags, or why the combination is refused.
 pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.map_variant && !a.forge {
@@ -291,6 +323,31 @@ impl PadGate for NoStart {
         for (i, p) in pads.iter_mut().enumerate() {
             p.pad.state.buttons.set(HostButton::Start, press && i == 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod boot_work_tests {
+    use super::*;
+
+    /// An editor game runs no import step, whatever the store holds; every
+    /// other launch still does.
+    #[test]
+    fn an_editor_launch_plans_no_import() {
+        assert!(!boot_work(true).imports);
+        assert!(boot_work(false).imports);
+    }
+
+    /// A level the store lacks is one line in the editor's words, and a
+    /// plain launch's error is left as it was.
+    #[test]
+    fn a_missing_level_is_one_line_that_points_at_the_jobs() {
+        let e = missing_level(true, "halo3_guardian", anyhow::anyhow!("no such level\nthe disc has: a10, a30"));
+        let text = e.to_string();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("imports nothing") && text.contains("Jobs"), "{text}");
+        let plain = missing_level(false, "x", anyhow::anyhow!("no such level"));
+        assert_eq!(plain.to_string(), "no such level");
     }
 }
 

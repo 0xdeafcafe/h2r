@@ -897,6 +897,13 @@ mod tests {
         assert!(env.contains(&("H2_AGENT".into(), "/c/editor-1-1.sock".into())));
         assert!(env.contains(&(agent_proto::editor::PARENT_ENV.into(), std::process::id().to_string())));
         assert!(l.shell_line().ends_with(" --editor --no-audio"));
+        // An editor launch asks for no import: the game takes the store as
+        // it is (`cli::play_cmd::editor::boot_work`), so no flag or
+        // environment variable turns a conversion on.
+        for a in &args {
+            assert!(!a.contains("import") && !a.contains("halo1") && !a.contains("halo3") && !a.contains("mappack"), "{a}");
+        }
+        assert!(env.iter().all(|(k, _)| !k.starts_with("H2_IMPORT") && !k.starts_with("H2_HALO") && k != "H2_MAPPACK"));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
         // The "Game audio" setting leaves `--no-audio` off.
