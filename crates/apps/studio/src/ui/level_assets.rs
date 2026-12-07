@@ -5,6 +5,7 @@ use tags::records::{BitmapHeader, BitmapImage};
 use tags::repo::TagKey;
 use tags::wire::BinaryRecord;
 
+use crate::app::graph::Address;
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App, Doc, tag_api};
@@ -102,6 +103,13 @@ fn bitmap_info(doc: &TagDoc, entry: &TagEntry) -> Option<String> {
         image.height,
         tags::PixelFormat::from(image.format.0)
     ))
+}
+
+/// The three-pane Textures workspace owns the same editable image as the dock.
+fn open_textures(app: &mut App, id: TagId, actions: &mut Vec<Action>) {
+    app.fields_only.remove(&id);
+    app.frame.chain.restore(None);
+    actions.push(Action::OpenDoc(Doc::Tag(id)));
 }
 
 impl Studio {
@@ -211,6 +219,9 @@ impl Studio {
         gpu: &mut Gpu<'_>,
         actions: &mut Vec<Action>,
     ) {
+        if super::level_editors::reference_tags(ui, app, "Bitmap tags", &[b"bitm"]) {
+            return;
+        }
         app.sync_tags();
         app.sync_textures();
         let world = app.session.world_rev();
@@ -234,13 +245,12 @@ impl Studio {
         }
         if controls::action(ui, "Open full editor", "level-bitmaps-open") {
             if shared {
-                actions.push(Action::OpenFields {
-                    asset: format!("bitm:{}", tag.name),
-                    map: app.loaded_map().map(str::to_owned),
-                });
+                let key = TagKey::new(tag.group, &tag.name);
+                super::frame::hop_lens(app, Address::tag(&key), "fields");
             } else {
-                actions.push(Action::OpenDoc(Doc::Tag(id)));
+                open_textures(app, id, actions);
             }
+            return;
         }
         if let Access::None(why) = &tag.access {
             ui.text_wrapped(
@@ -272,6 +282,9 @@ impl Studio {
         gpu: &mut Gpu<'_>,
         actions: &mut Vec<Action>,
     ) {
+        if super::level_editors::reference_tags(ui, app, "Model tags", &[b"mod2", b"mode"]) {
+            return;
+        }
         app.sync_tags();
         let world = app.session.world_rev();
         let selected = self
@@ -325,7 +338,8 @@ impl Studio {
         ui.text_disabled(&usage.label);
         let render = usage.render;
         if controls::action(ui, "Open full editor", "level-model-open") {
-            actions.push(Action::OpenDoc(Doc::Tag(id)));
+            super::frame::hop(app, Address::tag(&key));
+            return;
         }
         self.level_assets.model_preview.draw_in_well(
             ui,
@@ -356,8 +370,19 @@ impl Studio {
         gpu: &mut Gpu<'_>,
         actions: &mut Vec<Action>,
     ) {
+        if super::level_editors::reference_tags(ui, app, "Structure BSPs", &[b"sbsp"]) {
+            if let Some(view) = app.halo1_view() {
+                ui.text_disabled(format!(
+                    "{} faces · {} material parts",
+                    view.tris.len(),
+                    view.art.parts.len()
+                ));
+            }
+            return;
+        }
         app.sync_tags();
         let groups = app.bsp_groups();
+        let mut open = None;
         for entry in app
             .tags
             .tags()
@@ -368,11 +393,12 @@ impl Studio {
             theme::type_glyph::lead(ui, theme::type_glyph::tag(entry.group));
             ui.text_wrapped(&entry.name);
             if controls::action(ui, "Open full editor", "open-bsp-fields") {
-                actions.push(Action::OpenFields {
-                    asset: format!("sbsp:{}", entry.name),
-                    map: app.loaded_map().map(str::to_owned),
-                });
+                open = Some(TagKey::new(entry.group, &entry.name));
             }
+        }
+        if let Some(key) = open {
+            super::frame::hop_lens(app, Address::tag(&key), "fields");
+            return;
         }
         if groups.is_empty() {
             ui.text_disabled("No editable BSP areas in this level");
@@ -428,6 +454,19 @@ mod tests {
             Some("4×4  Argb8888")
         );
         assert!(app.textures.open.is_empty());
+        let id = floor.id;
+        app.sync_bench();
+        app.fields_only.insert(id);
+        let mut actions = Vec::new();
+        open_textures(&mut app, id, &mut actions);
+        for action in actions {
+            app.dispatch(action);
+        }
+        app.sync_bench();
+        assert_eq!(app.front_doc(), Some(Doc::Tag(id)));
+        assert_eq!(app.surface(), crate::app::Surface::Textures);
+        assert!(app.frame.chain.current().is_none());
+        assert_eq!(app.textures.selected, Some(id));
         list.query = "LIGHTMAP".into();
         list.refresh(&app, Kind::Bitmap);
         assert_eq!(list.rows, [fixture::id(8)]);
