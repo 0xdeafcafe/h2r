@@ -283,7 +283,7 @@ A change of the row reaches the next draw of every world layer. The groups a loa
 
 Halo 3's world families (`h3::world::H3World`) read their maps through one sampler in their view group, which holds one group per row (`WRAP_CLAMPS`); `batch` binds the row's, so a change reaches the next batch and rebuilds nothing. Test: `h3_world_the_maps_sampler_follows_the_texture_filtering_row`.
 
-The groups made for each view already read the row when they are made: the passes that sample engine textures (`FogSet::supply`), the water (`WaterSet::groups_for`) and the accumulation groups (`ProgramSet::accumulation_group`). Tests: `program::tests::a_change_of_texture_filtering_binds_the_world_groups_again_at_the_next_draw`, `fog_gpu::selection_tests::a_change_of_texture_filtering_binds_the_layer_groups_again_at_the_next_draw`.
+The groups made for each view read the row when they are made: the passes that sample engine textures (`FogSet::supply`, kept while the views they bind are the same and made again after `FogSet::refilter`), the water (`WaterSet::groups_for`, kept per views and clamp) and the accumulation groups (`ProgramSet::accumulation_group`). Tests: `program::tests::a_change_of_texture_filtering_binds_the_world_groups_again_at_the_next_draw`, `fog_gpu::selection_tests::a_change_of_texture_filtering_binds_the_layer_groups_again_at_the_next_draw`.
 
 ### Ambient Occlusion
 

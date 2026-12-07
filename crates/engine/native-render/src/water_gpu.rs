@@ -143,7 +143,15 @@ pub struct WaterSet {
     pages: HashMap<LightmapKey, Option<wgpu::TextureView>>,
     /// Scratch views for the Reference and Display scene copies.
     scene_copies: crate::snapshot_gpu::ColourCopies,
+    /// The texture groups last made for each material and lightmap page
+    /// ([`WaterSet::groups_for`]), with the views they bind.
+    kept: std::sync::Mutex<HashMap<(usize, Option<LightmapKey>), (WaterBinds, Vec<wgpu::BindGroup>)>>,
 }
+
+/// The views a water material's groups bind: the lightmap page's and each
+/// supplied stage's, by stage, and the Texture Filtering clamp their
+/// samplers were made for.
+type WaterBinds = (Option<wgpu::TextureView>, Vec<(usize, wgpu::TextureView)>, Option<u16>);
 
 struct WaterMaterial {
     passes: Vec<(Gpu, PassState, Option<Rigid>)>,
@@ -231,7 +239,7 @@ impl WaterSet {
                 pages.insert(k, lightmap_image(k).map(|i| texture(device, queue, &i, "native water lightmap")));
             }
         }
-        Self { ready_formats: HashSet::new(), materials, parts: parts.into_iter().collect(), targets, samples_view, pages, scene_copies: Default::default() }
+        Self { ready_formats: HashSet::new(), materials, parts: parts.into_iter().collect(), targets, samples_view, pages, scene_copies: Default::default(), kept: Default::default() }
     }
 
     /// How many materials draw natively.
@@ -381,9 +389,24 @@ impl WaterSet {
                 None => {}
             }
         }
-        m.passes.iter()
+        // The groups stay while the views they bind are the ones this draw
+        // supplies: a settled scene makes none per frame
+        // (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+        let mut by_stage: Vec<(usize, wgpu::TextureView)> = supplied.iter().map(|(&k, v)| (k, v.clone())).collect();
+        by_stage.sort_by_key(|(k, _)| *k);
+        let key = (m as *const WaterMaterial as usize, lightmap);
+        let binds: WaterBinds = (page.clone(), by_stage, crate::options::texture_filtering_clamp());
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((held, groups)) = kept.get(&key)
+            && *held == binds
+        {
+            return Some(groups.clone());
+        }
+        let groups: Vec<wgpu::BindGroup> = m.passes.iter()
             .map(|(g, _, _)| g.textures_supplied(device, page.as_ref(), &supplied))
-            .collect()
+            .collect::<Option<_>>()?;
+        kept.insert(key, (binds, groups.clone()));
+        Some(groups)
     }
 
     /// Every pass of every selected part, in reservation order, with its
