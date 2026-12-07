@@ -166,15 +166,12 @@ pub struct Phys {
 }
 
 impl Phys {
-    /// Reads the part. A positive [`RADIUS`] is [`Error::PositiveRadius`]:
-    /// the system runs the staged path only.
+    /// Reads the part, either sign of [`RADIUS`]: the system runs the
+    /// staged path and the single routine `0x824b0` alike.
     pub fn read(d: &[u8]) -> Result<Self> {
         let blocks = split(PART, d, ROOT_LEN, &KEPT)?;
         let w = Words(d);
         let radius = w.f32(RADIUS);
-        if radius > 0.0 {
-            return Err(Error::PositiveRadius { radius });
-        }
         let matrices = blocks[0]
             .chunks(MATRIX_LEN)
             .map(|m| {

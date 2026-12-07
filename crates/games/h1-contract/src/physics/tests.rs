@@ -118,15 +118,17 @@ fn the_phys_part_keeps_every_byte_but_the_block_addresses() {
 }
 
 #[test]
-fn a_positive_radius_is_a_named_error_and_zero_is_not() {
+fn a_positive_radius_reads_like_any_other() {
+    // The census's radii: 4 (pelican, c_dropship, fighterbomber), 1
+    // (lifepod, banshee_oldplayback); 0x84d40 hands them to 0x824b0.
     let (mut root, map) = phys_tag();
-    putf(&mut root, phys::RADIUS, 0.5);
-    let part = phys::part(&root, &map.resolve()).unwrap();
-    assert_eq!(phys::Phys::read(&part), Err(Error::PositiveRadius { radius: 0.5 }));
-    assert!(Error::PositiveRadius { radius: 0.5 }.to_string().contains("0x824b0"));
-    putf(&mut root, phys::RADIUS, 0.0);
-    let part = phys::part(&root, &map.resolve()).unwrap();
-    assert!(phys::Phys::read(&part).is_ok());
+    for radius in [4.0, 1.0, 0.0] {
+        putf(&mut root, phys::RADIUS, radius);
+        let part = phys::part(&root, &map.resolve()).unwrap();
+        let p = phys::Phys::read(&part).unwrap();
+        assert_eq!(p.radius, radius);
+        assert_eq!(p.points.len(), 3);
+    }
 }
 
 #[test]
@@ -239,7 +241,7 @@ fn an_entry_round_trips_through_its_tag_byte_for_byte() {
 }
 
 #[test]
-fn the_converter_check_names_a_bad_type_and_a_positive_radius_and_takes_a_vehicle_with_no_phys() {
+fn the_converter_check_names_a_bad_type_and_takes_a_positive_radius_and_a_vehicle_with_no_phys() {
     assert_eq!(vehicle_entry(9).unwrap_err(), Error::UnknownType { word: 9 });
     let (matg, rows) = matg_tag();
     let (mut phys, mut map) = phys_tag();
@@ -247,7 +249,8 @@ fn the_converter_check_names_a_bad_type_and_a_positive_radius_and_takes_a_vehicl
     let object = vehi_tag(3);
     putf(&mut phys, phys::RADIUS, 4.0);
     let s = Sources { object: &object, phys: Some(&phys), model: None, matg: &matg };
-    assert_eq!(entry::from_halo1(Kind::Vehicle, &s, &map.resolve()).unwrap_err(), Error::PositiveRadius { radius: 4.0 });
+    let e = entry::from_halo1(Kind::Vehicle, &s, &map.resolve()).unwrap();
+    assert_eq!(e.read().unwrap().phys.unwrap().radius, 4.0);
     let s = Sources { object: &object, phys: None, model: None, matg: &matg };
     let e = entry::from_halo1(Kind::Vehicle, &s, &map.resolve()).unwrap();
     assert!(e.phys.is_empty() && e.read().unwrap().phys.is_none());

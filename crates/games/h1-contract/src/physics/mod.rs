@@ -70,13 +70,6 @@ pub enum Error {
         /// What is wrong.
         why: &'static str,
     },
-    /// The `phys` radius word is positive: Halo 1 runs such a tag through
-    /// its single-routine solver (`0x824b0`), which is not ported
-    /// (docs/games/h1/physics.md, "Rules and limits").
-    PositiveRadius {
-        /// The word.
-        radius: f32,
-    },
     /// The `vehi` type word is none of the seven types `0x39450`'s jump
     /// table (`0x39cf8`) dispatches.
     UnknownType {
@@ -97,10 +90,6 @@ impl fmt::Display for Error {
                 write!(f, "the {part} part has {len:#x} bytes; its layout and counts account for {need:#x}")
             }
             Error::Block { part, at, why } => write!(f, "the {part} part: the block at +{at:#x}: {why}"),
-            Error::PositiveRadius { radius } => write!(
-                f,
-                "the phys radius is positive ({radius}): Halo 1's single-routine solver (0x824b0) is not ported"
-            ),
             Error::UnknownType { word } => {
                 write!(f, "vehicle type {word} is not one of Halo 1's seven (0x39450's table at 0x39cf8)")
             }
