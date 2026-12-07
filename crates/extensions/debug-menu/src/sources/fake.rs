@@ -197,7 +197,7 @@ impl Game {
                 }
                 Ok(json!({"paused": self.paused, "held": self.paused, "tick": 5412}))
             }
-            // agent_proto::FlycamReply.
+            // agent_proto_render::FlycamReply.
             "render.flycam" => {
                 if let Some(on) = p["on"].as_bool() {
                     self.flycam = on;

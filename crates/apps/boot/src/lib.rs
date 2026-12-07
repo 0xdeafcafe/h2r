@@ -1632,7 +1632,7 @@ fn run_configured(
         }
         #[cfg(feature = "desktop-runtime")]
         if let Some(vfs) = k.vfs() {
-            agent::render::CAPTURE.set_map_source(move |name| {
+            render_agent::CAPTURE.set_map_source(move |name| {
                 let mut vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
                 let path = vfs.content_map_path(name)?;
                 Some((vfs.map_id(&path)?, vfs.content_base_name(name)?))
@@ -1650,9 +1650,10 @@ fn run_configured(
         ui_stack::install(&a.agent, core.ui_navigation);
         // profile.faults: the fault census (agent_methods.rs).
         agent_methods::add_runtime_methods(&a.agent, &loaded.runtime);
-        // render.marks: where the window drew the world marks (world_lines.rs).
+        // render.marks: where the window drew the world marks (world_lines.rs,
+        // game-render's render_core_methods.rs).
         #[cfg(feature = "gpu")]
-        world_lines::add_marks_method(&a.agent);
+        render_core_methods::add_marks(&a.agent);
         // render.markers: the Forge game type markers the last present drew
         // (markers_world.rs).
         forge_glue::markers_world::add_method(&a.agent);

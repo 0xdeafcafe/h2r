@@ -590,7 +590,7 @@ impl Play {
 
     fn read_layer(&mut self, app: &mut App, now: Instant) {
         app.pairing.engine.layer_sent(now);
-        self.call(agent_proto::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
+        self.call(agent_proto_render::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
     }
 
     /// Once a frame under Dynamic lighting: read the tag's sun from each
@@ -644,7 +644,7 @@ impl Play {
             }
             (method::RENDER_SUN, Err(why)) => e.note = Some(why.message),
             (method::RENDER_PARAM, Ok(v)) => e.param_answered(v),
-            (agent_proto::method::RENDER_CLOUDS, result) => e.layer_answered(result.map_err(|why| why.message)),
+            (agent_proto_render::method::RENDER_CLOUDS, result) => e.layer_answered(result.map_err(|why| why.message)),
             (method::RENDER_PARAM, Err(why)) => {
                 // Which set failed is not said: the next list says.
                 e.outstanding.clear();

@@ -28,8 +28,6 @@ pub mod appearance;
 pub mod agent_frames;
 pub mod coverage_ledger;
 pub mod profile_entries;
-pub mod agent_flycam;
-pub mod agent_spawn_view;
 pub mod spectator_view;
 pub mod tag_arena;
 pub mod agent_glue;
@@ -62,10 +60,10 @@ pub mod custom_games;
 pub mod debug_menu_glue;
 pub mod png_out;
 pub mod presents;
+// Where the presents and tick marks reach game-render's capture state.
+pub mod capture_hooks;
 #[cfg(feature = "gpu")]
 pub mod frame_sink;
-#[cfg(feature = "gpu")]
-pub mod vr_cull_snapshot;
 pub mod vr_headset;
 pub mod debug_readout;
 pub mod settings_line;

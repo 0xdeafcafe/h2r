@@ -3,7 +3,7 @@
 //! `render.capture`; docs/runtime/switches.md).
 //!
 //! At each sealed frame ([`crate::render_glue`]'s seal observer, present
-//! `n`), [`readback`] asks `agent::render::CAPTURE` whether present `n`
+//! `n`), [`readback`] asks `game_render::render_agent::CAPTURE` whether present `n`
 //! is a capture's frame and whether `H2_BOOT_GFX` keeps it, and whether
 //! the eye stream has a client
 //! ([`crate::head_eyes::wants`], docs/extensions/game/vr-head-look.md,
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use agent::render::FrameCapture;
+use game_render::render_agent::FrameCapture;
 
 /// `H2_BOOT_GFX=<dir>`: the headless run renders on the GPU and writes
 /// presented frames under `dir`.
@@ -95,13 +95,13 @@ pub fn install_shots(shots: Shots) -> anyhow::Result<()> {
 /// The readback present `n`'s sealed frame carries, if anything wants
 /// it: a capture, `H2_BOOT_GFX`, or an eye stream client.
 pub fn readback(n: u64) -> Option<native_render::Readback> {
-    readback_for(&agent::render::CAPTURE, SHOTS.get(), crate::head_eyes::wants(), n)
+    readback_for(&game_render::render_agent::CAPTURE, SHOTS.get(), crate::head_eyes::wants(), n)
 }
 
 /// Present `n` begins: a capture still waiting on present `n - 1`, which
 /// sealed no frame (a loading screen's present), fails now.
 pub fn present(n: u64) {
-    present_for(&agent::render::CAPTURE, n);
+    present_for(&game_render::render_agent::CAPTURE, n);
 }
 
 fn present_for(capture: &FrameCapture, n: u64) {
@@ -197,8 +197,8 @@ fn readback_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent::render::{FrameProbe, Hosted};
-    use agent_proto::FrameCaptureParams;
+    use game_render::render_agent::{FrameProbe, Hosted};
+    use agent_proto_render::FrameCaptureParams;
 
     /// 2x2 RGBA: red, green, blue, white.
     const PIXELS: [u8; 16] = [

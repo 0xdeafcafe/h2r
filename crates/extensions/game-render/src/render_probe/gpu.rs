@@ -3,16 +3,16 @@
 //! (`gfx::timing`), armed for the window and read back as the agent's
 //! plain frames.
 
-use agent::gpu::{GpuDrain, GpuFrame, GpuPass, GpuSource, GpuStage};
+use crate::render_gpu_profile::{GpuDrain, GpuFrame, GpuPass, GpuSource, GpuStage};
 use gfx::timing::{self, Source, StageTimes};
 
 /// The process's renderers, through `gfx::timing`'s arming and history.
 pub struct RendererGpu;
 
 impl GpuSource for RendererGpu {
-    fn adapter(&self) -> Result<agent_proto::GpuAdapter, String> {
+    fn adapter(&self) -> Result<agent_proto_render::GpuAdapter, String> {
         let a = timing::adapter().ok_or("no native renderer has started: nothing draws to time")?;
-        Ok(agent_proto::GpuAdapter {
+        Ok(agent_proto_render::GpuAdapter {
             name: a.name,
             backend: a.backend,
             pass_timestamps: a.support.in_passes_bounds,

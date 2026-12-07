@@ -214,10 +214,21 @@ pub fn retail_view(guest: &dyn GuestMemory, view: u32) -> Option<(Pose, f32)> {
     (0.0 < fov && fov < std::f32::consts::PI).then_some((pose, horizontal_fov(fov)))
 }
 
-/// The pose of the view record the game draws for local player `seat`: the
-/// render camera's position, forward and vertical lens, as
-/// `render.view` takes them. A cinematic or unused record is not a seat's.
-pub fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_proto::CurrentView> {
+/// The camera of a view record the game draws ([`drawn_view`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnView {
+    pub eye: [f32; 3],
+    /// Along the view, as the record holds it (not normalised).
+    pub forward: [f32; 3],
+    /// The horizontal lens, degrees.
+    pub fov: f32,
+}
+
+/// The view record the game draws for local player `seat`: the render
+/// camera's position, forward and horizontal lens (`render.view.current`
+/// turns it into `render.view`'s pose). A cinematic or unused record is
+/// not a seat's, and a record with no lens or heading is none.
+pub fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<DrawnView> {
     (0..VIEW_RECORD_COUNT).find_map(|i| {
         let record = VIEW_RECORDS + VIEW_STRIDE * i;
         (guest.u32(record).ok()? == 0 && guest.u32(record + 8).ok()? == u32::from(seat))
@@ -227,11 +238,9 @@ pub fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_proto::Curr
         if !(0.0 < vertical && vertical < std::f32::consts::PI) {
             return None;
         }
-        agent_proto::CurrentView::looking(
-            guest.vec3(camera).ok()?,
-            guest.vec3(camera + 0x0c).ok()?,
-            horizontal_fov(vertical),
-        )
+        let (eye, forward) = (guest.vec3(camera).ok()?, guest.vec3(camera + 0x0c).ok()?);
+        Pose::looking(eye, forward)?;
+        Some(DrawnView { eye, forward, fov: horizontal_fov(vertical) })
     })
 }
 
@@ -367,8 +376,7 @@ mod tests {
         }
         let view = drawn_view(&guest, 0).unwrap();
         assert_eq!(view.eye, [4.0, -5.0, 6.0]);
-        assert!((view.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-        assert_eq!(view.pitch, 0.0);
+        assert_eq!(view.forward, [0.0, 1.0, 0.0]);
         assert!((view.fov - 90.0).abs() < 1e-3, "{}", view.fov);
         assert_eq!(drawn_view(&guest, 1).unwrap().eye, [1.0, 2.0, 3.0]);
         assert!(drawn_view(&guest, 2).is_none(), "no record for the seat");

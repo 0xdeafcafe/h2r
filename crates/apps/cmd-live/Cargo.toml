@@ -45,6 +45,8 @@ sha2 = { workspace = true, optional = true }
 workspace = { path = "../../tools/workspace" }
 # `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
 agent-proto = { path = "../../extensions/agent-proto" }
+# render.capture and render.spawn_view (src/live_mod_capture.rs).
+agent-proto-render = { path = "../../extensions/agent-proto-render" }
 # Scripts in Live's map details and `h2 play --watch` (docs/formats/rules/rules-engine.md).
 rules.workspace = true
 kernel = { workspace = true, optional = true }

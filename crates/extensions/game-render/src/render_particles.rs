@@ -4,7 +4,7 @@
 //! their particles hold. Computed on request, on the CPU, from the
 //! published set alone (`native_render::particle_ranges`).
 
-use agent_proto::{ParticleRange, RenderParticleSystem, RenderParticles, RenderParticlesParams};
+use agent_proto_render::{ParticleRange, RenderParticleSystem, RenderParticles, RenderParticlesParams};
 use native_render::frame_graph::particles::drawn_by_toggle;
 use native_render::particle_ranges::{self, Range};
 use native_render::particle_set::Set;
@@ -14,7 +14,7 @@ const DEFAULT_LIMIT: usize = 50;
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_particles_source(source);
+    crate::render_agent::set_particles_source(source);
 }
 
 fn source(p: &RenderParticlesParams) -> Result<RenderParticles, String> {

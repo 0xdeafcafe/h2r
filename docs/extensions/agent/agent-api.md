@@ -162,8 +162,52 @@ connection to hold `session.claim`.
 
 A new method gets a row here and a section for its domain. The names
 live in `crates/extensions/agent-proto/src` (`method::ALL`, `hot::method::ALL`,
-`state::method::ALL`, `sim`, `forge`, `firefight`, `rules`, `trace`, `guest_watch`, `theater`, `goto`, `host_pause`, `host_shot`, `game_load`, `picture`) and where the host adds
-them (`Agent::add_method`, `Agent::add_game_method`, `Agent::add_connection_read`).
+`state::method::ALL`, `sim`, `forge`, `firefight`, `rules`, `trace`, `guest_watch`, `theater`, `goto`, `host_pause`, `host_shot`, `game_load`, `picture`),
+in `agent-proto-render` (`render.*`, `profile.gpu`) and `agent-proto-vr`
+(`vr.*`) ([Protocol crates](#protocol-crates)), and where the host adds
+them ([Registering methods](#registering-methods)).
+
+### Protocol crates
+
+The wire types are split so that adding a `render.*` or `vr.*` method
+rebuilds only the crates that use that group:
+
+| Crate | Holds | Used by |
+|---|---|---|
+| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` types, `vr.grip*` names | everything that speaks the API |
+| `crates/extensions/agent-proto-render` | `render.*` and `profile.gpu` types and names (`method`), `frame_graph`, `compare` (the PNG compare behind `render.compare`) | `game-render`, `game-vr`, `game`, `cmd-dev`, `cmd-live`, `studio` |
+| `crates/extensions/agent-proto-vr` | `vr.*` types and names (`method`), `vr_record` | `game-vr`, `studio`, `h2-lab` |
+
+The handlers sit with the code they read: `render.*` in
+`crates/extensions/game-render/src/render_agent.rs` (and
+`render_agent/`, `render_gpu_profile.rs`, `agent_spawn_view.rs`,
+`render_core_methods.rs`), `vr.*` in `crates/extensions/game-vr`. Core
+keeps `render.picture` (`crates/extensions/agent/src/picture.rs`) and
+the hot-module `render.*` overrides.
+
+### Registering methods
+
+Methods outside core are registered by the host at startup
+(`crates/extensions/game/src/agent_methods.rs`, `registration.rs`,
+boot), and `session.methods` lists them with core's:
+
+| Call | Answered |
+|---|---|
+| `Agent::add_method(name, Access, f)` | between slices too, where the method reads no guest memory |
+| `Agent::add_game_method(name, Access, f)` | on the game's thread with guest memory at hand, at a tick boundary |
+| `Agent::add_connection_read` | per connection, for reads that keep a cursor |
+| `Agent::add_held_method(name, Access, Box<dyn HeldMethod>)` | after a window longer than a deferred call may wait (`profile.gpu`) |
+
+A held method (`crates/extensions/agent/src/exec/held.rs`) gets
+`start(params, &HeldCtx)` on the call, `settle(&HeldCtx)` each tick and
+on the answer path until it returns the answer, and `cancel()` when the
+caller's connection closes or the server stops. One call runs at a time
+per method; a second gets `UNAVAILABLE`.
+
+Game-core state the render side answers for reaches it through seams set
+at startup: `game_core::capture_hooks` (present and tick-end counts for
+`render.capture`, `render.clip`, `render.probe`) and
+`game_core::agent_frames::ViewHooks` (the private-camera views).
 
 ## Connecting
 
@@ -787,8 +831,9 @@ disasm`) and are research points, not data. Tests that cover the page:
 tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/src/havok.rs` and
 `crates/extensions/agent/src/raw.rs` (synthetic guest memory), `crates/extensions/agent-proto`
 (wire types), `crates/apps/boot/tests/feature_plan.rs` (the observer order),
-`crates/extensions/agent/src/render/picture/tests.rs` and `exec/picture.rs`
-(`render.picture` over a synthetic frame source).
+`crates/extensions/agent/src/picture/tests.rs` and `exec/picture.rs`
+(`render.picture` over a synthetic frame source),
+`crates/extensions/game-render/tests/render_agent.rs` (`render.*`).
 
 ## Not verified
 

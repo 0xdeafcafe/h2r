@@ -5,14 +5,14 @@
 //! named with the lights' numbers and positions
 //! (`native_render::light_toggles`).
 
-use agent::render::{LightsAnswer, LightsRequest, LightsSource};
-use agent_proto::PickLight;
+use crate::render_agent::{LightsAnswer, LightsRequest, LightsSource};
+use agent_proto_render::PickLight;
 use native_render::light_probe::{self, Answer, Request};
 use native_render::light_toggles;
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_lights_source(LightsSource { arm, take });
+    crate::render_agent::set_lights_source(LightsSource { arm, take });
 }
 
 fn arm(request: &LightsRequest) -> Result<u64, String> {

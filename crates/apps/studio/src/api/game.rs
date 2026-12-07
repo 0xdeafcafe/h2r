@@ -20,7 +20,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use agent_proto::ViewParams;
+use agent_proto_render::ViewParams;
 
 use crate::app::game_window::Placement;
 use crate::play::camera::{self, Mode, Pose};

@@ -241,7 +241,7 @@ impl Placed {
     /// The Game panel's free view from here. The view has no roll, and
     /// its pitch stops short of straight up and down.
     pub fn pose(&self) -> Pose {
-        let limit = agent_proto::ViewParams::PITCH_LIMIT;
+        let limit = agent_proto_render::ViewParams::PITCH_LIMIT;
         Pose {
             eye: self.position,
             yaw: self.orientation[0],

@@ -15,11 +15,8 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use agent_proto::{
-    RpcError, VR_STREAM_PORT, VrCaptureParams, VrCaptureReply, VrHand, VrPose, VrPoseSetParams,
-    VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus,
-    VrStreamStartParams, VrStreamStatus, method,
-};
+use agent_proto::RpcError;
+use agent_proto_vr::{VR_STREAM_PORT, VrCaptureParams, VrCaptureReply, VrHand, VrPose, VrPoseSetParams, VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus, VrStreamStartParams, VrStreamStatus, method};
 use serde_json::{Value, json};
 
 use super::Play;

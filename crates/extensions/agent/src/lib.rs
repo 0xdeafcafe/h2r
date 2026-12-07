@@ -13,11 +13,12 @@
 //!   a read-only observer on the `frame` bridge) and
 //!   [`Agent::between_slices`] from the boot loop. Every answer is read
 //!   on the game's thread, at a tick boundary when the game is ticking.
-//! * [`render`] records one frame's passes and draws for `render.frame`
-//!   (boot's backend wrapper feeds [`render::PROBE`]) and answers
-//!   `render.stats` from what the host registers; `render.capture`
-//!   ([`render::CAPTURE`]), `render.scene` and `render.parity` over what
-//!   the host registers, and `render.compare` ([`compare`]).
+//! * [`Agent::add_held_method`] registers a method whose answer waits for
+//!   a window to pass ([`HeldMethod`]): game-render's `profile.gpu`.
+//!   The `render.*` methods are game-render's too (`render_agent`), over
+//!   `agent-proto-render`'s types, so this crate names none of them.
+//! * [`picture`] holds `render.picture.*`'s open pictures: the presented
+//!   frames, live, in a shared-memory ring or a JPEG stream.
 //! * [`logs`] answers `log.read`: recent log lines from `logging`'s ring.
 //! * [`hostpads`] answers `input.host`: the host controllers as the input
 //!   layer and the debug menu's gate see them.
@@ -76,11 +77,9 @@ pub mod collision_sources;
 pub mod collision_trace_query;
 mod collision_traces;
 pub use collision_traces::{CollisionTrace, CollisionTraces};
-pub mod compare;
 pub mod debug_views;
 pub mod editor;
 mod exec;
-pub mod gpu;
 pub mod firefight;
 pub mod forge;
 pub mod rules;
@@ -101,7 +100,7 @@ pub mod probe;
 pub mod raw;
 mod reader;
 pub mod relay;
-pub mod render;
+pub mod picture;
 mod server;
 pub mod hs_eval;
 pub mod hs_state;
@@ -114,7 +113,7 @@ pub mod variants;
 
 pub use capture::{FrameSource, Sampler, TickMark, TickPart, TickSim, TickSimSource, summarise, write_csv};
 pub use exec::{
-    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HostMethod, Later,
+    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HeldCtx, HeldMethod, HostMethod, Later,
     Page, SnapshotMachine, Snapshots, TICK_STALE, TICKER_CONN, Ticker, query,
 };
 pub use live::CameraSource;

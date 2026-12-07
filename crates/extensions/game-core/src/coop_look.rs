@@ -16,7 +16,7 @@ pub mod view;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use agent_proto::{RpcError, code, method};
+use agent_proto::{RpcError, code};
 use guest_layout::{GuestMemory, points};
 use hooks::{Builder, Feature, Manifest, Registry};
 use prediction::{Aim, Prediction};
@@ -556,12 +556,25 @@ impl Feature for Look {
     }
 }
 
+/// `render.coop_look`'s answer over the installed prediction. game-render
+/// registers it with the agent (`render_core_methods::add_coop_look`):
+/// the method's name is the render protocol's, which core does not name.
+#[derive(Clone)]
+pub struct LookReader(Look);
+
+impl LookReader {
+    pub fn read(&self, params: serde_json::Value) -> Result<serde_json::Value, RpcError> {
+        self.0.state().read(params)
+    }
+}
+
+/// Adds the prediction to the plan; its `render.coop_look` reader when it
+/// was added (a plan with the feature switched off has none).
 pub fn install(
     registry: &mut Registry,
     arm: Arc<Arm>,
     store: Option<&Store>,
-    agent: Option<&agent::Agent>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<LookReader>> {
     let look = Look {
         arm,
         state: Arc::default(),
@@ -573,16 +586,10 @@ pub fn install(
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
     };
-    if registry
+    let added = registry
         .add(&look)
-        .map_err(|e| anyhow::anyhow!("co-op look prediction: {e}"))?
-        && let Some(a) = agent
-    {
-        a.add_method(method::COOP_LOOK, agent::Access::Read, move |p| {
-            look.state().read(p)
-        });
-    }
-    Ok(())
+        .map_err(|e| anyhow::anyhow!("co-op look prediction: {e}"))?;
+    Ok(added.then(|| LookReader(look)))
 }
 
 #[cfg(test)]
