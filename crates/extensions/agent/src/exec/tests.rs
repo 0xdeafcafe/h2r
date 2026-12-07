@@ -1515,86 +1515,84 @@ fn a_capture_by_ticks_reports_percentiles_spikes_with_their_tick_and_a_csv() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A renderer's timestamp queries in a jar: the test hands frames over as
-/// they are "read back", and sees the arming.
+/// A held method in a jar: it answers once `ticks` ticks have passed since
+/// it started, and logs what the executor called.
 #[derive(Clone, Default)]
-struct Gpu {
-    calls: Arc<Mutex<Vec<&'static str>>>,
-    frames: Arc<Mutex<Vec<crate::gpu::GpuFrame>>>,
-    no_renderer: bool,
+struct Countdown {
+    calls: Arc<Mutex<Vec<String>>>,
+    from: Arc<Mutex<Option<(u64, u64)>>>,
 }
 
-impl Gpu {
-    fn read_back(&self, frame: u64, span_us: u64) {
-        let stage = crate::gpu::GpuStage {
-            view: 0,
-            slot: "opaque",
-            stage: "world",
-            mirrored: false,
-            nanos: Ok(span_us * 800),
-            own_ns: Some(span_us * 800),
-            passes: vec![crate::gpu::GpuPass { label: "world", nanos: span_us * 800, own_ns: span_us * 800 }],
-        };
-        let f = crate::gpu::GpuFrame { frame, private: false, span_ns: Some(span_us * 1000), covered_ns: span_us * 800, stages: vec![stage] };
-        self.frames.lock().unwrap().push(f);
+impl HeldMethod for Countdown {
+    fn start(&mut self, params: Value, ctx: &HeldCtx<'_>) -> Result<(), RpcError> {
+        let ticks = params["ticks"]
+            .as_u64()
+            .filter(|t| *t > 0)
+            .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "ticks must be above 0"))?;
+        self.calls.lock().unwrap().push("start".into());
+        *self.from.lock().unwrap() = Some((ctx.ticks, ticks));
+        Ok(())
     }
-}
-
-impl crate::gpu::GpuSource for Gpu {
-    fn adapter(&self) -> Result<agent_proto::GpuAdapter, String> {
-        if self.no_renderer {
-            return Err("no renderer has started".into());
-        }
-        Ok(agent_proto::GpuAdapter { name: "test gpu".into(), backend: "Metal".into(), pass_timestamps: true, ..Default::default() })
+    fn settle(&mut self, ctx: &HeldCtx<'_>) -> Option<Result<Value, RpcError>> {
+        let (from, ticks) = (*self.from.lock().unwrap())?;
+        (ctx.ticks - from >= ticks).then(|| {
+            *self.from.lock().unwrap() = None;
+            Ok(json!({"ticks": ctx.ticks - from, "dir": ctx.dir.display().to_string()}))
+        })
     }
-    fn arm(&mut self) {
-        self.calls.lock().unwrap().push("arm");
-    }
-    fn drain(&mut self) -> crate::gpu::GpuDrain {
-        crate::gpu::GpuDrain { frames: std::mem::take(&mut *self.frames.lock().unwrap()), dropped: 0, skipped: 1 }
-    }
-    fn disarm(&mut self) {
-        self.calls.lock().unwrap().push("disarm");
+    fn cancel(&mut self) {
+        self.calls.lock().unwrap().push("cancel".into());
+        *self.from.lock().unwrap() = None;
     }
 }
 
 #[test]
-fn profile_gpu_arms_for_its_ticks_and_answers_stage_times_and_a_csv() {
-    let dir = scratch("gpu");
+fn a_held_method_answers_when_its_window_passes_one_call_at_a_time() {
+    let dir = scratch("held");
     let a = Agent::new();
     a.set_dir(dir.clone());
+    let held = Countdown::default();
+    a.add_held_method("test.countdown", Access::Read, Box::new(held.clone()));
     let (c, rx) = client(&a);
     let mut g = level();
-    ask(&a, c, 1, method::PROFILE_GPU, json!({"ticks": 2}));
+    ask(&a, c, 1, method::METHODS, Value::Null);
     a.on_tick(&mut g);
-    let refused = next(&rx);
-    assert_eq!(refused["error"]["code"], code::UNAVAILABLE, "no renderer: {refused}");
-    let gpu = Gpu::default();
-    a.set_gpu_source(Box::new(gpu.clone()));
-    ask(&a, c, 2, method::PROFILE_GPU, json!({"ticks": 2, "passes": true, "budget_ms": 10.0}));
-    a.on_tick(&mut g);
-    assert_eq!(*gpu.calls.lock().unwrap(), ["arm"]);
-    gpu.read_back(1, 8000);
-    a.on_tick(&mut g);
-    none(&rx);
-    gpu.read_back(2, 12000);
-    a.on_tick(&mut g);
-    let v = next(&rx);
-    let r = &v["result"];
-    assert_eq!(*gpu.calls.lock().unwrap(), ["arm", "disarm"]);
-    assert_eq!((r["frames"].clone(), r["ticks"].clone(), r["skipped"].clone()), (json!(2), json!(2), json!(3)), "{v}");
-    assert_eq!(r["adapter"]["name"], "test gpu");
-    assert_eq!(r["frame_gpu_us"]["max"], 12000.0);
-    assert_eq!(r["stages"][0]["stage"], "world");
-    assert_eq!(r["stages"][0]["passes"][0]["label"], "world");
-    assert_eq!(r["over_budget"], 1);
-    assert_eq!(r["spikes"][0]["frame"], 2);
-    let csv = std::fs::read_to_string(r["csv"].as_str().unwrap()).unwrap();
-    assert!(csv.lines().any(|l| l == "2,display,,frame,span,,,12000,,"), "{csv}");
-    ask(&a, c, 3, method::PROFILE_GPU, json!({"ticks": 0}));
+    let listed = next(&rx);
+    assert!(listed["result"].as_array().unwrap().iter().any(|m| m == "test.countdown"), "{listed}");
+    ask(&a, c, 2, "test.countdown", json!({"ticks": 0}));
     a.on_tick(&mut g);
     assert_eq!(next(&rx)["error"]["code"], code::INVALID_PARAMS);
+    ask(&a, c, 3, "test.countdown", json!({"ticks": 2}));
+    a.on_tick(&mut g);
+    none(&rx);
+    ask(&a, c, 4, "test.countdown", json!({"ticks": 1}));
+    a.on_tick(&mut g);
+    let busy = next(&rx);
+    assert_eq!(busy["id"], 4);
+    assert_eq!(busy["error"]["code"], code::UNAVAILABLE, "{busy}");
+    a.on_tick(&mut g);
+    let v = next(&rx);
+    assert_eq!(v["id"], 3);
+    assert_eq!(v["result"]["ticks"], 2, "{v}");
+    assert_eq!(v["result"]["dir"], dir.display().to_string());
+    assert_eq!(*held.calls.lock().unwrap(), ["start"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_held_call_is_cancelled_when_its_connection_closes() {
+    let a = Agent::new();
+    let held = Countdown::default();
+    a.add_held_method("test.countdown", Access::Read, Box::new(held.clone()));
+    let (c, rx) = client(&a);
+    let mut g = level();
+    ask(&a, c, 1, "test.countdown", json!({"ticks": 50}));
+    a.on_tick(&mut g);
+    none(&rx);
+    drop(rx);
+    a.disconnect(c);
+    a.on_tick(&mut g);
+    assert_eq!(*held.calls.lock().unwrap(), ["start", "cancel"]);
 }
 
 #[test]

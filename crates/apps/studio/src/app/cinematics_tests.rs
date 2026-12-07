@@ -340,7 +340,7 @@ fn the_scrubbed_camera_cuts_then_travels_the_straight_line() {
     };
     let pose = down.pose();
     assert_eq!((pose.eye, pose.yaw), ([1.0, 2.0, 3.0], 0.25));
-    assert_eq!(pose.pitch, -agent_proto::ViewParams::PITCH_LIMIT);
+    assert_eq!(pose.pitch, -agent_proto_render::ViewParams::PITCH_LIMIT);
 }
 
 #[test]

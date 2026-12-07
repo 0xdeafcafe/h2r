@@ -286,13 +286,15 @@ def layers(args):
 SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests core_whole_game_tests"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
-            "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body")
+            "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body "
+            "vr_cull_snapshot")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
-                "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views live_cubes")
+                "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views live_cubes "
+                "agent_spawn_view agent_flycam")
 SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
 SPLIT_SB = "teabag player_bot player_goto"
 # Leaf-to-leaf edges that stay (the leaf DAG); anything into core is allowed.
-SPLIT_ALLOW = {("forge", "rules"), ("theater", "rules"), ("theater", "forge"), ("h1", "render")}
+SPLIT_ALLOW = {("forge", "rules"), ("theater", "rules"), ("theater", "forge"), ("h1", "render"), ("vr", "render")}
 
 # Open breaks B1-B18 of the split design: id -> "src>dst" module edges still
 # present. Delete a break's entry when it lands.

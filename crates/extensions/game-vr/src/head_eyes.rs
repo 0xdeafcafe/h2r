@@ -346,13 +346,13 @@ fn push_capped<T>(queue: &mut VecDeque<T>, item: T, cap: usize) -> usize {
 /// What the eye stream holds, for `vr.stream.status` (the growth to watch
 /// in a long session: each count stays at or under its cap).
 #[cfg(feature = "head-eyes")]
-pub fn sizes() -> agent_proto::VrStreamSizes {
+pub fn sizes() -> agent_proto_vr::VrStreamSizes {
     let (ring_units, ring_bytes) = {
         let ring = RING.lock().unwrap_or_else(|e| e.into_inner());
         (ring.queue.len(), ring.bytes)
     };
     let live = encoder::live();
-    agent_proto::VrStreamSizes {
+    agent_proto_vr::VrStreamSizes {
         clients: CLIENTS.load(Ordering::Relaxed),
         ring_units,
         ring_bytes,
@@ -375,14 +375,14 @@ pub fn sizes() -> agent_proto::VrStreamSizes {
 }
 
 #[cfg(not(feature = "head-eyes"))]
-pub fn sizes() -> agent_proto::VrStreamSizes {
-    agent_proto::VrStreamSizes::default()
+pub fn sizes() -> agent_proto_vr::VrStreamSizes {
+    agent_proto_vr::VrStreamSizes::default()
 }
 
 /// The last window's per-stage timing, for `vr.stream.status`, with the
 /// headset's own decode and display times when its app reports them.
 #[cfg(feature = "head-eyes")]
-pub fn timing() -> agent_proto::VrStreamTiming {
+pub fn timing() -> agent_proto_vr::VrStreamTiming {
     let mut timing = latency::timing();
     let client = *CLIENT_MS.lock().unwrap_or_else(|e| e.into_inner());
     (timing.client_decode_ms, timing.client_display_ms) = client;
@@ -390,8 +390,8 @@ pub fn timing() -> agent_proto::VrStreamTiming {
 }
 
 #[cfg(not(feature = "head-eyes"))]
-pub fn timing() -> agent_proto::VrStreamTiming {
-    agent_proto::VrStreamTiming::default()
+pub fn timing() -> agent_proto_vr::VrStreamTiming {
+    agent_proto_vr::VrStreamTiming::default()
 }
 
 /// The headset's newest reported decode and display milliseconds.
@@ -770,7 +770,7 @@ mod latency {
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
     use std::time::Instant;
-    use agent_proto::{VrStageMs, VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamTiming};
+    use agent_proto_vr::{VrStageMs, VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamTiming};
 
     struct Stage {
         frame: u64,
@@ -1122,7 +1122,7 @@ mod latency {
 
         #[test]
         fn stream_metrics_history_returns_the_newest_bounded_windows() {
-            use agent_proto::VrStreamMetricsWindow;
+            use agent_proto_vr::VrStreamMetricsWindow;
             let mut windows = VecDeque::new();
             for at_ms in 0..125 {
                 push_history(&mut windows, VrStreamMetricsWindow { at_ms, ..Default::default() });
@@ -1190,7 +1190,7 @@ mod latency {
 /// Recent completed eye-stream timing windows for `vr.stream.metrics`.
 /// Empty `windows` means no pose-backed access unit has completed; an increasing
 /// `last_window_age_ms` exposes an ongoing stall without inventing samples.
-pub fn metrics(limit: Option<usize>) -> agent_proto::VrStreamMetricsReply {
+pub fn metrics(limit: Option<usize>) -> agent_proto_vr::VrStreamMetricsReply {
     latency::metrics(limit)
 }
 

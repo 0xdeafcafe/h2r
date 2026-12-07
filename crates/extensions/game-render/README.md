@@ -4,13 +4,14 @@ The render side of our additions to the game: the glue that hands the guest's fr
 
 ## Where it sits
 
-`extensions`. Depends on `game-core` (every `crate::x` path of core's resolves through a private glob at the root) and on the platform and rewrite crates below it: `render-bridge`, `native-render`, `frame-scene`, `scene-extract`, `gfx`, `shaders`. It does not depend on `game` or another leaf. Used by `h1-runtime` (its cinematic effect fills `cinematic_pass`) and `game`.
+`extensions`. Depends on `game-core` (every `crate::x` path of core's resolves through a private glob at the root) and on the platform and rewrite crates below it: `render-bridge`, `native-render`, `frame-scene`, `scene-extract`, `gfx`, `shaders`, and on `agent` and `agent-proto-render` for the `render.*` methods. It does not depend on `game` or another leaf. Used by `h1-runtime` (its cinematic effect fills `cinematic_pass`) and `game`.
 
 ## Layout
 
 - `src/render_glue.rs`, `src/scene_glue.rs`: the render thread and the frame's scene.
 - `src/native_*`: one module per native draw (world, objects, particles, decals, fog, water, shadows, lights, post, HUD, first person).
 - `src/render_*`: census, effects, flares, lights, objects, particles, picks, probes, scratch and targets.
+- The `render.*` and `profile.gpu` handlers: `src/render_agent.rs` and `src/render_agent/` (capture, clip, parity, private camera), `render_gpu_profile.rs`, `agent_spawn_view.rs`, `agent_flycam.rs`, `render_core_methods.rs`; tests in `tests/render_agent.rs`.
 - `src/*_package.rs`: the VR grip, VR tuning and sky clouds packages, read from `content/`.
 
 ## Features

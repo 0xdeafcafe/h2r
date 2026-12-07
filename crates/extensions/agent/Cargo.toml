@@ -53,9 +53,7 @@ debug-menu = { path = "../debug-menu" }
 settings = { path = "../../formats/settings" }
 # The agent's own section of a machine snapshot (Agent::save_state).
 snapshot = { path = "../../runtime/snapshot" }
-# render.compare reads and writes PNGs (src/compare.rs).
-png = { workspace = true }
-# render.picture's stream sends JPEGs (src/render/picture.rs).
+# render.picture's stream sends JPEGs (src/picture.rs).
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 background.workspace = true

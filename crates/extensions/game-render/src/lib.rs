@@ -10,6 +10,17 @@
 use game_core::*;
 
 pub mod render_glue;
+// The agent's render.* and profile.gpu handlers and the capture state behind
+// them (docs/extensions/agent/agent-api-render.md); core's presents and tick
+// marks reach them through `game_core::capture_hooks`.
+pub mod render_agent;
+pub mod render_gpu_profile;
+// render.spawn_view, render.view, render.view.current and render.flycam: the
+// private camera and the free camera (docs/extensions/agent/agent-api-render.md).
+pub mod agent_flycam;
+pub mod agent_spawn_view;
+// render.marks and render.coop_look, over state core keeps.
+pub mod render_core_methods;
 #[cfg(feature = "gpu")]
 pub mod vr_grip_package;
 pub mod vr_tuning_package;

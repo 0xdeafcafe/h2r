@@ -525,11 +525,11 @@ fn constant_registers(list: &str) -> Result<Vec<i32>> {
 
 /// `render.frame`: arms, then reads until the frame it armed is in.
 fn frame(c: &mut Client, words: &[String]) -> Result<Value> {
-    let armed = call(c, method::RENDER_FRAME, frame_params(words)?)?;
+    let armed = call(c, agent_proto_render::method::RENDER_FRAME, frame_params(words)?)?;
     let seq = armed["seq"].clone();
     let deadline = std::time::Instant::now() + FRAME_WAIT;
     loop {
-        let r = call(c, method::RENDER_FRAME, Value::Null)?;
+        let r = call(c, agent_proto_render::method::RENDER_FRAME, Value::Null)?;
         if !r["frame"].is_null()
             && r["frame"]["seq"] == seq
             && !r["armed"].as_bool().unwrap_or(false)
@@ -548,7 +548,7 @@ fn frame(c: &mut Client, words: &[String]) -> Result<Value> {
 }
 
 /// `frame compare`'s params from its words: two files, `--diff D`.
-fn compare_params(args: &[String]) -> Result<agent_proto::CompareParams> {
+fn compare_params(args: &[String]) -> Result<agent_proto_render::CompareParams> {
     let mut files = Vec::new();
     let mut diff = None;
     let mut it = args.iter();
@@ -561,7 +561,7 @@ fn compare_params(args: &[String]) -> Result<agent_proto::CompareParams> {
     let [a, b] = <[String; 2]>::try_from(files).map_err(|_| {
         anyhow::anyhow!("frame compare needs two PNG files: frame compare A B [--diff D]")
     })?;
-    Ok(agent_proto::CompareParams { a, b, diff })
+    Ok(agent_proto_render::CompareParams { a, b, diff })
 }
 
 /// `h2 agent frame compare A B [--diff D]`: `render.compare` here, with no
@@ -569,7 +569,7 @@ fn compare_params(args: &[String]) -> Result<agent_proto::CompareParams> {
 /// error (printed as the method's error would be).
 fn frame_compare(args: &[String]) -> Result<()> {
     let p = compare_params(args)?;
-    match agent::compare::compare_files(&p) {
+    match agent_proto_render::compare::compare_files(&p) {
         Ok(r) => {
             println!("{}", serde_json::to_string_pretty(&r)?);
             if !r.within_bar {
@@ -724,7 +724,7 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
         "hostperf" => Some(method::HOST_PERF),
         "hostmetrics" => Some(method::HOST_METRICS),
         "hostaudit" => Some(method::HOST_AUDIT),
-        "render" => Some(method::RENDER_STATS),
+        "render" => Some(agent_proto_render::method::RENDER_STATS),
         "flatmem" => Some(method::PROFILE_MEMORY),
         "ui" => Some(method::UI_SCREEN),
         _ => None,
@@ -939,7 +939,7 @@ mod tests {
         let p = compare_params(&words("a.png --diff d.png b.png")).unwrap();
         assert_eq!(
             p,
-            agent_proto::CompareParams {
+            agent_proto_render::CompareParams {
                 a: "a.png".into(),
                 b: "b.png".into(),
                 diff: Some("d.png".into()),

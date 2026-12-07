@@ -30,6 +30,8 @@ host-dirs.workspace = true
 mem-watch.workspace = true
 content.workspace = true
 agent-proto = { path = "../../extensions/agent-proto" }
+# The vr.* method names (src/proto.rs).
+agent-proto-vr = { path = "../../extensions/agent-proto-vr" }
 live-proto.workspace = true
 # Sim runs and their cache (`h2 lab simbench`).
 bots = { path = "../../live/bots" }

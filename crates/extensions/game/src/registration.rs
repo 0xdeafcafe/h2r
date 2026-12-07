@@ -292,6 +292,9 @@ pub fn register_core_film(
     register_mode_hooks();
     #[cfg(feature = "gpu")]
     register_frame_sink();
+    // render.frame's recorder, render.capture and the clip, where core's
+    // presents and tick marks call them (`crate::capture_hooks`).
+    crate::render_agent::install_hooks();
     #[cfg(feature = "gpu")]
     register_sun_hook();
     let rt: &Runtime = i.rt;
@@ -1307,12 +1310,10 @@ pub fn register_late_for_profile(
             coop_probe::install_live(i.rt, features, i.data_root)?
         };
         if let Some(arm) = &arm {
-            crate::coop_look::install(
-                features,
-                Arc::clone(arm),
-                i.settings.as_deref(),
-                agent.as_ref().map(|a| &a.agent),
-            )?;
+            let look = crate::coop_look::install(features, Arc::clone(arm), i.settings.as_deref())?;
+            if let (Some(look), Some(a)) = (look, agent.as_ref()) {
+                crate::render_core_methods::add_coop_look(&a.agent, look);
+            }
         }
         // coop.max_players: the host's co-op limit (docs/live/coop/live-coop.md 12).
         if let (Some(arm), Some(store)) = (&arm, &i.settings) {

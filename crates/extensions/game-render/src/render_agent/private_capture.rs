@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
-use agent_proto::{CaptureLighting, CaptureOptions, CaptureReply, RpcError, code};
+use agent_proto::{RpcError, code};
+use agent_proto_render::{CaptureLighting, CaptureOptions, CaptureReply};
 
 use super::FrameCapture;
 
@@ -57,13 +58,13 @@ impl PrivateCaptureWrite {
         self.waiting.strong_count() != 0
     }
 
-    pub fn finish(self, result: Result<crate::compare::Rgba, String>) {
+    pub fn finish(self, result: Result<agent_proto_render::compare::Rgba, String>) {
         if !self.waiting() {
             return;
         }
         let result = result.and_then(|image| {
             let file = Written::new(self.path);
-            crate::compare::write_png(file.path(), &image)
+            agent_proto_render::compare::write_png(file.path(), &image)
                 .map_err(|e| e.to_string())?;
             Ok(file)
         });
@@ -322,8 +323,8 @@ impl FrameCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compare::{Rgba, compare_files};
-    use agent_proto::{CompareParams, FrameCaptureParams};
+    use agent_proto_render::compare::{Rgba, compare_files};
+    use agent_proto_render::{CompareParams, FrameCaptureParams};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -421,7 +422,7 @@ mod tests {
     #[test]
     fn a_lighting_override_cancels_only_the_pass_capture_it_replaced() {
         use super::super::{FrameProbe, Hosted};
-        use agent_proto::FrameParams;
+        use agent_proto_render::FrameParams;
 
         static DISPLAY: FrameProbe = FrameProbe::new();
         static HOST: Hosted = Hosted::new();

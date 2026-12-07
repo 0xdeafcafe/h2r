@@ -3,15 +3,18 @@
 //! The host arms the renderer's timestamp queries for the window
 //! ([`GpuSource`], `gfx::timing`) and hands over each frame read back;
 //! [`summarise`] is the pure aggregation and [`write_csv`] the per-row dump.
+//! [`GpuProfiler`] is the method itself, a held one ([`agent::HeldMethod`]):
+//! its window outlasts a deferred answer.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::Path;
+use std::time::Duration;
 
-use agent_proto::{
-    GpuAdapter, GpuFrameSource, GpuPassRow, GpuProfileStats, GpuSpike, GpuSpikePart, GpuStageRow, GpuUnmeasured,
-    UsStats,
-};
+use agent_proto::{RpcError, code};
+use agent_proto_render::{GpuAdapter, GpuFrameSource, GpuPassRow, GpuProfileStats, GpuSpike, GpuSpikePart, GpuStageRow, GpuUnmeasured, UsStats};
+use serde_json::Value;
+use timeline::host_clock::Instant;
 
 /// One stage of a timed frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -325,6 +328,147 @@ pub fn write_csv(path: &Path, frames: &[GpuFrame]) -> std::io::Result<()> {
     w.flush()
 }
 
+// ---- the held method ----
+
+/// The longest a window by ticks waits, in wall time: a game that stops
+/// ticking still answers (`complete: false`).
+const TICKS_WALL: Duration = Duration::from_secs(600);
+
+/// A `profile.gpu` waiting for its window to pass, holding the frames
+/// read back so far.
+struct Capturing {
+    from_ticks: u64,
+    tick_limit: Option<u64>,
+    deadline: Instant,
+    summary: Summary,
+    adapter: GpuAdapter,
+    frames: Vec<GpuFrame>,
+    dropped: u64,
+    skipped: u64,
+}
+
+/// `profile.gpu` as the agent holds it ([`agent::HeldMethod`]): it arms
+/// the renderer's timestamp queries, drains them at each boundary and
+/// answers once its ticks or milliseconds have passed.
+pub struct GpuProfiler {
+    source: Option<Box<dyn GpuSource>>,
+    capture: Option<Capturing>,
+}
+
+impl GpuProfiler {
+    /// Over `source`, the renderer's timestamp queries; `None` where the
+    /// game has no native renderer (every call is refused `UNAVAILABLE`).
+    pub fn new(source: Option<Box<dyn GpuSource>>) -> Self {
+        Self { source, capture: None }
+    }
+
+    fn disarm(&mut self) {
+        if let Some(g) = self.source.as_mut() {
+            g.disarm();
+        }
+    }
+
+    /// Takes what the renderer read back into the running window.
+    fn drain(&mut self) {
+        let (Some(c), Some(g)) = (self.capture.as_mut(), self.source.as_mut()) else { return };
+        let d = g.drain();
+        c.frames.extend(d.frames);
+        c.dropped += d.dropped;
+        c.skipped += d.skipped;
+    }
+}
+
+impl agent::HeldMethod for GpuProfiler {
+    fn start(&mut self, params: Value, ctx: &agent::HeldCtx<'_>) -> Result<(), RpcError> {
+        use agent_proto_render::GpuProfileParams as P;
+        let p: P = serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
+        let bad = |m: String| Err(RpcError::new(code::INVALID_PARAMS, m));
+        let (tick_limit, window) = match (p.ticks, p.ms) {
+            (Some(t), None) if (1..=P::MAX_TICKS).contains(&t) => (Some(t), TICKS_WALL),
+            (None, Some(ms)) if (1..=P::MAX_MS).contains(&ms) => (None, Duration::from_millis(ms)),
+            (Some(_), None) => return bad(format!("ticks must be 1 to {}", P::MAX_TICKS)),
+            (None, Some(_)) => return bad(format!("ms must be 1 to {}", P::MAX_MS)),
+            _ => return bad("give ticks or ms (one of them)".into()),
+        };
+        let budget_ms = p.budget_ms.unwrap_or(P::DEFAULT_BUDGET_MS);
+        if !(budget_ms.is_finite() && budget_ms > 0.0) {
+            return bad("budget_ms must be more than 0".into());
+        }
+        let spikes = p.spikes.unwrap_or(P::DEFAULT_SPIKES);
+        if spikes > P::MAX_SPIKES {
+            return bad(format!("spikes must be at most {}", P::MAX_SPIKES));
+        }
+        let source = self.source.as_mut().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "no native renderer: GPU timing needs one (h2 play, not a headless run)")
+        })?;
+        let adapter = source.adapter().map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        if !adapter.pass_timestamps {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                format!("the adapter {} lacks TIMESTAMP_QUERY: nothing can be timed", adapter.name),
+            ));
+        }
+        source.arm();
+        self.capture = Some(Capturing {
+            from_ticks: ctx.ticks,
+            tick_limit,
+            deadline: Instant::now() + window,
+            summary: Summary { budget_ms, spikes, passes: p.passes, source: p.source.unwrap_or_default() },
+            adapter,
+            frames: Vec::new(),
+            dropped: 0,
+            skipped: 0,
+        });
+        Ok(())
+    }
+
+    fn settle(&mut self, ctx: &agent::HeldCtx<'_>) -> Option<Result<Value, RpcError>> {
+        self.drain();
+        let c = self.capture.as_ref()?;
+        let by_ticks = c.tick_limit.is_some_and(|n| ctx.ticks - c.from_ticks >= n);
+        if !by_ticks && Instant::now() < c.deadline {
+            return None;
+        }
+        let c = self.capture.take()?;
+        self.disarm();
+        let stats = summarise(&c.frames, &c.summary);
+        let stem = format!(
+            "gpu-{}",
+            timeline::host_clock::system_now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+        );
+        let csv = ctx.dir.join("captures").join(format!("{stem}.csv"));
+        Some(match write_csv(&csv, &c.frames) {
+            Ok(()) => Ok(serde_json::to_value(agent_proto_render::GpuProfile {
+                at: ctx.at.clone(),
+                ticks: ctx.ticks - c.from_ticks,
+                complete: c.tick_limit.is_none() || by_ticks,
+                adapter: c.adapter,
+                dropped: c.dropped,
+                skipped: c.skipped,
+                stats,
+                csv: csv.display().to_string(),
+            })
+            .expect("results serialise")),
+            Err(e) => Err(RpcError::new(code::UNAVAILABLE, format!("writing {}: {e}", csv.display()))),
+        })
+    }
+
+    fn cancel(&mut self) {
+        self.capture = None;
+        self.disarm();
+    }
+}
+
+/// Registers `profile.gpu` over `source` (`None` where the game has no
+/// native renderer: the method is listed and refuses).
+pub fn add_method(agent: &agent::Agent, source: Option<Box<dyn GpuSource>>) {
+    agent.add_held_method(
+        agent_proto_render::method::PROFILE_GPU,
+        agent::Access::Read,
+        Box::new(GpuProfiler::new(source)),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +591,96 @@ mod tests {
         assert!(lines.contains(&"1,display,0,after_post,post,0,bloom,500,500,"));
         assert_eq!(lines.len(), 1 + 2 + 1 + 2 + 3);
         let _ = std::fs::remove_dir_all(dir);
+    }
+    /// A renderer's timestamp queries in a jar: the test hands frames over
+    /// as they are "read back", and sees the arming.
+    #[derive(Clone, Default)]
+    struct Jar {
+        calls: std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>,
+        frames: std::sync::Arc<std::sync::Mutex<Vec<GpuFrame>>>,
+    }
+
+    impl Jar {
+        fn read_back(&self, frame: u64, span_us: u64) {
+            let stage = GpuStage {
+                view: 0,
+                slot: "opaque",
+                stage: "world",
+                mirrored: false,
+                nanos: Ok(span_us * 800),
+                own_ns: Some(span_us * 800),
+                passes: vec![GpuPass { label: "world", nanos: span_us * 800, own_ns: span_us * 800 }],
+            };
+            let f = GpuFrame { frame, private: false, span_ns: Some(span_us * 1000), covered_ns: span_us * 800, stages: vec![stage] };
+            self.frames.lock().unwrap().push(f);
+        }
+    }
+
+    impl GpuSource for Jar {
+        fn adapter(&self) -> Result<GpuAdapter, String> {
+            Ok(GpuAdapter { name: "test gpu".into(), backend: "Metal".into(), pass_timestamps: true, ..Default::default() })
+        }
+        fn arm(&mut self) {
+            self.calls.lock().unwrap().push("arm");
+        }
+        fn drain(&mut self) -> GpuDrain {
+            GpuDrain { frames: std::mem::take(&mut *self.frames.lock().unwrap()), dropped: 0, skipped: 1 }
+        }
+        fn disarm(&mut self) {
+            self.calls.lock().unwrap().push("disarm");
+        }
+    }
+
+    fn at(ticks: u64) -> agent_proto::At {
+        agent_proto::At {
+            tick: Some(ticks),
+            ticks,
+            activation: 1,
+            map_ticks: ticks,
+            present: ticks,
+            map: None,
+            mode: None,
+            bsp: None,
+            phase: agent_proto::Phase::Gameplay,
+            paused: false,
+            boundary: agent_proto::Boundary::Tick,
+        }
+    }
+
+    #[test]
+    fn profile_gpu_arms_for_its_ticks_and_answers_stage_times_and_a_csv() {
+        use agent::{HeldCtx, HeldMethod};
+        use serde_json::json;
+        let dir = std::env::temp_dir().join(format!("h2-gpu-held-{}", std::process::id()));
+        let ctx = |ticks| HeldCtx { ticks, at: at(ticks), dir: &dir };
+        let mut none = GpuProfiler::new(None);
+        let refused = none.start(json!({"ticks": 2}), &ctx(0)).unwrap_err();
+        assert_eq!(refused.code, code::UNAVAILABLE, "no renderer: {}", refused.message);
+        let jar = Jar::default();
+        let mut p = GpuProfiler::new(Some(Box::new(jar.clone())));
+        p.start(json!({"ticks": 2, "passes": true, "budget_ms": 10.0}), &ctx(10)).unwrap();
+        assert_eq!(*jar.calls.lock().unwrap(), ["arm"]);
+        jar.read_back(1, 8000);
+        assert!(p.settle(&ctx(11)).is_none());
+        jar.read_back(2, 12000);
+        let r = p.settle(&ctx(12)).expect("two ticks passed").unwrap();
+        assert_eq!(*jar.calls.lock().unwrap(), ["arm", "disarm"]);
+        assert_eq!((r["frames"].clone(), r["ticks"].clone(), r["skipped"].clone()), (json!(2), json!(2), json!(3)), "{r}");
+        assert_eq!(r["adapter"]["name"], "test gpu");
+        assert_eq!(r["frame_gpu_us"]["max"], 12000.0);
+        assert_eq!(r["stages"][0]["stage"], "world");
+        assert_eq!(r["stages"][0]["passes"][0]["label"], "world");
+        assert_eq!(r["over_budget"], 1);
+        assert_eq!(r["spikes"][0]["frame"], 2);
+        let csv = std::fs::read_to_string(r["csv"].as_str().unwrap()).unwrap();
+        assert!(csv.lines().any(|l| l == "2,display,,frame,span,,,12000,,"), "{csv}");
+        assert!(p.settle(&ctx(13)).is_none(), "answered once");
+        let e = p.start(json!({"ticks": 0}), &ctx(13)).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+        p.start(json!({"ms": 60000}), &ctx(13)).unwrap();
+        p.cancel();
+        assert_eq!(*jar.calls.lock().unwrap(), ["arm", "disarm", "arm", "disarm"]);
+        assert!(p.settle(&ctx(14)).is_none(), "a cancelled window never answers");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -416,7 +416,7 @@ impl Play {
         }
         e.clouds_last = Some(now);
         self.call(method::RENDER_PARAM, Value::Null, Purpose::Engine);
-        self.call(agent_proto::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
+        self.call(agent_proto_render::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
     }
 
     /// Once a frame under Dynamic lighting: read the tag's sun from each
@@ -478,8 +478,8 @@ impl Play {
                     *p = v;
                 }
             }
-            (agent_proto::method::RENDER_CLOUDS, Ok(v)) => e.cloud_layer = Some(v),
-            (method::RENDER_PARAM | agent_proto::method::RENDER_CLOUDS, Err(why)) => e.note = Some(why.message),
+            (agent_proto_render::method::RENDER_CLOUDS, Ok(v)) => e.cloud_layer = Some(v),
+            (method::RENDER_PARAM | agent_proto_render::method::RENDER_CLOUDS, Err(why)) => e.note = Some(why.message),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);

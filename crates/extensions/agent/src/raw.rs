@@ -54,7 +54,7 @@ fn handle(id: &str) -> Option<u32> {
 
 /// The object handle an id or a bare `0x` handle names
 /// (`world.raw`, `render.object`).
-pub(crate) fn datum(ctx: &mut GameCtx<'_>, id: &str) -> Result<u32, RpcError> {
+pub fn datum(ctx: &mut GameCtx<'_>, id: &str) -> Result<u32, RpcError> {
     if let Some(datum) = handle(id) {
         return Ok(datum);
     }

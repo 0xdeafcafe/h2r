@@ -97,10 +97,12 @@ fn park(m: &mut dyn GuestMemory, biped: Option<u32>, body: Option<u32>) {
 /// The view the game draws for local seat 0, as the tool's camera.
 fn drawn_eye(m: &dyn GuestMemory) -> Option<Camera> {
     let v = crate::spectator_view::drawn_view(m, 0)?;
+    let pose = crate::spectator_view::Pose::looking(v.eye, v.forward)?;
     Some(Camera {
         position: v.eye,
-        yaw: v.yaw,
-        pitch: v.pitch,
+        // `render.view.current`'s heading, 0..TAU.
+        yaw: pose.yaw.rem_euclid(std::f32::consts::TAU),
+        pitch: pose.pitch,
     })
 }
 

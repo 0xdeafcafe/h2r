@@ -8,7 +8,8 @@
 //! (`vr_grip::lease`): the item is client scope, and a session of peers should
 //! not differ by an edit made on one of them.
 
-use agent_proto::{RpcError, code, method};
+use agent_proto::{RpcError, code};
+use agent_proto_vr::method;
 use frame_types::vr_tuning::{self, VrTuning};
 use serde::Deserialize;
 use serde_json::{Value, json};

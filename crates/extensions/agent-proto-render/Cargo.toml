@@ -1,0 +1,21 @@
+[package]
+name = "agent-proto-render"
+description = "The agent API's render.* and profile.gpu wire types and method names, apart from agent-proto so a new render method rebuilds only what speaks it (docs/extensions/agent/agent-api.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["extensions/agent/agent-api.md", "extensions/agent/agent-api-render.md"]
+
+[dependencies]
+# The core types: `At` in `profile.gpu`'s answer, `RpcError` for
+# render.compare's refusals.
+agent-proto = { path = "../agent-proto" }
+serde.workspace = true
+serde_json.workspace = true
+# render.compare reads and writes PNGs (src/compare.rs).
+png = { workspace = true }
+
+[lints]
+workspace = true

@@ -132,6 +132,8 @@ snapshot = { path = "../../runtime/snapshot" }
 # The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+# The render.* method names agent_methods.rs registers.
+agent-proto-render = { path = "../agent-proto-render" }
 # Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
 debug-menu = { path = "../debug-menu" }
 # Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).

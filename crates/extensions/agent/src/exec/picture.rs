@@ -1,5 +1,5 @@
 //! `render.picture.open` and `render.picture.close` on the executor
-//! (`render/picture.rs` holds the pictures). A ring's reply goes out
+//! (`picture.rs` holds the pictures). A ring's reply goes out
 //! before its first `picture` event; a stream's reply is the last line
 //! before the connection switches to binary frames, as `live.subscribe`'s.
 
@@ -7,12 +7,12 @@ use super::*;
 use agent_proto::picture::{self as wire, CloseParams, OpenParams, Transport};
 use serde_json::json;
 
-use crate::render::picture::{EventSink, STREAM_QUEUE};
+use crate::picture::{EventSink, STREAM_QUEUE};
 
 impl Agent {
     /// Replaces the pictures (a test's synthetic frame source).
     #[cfg(test)]
-    pub(crate) fn set_pictures(&self, pictures: Arc<crate::render::picture::Pictures>) {
+    pub(crate) fn set_pictures(&self, pictures: Arc<crate::picture::Pictures>) {
         self.lock().pictures = pictures;
     }
 }
@@ -124,7 +124,7 @@ mod tests {
     use std::sync::mpsc::sync_channel;
 
     use super::*;
-    use crate::render::picture::{FrameFeed, Pictures};
+    use crate::picture::{FrameFeed, Pictures};
     use agent_proto::picture::{Grabbed, Opened, Ring};
 
     struct Still;
@@ -189,7 +189,7 @@ mod tests {
         // A frame: in the ring, and an event after the reply.
         assert!(matches!(
             pictures.pump(Instant::now()),
-            crate::render::picture::Pump::Published(1)
+            crate::picture::Pump::Published(1)
         ));
         let event: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
         assert_eq!(event["method"], "event");

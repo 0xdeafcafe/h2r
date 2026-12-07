@@ -46,6 +46,8 @@ bots = { path = "../../live/bots" }
 sim-bench = { path = "../../live/sim-bench" }
 # `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
 agent-proto = { path = "../../extensions/agent-proto" }
+# The render.* types, and render.compare over files with no game (src/agent_cmd.rs).
+agent-proto-render = { path = "../../extensions/agent-proto-render" }
 # `h2 agent frame compare`: render.compare run locally, with no game.
 agent = { path = "../../extensions/agent", default-features = false }
 app = { path = "../app", optional = true }

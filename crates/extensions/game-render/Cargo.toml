@@ -58,6 +58,13 @@ timeline = { path = "../../runtime/timeline" }
 # The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+# The render.* and profile.gpu methods' types and names, which this crate
+# answers (render_agent.rs, render_gpu_profile.rs; docs/extensions/agent/agent-api.md,
+# "Protocol crates").
+agent-proto-render = { path = "../agent-proto-render" }
+# render.capture's map ids (render_agent.rs).
+live-proto.workspace = true
+serde.workspace = true
 mem-watch.workspace = true
 xiso.workspace = true
 serde_json.workspace = true

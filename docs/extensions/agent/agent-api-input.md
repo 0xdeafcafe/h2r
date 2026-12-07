@@ -711,7 +711,7 @@ non-finite pad number, an empty request or `clear` with other params gives
 `INVALID_PARAMS` and changes nothing. A hand's `ok` defaults to 3. Injected
 hands go silent after a second like a headset's, so a check re-sends them. The sim admits an injected sample on its next tick, keyed after everything posted so far (`input::hand_admit::submit_next`); `hands::at` and the gun's drawn placement read the latch as before, and `clear` also empties the admission inbox. Hands silent for 30 ticks read gone to the aim.
 Types `VrHandsReply`, `VrHandsSetParams` in
-`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`.
 
 #### `vr.pose.set`, `vr.capture` and `vr.rig`: the rig without a headset
@@ -785,7 +785,7 @@ how the frame was drawn. World units unless named `_m`.
 
 The fields before a tick has run, or while a gate is shut, are null. Types
 `VrPoseSetParams`, `VrCaptureParams`, `VrRigReply` in
-`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`, the reply in
 `crates/extensions/game-vr/src/vr_rig.rs`.
 
@@ -826,7 +826,7 @@ units.
 | `load {asked, tried, sends, loaded, pending, failed, worker, phase, tag}` | the first-person loader's state for `model` (`native_first_person_glue` `Host::model_load`): asked this map, sent to the load worker and how often, in the live set or built and waiting to swap in, why the worker left it out, whether the worker runs and what it is doing (empty while it sleeps, `lane` while it waits for the models' load lane, `opening`, `loading 0x...`, `stopped: ...`), and, for a model left out, the tag the datum resolved to (`group datum name`); null before the draw asked |
 
 The two eyes each run an extract; the record is the later one's. Types
-`VrBodyReply`, `VrBodyNode`, `VrBodyPart`, `VrBodyLoad` in `crates/extensions/agent-proto/src/vr_body.rs`;
+`VrBodyReply`, `VrBodyNode`, `VrBodyPart`, `VrBodyLoad` in `crates/extensions/agent-proto-vr/src/vr_body.rs`;
 the reply in `crates/extensions/game-vr/src/vr_body.rs`; the record filled in
 `render-bridge` `native_scene_lists/setup/viewmodels/own_body.rs`.
 
@@ -865,7 +865,7 @@ the reticle's point (`aim_point.distance`; null for a miss). Each tick is
 mean_gap_m, max_gap_m}`. Without a unit on foot there is no hand ray and no
 ticks are measured.
 
-Types in `crates/extensions/agent-proto/src/vr_record.rs`; the file, ring and
+Types in `crates/extensions/agent-proto-vr/src/vr_record.rs`; the file, ring and
 replay in `crates/extensions/game-vr/src/vr_record.rs`. Studio's Game panel
 drives them ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
 
@@ -907,9 +907,9 @@ h2 agent vr.cull_snapshot '{"frames":20}'               # after the glitch
 ```
 
 Types `VrCullSnapshotParams`, `VrCullSnapshotReply`, `VrCullFrame` in
-`crates/extensions/agent-proto/src/vr.rs`; the method in
+`crates/extensions/agent-proto-vr/src/vr.rs`; the method in
 `crates/extensions/game-vr/src/head_look_glue.rs`, the wire assembly in
-`crates/extensions/game-core/src/vr_cull_snapshot.rs`.
+`crates/extensions/game-vr/src/vr_cull_snapshot.rs`.
 
 #### `vr.scale` and `vr.scale.set`: the VR world scale
 
@@ -921,7 +921,7 @@ the same; a missing, non-numeric or non-finite `scale` gives `INVALID_PARAMS`.
 It takes effect on the next head pose and hand sample, so it can be tuned
 while a headset player plays ([vr-head-look.md, "World scale"](../game/vr-head-look.md#world-scale)).
 Types `VrScaleReply`, `VrScaleSetParams` in
-`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`.
 
 #### `vr.stream.start`, `vr.stream.status` and `vr.stream.stop`: the headset service
@@ -955,7 +955,7 @@ stamp for is null. A different port while open,
 or a port held by another process, is refused by name
 ([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
 Types `VrStreamStartParams`, `VrStreamStatus` in
-`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/agent-proto-vr/src/vr.rs`; the methods in
 `crates/extensions/game-vr/src/head_look_glue.rs`.
 
 `vr.stream.metrics {limit?}` is read-only; it returns up to 120 once-per-second
@@ -972,7 +972,7 @@ invent a zero-rate sample. The values end at the host's socket write. The Quest 
 texture updates separately. `limit: 0` is treated as
 one; values above 120 are capped. Types `VrStreamMetricsParams`,
 `VrStreamMetricsReply`, and `VrStreamMetricsWindow` are in
-`crates/extensions/agent-proto/src/vr.rs`.
+`crates/extensions/agent-proto-vr/src/vr.rs`.
 
 #### `vr.headset`, `vr.headset.answer` and `vr.headset.attach`: a headset plugged in
 

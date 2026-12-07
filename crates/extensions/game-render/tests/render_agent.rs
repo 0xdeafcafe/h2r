@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use agent::render::private_graph::{DisplayEpoch, GraphRecording};
-use agent::render::{DrawInfo, FrameProbe, RenderSources};
+use game_render::render_agent::private_graph::{DisplayEpoch, GraphRecording};
+use game_render::render_agent::{DrawInfo, FrameProbe, RenderSources};
 use agent::{Agent, GameStatus, Reader, Server};
-use agent_proto::frame_graph::FrameGraphStats;
-use agent_proto::{CaptureLighting, Client, Object, code, method};
+use agent_proto_render::frame_graph::FrameGraphStats;
+use agent_proto::{Client, Object, code};
+use agent_proto_render::{CaptureLighting, method};
 use serde_json::{Value, json};
 
 struct Menu;
@@ -67,15 +68,15 @@ fn walk(present: u64) {
 fn render_frame_and_stats_through_the_socket() {
     let path = std::env::temp_dir().join(format!("h2a-{}-render.sock", std::process::id()));
     let a = Agent::new();
-    agent::render::add_methods(
+    game_render::render_agent::add_methods(
         &a,
         &PROBE,
         RenderSources {
             display_rate: Box::new(|| {
-                Some(agent_proto::DisplayRateStats { rate_hz: 60, swaps: 7, blended: 6, ..Default::default() })
+                Some(agent_proto_render::DisplayRateStats { rate_hz: 60, swaps: 7, blended: 6, ..Default::default() })
             }),
             ui: Box::new(|| {
-                Some(agent_proto::UiStats {
+                Some(agent_proto_render::UiStats {
                     output: [1920, 1080],
                     scale: [0.75, 1.0],
                     offset: [80.0, 0.0],
@@ -85,7 +86,7 @@ fn render_frame_and_stats_through_the_socket() {
                 })
             }),
             effects: Box::new(|| {
-                let mut e = agent_proto::EffectStats { views: 4, systems: 11, unseen: 2, system_updates: 9, sorted_draws: 7, ..Default::default() };
+                let mut e = agent_proto_render::EffectStats { views: 4, systems: 11, unseen: 2, system_updates: 9, sorted_draws: 7, ..Default::default() };
                 e.particles.live = 2;
                 e.particles.drawn = 5;
                 e.particles.refused.insert("orientation_2".into(), 3);
@@ -95,21 +96,21 @@ fn render_frame_and_stats_through_the_socket() {
             }),
             counters: Box::new(|| None),
             water: Box::new(|| {
-                let mut w = agent_proto::WaterStats::default();
+                let mut w = agent_proto_render::WaterStats::default();
                 w.found.insert("oceans".into(), 1);
                 w.drawn.insert("oceans".into(), 9);
                 w.refused.insert("ocean_occluded".into(), 2);
                 Some(w)
             }),
-            vr_cull: Box::new(|| Some(agent_proto::VrCullStats { clusters_dropped: 3, ..Default::default() })),
-            uploads: Box::new(|| Some(agent_proto::UploadStats { writes: 12, bytes: 4096 })),
+            vr_cull: Box::new(|| Some(agent_proto_render::VrCullStats { clusters_dropped: 3, ..Default::default() })),
+            uploads: Box::new(|| Some(agent_proto_render::UploadStats { writes: 12, bytes: 4096 })),
             targets: Box::new(|| {
-                Some([("game".to_string(), agent_proto::TargetKindStats { count: 3, bytes: 1 << 20 })].into())
+                Some([("game".to_string(), agent_proto_render::TargetKindStats { count: 3, bytes: 1 << 20 })].into())
             }),
             reflections: Box::new(|| {
-                Some(agent_proto::ReflectionStats {
-                    probes: vec![agent_proto::ReflectionProbeStats { view: 0, faces_drawn: 14, whole: true, age_frames: 3, ..Default::default() }],
-                    marked_draws: agent_proto::MarkedDrawStats { probe: 40, mirror: 0, cube: 2 },
+                Some(agent_proto_render::ReflectionStats {
+                    probes: vec![agent_proto_render::ReflectionProbeStats { view: 0, faces_drawn: 14, whole: true, age_frames: 3, ..Default::default() }],
+                    marked_draws: agent_proto_render::MarkedDrawStats { probe: 40, mirror: 0, cube: 2 },
                 })
             }),
         },
@@ -181,7 +182,7 @@ fn render_frame_and_stats_through_the_socket() {
         r,
         "requesting an unavailable private recorder preserves the displayed frame"
     );
-    let methods = c.call(method::METHODS, Value::Null).unwrap();
+    let methods = c.call(agent_proto::method::METHODS, Value::Null).unwrap();
     assert!(!methods.to_string().contains("render.frame_layout"), "{methods}");
 
     // The constants asked for are read off the draw's stage inputs.

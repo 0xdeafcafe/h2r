@@ -12,6 +12,13 @@ license.workspace = true
 game-core = { path = "../game-core", default-features = false, features = ["rules"] }
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+# The vr.* methods' types and names (docs/extensions/agent/agent-api.md, "Protocol crates").
+agent-proto-vr = { path = "../agent-proto-vr" }
+# render.head's and render.capture's types (head_look_glue.rs, frame_writer.rs).
+agent-proto-render = { path = "../agent-proto-render" }
+# render.capture's state, which the frame writer reads presents back for
+# (game-render's render_agent; frame_writer.rs).
+game-render = { path = "../game-render", default-features = false }
 anyhow.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
@@ -44,8 +51,8 @@ xr-projection = { path = "../../platform/xr-projection" }
 # builds and tests what the game runs; `game` takes this crate with
 # default-features = false and passes its own.
 default = ["gpu"]
-desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "dep:native-render", "head-eyes"]
+desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime", "gfx/gpu", "dep:native-render", "head-eyes"]
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
 # docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar ffmpeg.
 # The feature only gates the module; the binary is the user's own.
