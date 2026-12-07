@@ -97,6 +97,7 @@ pub(super) fn draw(
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, "Engine")
+                + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
             // link's left (`update::Update::bar_items`).
@@ -118,6 +119,8 @@ pub(super) fn draw(
             super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
             engine_menu(ui, app, actions);
+            ui.same_line();
+            live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let crumbs = if app.frame.home {
                 Vec::new()
@@ -274,6 +277,58 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             super::open_panel(app, "patches");
         }
         _ => {}
+    }
+}
+
+/// The Live menu's label: the signed-in gamertag, else "Live".
+fn live_label(app: &App) -> String {
+    app.shown_gamertag().map_or_else(|| "Live".to_owned(), str::to_owned)
+}
+
+/// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live
+/// account"): the gamertag signed in, Sign out, or the gamertag and
+/// sign-in code that sign in. The Forge window's **Sign in to Live** opens
+/// it ([`crate::app::live_account::LiveAccount::open_menu`]).
+fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    const LIST: &str = "##bar-live-list";
+    if std::mem::take(&mut app.live_account.open_menu) {
+        ui.open_popup(LIST);
+    }
+    let label = live_label(app);
+    let Some(_list) = controls::menu(ui, &label, "bar-live", "Your h2 Live account: sign in to put things in it") else {
+        return;
+    };
+    let busy = app.live_account.busy().then_some("Live is busy with the last request");
+    match app.shown_gamertag().map(str::to_owned) {
+        Some(who) => {
+            ui.text(format!("{} Signed in to Live as {who}", icon::USERS));
+            if controls::action_off(ui, "Sign out", "bar-live-sign-out", busy) {
+                actions.push(Action::Forge(crate::app::forge_variants::ForgeAction::LiveSignOut));
+            }
+            ui.set_item_tooltip("Forget this sign-in on this Mac");
+        }
+        None => {
+            ui.set_next_item_width(220.0);
+            ui.input_text("##bar-live-gamertag", &mut app.live_account.gamertag_draft)
+                .hint("Gamertag")
+                .build();
+            ui.set_next_item_width(220.0);
+            ui.input_text("##bar-live-code", &mut app.live_account.code_draft)
+                .hint("Sign-in code")
+                .build();
+            if controls::action_off(ui, "Sign in", "bar-live-sign-in", busy) {
+                actions.push(Action::Forge(crate::app::forge_variants::ForgeAction::LiveSignIn {
+                    gamertag: app.live_account.gamertag_draft.clone(),
+                    code: app.live_account.code_draft.clone(),
+                }));
+            }
+            ui.set_item_tooltip("Sign in with your gamertag and its sign-in code");
+        }
+    }
+    match &app.live_account.note {
+        Some(Ok(line)) => ui.text_disabled(line),
+        Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
+        None => {}
     }
 }
 

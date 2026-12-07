@@ -157,7 +157,7 @@ What goes through actions, from both sides:
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| The Live account and a variant's upload | `Forge(ForgeAction::{LiveSignIn, LiveSignOut, Upload})` | the Forge variant window's sign-in boxes, **Sign out** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
+| The Live account and a variant's upload | `Forge(ForgeAction::{LiveSignIn, LiveSignOut, LiveMenu, Preview, Upload})` | the bar's Live menu (sign-in boxes, **Sign out**), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -417,7 +417,7 @@ the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
 account's list. The code makes this Mac a device of the account: its key is
 kept in the macOS Keychain (service `h2-studio-live`) and is in no file, log,
 error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
-`ui/forge_variant.rs`. Live's routes are
+`ui/bar.rs` (the Live menu), `ui/forge_variant.rs`. Live's routes are
 [Map variants](../../../live/live-server/api/live-api-rules.md#map-variants).
 
 | Method | Params | Answers |
@@ -435,10 +435,14 @@ session's kit) and the picture.
   or not a PNG, or Live refuses it (its checks and moderation speak in the
   line).
 - The same document uploaded twice answers `created: false`.
-- The Forge variant window shows the sign-in boxes, or the gamertag with
-  **Sign out**, and **Upload to Live** with an optional preview path
-  (`ForgeAction::{LiveSignIn, LiveSignOut, Upload}`). A click runs on a
-  thread and its line shows under the header.
+- The bar's **Live** menu shows the gamertag with **Sign out**, or the
+  sign-in boxes (`ForgeAction::{LiveSignIn, LiveSignOut}`). The Forge
+  variant window holds **Preview**, which renders `view.snapshot` of the
+  World camera (smaller until it is at most 512 KB) as the picture, and
+  **Upload to Live**, which sends it; signed out, **Sign in to Live**
+  opens the menu (`ForgeAction::{LiveMenu, Preview, Upload}`). A click runs
+  on a thread, except Preview, which draws on the UI thread; its line shows
+  under the header.
 - The owner signs in and out of Live; an agent signs in only with a code the
   owner gives it.
 

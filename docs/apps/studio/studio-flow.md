@@ -272,11 +272,14 @@ variants** kind, and the command bar finds it as it finds any item. A
 variant with unsaved edits does not close, and another does not open
 over it.
 
-The window also holds the Live account: the gamertag and sign-in code
-boxes and **Sign in to Live**, or the signed-in gamertag with **Sign out**,
-and **Upload to Live** with an optional preview picture path. The upload
-puts the variant, without the session's kit, in the signed-in account's
-list on Live; the key the sign-in makes is kept in the Keychain
+Studio has one Live account, in the bar's **Live** menu: it shows the
+signed-in gamertag with **Sign out**, or the gamertag and sign-in code
+boxes with **Sign in**. The window holds only the upload: **Preview**
+renders the World camera's view as the variant's picture (a PNG of at most
+512 KB), and **Upload to Live** puts the variant, without the session's
+kit, with that picture in the signed-in account's list on Live. Signed
+out, the window says **Sign in to Live**, a button that opens the bar's
+menu. The key the sign-in makes is kept in the Keychain
 ([agent-api.md, "Live account"](agent-api/agent-api.md#live-account)).
 
 Not built yet: adding or removing a thing, a field the variant does not

@@ -831,9 +831,14 @@ pub enum ForgeAction {
     LiveSignIn { gamertag: String, code: String },
     /// Forget the Live sign-in.
     LiveSignOut,
+    /// Open the bar's Live menu (the Forge window's **Sign in to Live**).
+    LiveMenu,
     /// Upload the open variant to the signed-in Live account, with the
     /// PNG at `preview` when there is one.
     Upload { preview: Option<String> },
+    /// Render the open map's view as the variant's preview picture
+    /// (`view.snapshot` of the World camera) and keep it for **Upload**.
+    Preview,
 }
 
 /// The Forge variant document's state.
@@ -1069,6 +1074,8 @@ impl App {
                 return self.live_sign_in_start(gamertag, code);
             }
             ForgeAction::LiveSignOut => return self.live_sign_out(),
+            ForgeAction::LiveMenu => return self.live_menu_open(),
+            ForgeAction::Preview => return self.preview_request(),
             ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
             _ => {}
         }
@@ -1142,7 +1149,11 @@ impl App {
             }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
             ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
-            ForgeAction::LiveSignIn { .. } | ForgeAction::LiveSignOut | ForgeAction::Upload { .. } => {}
+            ForgeAction::LiveSignIn { .. }
+            | ForgeAction::LiveSignOut
+            | ForgeAction::LiveMenu
+            | ForgeAction::Preview
+            | ForgeAction::Upload { .. } => {}
         }
     }
 

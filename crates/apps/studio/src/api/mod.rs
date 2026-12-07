@@ -149,6 +149,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
+pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
 mod voice_newline;

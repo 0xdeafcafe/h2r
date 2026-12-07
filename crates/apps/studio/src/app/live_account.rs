@@ -1,4 +1,4 @@
-//! Studio's Live account (docs/apps/studio/live-account.md): sign in to the
+//! Studio's Live account (docs/apps/studio/agent-api/agent-api.md, "Live account"): sign in to the
 //! h2 Live service with a gamertag and a sign-in code, the flow of the
 //! dashboard, and upload a Forge map variant to the signed-in account
 //! (docs/extensions/forge/forge-map-variants-files.md, "Live").
@@ -282,6 +282,14 @@ pub struct LiveAccount {
     job: Option<mpsc::Receiver<Done>>,
     /// What the last request said, for the window's one line.
     pub note: Option<Result<String, String>>,
+    /// The bar's Live menu: the sign-in boxes, and a request to open it
+    /// (the Forge window's **Sign in to Live**).
+    pub gamertag_draft: String,
+    pub code_draft: String,
+    pub open_menu: bool,
+    /// The picture the Forge window's **Preview** rendered, which
+    /// **Upload to Live** sends.
+    pub preview: Option<std::path::PathBuf>,
 }
 
 impl Default for LiveAccount {
@@ -296,7 +304,7 @@ impl Default for LiveAccount {
 
 impl LiveAccount {
     pub fn with(vault: Arc<dyn Vault>, client: Arc<dyn LiveClient>) -> Self {
-        LiveAccount { vault, client, entry: None, loaded: false, job: None, note: None }
+        LiveAccount { vault, client, entry: None, loaded: false, job: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
     }
 
     /// Reads the Keychain once, when the sign-in is first asked about.
@@ -526,6 +534,17 @@ impl App {
         }
     }
 
+    /// The window's **Preview**: renders the view as the variant's picture.
+    pub fn preview_request(&mut self) {
+        match crate::api::preview_picture(self) {
+            Ok(path) => {
+                self.live_account.note = Some(Ok("Rendered the view as the preview picture".into()));
+                self.live_account.preview = Some(path);
+            }
+            Err(e) => self.live_failed(e),
+        }
+    }
+
     /// The window's **Sign in**: starts the request.
     pub fn live_sign_in_start(&mut self, gamertag: &str, code: &str) {
         match self.live_account.start_sign_in(gamertag, code, live_proto::DEFAULT_SERVER) {
@@ -550,6 +569,11 @@ impl App {
         self.error(line);
     }
 
+    /// Opens the bar's Live menu from elsewhere.
+    pub fn live_menu_open(&mut self) {
+        self.live_account.open_menu = true;
+    }
+
     /// The signed-in gamertag as last read, for a window that cannot read
     /// the Keychain itself ([`Self::poll_live`] reads it when one shows).
     pub fn shown_gamertag(&self) -> Option<&str> {
@@ -559,9 +583,7 @@ impl App {
     /// Finishes a request that has answered, once a frame. The Keychain is
     /// read the first frame the Forge variant document is in front.
     pub fn poll_live(&mut self) {
-        if self.front_doc() == Some(super::Doc::Forge) {
-            self.live_account.entry();
-        }
+        self.live_account.entry();
         match self.live_account.poll() {
             Some(Ok(line)) => self.info(line),
             Some(Err(line)) => self.error(line),
