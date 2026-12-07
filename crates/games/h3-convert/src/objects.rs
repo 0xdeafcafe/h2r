@@ -971,7 +971,7 @@ pub fn convert_object<R: Read + Seek>(
     if &source.group.0 == b"ctrl" {
         losses.push((
             source.clone(),
-            "placed as an inert machine: Halo 2's control placements (scenario +0xb8) have no checked layout, so the converted `ctrl` tag beside it is not placed yet (docs/engine/sim-objects/devices.md, slice 2)".into(),
+            "the inert machine stand-in written beside the `ctrl` is not placed: the scenario places the `ctrl` (docs/engine/sim-objects/devices.md, slice 5)".into(),
         ));
     }
     let bytes = set.main.read_tag(id)?;
