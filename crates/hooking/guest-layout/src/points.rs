@@ -2748,6 +2748,8 @@ points! { ALL;
     SCENERY_UPDATE @ 0x0010_a2f0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Device update: slot `+40` of `devi` (machines, controls and light fixtures inherit it).
     DEVICE_UPDATE @ 0x0010_6790: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A unit's melee hit test: casts the held weapon's reach, finds the target and applies the weapon's `player_melee_damage` (`+0x190`) and response (`+0x198`). A before hook swaps in a registered step's blow or cancels the hit (docs/games/h3/weapon-sim.md, "Melee").
+    UNIT_MELEE_HIT @ 0x000c_f3d0: [fn(unit: stack 0, kind: stack 1, a: stack 2, b: stack 3) ret 16]; "docs/games/h3/weapon-sim.md";
     /// Machine update: slot `+40` of `mach`.
     MACHINE_UPDATE @ 0x0011_52e0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Machine slot `+48`: whether any of the machine's entries has its bit set in `bits`; 1 to `[out]` on a hit.

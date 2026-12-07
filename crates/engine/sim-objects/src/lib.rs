@@ -34,6 +34,7 @@ pub mod events;
 pub mod functions;
 pub mod steps;
 pub mod vehicle_behaviour;
+pub mod melee_hook;
 pub mod weapon_steps;
 pub mod grenade_steps;
 pub mod hud_aux;

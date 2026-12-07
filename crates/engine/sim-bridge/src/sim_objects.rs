@@ -137,6 +137,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_projectile_leaves::install(b);
     crate::sim_projectile_tree::install(b);
     crate::sim_weapon_fire::install(b);
+    crate::sim_melee::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
