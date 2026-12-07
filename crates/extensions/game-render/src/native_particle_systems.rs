@@ -513,7 +513,6 @@ mod tests {
     use super::*;
     use guest_layout::memory::FlatMemory;
 
-    #[test]
     fn key(size: f32, alpha: f32) -> Key {
         Key {
             definition: 1,
