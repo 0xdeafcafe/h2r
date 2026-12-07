@@ -60,7 +60,8 @@ pub(super) fn bake(
     let (name, bsp_index) = (b.name, b.bsp_index);
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
-    let (map_checksum, structure_checksum) = (map.header().checksum, bsp.checksum);
+    let map_checksum = tags::bake_lights::native_map_checksum(b.root, &map_name, map.header().checksum);
+    let structure_checksum = bsp.checksum;
     let resolved = recipe::resolve(&recipe::stack(b.checkout, b.root), &map_name);
     for problem in &resolved.problems {
         eprintln!("{name} BSP {bsp_index}: recipe: {problem}; skipped");
