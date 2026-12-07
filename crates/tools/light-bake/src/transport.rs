@@ -476,10 +476,16 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     drop(anchors);
     let mut surfel_rows = Rows::new(surfel_points.len());
     let mut surfel_back: Vec<u32> = Vec::with_capacity(surfel_points.len());
+    // The progress a paced bake prints (`pace`): the surfels' and the
+    // receivers' gathers by their points, the probes after them.
+    let split = surfel_points.len() as f32 / (surfel_points.len() + receivers.len()).max(1) as f32;
+    let span = crate::pace::span(0.0, split);
     tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| {
         surfel_back.push(f.back);
         surfel_rows.push(&f, false);
     });
+    drop(span);
+    let span = crate::pace::span(split, 1.0);
     drop(surfel_points);
     surfel_rows.links = mend_buried(&surfels, &index, &surfel_rows.links, &surfel_back);
     drop(surfel_back);
@@ -503,7 +509,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     drop((anchors, feet));
     let mut receiver_rows = Rows::new(receiver_points.len());
     tracer.gather_all(&receiver_points, device, &mut phases, &mut |_, f| receiver_rows.push(&f, false));
-    drop(receiver_points);
+    drop((receiver_points, span));
     let (probes, probe_rows) = probes(world, &tracer, cluster_of, device, &mut phases);
     let back_by_origin = [surfel_rows.back, receiver_rows.back, probe_rows.back];
     let lost_rays = surfel_rows.lost + receiver_rows.lost + probe_rows.lost;
@@ -761,9 +767,10 @@ fn receiver_anchors(world: &World, receivers: &[Receiver], device: Option<&Devic
             2.0 * ANCHOR_REACH + LIFT,
         )
     });
+    // A paced bake keeps a few rays off the device (`pace::prefer_cpu`).
     let records: Vec<Record> = match device {
-        Some(d) => d.tracer.trace(&rays),
-        None => par_map(rays.len(), |i| {
+        Some(d) if !crate::pace::prefer_cpu(rays.len()) => d.tracer.trace(&rays),
+        _ => par_map(rays.len(), |i| {
             let r = &rays[i];
             Record::of(world.closest(r.origin, r.dir, r.limit))
         }),
@@ -1261,6 +1268,7 @@ impl Tracer<'_, '_> {
             return self.gather_device(points, gpu, phases, sink);
         }
         for (r, run) in points.chunks(GATHER_RUN).enumerate() {
+            crate::pace::progress(r * GATHER_RUN, points.len());
             let started = Instant::now();
             let folded = par_map(run.len(), |i| self.gather(&run[i]).fold());
             phases.fold += started.elapsed();
@@ -1287,6 +1295,7 @@ impl Tracer<'_, '_> {
         let runs: Vec<&[Point]> = points.chunks(GATHER_RUN).collect();
         let mut flight: Option<(usize, Prepared, crate::gpu::Pending)> = None;
         for r in 0..=runs.len() {
+            crate::pace::progress(r * GATHER_RUN, points.len());
             let next = runs.get(r).map(|run| {
                 let started = Instant::now();
                 let prepared = self.prepare(run);

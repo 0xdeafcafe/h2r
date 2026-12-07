@@ -26,9 +26,15 @@
 //!
 //! [`offer`] is `h2 play`'s promise that it reads the handoff slot after
 //! the run. Wire types and the slots only; no game dependencies.
+//!
+//! The bake beside the game runs with `--gpu-share low` and reads the
+//! game's frame times from a pressure file: the window reports each frame
+//! it shows ([`frame_shown`]), and the rebake writes [`pressure_line`] of
+//! [`FrameWindow`]'s numbers for the child (`light_bake::pace`).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -132,19 +138,116 @@ impl BakeEnv {
     }
 
     /// `h2`'s arguments for one BSP's bake of `map`: `lighting lightmaps
-    /// <map> --bsp N --memory low --disc --data --out`. `--memory low`
-    /// holds one 384 MiB page group at a time, so the bake's GPU memory
-    /// stays at the bake's smallest budget beside the game's.
+    /// <map> --bsp N --memory low --gpu-share low --disc --data --out`.
+    /// `--memory low` holds one 384 MiB page group at a time, so the bake's
+    /// GPU memory stays at the bake's smallest budget beside the game's;
+    /// `--gpu-share low` paces its GPU work so the game keeps its frames.
     pub fn bake_args(&self, map: &str, bsp: u16) -> Vec<std::ffi::OsString> {
         let bsp = bsp.to_string();
         let mut a: Vec<std::ffi::OsString> =
-            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low"].map(std::ffi::OsString::from).to_vec();
+            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low", "--gpu-share", "low"]
+                .map(std::ffi::OsString::from)
+                .to_vec();
         for (flag, path) in [("--disc", &self.disc), ("--data", &self.data), ("--out", &self.out)] {
             a.push(flag.into());
             a.push(path.clone().into());
         }
         a
     }
+}
+
+/// The frames the game showed over the last [`FrameWindow::SPAN`], by
+/// when (any clock, one for all calls): the game's pace before a bake
+/// ([`FrameWindow::median_ms`]) and now ([`FrameWindow::recent_ms`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameWindow {
+    shown: std::collections::VecDeque<Duration>,
+}
+
+impl FrameWindow {
+    /// How far back the window holds frames.
+    pub const SPAN: Duration = Duration::from_secs(2);
+    /// The "recent" of [`FrameWindow::recent_ms`].
+    pub const RECENT: Duration = Duration::from_millis(500);
+    /// No frame shown for this long: the game is not drawing (hidden,
+    /// minimised) and says nothing.
+    pub const IDLE: Duration = Duration::from_secs(2);
+
+    pub const fn new() -> Self {
+        Self { shown: std::collections::VecDeque::new() }
+    }
+
+    /// A frame was shown at `at`.
+    pub fn shown(&mut self, at: Duration) {
+        while self.shown.front().is_some_and(|&t| at.saturating_sub(t) > Self::SPAN) {
+            self.shown.pop_front();
+        }
+        self.shown.push_back(at);
+    }
+
+    /// The intervals between the frames held, oldest first.
+    fn intervals(&self) -> impl Iterator<Item = (Duration, Duration)> + '_ {
+        self.shown.iter().zip(self.shown.iter().skip(1)).map(|(&a, &b)| (b, b.saturating_sub(a)))
+    }
+
+    /// The game's frame interval now, in ms: the mean of the intervals
+    /// ending in the last [`FrameWindow::RECENT`] (the last interval when
+    /// none did), or the time since the last frame where that is longer.
+    /// `None` with fewer than two frames, or none for [`FrameWindow::IDLE`].
+    pub fn recent_ms(&self, now: Duration) -> Option<f32> {
+        let last = *self.shown.back()?;
+        let since = now.saturating_sub(last);
+        if since > Self::IDLE || self.shown.len() < 2 {
+            return None;
+        }
+        let from = now.saturating_sub(Self::RECENT);
+        let recent: Vec<Duration> = self.intervals().filter(|&(end, _)| end >= from).map(|(_, d)| d).collect();
+        let mean = if recent.is_empty() {
+            self.intervals().last().map_or(Duration::ZERO, |(_, d)| d)
+        } else {
+            recent.iter().sum::<Duration>() / recent.len() as u32
+        };
+        Some(mean.max(since).as_secs_f32() * 1000.0)
+    }
+
+    /// The median interval over the window, in ms: the game's pace when a
+    /// bake starts. `None` with fewer than two frames.
+    pub fn median_ms(&self) -> Option<f32> {
+        let mut d: Vec<Duration> = self.intervals().map(|(_, d)| d).collect();
+        if d.is_empty() {
+            return None;
+        }
+        d.sort();
+        Some(d[d.len() / 2].as_secs_f32() * 1000.0)
+    }
+}
+
+static FRAMES: Mutex<FrameWindow> = Mutex::new(FrameWindow::new());
+static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn since_epoch() -> Duration {
+    EPOCH.get_or_init(std::time::Instant::now).elapsed()
+}
+
+/// The window showed a new game frame (`app::shell`).
+pub fn frame_shown() {
+    let at = since_epoch();
+    FRAMES.lock().unwrap_or_else(|e| e.into_inner()).shown(at);
+}
+
+/// The game's frame interval now and over the window, in ms
+/// ([`FrameWindow::recent_ms`], [`FrameWindow::median_ms`]).
+pub fn frame_times() -> (Option<f32>, Option<f32>) {
+    let now = since_epoch();
+    let w = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+    (w.recent_ms(now), w.median_ms())
+}
+
+/// The pressure file's line (`light_bake::pace::Pressure` reads it):
+/// `h2-bake-pressure <written unix ms> <recent ms|-> <baseline ms|->`.
+pub fn pressure_line(written_unix_ms: u64, recent_ms: Option<f32>, baseline_ms: Option<f32>) -> String {
+    let ms = |v: Option<f32>| v.filter(|v| v.is_finite()).map_or("-".to_owned(), |v| format!("{v:.2}"));
+    format!("h2-bake-pressure {written_unix_ms} {} {}\n", ms(recent_ms), ms(baseline_ms))
 }
 
 static ENV: Mutex<Option<BakeEnv>> = Mutex::new(None);
@@ -228,11 +331,52 @@ mod tests {
         let args: Vec<String> = env.bake_args("ascension", 2).iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             args,
-            ["lighting", "lightmaps", "ascension", "--bsp", "2", "--memory", "low", "--disc", "/d.iso", "--data", "/data", "--out", "/img"]
+            [
+                "lighting", "lightmaps", "ascension", "--bsp", "2", "--memory", "low", "--gpu-share", "low", "--disc", "/d.iso", "--data",
+                "/data", "--out", "/img"
+            ]
         );
         // An old reply (no `started`) still reads.
         let r: RebakeReply = serde_json::from_value(json!({"closing": true, "map": "a", "bsps": [0], "commands": []})).unwrap();
         assert!(r.closing && !r.started);
+    }
+
+    fn ms(v: u64) -> Duration {
+        Duration::from_millis(v)
+    }
+
+    /// The window's pace: the median before a bake, the mean of the last
+    /// half second now, the time since the last frame when the game stalls,
+    /// and nothing from a game that stopped drawing.
+    #[test]
+    fn the_frame_window_says_the_games_pace() {
+        let mut w = FrameWindow::new();
+        assert_eq!((w.recent_ms(ms(0)), w.median_ms()), (None, None));
+        for i in 0..60 {
+            w.shown(ms(i * 17));
+        }
+        let now = ms(59 * 17);
+        assert!((w.median_ms().unwrap() - 17.0).abs() < 0.01);
+        assert!((w.recent_ms(now).unwrap() - 17.0).abs() < 0.01);
+        // Older than the span is dropped.
+        assert!(w.shown.len() <= (FrameWindow::SPAN.as_millis() / 17 + 2) as usize);
+        // A bake that starves the GPU: frames 620 ms apart.
+        let mut t = now;
+        for _ in 0..3 {
+            t += ms(620);
+            w.shown(t);
+        }
+        assert!((w.recent_ms(t).unwrap() - 620.0).abs() < 0.01);
+        // A stall reads as the time since the last frame.
+        assert!((w.recent_ms(t + ms(900)).unwrap() - 900.0).abs() < 0.01);
+        // A game not drawing for two seconds says nothing.
+        assert_eq!(w.recent_ms(t + ms(2100)), None);
+    }
+
+    #[test]
+    fn the_pressure_line_has_its_tag_time_and_frames() {
+        assert_eq!(pressure_line(1234, Some(41.5), Some(16.666)), "h2-bake-pressure 1234 41.50 16.67\n");
+        assert_eq!(pressure_line(5, None, Some(f32::NAN)), "h2-bake-pressure 5 - -\n");
     }
 
     #[test]

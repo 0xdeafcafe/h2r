@@ -16,14 +16,14 @@ use light_bake::mask::{Coverage, Masks};
 use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
-use light_bake::{BspInput, LightBake, Memory, PageSpec, SunBake, Tier, World};
+use light_bake::{BspInput, GpuShare, LightBake, Memory, PageSpec, SunBake, Tier, World};
 use level_packs::lightmap_recipe::{self as recipe, BakeOutput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
 const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|preview|standard|final]
-           [--memory low|balanced|high] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
+           [--memory low|balanced|high] [--gpu-share full|low] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
 Bakes BSP 0 of each map named (--bsp N that BSP, --all every BSP) into its
@@ -44,6 +44,11 @@ how much a bake holds at once: low keeps one 384 MiB page group and runs its
 steps in turn, balanced (the default, or the lighting.bake_memory setting)
 and high hold larger groups and run a group's shade and finish beside the
 next group's paths, for a faster bake; every profile writes the same bundle.
+--gpu-share is how much of the GPU the bake takes: full (the default) all of
+it; low, which the game's rebake runs, submits small pieces of about 1.5 ms
+with a rest after each so the bake holds 12% of the device, waits while the
+game's frame time (the file $H2_BAKE_PRESSURE names) is over budget, traces
+small batches on the CPU and prints `lightmaps: progress P%, about S s left`.
 Each BSP's line is followed by one with the time of each step. A bundle of a
 higher tier of the same state is kept; with --resume one of the same tier is
 kept too, so a stopped run carries on where it was. --summary writes a TSV,
@@ -60,6 +65,10 @@ and bakes nothing.";
 
 /// The maps on the disc that hold only shared resources and no scenario.
 const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
+
+/// The share of a paced bake's progress the transport's trace takes
+/// (light_bake::pace): it traces every surfel's and receiver's rays.
+const TRANSPORT_SHARE: f32 = 0.4;
 
 /// The summary's header row (`--summary`).
 pub const SUMMARY_HEADER: &str = "map\tbsp\ttier\tseconds\tbytes\tstatus";
@@ -78,6 +87,8 @@ pub struct LightmapArgs {
     /// `None`: [`Memory::default`], or the `lighting.bake_memory` setting
     /// where `h2` reads it (`apps/cli/src/lightmap_bake.rs`).
     pub memory: Option<Memory>,
+    /// `None`: [`GpuShare::Full`].
+    pub gpu_share: Option<GpuShare>,
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
@@ -122,6 +133,10 @@ impl LightmapArgs {
                     o.memory = Some(
                         Memory::parse(&m).with_context(|| format!("--memory {m}: low, balanced or high"))?,
                     );
+                }
+                "--gpu-share" if o.gpu_share.is_none() => {
+                    let g = value("full or low")?;
+                    o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full or low"))?);
                 }
                 "--summary" if o.summary.is_none() => o.summary = Some(value("FILE")?.into()),
                 "--disc" if o.disc.is_none() => o.disc = Some(value("ISO")?.into()),
@@ -269,6 +284,9 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, mut serve: Option<Serve<'_>>
         "a bake reads the map as the game serves it: run it as `h2 lighting lightmaps`, which boots the game to its files first"
     );
     let names = a.names()?;
+    // The GPU share (light_bake::pace): low paces every submission, with
+    // the game's frame times read from $H2_BAKE_PRESSURE.
+    light_bake::pace::configure_from_env(a.gpu_share.unwrap_or_default());
     let root = a.data.clone().unwrap_or_else(content::store::default_data_root);
     let mut summary = Summary::create(a.summary.as_deref())?;
     let several = a.all || names.len() > 1;
@@ -383,8 +401,12 @@ impl MapBake<'_> {
                 resume: a.resume,
                 palette: palette.as_ref(),
             };
+            light_bake::pace::begin();
             let done = bake_one(&mut map, &mut files, &bake, &ctx.device, &ctx.queue);
             let seconds = started.elapsed().as_secs_f64();
+            if let Some(paced) = light_bake::pace::summary() {
+                println!("lightmaps: {name} BSP {bsp_index}: {paced}");
+            }
             match done {
                 Ok(done) => {
                     let status = if done.output.kept_higher { Status::Kept } else { Status::Baked };
@@ -551,17 +573,22 @@ fn bake_one(
     // fitted again on its transport: the trace is never redone for it.
     let cached = load_cache(&dir, &key, name, bsp_index)
         .filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
-    let (transport, baseline) = match cached {
-        Some((t, Some(fit))) => (t, fit),
+    // A paced bake's progress (light_bake::pace): the transport traced
+    // takes the first TRANSPORT_SHARE of it, a fit alone a little.
+    let (transport, baseline, bake_from) = match cached {
+        Some((t, Some(fit))) => (t, fit, 0.0),
         prior => {
             let config = fit::Config {
                 flagged,
                 ..fit::Config::default()
             };
             let prior = prior.map(|(t, _)| t);
+            let bake_from = if prior.is_some() { 0.05 } else { TRANSPORT_SHARE };
+            let span = light_bake::pace::span(0.0, bake_from);
             let gpu = Some((device, queue));
             let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
+            drop(span);
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
                 "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
@@ -572,7 +599,7 @@ fn bake_one(
             if let Some(phases) = &t.phases {
                 println!("{name} BSP {bsp_index}: transport phases: {phases}");
             }
-            (t.transport, t.baseline)
+            (t.transport, t.baseline, bake_from)
         }
     };
     // The fit's light in page units (gpu-lightmaps.md, "Units"): the
@@ -657,6 +684,7 @@ fn bake_one(
         receivers_cache: Some(&dir),
     };
     let cache = Some((&transport, &solved));
+    let span = light_bake::pace::span(bake_from, 1.0);
     let baked = if progressive {
         light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
             preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
@@ -671,6 +699,7 @@ fn bake_one(
         light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
     }
     .with_context(|| format!("{name} BSP {bsp_index}"))?;
+    drop(span);
     // `Bundle::write` stages the file beside its target and renames it.
     baked
         .bundle
@@ -1055,6 +1084,10 @@ mod tests {
         assert!(a.all && a.resume && !a.census);
         assert_eq!(a.tier, Some(Tier::Standard));
         assert_eq!(a.memory, None);
+        assert_eq!(a.gpu_share, None, "a standalone bake takes the whole GPU");
+        assert_eq!(parse("a --gpu-share low").unwrap().unwrap().gpu_share, Some(GpuShare::Low));
+        assert!(parse("a --gpu-share half").is_err());
+        assert!(parse("a --gpu-share low --gpu-share full").is_err());
         assert_eq!(a.summary.as_deref(), Some(Path::new("s.tsv")));
         assert_eq!(a.out.as_deref(), Some(Path::new("o")));
         assert_eq!(a.data.as_deref(), Some(Path::new("d")));

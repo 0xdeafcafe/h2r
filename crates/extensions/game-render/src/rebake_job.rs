@@ -10,8 +10,12 @@
 //!                        the baked BSPs draw retail ("held"); the active
 //!                        one's world reloads at once (lighting.reload's path)
 //!  thread "rebake" ──> per BSP: nice -n 10 h2 lighting lightmaps <map> --bsp N
-//!                        --memory low --disc --data --out
-//!                        stdout+stderr lines ──> Job::line (phase, percent, log tail)
+//!                        --memory low --gpu-share low --disc --data --out
+//!                        H2_BAKE_PRESSURE=<file>, which thread "rebake pressure"
+//!                          writes every 100 ms: the game's frame interval now and
+//!                          before the bake (agent_proto::rebake::pressure_line)
+//!                        stdout+stderr lines ──> Job::line (phase, percent, time
+//!                          left, log tail)
 //!                        exit ──> Job::exited
 //!  all ended / cancelled ──> Job::finish: the hold is dropped
 //!                        active BSP baked ──> world reload ──> Reloading ──> its load ──> Done
@@ -22,11 +26,17 @@
 //!
 //! [`Job`] is the pure state machine and [`parse_line`] the reader of the
 //! bake's phase lines; the statics and the thread below drive them.
+//!
+//! The niceness keeps the bake off the game's CPU; `--gpu-share low` keeps
+//! it off the game's GPU (`light_bake::pace`): small pieces, a 12% duty
+//! cycle, and a hold while the game's frame interval is over its interval
+//! before the bake.
 use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use agent_proto::rebake::{BakeEnv, Handoff};
 use level_packs::lightmap_recipe as recipe;
@@ -42,6 +52,10 @@ const LINE_MAX: usize = 240;
 /// frame rate while the bake takes the rest of the CPU.
 pub(crate) const NICE: &str = "10";
 const NICE_BIN: &str = "/usr/bin/nice";
+/// The variable naming the pressure file (`light_bake::pace::PRESSURE_ENV`).
+pub(crate) const PRESSURE_ENV: &str = "H2_BAKE_PRESSURE";
+/// How often the pressure file is written.
+const PRESSURE_EVERY: Duration = Duration::from_millis(100);
 
 /// Where a rebake stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +99,9 @@ pub(crate) enum Line {
     Ended { bsp: u16, status: String },
     /// `lightmaps: <map> BSP N: no lightmap`
     NoLightmap { bsp: u16 },
+    /// `lightmaps: progress P%[, about S s left]`, a paced bake's
+    /// (`light_bake::pace::progress_line`).
+    Progress { percent: u8, left_s: Option<u64> },
     /// `lightmaps: <map> BSP N: failed in S s: why`, or the verb's
     /// `error: why` (no BSP).
     Failed { bsp: Option<u16>, why: String },
@@ -108,6 +125,15 @@ pub(crate) fn parse_line(line: &str) -> Line {
     if let Some(rest) = line.strip_prefix("lightmaps: ") {
         if rest.starts_with("booting the game") {
             return Line::Booting;
+        }
+        if let Some(p) = rest.strip_prefix("progress ") {
+            let (pct, tail) = p.split_once('%').unwrap_or((p, ""));
+            let Ok(percent) = pct.parse::<u8>() else { return Line::Other };
+            let left_s = tail
+                .strip_prefix(", about ")
+                .and_then(|t| t.strip_suffix(" s left"))
+                .and_then(|t| t.parse().ok());
+            return Line::Progress { percent: percent.min(100), left_s };
         }
         let Some((bsp, r)) = bsp_of(rest) else { return Line::Other };
         if r.starts_with(": baking at ") {
@@ -155,8 +181,14 @@ pub(crate) struct Job {
     pub bsps: Vec<u16>,
     /// Index in `bsps` of the BSP baking (`bsps.len()` once all ended).
     pub at: usize,
-    /// How far the BSP baking is, 0 to 1, by its phase lines.
+    /// How far the BSP baking is, 0 to 1, by its phase lines, or by its
+    /// progress lines once it prints them.
     pub frac: f32,
+    /// The BSP baking printed a progress line: its phase lines no longer
+    /// set [`Job::frac`].
+    progressed: bool,
+    /// The time the BSP baking said it has left, in seconds.
+    pub left_s: Option<u64>,
     pub phase: String,
     pub log_tail: VecDeque<String>,
     pub error: Option<String>,
@@ -180,6 +212,8 @@ impl Job {
             bsps: Vec::new(),
             at: 0,
             frac: 0.0,
+            progressed: false,
+            left_s: None,
             phase: String::new(),
             log_tail: VecDeque::new(),
             error: None,
@@ -230,13 +264,18 @@ impl Job {
         if kept.is_empty() {
             return;
         }
-        if self.log_tail.len() == TAIL {
-            self.log_tail.pop_front();
+        let line = parse_line(text);
+        // Progress lines come every 2 s: they move the percent, and would
+        // push the lines worth reading out of the tail.
+        if !matches!(line, Line::Progress { .. }) {
+            if self.log_tail.len() == TAIL {
+                self.log_tail.pop_front();
+            }
+            self.log_tail.push_back(kept);
         }
-        self.log_tail.push_back(kept);
         let current = self.bsps.get(self.at).copied();
         let mine = |b: u16| current == Some(b);
-        match parse_line(text) {
+        match line {
             Line::Booting => self.step(0.02, "booting the game to its files"),
             Line::Starting { bsp } if mine(bsp) => self.step(0.05, "tracing the transport and baking"),
             Line::Transport { bsp } if mine(bsp) => self.step(0.5, "transport traced; baking the pages"),
@@ -249,13 +288,22 @@ impl Job {
                 self.step(0.98, "no lightmap");
                 self.ended = Some("no lightmap".into());
             }
+            Line::Progress { percent, left_s } => {
+                // Between the start's 5% and the end's 98%.
+                self.frac = self.frac.max(0.05 + 0.93 * f32::from(percent) / 100.0);
+                self.progressed = true;
+                self.left_s = left_s;
+            }
             Line::Failed { why, .. } => self.last_failure = Some(why),
             _ => {}
         }
     }
 
+    /// A phase line: its name, and its fraction until progress lines say it.
     fn step(&mut self, frac: f32, phase: &str) {
-        self.frac = self.frac.max(frac);
+        if !self.progressed || frac >= 0.98 {
+            self.frac = self.frac.max(frac);
+        }
         self.phase = phase.to_owned();
     }
 
@@ -279,6 +327,8 @@ impl Job {
         self.last_failure = None;
         self.at += 1;
         self.frac = 0.0;
+        self.progressed = false;
+        self.left_s = None;
     }
 
     /// Every bake ended or the bake was `cancelled`: the hold is dropped.
@@ -292,6 +342,7 @@ impl Job {
         let reload = active.is_some_and(|b| self.held.contains(&b));
         self.held.clear();
         self.frac = 0.0;
+        self.left_s = None;
         if cancelled {
             self.state = State::Cancelled;
             self.phase = "cancelled; back to the lightmaps it had".into();
@@ -346,6 +397,7 @@ impl Job {
             "bsp": self.bsp(),
             "phase": self.phase,
             "percent": self.percent(),
+            "bsp_seconds_left": self.left_s,
             "log_tail": self.log_tail,
             "error": self.error,
             "results": self.results.iter().map(|(b, r)| json!({"bsp": b, "result": r})).collect::<Vec<_>>(),
@@ -356,8 +408,8 @@ impl Job {
 }
 
 /// The command that bakes `map`'s BSP `bsp` with `env`, under `nice` where
-/// the system has it.
-pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool) -> Command {
+/// the system has it, reading the game's frame times from `pressure`.
+pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool, pressure: Option<&std::path::Path>) -> Command {
     let mut c = if nice {
         let mut c = Command::new(NICE_BIN);
         c.args(["-n", NICE]).arg(&env.exe);
@@ -369,7 +421,45 @@ pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool) -> Command
     if let Some(tier) = &env.tier {
         c.env("H2_TIER", tier);
     }
+    if let Some(p) = pressure {
+        c.env(PRESSURE_ENV, p);
+    }
     c
+}
+
+/// The game's interval before this rebake, the pressure file's baseline:
+/// taken at [`start`], or at the first write that has one.
+static BASELINE: Mutex<Option<f32>> = Mutex::new(None);
+
+/// The pressure file for this process's bakes.
+fn pressure_path() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("h2-rebake-{}.pressure", std::process::id()))
+}
+
+/// Writes the pressure file (staged and renamed, so the child never reads
+/// half a line) every [`PRESSURE_EVERY`] until `stop`, then removes it.
+fn write_pressure(path: std::path::PathBuf, stop: Arc<AtomicBool>) {
+    let staged = path.with_extension("pressure.tmp");
+    while !stop.load(Ordering::SeqCst) {
+        let (recent, median) = agent_proto::rebake::frame_times();
+        let baseline = {
+            let mut b = BASELINE.lock().unwrap_or_else(|e| e.into_inner());
+            if b.is_none() {
+                *b = median;
+            }
+            *b
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let line = agent_proto::rebake::pressure_line(now, recent, baseline);
+        if std::fs::write(&staged, line).is_ok() {
+            let _ = std::fs::rename(&staged, &path);
+        }
+        std::thread::sleep(PRESSURE_EVERY);
+    }
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&staged);
 }
 
 static JOB: Mutex<Job> = Mutex::new(Job::idle());
@@ -393,6 +483,8 @@ pub(crate) struct Hooks {
 pub(crate) fn start(plan: Handoff, env: BakeEnv, hooks: Hooks) -> Result<(), String> {
     job(|j| j.start(&plan))?;
     CANCEL.store(false, Ordering::SeqCst);
+    // The game's pace before the bake, which the bake holds to.
+    *BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = agent_proto::rebake::frame_times().1;
     let map = recipe::bare_map(&plan.map);
     if (hooks.active)().is_some_and(|(m, b)| recipe::bare_map(&m) == map && plan.bsps.contains(&b)) {
         (hooks.reload)();
@@ -440,9 +532,18 @@ fn run(plan: &Handoff, env: &BakeEnv, hooks: &Hooks) {
 
 /// One BSP's bake process, its output fed to the job line by line.
 fn bake_one(env: &BakeEnv, map: &str, bsp: u16, nice: bool) -> Exit {
-    let mut child = match command(env, map, bsp, nice).spawn() {
+    let pressure = pressure_path();
+    let mut child = match command(env, map, bsp, nice, Some(&pressure)).spawn() {
         Ok(c) => c,
         Err(e) => return Exit::Spawn(e.to_string()),
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let stop = stop.clone();
+        std::thread::Builder::new()
+            .name("rebake pressure".into())
+            .spawn(move || write_pressure(pressure, stop))
+            .ok()
     };
     let (tx, rx) = mpsc::channel::<String>();
     let readers: Vec<_> = [
@@ -473,6 +574,10 @@ fn bake_one(env: &BakeEnv, map: &str, bsp: u16, nice: bool) -> Exit {
     }
     for r in readers {
         let _ = r.join();
+    }
+    stop.store(true, Ordering::SeqCst);
+    if let Some(w) = writer {
+        let _ = w.join();
     }
     let Some(mut child) = CHILD.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return Exit::Status("gone".into());

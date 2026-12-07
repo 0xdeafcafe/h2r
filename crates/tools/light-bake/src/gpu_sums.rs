@@ -22,6 +22,8 @@ const GROUPS_X: u32 = 32_768;
 const NONE: u32 = u32::MAX;
 /// Floats of a row's sums, its records and its read back.
 const ROW: usize = 16;
+/// Rows of the read back copied a submission under a paced share: 16 MiB.
+const COPY_ROWS: u32 = 1 << 18;
 
 
 /// The shader's `SumParams`.
@@ -124,8 +126,9 @@ pub(crate) struct DeviceSums<'t> {
     /// `accumulate`'s parameters, written before each pass's submission.
     add_params: wgpu::Buffer,
     add: wgpu::BindGroup,
-    /// `prepare`, the à-trous passes (ping-pong) and `output`, in order.
-    finish: Vec<(&'t wgpu::ComputePipeline, wgpu::BindGroup)>,
+    /// `prepare`, the à-trous passes (ping-pong) and `output`, in order,
+    /// each with its parameters' buffer and what they hold for all rows.
+    finish: Vec<(&'t wgpu::ComputePipeline, wgpu::BindGroup, wgpu::Buffer, SumParams)>,
     /// Kept alive for the bindings.
     _held: Vec<wgpu::Buffer>,
 }
@@ -242,15 +245,15 @@ impl<'t> DeviceSums<'t> {
                 "light bake sums prepare",
                 &[(0, &whole_params), (2, &sums), (8, &records[0])],
             ),
+            whole_params.clone(),
+            whole,
         )];
         for p in 0..denoise::PASSES {
-            let step_params = params(
-                "light bake sums atrous",
-                SumParams {
-                    spread: 1 << p,
-                    ..whole
-                },
-            );
+            let step = SumParams {
+                spread: 1 << p,
+                ..whole
+            };
+            let step_params = params("light bake sums atrous", step);
             let (from, to) = (&records[(p % 2) as usize], &records[((p + 1) % 2) as usize]);
             finish.push((
                 &pipes.atrous,
@@ -268,6 +271,8 @@ impl<'t> DeviceSums<'t> {
                         (8, to),
                     ],
                 ),
+                step_params.clone(),
+                step,
             ));
             held.push(step_params);
         }
@@ -280,11 +285,13 @@ impl<'t> DeviceSums<'t> {
                 "light bake sums output",
                 &[(0, &whole_params), (2, &sums), (7, &records[last]), (8, &records[1 - last])],
             ),
+            whole_params.clone(),
+            whole,
         ));
         // The sums start at zero.
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.clear_buffer(&sums, 0, None);
-        queue.submit([encoder.finish()]);
+        crate::pace::submit(device, crate::pace::Kind::Whole, 1, || queue.submit([encoder.finish()]));
         held.extend([whole_params, guide, coord, map, table, sums]);
         Ok(Self {
             tracer,
@@ -316,19 +323,64 @@ impl<'t> DeviceSums<'t> {
         dispatch(encoder, &self.pipes.accumulate, &self.add, g);
     }
 
+    /// [`DeviceSums::finish`]'s passes under a paced share (`pace`): each
+    /// pass over the rows a piece at a time ([`crate::pace::piece`] rows,
+    /// waited for and rested after), the next pass after the last piece of
+    /// the one before, then the read back's copy in pieces of [`COPY_ROWS`].
+    /// The last copy's submission is returned.
+    fn finish_paced(&self, out: &wgpu::Buffer) -> wgpu::SubmissionIndex {
+        use crate::pace::{self, Kind};
+        let (device, queue) = (self.tracer.device(), self.tracer.queue());
+        for (pipeline, group, buffer, whole) in &self.finish {
+            let mut at = 0u32;
+            while at < self.rows {
+                let k = pace::piece(Kind::Rows, (self.rows - at) as usize) as u32;
+                let g = groups(k);
+                let p = SumParams {
+                    first: at,
+                    count: k,
+                    groups_x: g[0],
+                    ..*whole
+                };
+                queue.write_buffer(buffer, 0, bytemuck::bytes_of(&p));
+                let mut encoder = device.create_command_encoder(&Default::default());
+                dispatch(&mut encoder, pipeline, group, g);
+                pace::submit(device, Kind::Rows, k as usize, || queue.submit([encoder.finish()]));
+                at += k;
+            }
+        }
+        let row = (ROW * 4) as u64;
+        let mut at = 0u32;
+        let mut last = None;
+        while at < self.rows || last.is_none() {
+            let k = COPY_ROWS.min(self.rows - at);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            if k > 0 {
+                encoder.copy_buffer_to_buffer(out, u64::from(at) * row, &self.read, u64::from(at) * row, u64::from(k) * row);
+            }
+            last = Some(pace::submit(device, Kind::Whole, 1, || queue.submit([encoder.finish()])));
+            at += k;
+        }
+        last.expect("one copy at least")
+    }
+
     /// The sums made into layers, filtered and read back: each page's
     /// layers, with no sun layer, marked [`BakedPage::denoised`].
     pub(crate) fn finish(self, pages: &[&Page], at: &[(usize, usize)]) -> Vec<BakedPage> {
         let (device, queue) = (self.tracer.device(), self.tracer.queue());
-        let g = groups(self.rows);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        for (pipeline, group) in &self.finish {
-            dispatch(&mut encoder, pipeline, group, g);
-        }
         let out = &self.records[1 - (denoise::PASSES % 2) as usize];
         let size = (ROW * 4) as u64 * u64::from(self.rows);
-        encoder.copy_buffer_to_buffer(out, 0, &self.read, 0, size);
-        let index = queue.submit([encoder.finish()]);
+        let index = if crate::pace::paced() {
+            self.finish_paced(out)
+        } else {
+            let g = groups(self.rows);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            for (pipeline, group, _, _) in &self.finish {
+                dispatch(&mut encoder, pipeline, group, g);
+            }
+            encoder.copy_buffer_to_buffer(out, 0, &self.read, 0, size);
+            queue.submit([encoder.finish()])
+        };
         self.read
             .slice(..size)
             .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake layers"));
