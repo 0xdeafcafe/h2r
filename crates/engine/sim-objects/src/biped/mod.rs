@@ -322,6 +322,22 @@ pub trait BipedHost {
         None
     }
 
+    /// The velocity of the ground object `object` stands on (Halo 2's
+    /// support velocity, `109e00`, the one the jump reads); `None` on static
+    /// ground or for a host that does not know it.
+    async fn step_ground_velocity(&mut self, object: u32) -> Option<[f32; 3]> {
+        let _ = object;
+        None
+    }
+
+    /// Moves Halo 2's physics component to where a registered step left
+    /// `object` (`object_set_position`, `b75a0`, with the object's forward
+    /// and up), so the component and the step never disagree. A host that
+    /// holds no component does nothing.
+    async fn step_place(&mut self, object: u32, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) {
+        let _ = (object, position, forward, up);
+    }
+
     /// `1cbfd0`, Halo 2's root-motion sample: `ebx` the out vector, stack:
     /// the animation manager (a guest address), the clip reference, the time
     /// in seconds, the speed (floats' bits), 1 (`ret 14`). The vector is the
@@ -375,6 +391,10 @@ pub(crate) mod fake {
         /// The root motion and the gravity the fake answers a step.
         pub(crate) root: Option<[f32; 3]>,
         pub(crate) gravity: Option<f32>,
+        /// The velocity the fake's ground object has, and the places the
+        /// step asked the physics component moved to.
+        pub(crate) ground: Option<[f32; 3]>,
+        pub(crate) placed: Vec<(u32, [f32; 3])>,
         /// What the fake's `1cbfd0` answers (the bits), and the calls it took
         /// as `[manager, clip, time, speed]`.
         pub(crate) sample: Option<[u32; 3]>,
@@ -658,6 +678,12 @@ pub(crate) mod fake {
         }
         fn step_gravity(&self) -> Option<f32> {
             self.gravity
+        }
+        async fn step_ground_velocity(&mut self, _: u32) -> Option<[f32; 3]> {
+            self.ground
+        }
+        async fn step_place(&mut self, object: u32, position: [f32; 3], _: [f32; 3], _: [f32; 3]) {
+            self.placed.push((object, position));
         }
         async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
             self.sampled.push([manager, clip, time, speed]);

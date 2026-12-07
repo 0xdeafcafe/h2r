@@ -130,6 +130,7 @@ const INVERT_FRAME: u32 = 0x0014_1590;
 const COMPOSE_FRAME: u32 = 0x0014_2a60;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
+const OBJECT_SET_POSITION: u32 = 0x000b_75a0;
 const ACTOR_JUMP: u32 = 0x001f_5560;
 const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
 const CONTACT_NOTICE: u32 = 0x001c_9c00;
@@ -658,7 +659,7 @@ impl BipedHost for BipedCalls {
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),
-            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), the ground object's velocity, a player's jump cooldown and the unit's airborne bit (docs/games/h3/bipeds.md, \"The engine host\")"
+            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), a player's jump cooldown and the unit's airborne bit (docs/games/h3/bipeds.md, \"The engine host\")"
         );
         true
     }
@@ -700,6 +701,29 @@ impl BipedHost for BipedCalls {
 
     fn step_gravity(&self) -> Option<f32> {
         Some(f32::from_bits(self.read32(self.read32(GRAVITY))))
+    }
+
+    async fn step_ground_velocity(&mut self, object: u32) -> Option<[f32; 3]> {
+        // Halo 2's support velocity `109e00` (the one the jump reads): the
+        // velocity of the object under the feet, when there is one.
+        let s = self.scratch(12);
+        self.put(s.at(0), &[0; 12]);
+        let g = s.below(GuestCall::new(SUPPORT_VELOCITY).args([object, s.at(0), 0]));
+        if self.go("biped step ground velocity 109e00", g).await.eax as u8 == 0 {
+            return None;
+        }
+        Some([0, 4, 8].map(|o| f32::from_bits(self.read32(s.at(o)))))
+    }
+
+    async fn step_place(&mut self, object: u32, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) {
+        // `object_set_position` `b75a0` (eax the position, ecx the forward,
+        // edx the up; stdcall `(object, 0, 0)`), as the teleport calls it: it
+        // tells the character physics component of the move.
+        let s = self.scratch(0x30);
+        let words: Vec<u8> = position.iter().chain(&[0.0]).chain(&forward).chain(&[0.0]).chain(&up).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        let g = s.below(GuestCall::new(OBJECT_SET_POSITION).eax(s.at(0)).ecx(s.at(0x10)).edx(s.at(0x20)).args([object, 0, 0]));
+        self.go("biped place b75a0", g).await;
     }
 }
 

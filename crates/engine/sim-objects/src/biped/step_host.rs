@@ -116,6 +116,9 @@ pub struct Prepared {
     pub root_motion: Option<[f32; 3]>,
     /// The world's gravity.
     pub gravity: Option<f32>,
+    /// The velocity of the ground object under the feet; `None` on static
+    /// ground.
+    pub ground_velocity: Option<[f32; 3]>,
 }
 
 fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -262,7 +265,10 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
         }
     };
     let gravity = host.step_gravity();
-    Some(Prepared { bipd, pill, contacts, root_motion, gravity })
+    // A biped standing on something that moves is carried with it: the step
+    // adds the ground's velocity to the biped's.
+    let ground_velocity = host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3]);
+    Some(Prepared { bipd, pill, contacts, root_motion, gravity, ground_velocity })
 }
 
 /// The object's [`Motion`]: what the step reads of the body.
@@ -274,8 +280,7 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
 /// [`prepare`]. Left at the neutral value the match's globals would set,
 /// each a stated gap ([`crate::steps`] names the fields): the player's
 /// stun, full-speed and jump penalty and the air acceleration (`matg
-/// player_information`), the ground object's velocity, a player's jump
-/// cooldown.
+/// player_information`), a player's jump cooldown.
 pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
     let flags = unit(host, object, UnitPart::FLAGS);
     let control = unit(host, object, UnitPart::CONTROL_FLAGS);
@@ -297,6 +302,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         jump_hook: player,
         landing_speed: (landing > 0.0).then_some(landing),
         world_gravity: prepared.gravity,
+        ground_velocity: prepared.ground_velocity.unwrap_or([0.0; 3]),
         ..Motion::default()
     }
 }
@@ -329,7 +335,12 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         let moved = slide(host, &pill, delta).await;
         let position = core(host, object, ObjectCore::POSITION);
         let travelled = sub(moved.pill.bottom, pill.bottom);
-        set_core(host, object, ObjectCore::POSITION, add(position, travelled));
+        let placed = add(position, travelled);
+        set_core(host, object, ObjectCore::POSITION, placed);
+        // Halo 2's character physics component follows the body, so its
+        // position never disagrees with the step's.
+        let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
+        host.step_place(object, placed, forward, up).await;
         if !moved.hits.is_empty() {
             velocity = scale(travelled, 1.0 / TICK);
         }
@@ -734,5 +745,67 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
         assert!(take_stepped(o), "the post update is told");
         assert!(!take_stepped(o), "and only once");
+    }
+
+    /// A step that stands the biped still on its ground: its velocity is the
+    /// ground's.
+    struct Rider;
+
+    impl crate::steps::MovementStep for Rider {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            m.velocity = m.ground_velocity;
+            host.set_motion(object, &m);
+            Step::Ran
+        }
+    }
+
+    #[test]
+    fn a_biped_on_a_moving_object_is_carried_by_its_velocity() {
+        let (mut f, o) = standing(5.0);
+        f.ground = Some([3.0, 0.0, 0.0]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        assert_eq!(prepared.ground_velocity, Some([3.0, 0.0, 0.0]));
+        assert_eq!(motion(&f, o, &prepared).ground_velocity, [3.0, 0.0, 0.0]);
+
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Rider));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234)));
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[0], 3.0 / 30.0, 1e-6);
+        near(p[2], 5.0, 1e-6);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [3.0, 0.0, 0.0]);
+        take_stepped(o);
+    }
+
+    #[test]
+    fn static_ground_and_a_zero_velocity_carry_nothing() {
+        let (mut f, o) = standing(5.0);
+        assert_eq!(block_on(prepare(&mut f, o)).unwrap().ground_velocity, None);
+        f.ground = Some([0.0; 3]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        assert_eq!(prepared.ground_velocity, None);
+        assert_eq!(motion(&f, o, &prepared).ground_velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn halo_2s_physics_component_is_moved_to_where_the_step_left_the_biped() {
+        let (mut f, o) = standing(5.0);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        let after = Motion { velocity: [3.0, 0.0, -3.0], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        let p = core(&f, o, ObjectCore::POSITION);
+        assert_eq!(f.placed, vec![(o, p)], "once, at the position the body now has");
+        near(p[0], 0.1, 1e-6);
     }
 }
