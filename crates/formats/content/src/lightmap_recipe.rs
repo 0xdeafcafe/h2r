@@ -132,7 +132,7 @@ impl Default for Recipe {
     fn default() -> Self {
         Self {
             density: 2,
-            shade_density: 4,
+            shade_density: 1,
             sun_radius_deg: 2.0,
             sky_gain: 1.0,
             fill: 1.0,

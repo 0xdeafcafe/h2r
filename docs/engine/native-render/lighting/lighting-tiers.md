@@ -159,7 +159,7 @@ texel (`irradiance::soft_texel`), which returns that value.
 ### Density per page
 
 The bake picks each page's shade density; a recipe field caps it
-(`shade_density`, 4 by default) and `density` stays the base layers' (1 by
+(`shade_density`, 1 by default: sun shadows no sharper than a lightmap texel, as retail's) and `density` stays the base layers' (1 by
 default: see "Decisions").
 
 1. A page whose `V` is one value takes a single shade texel.
