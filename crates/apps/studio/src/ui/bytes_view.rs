@@ -255,14 +255,14 @@ fn select_in_fields(map: &ByteMap, doc: &TagDoc, id: TagId, i: usize, panel: &mu
 /// A tone's band behind the bytes, and its legend swatch.
 fn tone_colour(t: Tone) -> [f32; 4] {
     match t {
-        Tone::Number => [0.36, 0.56, 0.86, 1.0],
-        Tone::Choice => [0.62, 0.45, 0.85, 1.0],
-        Tone::Text => [0.35, 0.72, 0.52, 1.0],
-        Tone::Reference => [0.90, 0.58, 0.30, 1.0],
-        Tone::Pointer => [0.85, 0.40, 0.48, 1.0],
-        Tone::Payload => [0.48, 0.70, 0.74, 1.0],
-        Tone::Pad => [0.45, 0.45, 0.45, 1.0],
-        Tone::Unknown => [0.75, 0.72, 0.35, 1.0],
+        Tone::Number => theme::BYTES_NUMBER,
+        Tone::Choice => theme::BYTES_CHOICE,
+        Tone::Text => theme::BYTES_TEXT,
+        Tone::Reference => theme::BYTES_REFERENCE,
+        Tone::Pointer => theme::BYTES_POINTER,
+        Tone::Payload => theme::BYTES_PAYLOAD,
+        Tone::Pad => theme::BYTES_PAD,
+        Tone::Unknown => theme::BYTES_UNKNOWN,
     }
 }
 
@@ -313,13 +313,13 @@ pub fn draw(
     let grid_w = cw * (10.0 + 3.0 * ROW as f32 + 1.0 + 2.0 + ROW as f32) + 16.0;
     let [w, h] = ui.content_region_avail();
     let side = ((w - grid_w) / 2.0).clamp(150.0, 380.0);
-    ui.child_window("##bytes-tree").size([side, h]).build(ui, || tree(ui, doc, v, id, fonts));
+    theme::fixed_pane(ui, "##bytes-tree", [side, h], || tree(ui, doc, v, id, fonts));
     ui.same_line();
-    ui.child_window("##bytes-grid").size([grid_w.min((w - 2.0 * side).max(240.0)), h]).build(ui, || {
+    theme::fixed_pane(ui, "##bytes-grid", [grid_w.min((w - 2.0 * side).max(240.0)), h], || {
         grid(ui, doc, v, id, fonts, cw, refusal, actions);
     });
     ui.same_line();
-    ui.child_window("##bytes-inspector").size([0.0, h]).build(ui, || {
+    theme::fixed_pane(ui, "##bytes-inspector", [0.0, h], || {
         inspector(ui, doc, v, id, fonts, refusal, actions);
         extra(actions);
     });
@@ -494,7 +494,18 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         let n = &v.map.nodes[i];
         ui.set_cursor_pos_x(4.0 + f32::from(n.depth) * 10.0);
         if n.has_children(i) {
-            ui.text_disabled(if v.open.contains(&i) { "▾" } else { "▸" });
+            // A drawn triangle (the fonts have no disclosure glyph): down
+            // while the node is open, right while it is shut.
+            let p = ui.cursor_screen_pos();
+            let h = ui.text_line_height();
+            ui.dummy([h * 0.8, h]);
+            let (cx, cy, r) = (p[0] + h * 0.4, p[1] + h * 0.5, h * 0.22);
+            let dl = ui.get_window_draw_list();
+            if v.open.contains(&i) {
+                dl.add_triangle([cx - r, cy - r * 0.6], [cx + r, cy - r * 0.6], [cx, cy + r * 0.8], theme::FAINT).filled(true).build();
+            } else {
+                dl.add_triangle([cx - r * 0.6, cy - r], [cx - r * 0.6, cy + r], [cx + r * 0.8, cy], theme::FAINT).filled(true).build();
+            }
             if ui.is_item_clicked() {
                 toggle = Some(i);
             }
@@ -505,7 +516,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
                 .add_rect([p[0] + 2.0, p[1] + s * 0.5], [p[0] + 2.0 + s, p[1] + s * 1.5], tone_colour(n.tone()))
                 .filled(true)
                 .build();
-            ui.dummy([ui.calc_text_size("▸")[0], ui.text_line_height()]);
+            ui.dummy([ui.text_line_height() * 0.8, ui.text_line_height()]);
         }
         ui.same_line();
         let value = byte_map::value_text(doc, id, n);

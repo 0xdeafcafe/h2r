@@ -339,11 +339,11 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         }
     };
     for (a, b) in cv::grid(&framed) {
-        line(a, b, [1.0, 1.0, 1.0, 0.10], 1.0, 16);
+        line(a, b, theme::PIXEL_GRID, 1.0, 16);
     }
     let gz = cv::Gizmo::of(layer);
     for (a, b) in gz.edges() {
-        line(a, b, [1.0, 1.0, 1.0, 0.45], 1.0, 4);
+        line(a, b, theme::GUIDE_STRONG, 1.0, 4);
     }
     let over = if let Some(d) = st.drag {
         Some(d.grab)
@@ -356,7 +356,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     let top = gz.handle(layer, Grab::Top);
     let tip = gz.handle(layer, Grab::Wind);
     if let (Some(a), Some(b)) = (at(top), at(tip)) {
-        let colour = if over == Some(Grab::Wind) { theme::ACCENT } else { [0.95, 0.85, 0.5, 0.9] };
+        let colour = if over == Some(Grab::Wind) { theme::ACCENT } else { theme::HANDLE_WARM };
         dl.add_line(a, b, colour).thickness(2.0).build();
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = dx.hypot(dy).max(1e-3);
@@ -370,7 +370,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         if let Some(p) = at(gz.handle(layer, h)) {
             let hot = over == Some(h);
             dl.add_circle(p, if hot { 7.0 } else { 5.5 }, if hot { theme::ACCENT } else { theme::TEXT }).filled(true).build();
-            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, [0.0, 0.0, 0.0, 0.6]).thickness(1.0).build();
+            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, theme::HANDLE_SHADOW).thickness(1.0).build();
         }
     }
     drop(dl);
@@ -455,7 +455,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
     if f > 0.0 {
         dl.add_rect(origin, [origin[0] + w * f, max[1]], fill).rounding(3.0).filled(true).build();
     }
-    let border = if hovered || active { theme::BOX_HOVER } else { [1.0, 1.0, 1.0, 0.08] };
+    let border = if hovered || active { theme::BOX_HOVER } else { theme::HAIRLINE };
     dl.add_rect(origin, max, border).rounding(3.0).build();
     let text_y = origin[1] + (BAR_H - ui.text_line_height()) * 0.5;
     match labels.split_once('|') {

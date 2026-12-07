@@ -34,10 +34,10 @@ const ACTOR: f32 = 30.0;
 /// A tooltip's longest line.
 const TIP: usize = 90;
 
-const VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
-const TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
-const LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
-const INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+const VIOLET: [f32; 4] = theme::TIMELINE_VIOLET;
+const TEAL: [f32; 4] = theme::TIMELINE_TEAL;
+const LIVE: [f32; 4] = theme::TIMELINE_LIVE;
+const INK: [f32; 4] = theme::TIMELINE_INK;
 
 /// `text` cut to a tooltip's line.
 pub fn tip(text: &str) -> String {
@@ -254,7 +254,7 @@ fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut V
     ui.same_line();
     match (&tool.possessed, &tool.take) {
         (Some(p), None) => {
-            ui.text_colored(LIVE, format!("\u{25cf} {}", p.actor));
+            ui.text_colored(LIVE, format!("\u{2022} {}", p.actor));
             ui.same_line();
             if controls::action(ui, "Record", "tl-record") {
                 actions.push(Action::Cinematic(CinematicAction::RecordStart));
@@ -266,7 +266,7 @@ fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut V
             }
         }
         (_, Some(take)) => {
-            ui.text_colored(LIVE, format!("\u{25cf} REC {} from {}", take.recording, clock(take.tick)));
+            ui.text_colored(LIVE, format!("\u{2022} REC {} from {}", take.recording, clock(take.tick)));
             ui.same_line();
             if controls::action(ui, "Stop take", "tl-record-stop") {
                 actions.push(Action::Cinematic(CinematicAction::RecordStop));
@@ -467,12 +467,8 @@ fn item_block(
             clock(item.start)
         };
         let open = if item.open { " (at least)" } else { "" };
-        ui.set_item_tooltip(format!(
-            "{}\n{}{open}\n{}",
-            tip(&item.label),
-            when,
-            tip(&item.detail)
-        ));
+        let parts = [tip(&item.label), format!("{when}{open}"), tip(&item.detail)];
+        ui.set_item_tooltip(parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} "));
     }
     if ui.is_item_deactivated() {
         let drop = view.snapped(grab, &others);
