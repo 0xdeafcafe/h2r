@@ -784,12 +784,22 @@ stand at rest, with no AI, physics or scripts, until Play
 ([game-view.md](game-view.md#play-and-the-warm-game)).
 
 Edit's picture is the game's own renderer's: with a native world, the world,
-the collision and the placed objects are stages of a
+the collision, the placed objects and the sky model are stages of a
 `level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
 own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
 the world (or the collision) in the Opaque slot, the objects after them,
-the later layers (5, 8, 20, 7, 15) in AfterLights, and the graph's sun,
-clouds, volumes, sky bodies, shadows and post around them. In the Game
+the later layers (5, 8, 20, 7, 15) in AfterLights, then the sky model, and
+the graph's sun, clouds, volumes, sky bodies, shadows and post around them.
+
+The sky model is the game's sky stage with no game
+(game-render `native_objects_glue::host::HostSky`, a
+`level_frame::SceneLayer`): the scenario's first sky, loaded once per map
+with the game's loader and planned by its planner, its rows made from the
+tags and the executable's constants in place of guest memory
+([the sky with no guest](../../engine/native-render/objects/native-objects-sky-host.md)).
+It shows while the Sky layer is on.
+
+In the Game
 look the world is the game's own layer 3: its material programs compiled
 as the game compiles them, our lightmap bundle and its live bounce when
 the BSP has one (else the sky groups with the sun the level's sky names),
@@ -811,7 +821,7 @@ gap, named over the picture (`viewport/level.rs`, `gap_overlay`) and in
 | Gap | Why | What is missing |
 |---|---|---|
 | a BSP in the Game look | the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
-| the sky model | the game's sky stage (game-render `native_objects_glue::sky`) draws the sky object from the running game's object walk | a host input to the sky stage: the sky object's model and programs with no guest |
+| the sky model | its load or its plan refused (`sky model: <why>`: no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
 | objects | the game's object stage (game-render `native_objects_glue`: lit object programs, shadows cast and received) reads nodes and the scene walk from the running game | a host-fed object input (`FrameScene` instances at rest, lit programs from the tags); meanwhile they draw through the game's model pass (`model_gpu::GpuModels`, the bodies stage's) at rest, unshadowed |
 | collision | the level's collision BSP did not read | |
 

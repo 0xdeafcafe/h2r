@@ -624,7 +624,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   The `parts_refused` field counts layer 3's parts of a drawn
   material that its pass does not take, by cause with how many; they
   draw in the `game` mode only), `gaps` (every named gap: a BSP the Game
-  look cannot draw, the sky model, the placed objects' lit stage), the `errors` of BSPs that
+  look cannot draw, the sky model's refusal, the placed objects' lit stage), the `errors` of BSPs that
   did not load, and the placed `objects`: how many object tags have a
   native model (`models`), how many placements draw one (`placed`), and
   each tag that draws no model with why (`errors`, `tag` and

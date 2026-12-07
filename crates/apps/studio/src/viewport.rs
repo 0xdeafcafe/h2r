@@ -676,7 +676,7 @@ impl ViewportView {
         let based = gpu
             .ctx
             .filter(|_| level::LevelView::applies(vp))
-            .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
+            .and_then(|ctx| self.level.draw(ctx, session, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
         let resized = match based {
             Some(b) => {
                 let base = render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };

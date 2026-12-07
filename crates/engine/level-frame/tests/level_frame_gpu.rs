@@ -117,7 +117,7 @@ fn frame(level: &Level, with_object: bool, look: Look) -> LevelFrame {
     if with_object {
         opaque.push(Arc::clone(&level.objects));
     }
-    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, after_lights: Vec::new(), look }
+    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, after_lights: Vec::new(), scene: Vec::new(), look }
 }
 
 fn differing(a: &[u8], b: &[u8]) -> usize {
@@ -247,6 +247,7 @@ fn the_viewport_shows_the_level_frame_and_the_hour_changes_it() {
             camera: view,
             opaque: vec![share(Stage(Arc::clone(&worlds), Phase::Opaque))],
             after_lights: vec![share(Stage(Arc::clone(&worlds), Phase::After))],
+            scene: Vec::new(),
             look,
         };
         let hosted = frame.draw(&mut renderer, (size[0], size[1]), 1);

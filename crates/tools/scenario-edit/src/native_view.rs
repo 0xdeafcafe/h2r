@@ -54,11 +54,31 @@ impl ScenePalette {
     }
 
     fn decoder(palette: Option<&Self>) -> StageDecoder {
-        // 0x15b70 sets the default on every stage. Structure draws can
-        // replace stage 3 at 0x4d416 with the current lightmap's palette.
-        let entries = palette.map(|p| p.0.to_vec());
-        StageDecoder::new([entries.clone(), entries.clone(), entries, None])
+        StageDecoder::new(Self::stage_palettes(palette))
     }
+
+    /// The palettes the scene binds at stages 0 to 3: `0x15b70` sets the
+    /// default on every stage; structure draws can replace stage 3 at
+    /// `0x4d416` with the current lightmap's palette.
+    pub fn stage_palettes(palette: Option<&Self>) -> native_render::stage_images::StagePalettes {
+        let entries = palette.map(|p| p.0.to_vec());
+        [entries.clone(), entries.clone(), entries, None]
+    }
+}
+
+/// The source executable's object stream formats
+/// (`native_render::object_streams::STREAM_FORMATS`), `None` when they
+/// do not read.
+pub fn stream_formats(xbe: &xbe::Xbe<'_>) -> Option<native_render::object_streams::StreamFormats> {
+    use native_render::object_streams::{STREAM_FORMATS, STREAM_FORMAT_SIZE, STREAM_TYPES};
+    let bytes = xbe.bytes_at(STREAM_FORMATS, STREAM_TYPES * STREAM_FORMAT_SIZE).ok()?;
+    Some(native_render::object_streams::StreamFormats::from_bytes(bytes))
+}
+
+/// The source executable's sky constants
+/// (`scene_extract::layout::sky_rows::SkyConstants::read`).
+pub fn sky_constants(xbe: &xbe::Xbe<'_>) -> Result<scene_extract::layout::sky_rows::SkyConstants, String> {
+    scene_extract::layout::sky_rows::SkyConstants::read(|va, len| xbe.bytes_at(va, len).ok().map(<[u8]>::to_vec))
 }
 
 /// What the viewport's world shows (the Lighting menu): the game's picture
