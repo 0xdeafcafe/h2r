@@ -385,6 +385,40 @@ Not built yet:
 | No pathfinding | the campaign squad fights from where it stands |
 | One-sided floor | the floor is not seen from below |
 
+### The gizmo
+
+The selection's gizmo is ImGuizmo, sized and styled each frame by
+`viewport/gizmo_look.rs`; that module also draws what ImGuizmo's style
+cannot. The viewport, the Game panel's picture and a picked camera point
+share it.
+
+| Part | Look and behaviour |
+|---|---|
+| Size | Axes 76 points long at any picture size and distance (`gizmo_look::clip_size`) |
+| Lines | 1.5 pt axes with 5 pt heads, 1.75 pt rings, in `theme::AXES` (X red, Y green, Z blue) |
+| Hover | The handle under the pointer takes its axis colour lifted toward white; a chip by the cursor names it (**Move X**, **Move in XY**, **Free move**, **Turn about Z**) |
+| Planes | Move shows XY, YZ and XZ as small squares at 0.3 alpha, each in its normal's colour |
+| Centre | A 7 pt ring round the centre dot marks the free move in the view's plane |
+| Rings | Rotate draws the facing half of each ring at full colour and the whole ring faintly behind it. A facing-only placement has the Z ring alone |
+| Scale | Scale handles show in Scale (R) only |
+| Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
+| Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
+| Axes | **World** or **Local** sits in the toolbar beside Rotate; a click or X switches it |
+
+The selection's widget marks what the gizmo moves:
+
+| State | Look |
+|---|---|
+| Selected model | White corner brackets on its full box, 2 px with a dark fringe, over a 0.3-alpha hairline of the box (`gameplay_view::bracket_edges`) |
+| Hovered model | The same brackets, 1.5 px, in its family colour lifted toward white, no hairline |
+| Selected marker without a model | A screen bracket round the marker |
+| Several selected | One screen bracket round them all |
+| Label | A plate with the type glyph and the caption's text (or **2 selected**) beside the bracket. It takes the first spot clear of the gizmo and of the captions drawn, and replaces the selected placement's caption (`gizmo_look::label_spot`) |
+
+`headless::frame_shots::the_selected_flag_shows_the_gizmo_and_a_clear_label`
+draws a selected flag in Move and Rotate and two selected weapons, and
+checks the label keeps off the gizmo.
+
 ### What the viewport shows, and what it does not yet
 
 `scenario_edit::scene` builds the map's art when it opens, from your own

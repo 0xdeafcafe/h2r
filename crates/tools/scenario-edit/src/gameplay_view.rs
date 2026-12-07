@@ -664,23 +664,54 @@ pub fn box_edges() -> impl Iterator<Item = (usize, usize)> {
     })
 }
 
-/// At rest a model has a compact grey wire box. Hover and selection
-/// show its full extent in family colour or white.
+/// The share of each box edge a corner bracket covers from each end.
+pub const BRACKET: f32 = 0.22;
+/// The opacity of the hairline box under a selected model's brackets.
+pub const SELECTED_OUTLINE_ALPHA: f32 = 0.3;
+
+/// The corner brackets of a box of [`box_corners`]: from each end of
+/// each edge, the `share` of it nearest that corner (at most half), so
+/// each corner has three short strokes along its edges. 24 segments.
+pub fn bracket_edges(c: &[Vec3; 8], share: f32) -> Vec<(Vec3, Vec3)> {
+    let share = share.clamp(0.0, 0.5);
+    box_edges()
+        .flat_map(|(i, j)| {
+            let d = scale(sub(c[j], c[i]), share);
+            [(c[i], add(c[i], d)), (c[j], sub(c[j], d))]
+        })
+        .collect()
+}
+
+/// At rest a model has a compact grey wire box. Hover draws its full
+/// extent's corner brackets in the family colour, lifted; selection the
+/// same brackets in white, wider, over a hairline of the whole box.
 fn push_bounds(out: &mut Batches, marker: &Marker, local: &Bounds, family: Family, s: State) {
-    let (color, alpha, width) = match s {
-        State::Rest | State::Filtered | State::Active => (BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH),
-        State::Hover => (family.colour(), 1.0, HOVER_WIDTH),
-        State::Selected => (marker_view::SELECTED, 1.0, HOVER_WIDTH),
-    };
     let mut c = box_corners(marker, local);
-    if s == State::Rest {
-        let centre = crate::scene::model_to_world(marker, local.center());
-        for point in &mut c {
-            *point = add(centre, scale(sub(*point, centre), BOUNDS_REST_SCALE));
+    let (color, width) = match s {
+        State::Rest | State::Filtered | State::Active => {
+            if s == State::Rest {
+                let centre = crate::scene::model_to_world(marker, local.center());
+                for point in &mut c {
+                    *point = add(centre, scale(sub(*point, centre), BOUNDS_REST_SCALE));
+                }
+            }
+            let wires = box_edges()
+                .map(|(i, j)| Wire::new(c[i], c[j], BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH))
+                .collect();
+            push_wires(out, wires, s);
+            return;
         }
-    }
-    let wires = box_edges()
-        .map(|(i, j)| Wire::new(c[i], c[j], color, alpha, width))
+        State::Hover => (lift(family.colour(), HOVER_LIFT), MARKED_WIDTH),
+        State::Selected => {
+            out.wires.extend(box_edges().map(|(i, j)| {
+                Wire::new(c[i], c[j], marker_view::SELECTED, SELECTED_OUTLINE_ALPHA, REST_WIDTH)
+            }));
+            (marker_view::SELECTED, HOVER_WIDTH)
+        }
+    };
+    let wires = bracket_edges(&c, BRACKET)
+        .into_iter()
+        .map(|(a, b)| Wire::new(a, b, color, 1.0, width))
         .collect();
     push_wires(out, wires, s);
 }

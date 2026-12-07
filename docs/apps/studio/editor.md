@@ -158,11 +158,11 @@ no menu bar of its own: the menus are the system's
   under the cursor; middle drag pans; the wheel dollies; F frames the
   selection to its size. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
-  selection has an ImGuizmo gizmo: W moves, E rotates (facing-only
-  placements turn about z), R scales (objects with a scale field); X
-  switches local and world axes. Toolbar icons show their shortcuts on
+  selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): W moves, E rotates (facing-only
+  placements turn about z), R scales (objects with a scale field); X or **World**/**Local** in the toolbar switches the axes. Toolbar icons show their shortcuts on
   hover. Grid and angle snapping each have a toggle and an adjacent
-  step dropdown. They apply to the gizmo and to placing with the mouse. Other selected placements ride along with the
+  step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
+  Other selected placements ride along with the
   primary's move and turn; one drag is one undo step.
 - **Inspector** (right, `ui/inspector.rs`): the selection's typed fields
   under Transform, Object, Spawn and Settings. Position is x, y, z;

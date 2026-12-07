@@ -90,7 +90,9 @@ Moving around the viewport:
 
 The camera eases in and out rather than jumping, at the same speed
 whatever the frame rate. With **Grid** on, moves snap to the grid step;
-with **°** on, turns snap to the angle step.
+with **°** on, turns snap to the angle step. Hold Ctrl or Cmd while
+dragging to turn snapping the other way. A chip by the cursor gives the
+move in world units or the turn in degrees while you drag.
 
 
 ![Close up on Ascension: a battle rifle spawn selected with the move gizmo, red, green and blue arrows](../../../images/editor/gizmo-move.jpg)
