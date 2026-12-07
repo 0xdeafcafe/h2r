@@ -281,8 +281,6 @@ impl Look {
 mod tests {
     use super::*;
 
-    /// The look puts its layer and its level's bounds in force, and takes a
-    /// layer away with `None`: the frame draws the look, not what was there.
     /// A stage of the game's that a scene layer hands the frame.
     struct Probe;
 
@@ -355,6 +353,26 @@ mod tests {
         assert!(built.scene.rows.contains(&[2.0, 0.0, 0.0, 9.0]), "the item's rows are in the sealed scene");
     }
 
+    /// A capture and a hosted draw both record in the look's debug view
+    /// (the world's debug pass refuses under `lit`), and put the process's
+    /// back after.
+    #[test]
+    fn a_frame_records_in_its_looks_debug_view_and_puts_the_processs_back() {
+        use native_render::debug_mode::{self, DebugMode};
+        let frame = LevelFrame {
+            camera: camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
+            opaque: Vec::new(),
+            after_lights: Vec::new(),
+            scene: Vec::new(),
+            look: Look { debug: DebugMode::Flat, ..Look::noon() },
+        };
+        let before = debug_mode::current();
+        assert_eq!(frame.in_debug_view(debug_mode::current), DebugMode::Flat);
+        assert_eq!(debug_mode::current(), before);
+    }
+
+    /// The look puts its layer and its level's bounds in force, and takes a
+    /// layer away with `None`: the frame draws the look, not what was there.
     #[test]
     fn the_look_puts_its_clouds_and_bounds_in_force() {
         let bounds = [[-10.0, -10.0, 4.0], [10.0, 10.0, 20.0]];
@@ -439,7 +457,18 @@ impl LevelFrame {
     pub fn capture(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> CapturedFrame {
         self.look.put_in_force();
         let mut frame = self.build(tick);
-        renderer.capture_frame_with(&mut frame, size, self.look.options())
+        self.in_debug_view(|| renderer.capture_frame_with(&mut frame, size, self.look.options()))
+    }
+
+    /// Runs `draw` with the look's debug view in force for this frame only:
+    /// the world stages read it as they record (`level_world::encode_debug`),
+    /// and the process's (a running game's `render.mode`) is put back after.
+    fn in_debug_view<T>(&self, draw: impl FnOnce() -> T) -> T {
+        let before = native_render::debug_mode::current();
+        native_render::debug_mode::set(self.look.debug);
+        let out = draw();
+        native_render::debug_mode::set(before);
+        out
     }
 
     /// Draws the frame at `size` (any size: the graph's targets are the
@@ -449,13 +478,7 @@ impl LevelFrame {
     pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
         self.look.put_in_force();
         let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), scene: self.scene.clone(), look: self.look.clone() };
-        // The look's debug view for this frame only: the process's (a
-        // running game's `render.mode`) is put back after it.
-        let before = native_render::debug_mode::current();
-        native_render::debug_mode::set(self.look.debug);
-        let hosted = renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options());
-        native_render::debug_mode::set(before);
-        hosted
+        self.in_debug_view(|| renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options()))
     }
 }
 
