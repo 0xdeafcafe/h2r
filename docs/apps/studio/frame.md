@@ -833,7 +833,9 @@ choice (Studio's default Dynamic), the fog the sky tag's. The map's sky
 choice (**Original sky** or **3D sky**, the Environment tool) is in force in
 the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
 draw in this frame under Dynamic, lit by the live sun, at the authored sun
-as well as a moved one
+as well as a moved one, and a sun behind the arch dims the level's direct
+light and its shadows as in the game (`sky_bodies::eclipse` in the sun
+block the world stage writes)
 ([the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)).
 
 The picture stays in the renderer's targets
