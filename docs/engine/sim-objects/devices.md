@@ -114,9 +114,11 @@ extensions"; `jpt!` has both). Today the area is Halo 3's.
 | Tick | the shared update (power, position, groups, door, gear, platform); `·h3` adds the door obstacle test and mobility class; `·h1` the per-tick values | `sim_objects::device`, `machine` |
 | Callers | scripts, AI, player use, HUD, network, damage call the device API | slices 2 to 7 |
 
-A control's `ctrl` tag is written but not placed: Halo 2's control
-placement block (`scnr +0xb8`) has no checked layout, so the scenario places
-the stand-in machine until slice 5 places the `ctrl`.
+The scenario places a control on its `ctrl` tag: control placements
+(`scnr +0xb8`, `0x44`, palette `+0xc0`) share the machine placement's head
+and device fields (V: Halo 1's control placements are written to it and
+run). The inert machine stand-in beside the `ctrl` is written and not
+placed ([Slice 5](#slice-5-placements)).
 
 ## What stays Halo 2's
 
@@ -168,7 +170,7 @@ tests.
 | 2 | Script leaves (**written**, untested: no compile, no disc run yet) | `0x107190`, `0x107370`, `0x107430`, `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670` and the trigger `0x107980` of the group walk; formula tests, a differential test each, a campaign script run (still to do) | - | ~500 |
 | 3 | Type slots (**written**, untested: no compile, no disc run yet) | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement, new and delete (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
 | 4 | Use (**written**, untested: no compile, no disc run yet) | round reset (`0x1073c0`), control press and use (`0x107840`, `0x11b9d0`, `0x11ba50`), the interaction test (`0x1516c0`, `0x107870`, `0x1078f0`), notify (`0x107520`); formula tests per routine | 3 | ~450 |
-| 5 | Placements and sounds | the Halo 3 scenario's device groups and control placements converted, `ctrl` placed, open to repowered and control sounds converted; Halo 2's control block layout checked | 1, 3 | ~600 |
+| 5 | Placements (**written**, untested: no compile, no disc run yet; sounds left) | device groups, control placements and the machine and control placement flags converted, `ctrl` placed; the `+0x228` mapping settled; open to repowered and control sounds still named losses | 1, 3 | ~600 |
 | 6 | `·h3` rules (**written**, untested: no compile, no disc run yet) | the door obstacle test, the pathfinding-mobile class (bit 4), formula tests per branch; the seam `sim_objects::machine_rules`, Halo 3's side `h3_sim::machine` | 3 | ~350 |
 | 7 | Network and damage | network apply (`0xa3fd0`, `0xa3eb0`, `0xa3f70`, `0xa4540`), the damage reset from a machine (`0xcfc90`); HUD prompt read (`0x11ba10`) | 4 | ~350 |
 | 8 | `·h1` values | the extension generalised per group and format; Halo 1's per-tick inverses, delay and door ticks (`+0x274..+0x28c`, `+0x320`) written by `h1_objects::rebuild::device` and read by the shared update where Halo 1 rounds differently; a run against a Halo 1 door | 1, 3 | ~500 |
@@ -307,6 +309,43 @@ to `guest-layout`'s live-in table; regenerate it
 (`H2_UPDATE_LIVE_IN=1 cargo xtask test -p boot --disc -E 'binary(guest_call_live_in)'`).
 No script native changes.
 
+## Slice 5: placements
+
+`h3_convert::scenario` writes, besides the object blocks:
+
+| Halo 2 | Stride | From |
+|---|---|---|
+| device groups `+0xa0` | `0x28` | each Halo 3 group: name, initial value, flags bit 0 (change only once) |
+| machine placement `+0xa8` | `0x48` | `+0x34` power group, `+0x36` position group (-1 when the scenario holds no such group), `+0x38` device flags bits 0 to 4, `+0x3c` machine flags bits 0 to 5 |
+| control placement `+0xb8`, palette `+0xc0` | `0x44`, `0x28` | the same head and fields on the `ctrl` tag; `+0x3c` control flags bit 0 (usable from both sides) |
+
+Meanings agree bit for bit (V: Halo 2's device placement `0x1076e0` reads
+bits 0 to 4 as initially open, initially off, change only once, position
+reversed and the use refusal; the machine placement `0x115020` maps the six
+flags, in Halo 3's order, to the machine word). Dropped, named on the
+placement: machine flag bit 6 (ignores player, Halo 3's alone) and any device
+flag above bit 4. The control placement's `+0x40` (a custom name index in
+Halo 3) is left zero as Halo 1's writer leaves it.
+
+**The `+0x228` mapping (slice 6's open item).** `h3_sim::machine::door_flags_of_word`
+maps Halo 2's machine word to Halo 3's door word: word bit 0 ("does not
+operate automatically") is `+0x228` bit 0 (the crossing question's refusal);
+bits 2, 3 and 7 are never set. They are the crossing question's blocking
+and holder rules, and no Halo 3 placement flag or Halo 2 word bit is shown
+to equal them, so aliasing one would give a field a meaning it does not
+have. A door therefore never blocks a crosser by those rules; this is the
+close-enough answer, and a trace of Halo 3's machine placement (the writer
+of `+0x228`) would settle it (**S**).
+
+**Left out.** The sounds and effects (`open` to `repowered`, `delay_effect`,
+a control's `on`, `off`, `deny`) are still named losses of the device tag
+(`devices::Source::losses`). Device group names are kept to 31 bytes. Tests:
+`scenario_tests.rs` (`machines_are_placed_with_their_groups_and_flags`,
+`controls_are_placed_on_their_ctrl_tag_with_the_device_groups`,
+`a_group_the_scenario_does_not_hold_is_none_and_named`),
+`h3-sim/src/machine_tests.rs`. The disc test for Guardian, Valhalla and
+Isolation is still to write. `CONVERTER` 71.
+
 ## Slice 6: the `·h3` rules
 
 Owner pick 3a: the two Halo 3 rules apply to a machine whose definition is
@@ -340,7 +379,7 @@ word ride in `mach +0x11e` (pick 2b) and are read only for a `·h3` tag
 | the blocking flag's value when the door test leaves it | `r17` is the caller's; its initialisation is in a part of `0x82196b98` the bytes traced do not show |
 | the mobility answer for bit 4 and other types | the routine is a fragment: it returns the caller's `r3`, and its caller is untraced |
 | the door's plane | the marker (string id `0x2a2`) or the door's basis (`0x820a1b48`) is the host's |
-| the placement bits (`+0x228`, bits 0, 2, 3, 7) | no traced mapping from Halo 2's machine word; slice 5 decides it |
+| the placement bits (`+0x228`, bits 2, 3, 7) | no Halo 2 meaning traced; never set ([Slice 5](#slice-5-placements)) |
 | giants | no Halo 2 object type; conversion drops them |
 | the fusing of the plane dot | not traced; one ulp at the sign boundary |
 
