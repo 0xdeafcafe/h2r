@@ -377,7 +377,7 @@ fn draw_tool(
         }
         Tool::Snap => snap(ui, viewport, hint),
         Tool::Options => {
-            if super::tool_options::button(ui, app) {
+            if super::tool_options::button(ui, app, viewport) {
                 *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
             }
         }

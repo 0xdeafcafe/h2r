@@ -495,7 +495,7 @@ impl Game {
     /// The last sealed scene's views (`render.scene`): which drew, and
     /// whether a first-person view drew anything.
     fn camera(&mut self) -> Option<Value> {
-        let scene = self.read(agent_proto::method::RENDER_SCENE, json!({}))?;
+        let scene = self.read(agent_proto_render::method::RENDER_SCENE, json!({}))?;
         let views: Vec<Value> = scene["views"]
             .as_array()
             .map(|v| {
@@ -556,7 +556,7 @@ impl Game {
         let shot = match plan.capture {
             Capture::None => return Ok(()),
             Capture::Render => {
-                let render = self.read(agent_proto::method::RENDER_CAPTURE, json!({}));
+                let render = self.read(agent_proto_render::method::RENDER_CAPTURE, json!({}));
                 match render {
                     Some(r) => Some(("render.capture", r)),
                     None if self.has(agent_proto::host_shot::method::SHOT) => {

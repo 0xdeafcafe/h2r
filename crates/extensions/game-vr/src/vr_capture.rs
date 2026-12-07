@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent_proto::VrCaptureReply;
+use agent_proto_vr::VrCaptureReply;
 
 /// What a readback answers with: the frame's size and RGBA8 rows.
 pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;

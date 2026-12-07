@@ -682,6 +682,10 @@ impl App {
     /// item id only while the editor still holds that item's file (a
     /// script); the others are cleared when the document is replaced.
     pub fn sync_tabs(&mut self) {
+        self.sync_tool_tabs(true);
+    }
+
+    pub(crate) fn sync_tool_tabs(&mut self, focus_new: bool) {
         for doc in TOOL_DOCS {
             let open = self.tool_doc_open(doc);
             if open && !self.tabs.has(doc) {
@@ -692,9 +696,11 @@ impl App {
                     item_path: None,
                     bench: None,
                 });
-                self.tabs.front = Some(doc);
-                if doc == Doc::Rules {
-                    self.set_tool(ToolKind::Variants);
+                if focus_new {
+                    self.tabs.front = Some(doc);
+                    if doc == Doc::Rules {
+                        self.set_tool(ToolKind::Variants);
+                    }
                 }
             } else if !open && self.tabs.has(doc) {
                 self.tabs.remove(doc);

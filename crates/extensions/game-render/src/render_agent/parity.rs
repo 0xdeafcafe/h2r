@@ -3,9 +3,10 @@
 
 use std::sync::{Arc, Weak, mpsc};
 
-use agent_proto::{ParityReply, RpcError, code};
+use agent_proto::{RpcError, code};
+use agent_proto_render::ParityReply;
 
-use crate::exec::{DEFER_TICKS_MAX, GameCtx};
+use agent::{DEFER_TICKS_MAX, GameCtx};
 
 /// Installs a one-frame comparison; the request carries its own reply channel.
 pub type ParitySource = fn(ParityRequest);

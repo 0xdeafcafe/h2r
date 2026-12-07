@@ -83,28 +83,11 @@ pub fn present_observer(
     Arc::new(CaptureLines { editor, sources, horizontal_factor })
 }
 
-/// `render.marks` (docs/extensions/agent/agent-api.md, "render.marks"): where the
-/// window drew the world marks on its last presents. The first call arms
-/// the window's probe ([`gfx::world_lines::probe`]); every call returns
-/// the presents kept since.
-pub fn add_marks_method(agent: &agent::Agent) {
-    use agent_proto::{RpcError, code, method};
-    agent.add_method(method::RENDER_MARKS, agent::Access::Read, |v| {
-        if !(v.is_null() || v.as_object().is_some_and(|o| o.is_empty())) {
-            return Err(RpcError::new(
-                code::INVALID_PARAMS,
-                "render.marks takes no params",
-            ));
-        }
-        Ok(marks_json(
-            &gfx::world_lines::probe::PRESENTED,
-            Instant::now(),
-        ))
-    });
-}
-
-/// `render.marks`' answer from `probe` at `now`.
-fn marks_json(
+/// `render.marks`' answer from `probe` at `now` (docs/extensions/agent/agent-api.md,
+/// "render.marks"): where the window drew the world marks on its last
+/// presents. game-render registers the method
+/// (`render_core_methods::add_marks`).
+pub fn marks_json(
     probe: &gfx::world_lines::probe::Probe,
     now: Instant,
 ) -> serde_json::Value {

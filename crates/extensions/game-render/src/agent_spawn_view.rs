@@ -6,10 +6,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use agent_proto::{
-    CaptureCamera, CurrentView, CurrentViewParams, FlycamParams, FlycamReply, RpcError, SpawnViewParams,
-    ViewParams, ViewRequest, code, method,
-};
+use agent_proto::{RpcError, code};
+use agent_proto_render::{CaptureCamera, CurrentView, CurrentViewParams, FlycamParams, FlycamReply, SpawnViewParams, ViewParams, ViewRequest, method};
 use guest_layout::{GuestMemory, points};
 use engine::render_loop::views::VIEW_STRIDE;
 use hooks::Builder;
@@ -141,7 +139,7 @@ fn current(
     seat: u8,
     private: Option<&View>,
 ) -> Result<CurrentView, RpcError> {
-    let drawn = drawn_view(m, seat);
+    let drawn = drawn_view(m, seat).and_then(|d| CurrentView::looking(d.eye, d.forward, d.fov));
     if let Some((pose, fov)) = private.and_then(|view| view.resolve(m)) {
         let fov = fov.or(drawn.map(|view| view.fov)).ok_or_else(|| {
             RpcError::new(code::UNAVAILABLE, "no drawn view to take the lens from")
@@ -250,6 +248,16 @@ impl Default for SpawnViews {
     }
 }
 
+/// The views' render-row hooks as core's `agent-frames` observer installs
+/// them ([`crate::agent_frames::ViewHooks`]).
+pub struct SpawnViewHooks(pub Arc<SpawnViews>);
+
+impl crate::agent_frames::ViewHooks for SpawnViewHooks {
+    fn install_hooks(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {
+        self.0.install_hooks(b)
+    }
+}
+
 impl SpawnViews {
     /// The views with `fly` as their free camera (a test's own).
     pub fn with_flycam(fly: Arc<Flycam>) -> Self {
@@ -297,7 +305,7 @@ impl SpawnViews {
                             // pose and changes only its private view and call context;
                             // the views' end decides whether the frame drew it whole.
                             view.placed.store(true, Ordering::Release);
-                            agent::render::CAPTURE.note_drawn_camera(|| {
+                            crate::render_agent::CAPTURE.note_drawn_camera(|| {
                                 let map = crate::health::loaded_map_name(&*rt.memory()).ok()?;
                                 let (forward, up) = view.pose.axes();
                                 Some((
@@ -339,7 +347,7 @@ impl SpawnViews {
             "release agent spawn camera",
             move |_| {
                 views.release();
-                agent::render::CAPTURE.clear_drawn_camera();
+                crate::render_agent::CAPTURE.clear_drawn_camera();
             },
         );
         Ok(())

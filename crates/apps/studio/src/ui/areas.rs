@@ -81,7 +81,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
         let node = theme::tree_node(
             ui,
             &format!("{id}-bsp-{:08x}", g.tag.0),
-            &format!("{} · {}", g.label, faces_label(g.faces())),
+            &format!("{} · {} clusters · {}", g.label, g.clusters.len(), faces_label(g.faces())),
             dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW | if !many || holds { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() },
         );
         if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left)

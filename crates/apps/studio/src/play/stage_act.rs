@@ -9,7 +9,8 @@
 
 use std::path::PathBuf;
 
-use agent_proto::{CaptureLighting, FrameCaptureParams, ViewParams, method};
+use agent_proto::method;
+use agent_proto_render::{CaptureLighting, FrameCaptureParams, ViewParams};
 use content_kit::stage::Layout;
 use serde_json::{Value, json};
 
@@ -444,7 +445,7 @@ fn tick_of(v: &Value) -> Option<u64> {
 pub fn film(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
     std::fs::create_dir_all(&film.out).map_err(|e| format!("{}: {e}", film.out.display()))?;
     let done = film_paused(game, film);
-    let _ = game.call(method::RENDER_VIEW, json!({"reset": true}));
+    let _ = game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}));
     let _ = game.call(method::RESUME, Value::Null);
     done
 }
@@ -459,7 +460,7 @@ fn film_paused(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
     let mut at = tick_of(&game.call(method::PAUSE, Value::Null)?)
         .ok_or("the game answered no tick when paused")?;
     if let Some((_, view)) = &film.view {
-        game.call(method::RENDER_VIEW, view.params())?;
+        game.call(agent_proto_render::method::RENDER_VIEW, view.params())?;
     }
     let mut frames = Vec::new();
     let mut pictures = Vec::new();
@@ -474,7 +475,7 @@ fn film_paused(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
             ..FrameCaptureParams::default()
         };
         let taken = game.call(
-            method::RENDER_CAPTURE,
+            agent_proto_render::method::RENDER_CAPTURE,
             serde_json::to_value(&asked).map_err(|e| e.to_string())?,
         )?;
         let from = taken["path"].as_str().ok_or("render.capture answered no path")?;

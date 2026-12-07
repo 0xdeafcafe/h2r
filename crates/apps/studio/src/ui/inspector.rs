@@ -62,7 +62,7 @@ pub fn section(kind: BlockKind, f: &FieldDef) -> &'static str {
     match f.role {
         Role::Position | Role::Rotation | Role::Facing | Role::Scale => "Transform",
         Role::PaletteIndex => "Object",
-        Role::Plain if f.ty == FieldType::TagRef => "Object",
+        Role::Plain if f.ty == FieldType::TagRef || f.name == "name index" => "Object",
         Role::Plain if kind == BlockKind::NetgameEquipment => "Spawn",
         Role::Plain => "Settings",
     }
@@ -660,6 +660,14 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         if !expanded {
             continue;
         }
+        if f.name == "name index" {
+            let name = tag_api::placement_name(scenario, kind, index);
+            let mixed_names = selection.iter().any(|&(k, i)| tag_api::placement_name(scenario, k, i) != name);
+            label(ui, f, "name", mixed_names);
+            ui.text(name.unwrap_or("Unnamed"));
+            ui.set_item_tooltip(format!("Scenario object name (read only). Name index: {}", first.as_int().unwrap_or(-1)));
+            continue;
+        }
         let d = ui.begin_disabled_with_cond(!f.editable);
         if let Some(e) = field_row(ui, scenario, kind, f, first, &values, mixed, state, &mut done) {
             edits.push((f.name, e));
@@ -757,8 +765,14 @@ fn tags(
         state.tag_panel.clear_field_focus();
         return;
     };
+    if location.tag().is_none() {
+        if !theme::fold(ui, "Referenced tag", false) {
+            return;
+        }
+    } else {
+        theme::section(ui, "Tags");
+    }
     app.sync_tags();
-    theme::section(ui, "Tags");
     let doc = &app.tags;
     if let Some(error) = &doc.error {
         states::failed(ui, "The map's tags could not be read", error);
@@ -1368,14 +1382,14 @@ fn field_row(
                 .map(|t| FieldEdit::Set(Value::Tag(t)))
         }
         (_, Value::Int(x)) if is_flags(f) => {
-            label(ui, f, f.name, mixed);
-            // The scenario layout names no bits: the boxes sit under an
-            // Advanced fold, never loose in the form.
-            let set = (x as u32).count_ones();
-            ui.text_disabled(if set == 0 { "none set".to_owned() } else { format!("{set} set") });
-            match theme::tree_node(ui, &format!("##{}-bits", f.name), "Advanced", dear_imgui_rs::TreeNodeFlags::empty()) {
-                Some(_open) => flag_bits(ui, f, x, values),
-                None => None,
+            // The placement schema exposes raw bits. Number every checkbox so the
+            // displayed field and the bit written by a multi-edit agree.
+            let count = (x as u32).count_ones();
+            let title = format!("{} · {count} set{}", f.name, if mixed { " *" } else { "" });
+            if theme::fold(ui, format!("{title}###{}-bits", f.name), true) {
+                flag_bits(ui, f, x, values)
+            } else {
+                None
             }
         }
         (_, Value::Int(x)) if kind == BlockKind::NetgameFlags && f.name == "type" => {
@@ -1490,33 +1504,24 @@ fn vector_row(
     out
 }
 
-/// A checkbox per bit, eight to a row; bits set on some of the selection
-/// show as mixed.
+/// Up to eight bits per row. Show the difference in text for a mixed bit.
 fn flag_bits(ui: &Ui, f: &FieldDef, first: i64, values: &[Value]) -> Option<FieldEdit> {
+    let pitch = 24.0 + ui.calc_text_size("31*")[0] + 4.0;
+    let columns = ((ui.content_region_avail()[0] / pitch).floor() as u32).clamp(1, 8);
+    let left = ui.cursor_pos()[0];
     let mut out = None;
     for bit in 0..32u32 {
-        if bit % 8 != 0 {
-            ui.same_line();
-        } else {
-            ui.dummy([LABEL - 8.0, 0.0]);
-            ui.same_line_with_pos(LABEL);
+        if bit % columns != 0 {
+            ui.same_line_with_pos(left + (bit % columns) as f32 * pitch);
         }
         let mask = 1i64 << bit;
         let mut on = first & mask != 0;
-        let mixed = values
-            .iter()
-            .any(|v| v.as_int().is_some_and(|x| (x & mask != 0) != on));
-        let c = mixed.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::FrameBg, theme::WARN));
-        if theme::checkbox(ui, &format!("##{}-bit{bit}", f.name), &mut on) {
+        let mixed = values.iter().any(|v| v.as_int().is_some_and(|x| (x & mask != 0) != on));
+        let mark = if mixed { "*" } else { "" };
+        if theme::checkbox(ui, &format!("{bit}{mark}##{}-bit{bit}", f.name), &mut on) {
             out = Some(FieldEdit::Bit(bit, on));
         }
-        if let Some(c) = c {
-            c.pop();
-        }
-        ui.set_item_tooltip(format!(
-            "bit {bit}{}",
-            if mixed { " (differs)" } else { "" }
-        ));
+        ui.set_item_tooltip(format!("Bit {bit}{}", if mixed { " (mixed selection)" } else { "" }));
     }
     out
 }

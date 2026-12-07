@@ -16,7 +16,7 @@ use light_bake::mask::{Coverage, Masks};
 use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
-use light_bake::{BspInput, Memory, PageSpec, SunBake, Tier, World};
+use light_bake::{BspInput, LightBake, Memory, PageSpec, SunBake, Tier, World};
 use content::lightmap_recipe::{self as recipe, BakeOutput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -565,6 +565,16 @@ fn bake_one(
     for gap in fitted_suns(&mut suns, &sun_ids, &light.suns) {
         eprintln!("{name} BSP {bsp_index}: {gap}");
     }
+    // The placed lights at their definition's fitted strength: the paths'
+    // hits take them and each texel their direct light (`light_bake::placed`).
+    let placed: Vec<LightBake> = sources
+        .lights
+        .iter()
+        .map(|l| LightBake {
+            light: l.clone(),
+            colour: light.lights.get(l.definition as usize).copied().unwrap_or([0.0; 3]),
+        })
+        .collect();
     for m in &mut world.materials {
         if let Some(g) = m.glow {
             let k = light.glows.get(g as usize).copied().unwrap_or([0.0; 3]);
@@ -614,6 +624,7 @@ fn bake_one(
         mesh: &input.mesh,
         pages: &pages,
         suns: &suns,
+        lights: &placed,
         transfer: light.transfer,
         sky: &sky,
         sky_table: Some(light_bake::gpu_paths::SkyTable {

@@ -57,6 +57,7 @@ struct Drag {
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct HudUi {
+    pub(super) attempted_level: Option<u64>,
     texture: Option<Texture>,
     /// Where the last frame showed the picture: top left in points, and
     /// points per HUD pixel.
@@ -145,6 +146,11 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
         draw_source(&shared, &mut last, actions);
     }
     ui.separator();
+    contents(ui, app, st, fonts, actions);
+}
+
+/// The current map's HUD definitions and their widgets, shared by both layouts.
+pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
     let Some(s) = app.hud.session.as_ref() else {
         ui.text_disabled("Pick a map to list its HUDs.");
         return;
@@ -214,6 +220,10 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
 
 /// The picture with its overlays, the toolbar above it and the state below.
 pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
+    preview_at(ui, app, st, fonts, gpu, actions, false);
+}
+
+pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>, fit: bool) {
     let mut state = app.hud.state.clone();
     let panel = app.panel_state(Panel::HudPreview);
     let h = &mut app.hud;
@@ -227,11 +237,12 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
     ui.same_line();
     ui.set_next_item_width(120.0);
     ui.slider_f32("Zoom", &mut h.zoom, 0.5, 3.0);
-    ui.same_line();
+    if !fit || ui.content_region_avail()[0] > 460.0 { ui.same_line(); }
     crate::theme::checkbox(ui, "Rects", &mut h.show_rects);
     ui.same_line();
     crate::theme::checkbox(ui, "HUD frame", &mut h.show_frame);
-    let (zoom, rects, frame) = (h.zoom, h.show_rects, h.show_frame);
+    let zoom = if fit { (ui.content_region_avail()[0] / 640.0).clamp(0.01, 1.0) * h.zoom } else { h.zoom };
+    let (rects, frame) = (h.show_rects, h.show_frame);
     let selected = h.selected;
     let hot: Vec<(usize, WidgetKey)> = st
         .hot

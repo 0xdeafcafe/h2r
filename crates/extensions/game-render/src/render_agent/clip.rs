@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use agent_proto::{RpcError, code, method};
+use agent_proto::{RpcError, code};
+use agent_proto_render::method;
 use serde::{Deserialize, Serialize};
 
 use super::HOSTED;
-use crate::{Access, Agent};
+use agent::{Access, Agent};
 
 pub static CLIPS: ClipCapture = ClipCapture::new();
 

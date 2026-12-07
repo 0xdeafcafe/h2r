@@ -29,7 +29,7 @@ pub const FORMAT: u32 = 1;
 /// the state hash (`light_bake::BAKE_VERSION` is this). The bake writes
 /// the live sun's bounce (`<state hash>.h2lb`, `crate::live_bounce`)
 /// beside the bundle.
-pub const BAKE_VERSION: u32 = 11;
+pub const BAKE_VERSION: u32 = 12;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";
@@ -133,7 +133,7 @@ impl Default for Recipe {
         Self {
             density: 2,
             shade_density: 4,
-            sun_radius_deg: 0.27,
+            sun_radius_deg: 2.0,
             sky_gain: 1.0,
             fill: 1.0,
             calibrate: Calibrate::Retail,

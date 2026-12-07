@@ -1,7 +1,7 @@
 # FrameScene slices 0 to 2: agent methods, crates, scene stages
 
 Status: Built. Slices 0 to 2 of [framescene.md](../engine/frame-scene/frame-scene.md) (section 10): the three agent methods, the `frame-scene` and `scene-extract` crates, and typed stages that prepare and record on the render thread.
-Code: `crates/extensions/agent/src/render.rs`, `crates/engine/frame-scene`, `crates/engine/scene-extract`.
+Code: `crates/extensions/game-render/src/render_agent.rs`, `crates/engine/frame-scene`, `crates/engine/scene-extract`.
 
 | Slice | Adds | Gate |
 |---|---|---|
@@ -11,7 +11,7 @@ Code: `crates/extensions/agent/src/render.rs`, `crates/engine/frame-scene`, `cra
 
 ## Slice 0: baseline and the three agent methods
 
-- **Code.** Types in `crates/extensions/agent-proto/src/render.rs` and `sim/`, logic in `crates/extensions/agent/src/render.rs` (PNG compare as a pure function), host glue in `crates/extensions/game/src/agent_methods.rs`, the `h2 agent frame compare` verb in the CLI, docs in [agent-api.md](../extensions/agent/agent-api.md).
+- **Code.** Types in `crates/extensions/agent-proto-render/src/render.rs` and `sim/`, logic in `crates/extensions/game-render/src/render_agent.rs` (PNG compare as a pure function), host glue in `crates/extensions/game/src/agent_methods.rs`, the `h2 agent frame compare` verb in the CLI, docs in [agent-api.md](../extensions/agent/agent-api.md).
 - **Tests.** Compare: synthetic images (equal, one pixel, size mismatch, the bar's edges). Capture: the frame recorder's rig, by tick. `sim.hashes`: against the sim report writer on a synthetic state. `cargo xtask test -p agent -p agent-proto`.
 - **Gate.** The baseline of [framescene-measure.md](framescene-measure.md), the hash series for `native=on` against `off`, and the census counters.
 

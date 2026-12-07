@@ -14,14 +14,14 @@ pub mod gpu;
 /// The frame owner's display-rate loop
 /// (`native_render::frame_graph::display_rate`): `render.stats`'
 /// `display_rate`.
-fn display_rate() -> Option<agent_proto::DisplayRateStats> {
+fn display_rate() -> Option<agent_proto_render::DisplayRateStats> {
     native_render::frame_graph::display_rate::stats().map(display_rate_of)
 }
 
 #[cfg(feature = "gpu")]
-fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats) -> agent_proto::DisplayRateStats {
+fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats) -> agent_proto_render::DisplayRateStats {
     let f = s.frames;
-    agent_proto::DisplayRateStats {
+    agent_proto_render::DisplayRateStats {
         rate_hz: f.rate_hz,
         shown_hz: f.shown_hz,
         capped: f.capped,
@@ -46,7 +46,7 @@ fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats
 #[cfg(feature = "gpu")]
 /// Effects, particle systems and lens flares since the start
 /// (`render.stats`' `effects`; docs/engine/native-render/objects/native-particles.md).
-fn effects() -> Option<agent_proto::EffectStats> {
+fn effects() -> Option<agent_proto_render::EffectStats> {
     let updates: std::collections::BTreeMap<String, u64> = render_bridge::one_frame::effect_counters().into_iter().collect();
     let live = native_render::particle_set::published()
         .map_or(0, |set| set.systems.iter().filter(|s| !s.births.is_empty()).count() as u64);
@@ -69,14 +69,14 @@ fn effect_stats_of(
     walks: render_bridge::native_particle_walk::WalkStats,
     stage: native_render::frame_graph::particles::StageStats,
     flares: render_bridge::flare_pass::PassStats,
-) -> agent_proto::EffectStats {
+) -> agent_proto_render::EffectStats {
     let update = |name: &str| updates.get(name).copied().unwrap_or(0);
     let skipped = [("capacity", stage.capacity), ("sprites", stage.sprites), ("no_camera", stage.no_camera)]
         .into_iter()
         .filter(|&(_, n)| n != 0)
         .map(|(name, n)| (name.to_owned(), n))
         .collect();
-    agent_proto::EffectStats {
+    agent_proto_render::EffectStats {
         views: update("scene_effect_views"),
         systems: update("scene_effect_systems"),
         unseen: update("scene_effect_unseen"),
@@ -84,7 +84,7 @@ fn effect_stats_of(
         stopped: update("scene_effect_stopped"),
         sorted_draws: update("scene_effect_sorted_draws"),
         layer_items: update("scene_effect_layer_items"),
-        particles: agent_proto::EffectParticleStats {
+        particles: agent_proto_render::EffectParticleStats {
             live,
             walks: walks.taken,
             births: walks.particles,
@@ -96,7 +96,7 @@ fn effect_stats_of(
             record_us: stage.record_us,
             commands_us: stage.commands_us,
         },
-        flares: agent_proto::EffectFlareStats {
+        flares: agent_proto_render::EffectFlareStats {
             passes: flares.passes,
             lenses: flares.lenses,
             reflections: flares.reflections,
@@ -129,9 +129,9 @@ fn render_counters(summary: &timeline::phase::Summary) -> Value {
 /// What the headset's culls rejected (`native_render::vr_cull`):
 /// `render.stats`' `vr_cull`.
 #[cfg(feature = "gpu")]
-fn vr_cull() -> Option<agent_proto::VrCullStats> {
+fn vr_cull() -> Option<agent_proto_render::VrCullStats> {
     let c = native_render::vr_cull::counts();
-    Some(agent_proto::VrCullStats {
+    Some(agent_proto_render::VrCullStats {
         draws: c.draws,
         head_over_ceiling: c.head_over_ceiling,
         gathers: c.gathers,
@@ -148,19 +148,19 @@ fn vr_cull() -> Option<agent_proto::VrCullStats> {
 
 /// The UI's layout now (`render.stats`'s `ui`): the window, the menu's
 /// fit, how the HUD's corners anchor and the glyph pages' density.
-fn ui_stats() -> Option<agent_proto::UiStats> {
+fn ui_stats() -> Option<agent_proto_render::UiStats> {
     let report = crate::render_aspect::layout_report()?;
     let (atlas_scale, atlas_page) = crate::hud_overlay::atlas_state();
     Some(ui_stats_of(report, atlas_scale, atlas_page))
 }
 
-/// The report's wire shape ([`agent_proto::UiStats`]).
+/// The report's wire shape ([`agent_proto_render::UiStats`]).
 fn ui_stats_of(
     ((w, h), [sx, sy, ox, oy], pinned): ((u32, u32), [f32; 4], bool),
     atlas_scale: u32,
     atlas_page: u32,
-) -> agent_proto::UiStats {
-    agent_proto::UiStats {
+) -> agent_proto_render::UiStats {
+    agent_proto_render::UiStats {
         output: [w, h],
         scale: [sx, sy],
         offset: [ox, oy],
@@ -170,8 +170,8 @@ fn ui_stats_of(
     }
 }
 
-pub fn sources() -> agent::render::RenderSources {
-    agent::render::RenderSources {
+pub fn sources() -> crate::render_agent::RenderSources {
+    crate::render_agent::RenderSources {
         #[cfg(feature = "gpu")]
         display_rate: Box::new(display_rate),
         #[cfg(not(feature = "gpu"))]
@@ -206,7 +206,7 @@ pub fn sources() -> agent::render::RenderSources {
 /// The live reflections' probes and marked draws
 /// (`native_render::frame_graph::{probe, reflections}`): `render.stats`'
 /// `reflections`, absent before the first display frame.
-fn reflections() -> Option<agent_proto::ReflectionStats> {
+fn reflections() -> Option<agent_proto_render::ReflectionStats> {
     use native_render::frame_graph::{probe, reflections};
     probe::stats().map(|probes| reflections_of(probes, reflections::marked_draws()))
 }
@@ -215,11 +215,11 @@ fn reflections() -> Option<agent_proto::ReflectionStats> {
 fn reflections_of(
     probes: Vec<native_render::frame_graph::probe::ProbeStats>,
     marked: native_render::frame_graph::reflections::MarkedDraws,
-) -> agent_proto::ReflectionStats {
-    agent_proto::ReflectionStats {
+) -> agent_proto_render::ReflectionStats {
+    agent_proto_render::ReflectionStats {
         probes: probes
             .into_iter()
-            .map(|p| agent_proto::ReflectionProbeStats {
+            .map(|p| agent_proto_render::ReflectionProbeStats {
                 view: p.view,
                 centre: p.centre,
                 faces_drawn: p.faces_drawn,
@@ -228,37 +228,37 @@ fn reflections_of(
                 objects: p.objects,
             })
             .collect(),
-        marked_draws: agent_proto::MarkedDrawStats { probe: marked.probe, mirror: marked.mirror, cube: marked.cube },
+        marked_draws: agent_proto_render::MarkedDrawStats { probe: marked.probe, mirror: marked.mirror, cube: marked.cube },
     }
 }
 
 #[cfg(feature = "gpu")]
 /// The upload rings' queue writes since the start (`gfx::ring::flushed`):
 /// `render.stats`' `uploads`.
-fn uploads() -> Option<agent_proto::UploadStats> {
+fn uploads() -> Option<agent_proto_render::UploadStats> {
     let (writes, bytes) = gfx::ring::flushed();
-    Some(agent_proto::UploadStats { writes, bytes })
+    Some(agent_proto_render::UploadStats { writes, bytes })
 }
 
 #[cfg(feature = "gpu")]
 /// The renderer's live targets by kind (`native_render::target_stats`):
 /// `render.stats`' `targets`.
-fn targets() -> Option<std::collections::BTreeMap<String, agent_proto::TargetKindStats>> {
+fn targets() -> Option<std::collections::BTreeMap<String, agent_proto_render::TargetKindStats>> {
     native_render::target_stats::snapshot().map(|t| {
         t.into_iter()
-            .map(|(k, v)| (k.to_string(), agent_proto::TargetKindStats { count: v.count, bytes: v.bytes }))
+            .map(|(k, v)| (k.to_string(), agent_proto_render::TargetKindStats { count: v.count, bytes: v.bytes }))
             .collect()
     })
 }
 
 /// The water's counts (`render_bridge::water_stats`): `render.stats`'
 /// `water`.
-fn water() -> Option<agent_proto::WaterStats> {
+fn water() -> Option<agent_proto_render::WaterStats> {
     render_bridge::water_stats::snapshot().map(water_of)
 }
 
-fn water_of(c: render_bridge::water_stats::WaterCounts) -> agent_proto::WaterStats {
-    agent_proto::WaterStats { found: c.found, drawn: c.drawn, refused: c.refused }
+fn water_of(c: render_bridge::water_stats::WaterCounts) -> agent_proto_render::WaterStats {
+    agent_proto_render::WaterStats { found: c.found, drawn: c.drawn, refused: c.refused }
 }
 
 #[cfg(test)]

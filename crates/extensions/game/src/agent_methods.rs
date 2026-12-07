@@ -17,7 +17,7 @@
 //! It also answers the host methods `profile.sample.*` (the in-process
 //! sampler, [`crate::sampling`], which `profile.capture {"sample": true}`
 //! runs too) and `host.perf` (the newest host perf line), and
-//! `render.frame` and `render.stats` (crates/extensions/agent's `render`, over
+//! `render.frame` and `render.stats` (game-render's `render_agent`, over
 //! [`crate::render_probe`] and the draw wrapper in [`crate::d3d_diag`]),
 //! and `render.compare`, `render.capture`, `render.scene` and
 //! `render.parity`. With a socket it adds `agent-frames`
@@ -35,7 +35,7 @@
 
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use agent::Access;
 use agent_proto::{Endpoint, RpcError, code, method};
@@ -390,9 +390,12 @@ pub fn with_endpoint<S: xapi::Storage>(
         watch_cinematic(&agent);
     }
     // render.capture's tick marks and sim.hashes' rows.
-    let frames = crate::agent_frames::AgentFrames::default();
+    let views = Arc::new(crate::agent_spawn_view::SpawnViews::default());
+    let frames = crate::agent_frames::AgentFrames {
+        views: Arc::new(crate::agent_spawn_view::SpawnViewHooks(Arc::clone(&views))),
+    };
     match registry.add(&frames) {
-        Ok(true) => frames.views.install_method(&agent),
+        Ok(true) => views.install_method(&agent),
         Ok(false) => logging::info!(
             target: "agent", "agent-frames switched off by H2_FEATURES; render.capture and sim.hashes see no ticks"
         ),
@@ -904,14 +907,14 @@ pub fn add_host_methods(agent: &agent::Agent) {
         agent.set_sampler(Box::new(BootSampler));
     }
     #[cfg(feature = "desktop-runtime")]
-    agent::render::add_methods(agent, &agent::render::PROBE, crate::render_probe::sources());
+    crate::render_agent::add_methods(agent, &crate::render_agent::PROBE, crate::render_probe::sources());
     // render.compare, render.capture (fed by crate::presents,
     // crate::frame_writer and crate::agent_frames), render.scene and
-    // render.parity (their sources register on agent::render::HOSTED).
+    // render.parity (their sources register on render_agent::HOSTED).
     #[cfg(feature = "desktop-runtime")]
-    agent::render::add_frame_methods(agent, &agent::render::CAPTURE, &agent::render::HOSTED);
+    crate::render_agent::add_frame_methods(agent, &crate::render_agent::CAPTURE, &crate::render_agent::HOSTED);
     #[cfg(feature = "gpu")]
-    agent::render::clip::add_methods(agent);
+    crate::render_agent::clip::add_methods(agent);
     // lighting.state (docs/extensions/agent/agent-api.md, "lighting"): each
     // loaded BSP's lightmap source. The game never bakes.
     #[cfg(feature = "gpu")]
@@ -922,15 +925,19 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
     // render.clouds (docs/extensions/agent/agent-api-render.md,
     // "render.clouds"): the map's cloud layer and where it came from.
-    agent.add_method(method::RENDER_CLOUDS, Access::Read, |p| {
+    agent.add_method(agent_proto_render::method::RENDER_CLOUDS, Access::Read, |p| {
         if p.as_object().is_some_and(|o| !o.is_empty()) {
             return Err(RpcError::new(code::INVALID_PARAMS, "render.clouds takes no params"));
         }
         Ok(crate::sky_clouds_package::state())
     });
-    // profile.gpu: the native renderer's timestamp queries (gfx::timing).
+    // profile.gpu: the native renderer's timestamp queries (gfx::timing);
+    // without one it is listed and refuses.
     #[cfg(feature = "gpu")]
-    agent.set_gpu_source(Box::new(crate::render_probe::gpu::RendererGpu));
+    let gpu: Option<Box<dyn crate::render_gpu_profile::GpuSource>> = Some(Box::new(crate::render_probe::gpu::RendererGpu));
+    #[cfg(not(feature = "gpu"))]
+    let gpu = None;
+    crate::render_gpu_profile::add_method(agent, gpu);
     agent.add_method(method::PROFILE_FALLBACKS, Access::Read, |v| {
         let top = match v.get("top") {
             None => 20,
@@ -1272,7 +1279,7 @@ mod tests {
         );
         let r = call(agent_proto::sim::method::BOT_STATS, json!({}));
         assert!(r["result"]["bots"].is_array(), "{r}");
-        let r = call(method::RENDER_STATS, Value::Null);
+        let r = call(agent_proto_render::method::RENDER_STATS, Value::Null);
         assert!(r["result"].as_object().is_some_and(|o| o.contains_key("counters")), "{r}");
         let r = call(method::PROFILE_FALLBACKS, json!({"top": 3}));
         assert!(r["result"]["top"].is_array(), "{r}");
@@ -1318,7 +1325,7 @@ mod tests {
         assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
         let r = call(method::PROFILE_MEMORY_PAGES, json!({"x": 1}));
         assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
-        let r = call(method::RENDER_FRAME, Value::Null);
+        let r = call(agent_proto_render::method::RENDER_FRAME, Value::Null);
         assert_eq!(r["result"]["armed"], false, "{r}");
         let r = call(method::INPUT_STATE, Value::Null);
         assert_eq!(r["result"]["pad"]["active"], false, "{r}");

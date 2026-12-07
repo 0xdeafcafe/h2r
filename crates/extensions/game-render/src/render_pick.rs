@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use agent_proto::{PickHit, PickPart, PickTransparent, RenderPick, RenderPickParams, pick_kind};
+use agent_proto_render::{PickHit, PickPart, PickTransparent, RenderPick, RenderPickParams, pick_kind};
 use frame_scene::{FrameScene, LayerOwner, RenderCamera};
 use guest_layout::GuestMemory;
 use native_render::structure_toggles::Target;
@@ -22,7 +22,7 @@ const DEFAULT_LIMIT: usize = 8;
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_pick_source(source);
+    crate::render_agent::set_pick_source(source);
 }
 
 fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, String> {

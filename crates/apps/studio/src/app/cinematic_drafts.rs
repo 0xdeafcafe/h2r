@@ -76,25 +76,7 @@ pub fn save(data: &Path, draft: &Draft) -> std::io::Result<()> {
 impl App {
     pub(super) fn open_cinematic_drafts(&mut self, create: bool) {
         if create {
-            self.cinematic_drafts.cue = None;
-            let time = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            let id = (time.as_nanos() as u64).max(
-                self.cinematic_drafts
-                    .active
-                    .as_ref()
-                    .map_or(0, |draft| draft.id.saturating_add(1)),
-            );
-            self.cinematic_drafts.active = Some(Draft {
-                id,
-                title: "Untitled cinematic".into(),
-                source: format!(
-                    "(script static void shot_{}\n    (cinematic_start)\n    (cinematic_stop)\n)\n",
-                    id
-                ),
-            });
-            self.save_cinematic_draft();
+            self.new_cinematic_draft();
         }
         let address = Address::Other {
             kind: "cine".into(),
@@ -114,6 +96,28 @@ impl App {
                 scope: frame::Scope::Everywhere,
             });
         }
+    }
+
+    pub(crate) fn new_cinematic_draft(&mut self) {
+        self.cinematic_drafts.cue = None;
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let id = (time.as_nanos() as u64).max(
+            self.cinematic_drafts
+                .active
+                .as_ref()
+                .map_or(0, |draft| draft.id.saturating_add(1)),
+        );
+        self.cinematic_drafts.active = Some(Draft {
+            id,
+            title: "Untitled cinematic".into(),
+            source: format!(
+                "(script static void shot_{}\n    (cinematic_start)\n    (cinematic_stop)\n)\n",
+                id
+            ),
+        });
+        self.save_cinematic_draft();
     }
 
     pub(crate) fn save_cinematic_draft(&mut self) {

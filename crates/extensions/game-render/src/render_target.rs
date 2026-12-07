@@ -4,14 +4,14 @@
 //! the params become a `native_render::target_tap` request the next
 //! walking frame answers.
 
-use agent::render::{ReflectionProbeSource, TargetImage, TargetSource};
-use agent_proto::{RenderReflectionProbeParams, RenderTargetParams};
+use crate::render_agent::{ReflectionProbeSource, TargetImage, TargetSource};
+use agent_proto_render::{RenderReflectionProbeParams, RenderTargetParams};
 use native_render::target_tap::{self, TapRequest, TapSource};
 
 /// Registers the sources with the agent.
 pub fn install() {
-    agent::render::set_target_source(TargetSource { arm, take });
-    agent::render::set_reflection_probe_source(ReflectionProbeSource { arm: arm_probe, take });
+    crate::render_agent::set_target_source(TargetSource { arm, take });
+    crate::render_agent::set_reflection_probe_source(ReflectionProbeSource { arm: arm_probe, take });
 }
 
 /// The request `render.reflection_probe`'s `p` makes: the view's probe at

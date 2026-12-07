@@ -116,6 +116,7 @@ impl App {
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();
+            self.frame.level_lens = 0;
             self.frame.level_started = None;
             self.frame.level_framed = false;
             self.frame.level_fit = None;

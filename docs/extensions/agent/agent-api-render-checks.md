@@ -6,9 +6,9 @@ Status: Built. Part of the [agent API](agent-api.md); the other `render.*` metho
 
 The checks the native renderer's slices gate on
 ([framescene.md](../../engine/frame-scene/frame-scene.md), sections 9 and 12). Host
-methods; types in `crates/extensions/agent-proto/src/render.rs` and
+methods; types in `crates/extensions/agent-proto-render/src/render.rs` and
 `crates/extensions/agent-proto/src/sim/hashes.rs`, logic in
-`crates/extensions/agent/src/compare.rs`, `crates/extensions/agent/src/render.rs` and
+`crates/extensions/agent-proto-render/src/compare.rs`, `crates/extensions/game-render/src/render_agent.rs` and
 `crates/extensions/agent/src/sim/hashes.rs`, host glue in `game::agent_methods`,
 `agent_frames`, `d3d_diag`, `d3d_glue` and `scene_glue`. Tested in
 `crates/extensions/agent` over synthetic images, the frame recorder's rig and the
@@ -92,7 +92,7 @@ h2 agent render.parity '{"arm": true}'
   the next game activation. A new selection interrupts a pending request.
   An invalid index gives `INVALID_PARAMS`, a missing or unreadable start
   gives `UNAVAILABLE`, and a session that draws no world frames times out.
-  `crates/extensions/game-core/src/agent_spawn_view.rs` shares Theater's
+  `crates/extensions/game-render/src/agent_spawn_view.rs` shares Theater's
   playerless world view in `spectator_view.rs`.
 - **`render.view`.** Places the same private camera at an explicit eye
   in world units. `yaw` is the heading about +z in radians, from +x
@@ -115,7 +115,7 @@ h2 agent render.parity '{"arm": true}'
   activation. Missing, non-finite or out-of-range params, or `reset`
   with a pose, give `INVALID_PARAMS`; no loaded scenario gives
   `UNAVAILABLE`. Types: `ViewParams` and its `check` in
-  `crates/extensions/agent-proto/src/render.rs`.
+  `crates/extensions/agent-proto-render/src/render.rs`.
 - **`render.view.current`.** Reads the pose of the view the game draws for
   local player `seat` (0 to 3, default 0), at the tick boundary, in
   `render.view`'s conventions: `eye` in world units, `yaw` the heading
@@ -136,8 +136,8 @@ h2 agent render.parity '{"arm": true}'
   or unknown params give `INVALID_PARAMS`. A Theater camera is not
   reported: the reply is the underlying game view. Types:
   `CurrentViewParams` and `CurrentView` in
-  `crates/extensions/agent-proto/src/render.rs`, the method in
-  `crates/extensions/game-core/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
+  `crates/extensions/agent-proto-render/src/render.rs`, the method in
+  `crates/extensions/game-render/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
 - **`render.flycam`.** Turns the local player's own view into a free
   camera the player flies, to frame a shot that a following
   `render.capture` or `render.view.current` then names. It works in any
@@ -189,9 +189,9 @@ h2 agent render.parity '{"arm": true}'
   Mouse look over a held game reads as unspent motion and keeps turning
   the camera until the input layer drops it (a second at most).
 
-  Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto/src/render.rs`; the
-  method in `crates/extensions/game-core/src/agent_spawn_view.rs`, the
-  camera and its gate in `crates/extensions/game-core/src/agent_flycam.rs`.
+  Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto-render/src/render.rs`; the
+  method in `crates/extensions/game-render/src/agent_spawn_view.rs`, the
+  camera and its gate in `crates/extensions/game-render/src/agent_flycam.rs`.
   The debug menu's View page has **Free camera**, **Camera speed** and
   **Teleport to camera** (`sim.state.set` to the camera's eye and facing).
 - **`render.head`.** Turns the drawn camera of local player `player`
@@ -205,7 +205,7 @@ h2 agent render.parity '{"arm": true}'
   tick boundary, so a scene's views agree on one pose. Missing `yaw`
   or `pitch`, a non-finite angle, a `player` outside 0 to 3, or `reset`
   with other params give `INVALID_PARAMS`. Types: `HeadParams` and its
-  `check` in `crates/extensions/agent-proto/src/render.rs`, the method
+  `check` in `crates/extensions/agent-proto-render/src/render.rs`, the method
   in `crates/extensions/game-vr/src/head_look_glue.rs`.
 - **`head.testcard`.** Sends a known colour, grey and resolution card through the real eye encoder in place of the eyes while a headset is on the `/eyes` stream, at the size the eyes were read at; `{on: false}` returns the eyes. The card and how to read a headset screenshot against it: [vr-head-look.md, "Colour and the test card"](../game/vr-head-look.md#colour-and-the-test-card). In `crates/extensions/game-vr/src/head_look_glue.rs`.
 - **`render.head.current`.** Reads the head-look offset a producer set
@@ -218,7 +218,7 @@ h2 agent render.parity '{"arm": true}'
   no scene has drawn. `enabled` is false and the angles 0 before any
   producer speaks; after a recenter the offset is enabled at (0, 0).
   Types: `HeadCurrent` and `HeadAppliedView` in
-  `crates/extensions/agent-proto/src/render.rs`, the method in
+  `crates/extensions/agent-proto-render/src/render.rs`, the method in
   `crates/extensions/game-vr/src/head_look_glue.rs`.
 - **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
   "relight-off"` or `options: {lighting, shadows, reflections,
@@ -309,9 +309,9 @@ h2 agent render.parity '{"arm": true}'
   `game_id` cannot be combined with `pass` or `lighting`.
 - **`render.object`.** Why one object is or is not drawn in the last
   sealed frame, by the stage of the native gather that decided it. Types
-  in `crates/extensions/agent-proto/src/render.rs`
+  in `crates/extensions/agent-proto-render/src/render.rs`
   (`RenderObject`, `RenderObjectStage`, `object_stage`); the source is
-  `crates/extensions/game-render/src/render_object.rs` (`agent::render::set_object_source`),
+  `crates/extensions/game-render/src/render_object.rs` (`game_render::render_agent::set_object_source`),
   reading the guest's state now and the frame's verdicts from
   `render_bridge::object_ledger`, a page the object stage and each view's
   gather write while a frame builds and the seal publishes. `id` is a
@@ -344,12 +344,12 @@ h2 agent render.parity '{"arm": true}'
 - **`render.target`.** One render target of the next frame that walks, as a
   PNG under the game's `frames` directory (`target-<pid>-<n>.png`, always
   RGBA8; `format` is the texture's own, `Rgba8Unorm` for every frame-graph
-  colour target). Types in `crates/extensions/agent-proto/src/render.rs`
+  colour target). Types in `crates/extensions/agent-proto-render/src/render.rs`
   (`RenderTargetParams`, `RenderTargetReply`); the reader is
   `crates/engine/native-render/src/target_tap.rs`, answered by the frame
   walk (`frame_graph.rs`, `Walk::tap`), and the source is
   `crates/extensions/game-render/src/render_target.rs`
-  (`agent::render::set_target_source`). The call waits for that frame in
+  (`game_render::render_agent::set_target_source`). The call waits for that frame in
   wall time (30 s, not ticks: a headless game ticks far faster than the
   render thread draws) and replaces an earlier `render.target` still
   waiting. It fails at once with the reason when the frame ends without
@@ -375,10 +375,10 @@ h2 agent render.parity '{"arm": true}'
 
 - **`render.particles`.** The particle systems of the set the game last
   published to the frame graph, in draw order, with what their particles
-  hold. Types in `crates/extensions/agent-proto/src/render.rs`
+  hold. Types in `crates/extensions/agent-proto-render/src/render.rs`
   (`RenderParticlesParams`, `RenderParticles`, `RenderParticleSystem`); the
   source is `crates/extensions/game-render/src/render_particles.rs`
-  (`agent::render::set_particles_source`), computed on request on the CPU
+  (`game_render::render_agent::set_particles_source`), computed on request on the CPU
   from the published set (`native_render::particle_ranges` evaluates size,
   alpha and colour as the update's `evaluate` does). A set with no particle
   is not published, so it answers `total: 0`. `total` counts the set before
@@ -410,8 +410,8 @@ h2 agent render.parity '{"arm": true}'
   Read-only, from CPU state the object-shadow stage publishes
   (`native_render::sun_tap`, `frame_graph::shadows`); the source is
   `crates/extensions/game-render/src/render_sun_tiles.rs`
-  (`agent::render::set_sun_tiles_source`), types in
-  `crates/extensions/agent-proto/src/render.rs` (`RenderSunTilesParams`,
+  (`game_render::render_agent::set_sun_tiles_source`), types in
+  `crates/extensions/agent-proto-render/src/render.rs` (`RenderSunTilesParams`,
   `RenderSunTiles`, `RenderSunTile`, `SunTileMesh`). It answers an error
   until a frame has planned a tile (Shadows Off, the Dynamic lighting or no
   caster plans none). `sphere` is the skinned mesh's, which the tile is
@@ -447,8 +447,8 @@ h2 agent render.parity '{"arm": true}'
   players, counted by `engine::read_census` under the frame-ledger step
   open on the reading thread (`engine::frame_ledger::current_step`) and
   the region the address lies in. Types in
-  `crates/extensions/agent-proto/src/render.rs` (`RenderCensusParams`,
-  `RenderCensus`); the answer is `agent::render::census_reply`
+  `crates/extensions/agent-proto-render/src/render.rs` (`RenderCensusParams`,
+  `RenderCensus`); the answer is `game_render::render_agent::census_reply`
   ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md),
   "The read census").
 
@@ -473,9 +473,9 @@ h2 agent render.parity '{"arm": true}'
   ```
 
 - **`render.pick`.** What is under one point of a view in the last sealed
-  frame, nearest first. Types in `crates/extensions/agent-proto/src/render.rs`
+  frame, nearest first. Types in `crates/extensions/agent-proto-render/src/render.rs`
   (`RenderPickParams`, `RenderPick`, `PickHit`, `PickPart`); the source is
-  `crates/extensions/game-render/src/render_pick.rs` (`agent::render::set_pick_source`).
+  `crates/extensions/game-render/src/render_pick.rs` (`game_render::render_agent::set_pick_source`).
   `x` and `y` are window pixels from the top left, or fractions of the
   window when both are at most 1 (`unit` says which when it matters:
   `pixels` or `fraction`). The window is the one the UI is drawn at
@@ -504,7 +504,7 @@ h2 agent render.parity '{"arm": true}'
 
   **Which lights lit the point.** `lights: true` (and
   `render.lights.mask`) arms the light probe
-  (`native_render::light_probe`, `agent::render::set_lights_source`, the
+  (`native_render::light_probe`, `game_render::render_agent::set_lights_source`, the
   game's `render_lights.rs`). The next frame that walks draws each
   light's own packets a second time into a scratch target of the view's
   colour format, cleared to black, over the view's depth read-only
@@ -571,9 +571,9 @@ h2 agent render.parity '{"arm": true}'
 - **`render.flares`.** The lens flare array (`0x0051f40c`,
   [d3d-visibility.md](../../graphics/d3d-visibility.md)): every in-use
   entry, with its occlusion test and what its view's last flare pass made
-  of it. Types in `crates/extensions/agent-proto/src/render_flares.rs`;
+  of it. Types in `crates/extensions/agent-proto-render/src/render_flares.rs`;
   the source is `crates/extensions/game-render/src/render_flares.rs`
-  (`agent::render::set_flares_source`), over the array as the last frame
+  (`game_render::render_agent::set_flares_source`), over the array as the last frame
   left it (`scene_extract::flares` on `game::flare_store`'s render copy:
   between frames the guest's region holds the simulation's bytes, which
   have no entries), the native query's slots
@@ -614,9 +614,9 @@ h2 agent render.parity '{"arm": true}'
 - **`render.effects`.** The contrail ribbons, effect quads, billboards
   (light volume samples, lens flare reflections) and weather plates of
   the last sealed frame's views, as the ribbon stage draws them. Types in
-  `crates/extensions/agent-proto/src/render_effects.rs`; the source is
+  `crates/extensions/agent-proto-render/src/render_effects.rs`; the source is
   `crates/extensions/game-render/src/render_effects.rs`
-  (`agent::render::set_effects_source`). Particles are
+  (`game_render::render_agent::set_effects_source`). Particles are
   `render.particles`'.
 
   Each item names its `view` (its index in the sealed frame, as
@@ -646,7 +646,7 @@ h2 agent render.parity '{"arm": true}'
 - **`render.scene`.** Map activation or snapshot load clears the last
   scene and any private capture pin immediately. `sealed` stays false
   until a frame on the new timeline seals. The last sealed `FrameScene`
-  comes from the source the frame step registers (`agent::render::set_scene_source`, in boot's
+  comes from the source the frame step registers (`game_render::render_agent::set_scene_source`, in boot's
   `scene_glue` over `render_bridge::scene_step`): whether
   one has been sealed, its map epoch, frame, tick, summary hash and cut
   reasons; per view (`key` is `kind:player:view`, `game:0:0`, the first

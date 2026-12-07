@@ -325,15 +325,14 @@ fn zoom_teleport_and_replacement_unit_discard_the_previous_turn() {
 }
 
 #[test]
-fn settings_and_registered_agent_method_are_available_in_live_coop() {
+fn settings_and_the_coop_look_reader_are_available_in_live_coop() {
     assert_eq!(COOP_LOOK_PREDICTION.default, settings::Value::Bool(true));
     assert_eq!(
         COOP_LOOK_PREDICTION.parse_env_text("0"),
         Ok(settings::Value::Bool(false))
     );
-    let a = agent::Agent::new();
     let mut registry = Registry::new(hooks::Switches::defaults());
-    install(&mut registry, Arm::session(), None, Some(&a)).unwrap();
+    let reader = install(&mut registry, Arm::session(), None).unwrap().expect("added");
     let plan = registry.build(&hooks::Base).unwrap().text();
     for point in [
         &points::SIM_ACTIONS_ENCODE,
@@ -341,27 +340,10 @@ fn settings_and_registered_agent_method_are_available_in_live_coop() {
     ] {
         assert!(plan.contains(point.name));
     }
-    struct Reader;
-    impl agent::Reader for Reader {
-        fn status(&mut self) -> agent::GameStatus {
-            Default::default()
-        }
-        fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
-            Ok(Vec::new())
-        }
-    }
-    let (tx, rx) = std::sync::mpsc::sync_channel(4);
-    let conn = a.connect(tx);
-    a.submit(
-        conn,
-        &json!({"jsonrpc":"2.0","id":1,"method":method::COOP_LOOK,"params":{}}).to_string(),
-    );
-    a.between_slices(&mut Reader, 0);
-    let line = rx.try_recv().unwrap();
-    let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
-    // Host methods also carry the agent's `at` stamp (theater films).
-    assert_eq!(reply["result"]["latest"], json!(0));
-    assert_eq!(reply["result"]["frames"], json!([]));
+    // render.coop_look's answer (game-render registers it with the agent).
+    let reply = reader.read(json!({})).unwrap();
+    assert_eq!(reply["latest"], json!(0));
+    assert_eq!(reply["frames"], json!([]));
 }
 
 /// Replay the on-foot portion of a real stick capture without the game.
@@ -520,7 +502,7 @@ fn a_render_call_changes_the_owner_only_when_the_game_thread_next_looks() {
 #[test]
 fn a_look_prediction_render_hook_runs_on_the_render_thread() {
     let mut registry = Registry::new(hooks::Switches::defaults());
-    install(&mut registry, Arm::session(), None, None).unwrap();
+    install(&mut registry, Arm::session(), None).unwrap();
     let plan = registry.build(&hooks::Base).unwrap();
     assert!(plan.render_rows.iter().any(|r| r.at == hooks::render_rows::At::View && r.feature == "coop-look-prediction"));
 }

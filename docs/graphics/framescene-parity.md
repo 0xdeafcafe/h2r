@@ -1,7 +1,7 @@
 # FrameScene parity: corpus, pixel bar and the sim hash gate
 
 Status: Partly built. Section 9 of [framescene.md](../engine/frame-scene/frame-scene.md): how a slice proves the native frame equals the D3D frame and the tick is unchanged. `render.compare`, `render.capture`, `render.scene` and `sim.hashes` are built; `render.parity` is built for the carried path.
-Code: `crates/extensions/agent/src/{render,compare}.rs`, `crates/extensions/agent/src/sim/hashes.rs`, `crates/extensions/agent-proto/src/render.rs`.
+Code: `crates/extensions/game-render/src/render_agent.rs`, `crates/extensions/agent-proto-render/src/compare.rs`, `crates/extensions/agent/src/sim/hashes.rs`, `crates/extensions/agent-proto-render/src/render.rs`.
 
 | Gate | Tool | Bar |
 |---|---|---|

@@ -44,7 +44,7 @@ pub(crate) struct Frames {
 }
 
 /// The sending end of a binary stream fed by something other than the
-/// mirror (`render.picture`'s stream, `render/picture.rs`): the same
+/// mirror (`render.picture`'s stream, `picture.rs`): the same
 /// writer, bounded queue and counters as a mirror stream.
 pub(crate) struct FramesTx {
     tx: SyncSender<Vec<u8>>,

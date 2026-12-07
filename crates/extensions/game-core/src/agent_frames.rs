@@ -1,7 +1,9 @@
 //! The agent's tick marks for `render.capture` and the rows of
-//! `sim.hashes` (crates/extensions/agent's `render::CAPTURE` and
-//! `sim_bench::hashes::HASHES`; docs/engine/frame-scene/frame-scene.md, sections 9.2 and
-//! 9.3).
+//! `sim.hashes` (game-render's `render_agent::CAPTURE`, through
+//! [`crate::capture_hooks`], and `sim_bench::hashes::HASHES`;
+//! docs/engine/frame-scene/frame-scene.md, sections 9.2 and 9.3), with the
+//! private camera's hooks (game-render's `agent_spawn_view`, through
+//! [`ViewHooks`]).
 //!
 //! A read-only tick observer, `agent-frames`, added with the agent's
 //! socket ([`crate::agent_methods`]). After each game tick it:
@@ -18,11 +20,17 @@
 //!
 //! A tick where the players can't be read (menus, loading) has no row.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-#[derive(Default)]
+/// The private camera's render-row hooks (game-render's
+/// `agent_spawn_view::SpawnViewHooks`), which the observer installs with
+/// its own.
+pub trait ViewHooks: Send + Sync {
+    fn install_hooks(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError>;
+}
+
 pub struct AgentFrames {
-    pub views: std::sync::Arc<crate::agent_spawn_view::SpawnViews>,
+    pub views: Arc<dyn ViewHooks>,
 }
 
 impl hooks::Feature for AgentFrames {
@@ -49,7 +57,7 @@ impl hooks::Feature for AgentFrames {
             let Ok(tick) = crate::telemetry::game_tick(&g) else {
                 return;
             };
-            agent::render::CAPTURE.tick_ended(tick);
+            crate::capture_hooks::tick_ended(tick);
             let Some((tick, gameplay)) = crate::sim_glue::report_gameplay_hash(&g, projected)
             else {
                 return;

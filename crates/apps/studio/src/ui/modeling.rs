@@ -94,6 +94,20 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
             }
         }
     }
+    target_picker(ui, app, st, gpu, pictures, actions);
+}
+
+/// Render-model sections drawn beneath a model in the level dock.
+pub(super) fn model_sections(ui: &Ui, app: &mut App, st: &mut ModelingPanel, model: map::TagId, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
+    if st.model != Some(model) || st.targets.as_ref().is_some_and(|(rev, _)| *rev != app.session.world_rev()) {
+        st.model = Some(model);
+        st.targets = None;
+    }
+    target_picker(ui, app, st, gpu, pictures, actions);
+}
+
+fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
+    let rev = app.session.world_rev();
     if st.targets.is_none() {
         let list = app.modeling_targets(st.model).unwrap_or_default();
         st.targets = Some((rev, list));
@@ -128,7 +142,13 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         }
     }
     let info = &targets[st.picked.min(targets.len() - 1)];
-    let (t, local) = (info.target, info.local);
+    let (target, local) = (info.target, info.local);
+    edit_target(ui, app, st, target, local, gpu, pictures, actions);
+}
+
+/// The controls for a target chosen from the source picker or the docked BSP tree.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, local: bool, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
     if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
         collision_box(ui, app, st, t.tag, actions);
     }

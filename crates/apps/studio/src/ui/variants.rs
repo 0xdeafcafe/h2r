@@ -24,6 +24,7 @@ type ScriptKey = ([u8; 8], Option<String>);
 
 /// The variant tool's own UI state.
 pub struct VariantsUi {
+    pub(super) level_rules: bool,
     /// The script the open record names, found once per record and script
     /// editor state rather than compiled every frame.
     script: Option<(ScriptKey, Option<rules::Ir>)>,
@@ -51,6 +52,7 @@ pub struct VariantsUi {
 impl Default for VariantsUi {
     fn default() -> Self {
         Self {
+            level_rules: false,
             script: None,
             new_type: GameType::Slayer,
             copy_name: String::new(),

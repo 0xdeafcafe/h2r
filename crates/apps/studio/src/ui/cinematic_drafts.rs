@@ -7,7 +7,7 @@ use crate::theme;
 
 pub(super) fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if super::controls::action(ui, "New cinematic", "create-cinematic-draft") {
-        actions.push(Action::OpenCinematicDrafts { create: true });
+        app.new_cinematic_draft();
     }
     ui.same_line();
     if let Some(_menu) = super::controls::menu(

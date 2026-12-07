@@ -193,10 +193,11 @@ pub static LIGHTMAP_FILTERING: Def = Def {
 
 /// Lightmaps: Rebaked draws our own lightmap bundle where a BSP has one that
 /// matches it (docs/engine/native-render/lighting/gpu-lightmaps.md); a BSP
-/// without one draws the map's lightmap under both values. Rebaked by
-/// default; both sets are resident, so the change is live.
+/// without one draws the map's lightmap under both values. Retail by
+/// default until Rebaked matches retail up close; both sets are resident,
+/// so the change is live.
 pub static LIGHTMAPS: Def = Def {
-    default: Value::Int(1),
+    default: Value::Int(0),
     ..row!(
         "graphics.lightmaps",
         "Lightmaps",

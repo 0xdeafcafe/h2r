@@ -7,8 +7,10 @@ density: 2
 # axis: 1, 2, 4 or 8. Each page takes the least that brings a shade texel
 # under 0.02 world units, up to this, within the BSP's byte limit.
 shade_density: 4
-# The sun disc's angular radius in degrees.
-sun_radius_deg: 0.27
+# The sun disc's angular radius in degrees. 2, not the real 0.27: a far
+# shadow of low-poly geometry softens with distance instead of drawing
+# its silhouette as straight lines (lab 0102 against 0101).
+sun_radius_deg: 2.0
 # What the sky's fitted radiance and the fill are multiplied by.
 sky_gain: 1.0
 fill: 1.0

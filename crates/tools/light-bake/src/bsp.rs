@@ -8,7 +8,10 @@
 //! `transport.h2gi` ([`SolvedTail`]), and dark when it has none. The suns'
 //! direct light is never added: the live sun is lit per texel at draw
 //! time from the sun layers, and only sun light that arrives by a bounce
-//! is in `ambient`. Placed lights reach the bundle through that solve.
+//! is in `ambient`. The placed lights ([`BspInput::lights`]) light the
+//! paths' hits, and each texel takes their direct light, exact, from
+//! [`crate::placed`]: retail baked it into the page, and nothing draws it
+//! live.
 //!
 //! The bundle is named by the state hash the caller gives
 //! ([`BspInput::state_hash`], `content::lightmap_recipe::state_hash`), and
@@ -45,7 +48,7 @@ use crate::shade;
 use crate::solve::Solved;
 use crate::sun::{self, SunParams};
 use crate::transport::Transport;
-use crate::{Sources, SunLight, V3, World};
+use crate::{PointLight, Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
 use content_hash::Sha256;
 use level_packs::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
@@ -156,6 +159,16 @@ pub struct SunBake {
     pub colour: V3,
 }
 
+/// A placed light the bake lights with: its volume and its strength in
+/// the bundle's units, the light on a surface facing it at a share of 1
+/// (`transport::light_share`; `cache::PageLight::lights` of its definition
+/// for a fitted bake).
+#[derive(Clone, Debug)]
+pub struct LightBake {
+    pub light: PointLight,
+    pub colour: V3,
+}
+
 /// A page's number in the mesh and its retail size in texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageSpec {
@@ -180,6 +193,9 @@ pub struct BspInput<'a> {
     pub mesh: &'a Mesh,
     pub pages: &'a [PageSpec],
     pub suns: &'a [SunBake],
+    /// The placed lights: the paths' hits take them, and each texel their
+    /// direct light ([`crate::placed`]).
+    pub lights: &'a [LightBake],
     /// The transfer the manifest names: how the light, in page units,
     /// stands to the retail page's value (`level_packs::lightmap_bundle::Transfer`).
     pub transfer: Transfer,
@@ -331,6 +347,8 @@ pub struct Phases {
     pub paths: Duration,
     /// The paths of pages the GPU could not take, on the CPU.
     pub cpu_paths: Duration,
+    /// The placed lights' direct light at the texels (`placed::apply`).
+    pub placed: Duration,
     /// The shade layers (`shade::bake_page`).
     pub shade: Duration,
     /// The sun layers and the finish (`finish::finish`).
@@ -348,13 +366,14 @@ impl std::fmt::Display for Phases {
         let s = |d: Duration| d.as_secs_f64();
         write!(
             f,
-            "setup {:.2} s, raster {:.2} s, receivers {:.2} s, sun {:.2} s, paths {:.2} s, cpu paths {:.2} s, shade {:.2} s, finish {:.2} s, waited {:.2} s, settle {:.2} s; {} groups",
+            "setup {:.2} s, raster {:.2} s, receivers {:.2} s, sun {:.2} s, paths {:.2} s, cpu paths {:.2} s, placed {:.2} s, shade {:.2} s, finish {:.2} s, waited {:.2} s, settle {:.2} s; {} groups",
             s(self.setup),
             s(self.raster),
             s(self.receivers),
             s(self.sun),
             s(self.paths),
             s(self.cpu_paths),
+            s(self.placed),
             s(self.shade),
             s(self.finish),
             s(self.waited),
@@ -390,6 +409,7 @@ struct Finished {
     gpu_pages: usize,
     samples: u64,
     cpu_paths: Duration,
+    placed: Duration,
     shade: Duration,
     finish: Duration,
 }
@@ -412,6 +432,9 @@ impl Finishing<'_, '_, '_> {
             let mut baked = on_gpu
                 .unwrap_or_else(|| paths::bake_page(self.scene, self.mesh, &w.page, self.tier.plan(), None));
             out.cpu_paths += started.elapsed();
+            let started = Instant::now();
+            crate::placed::apply(self.scene, self.mesh, &w.page, &mut baked);
+            out.placed += started.elapsed();
             if let Some(fill) = self.fill {
                 fill.apply(&w.page, &mut baked);
             }
@@ -467,6 +490,7 @@ impl Done {
         self.gpu_pages += f.gpu_pages;
         self.samples += f.samples;
         phases.cpu_paths += f.cpu_paths;
+        phases.placed += f.placed;
         phases.shade += f.shade;
         phases.finish += f.finish;
     }
@@ -573,12 +597,30 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 sky: s.sky,
             })
             .collect(),
+        lights: input.lights.iter().map(|l| l.light.clone()).collect(),
         ..Sources::default()
     };
     let lights = Lights {
         suns: input.suns.iter().map(|s| s.colour).collect(),
-        lights: Vec::new(),
+        lights: input.lights.iter().map(|l| l.colour).collect(),
     };
+    // The GPU's paths carry no gel: a light with one lights its bounce
+    // there flat; its direct light at the texels keeps it (`placed`).
+    let gelled = sources.lights.iter().filter(|l| l.cone.as_ref().is_some_and(|c| c.gel.is_some())).count();
+    let gpu_sources = (gelled > 0).then(|| Sources {
+        lights: sources
+            .lights
+            .iter()
+            .cloned()
+            .map(|mut l| {
+                if let Some(c) = l.cone.as_mut() {
+                    c.gel = None;
+                }
+                l
+            })
+            .collect(),
+        ..sources.clone()
+    });
     let scene = Scene {
         world: input.world,
         sources: &sources,
@@ -595,9 +637,12 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             None
         }
         (Some(cache), Some(sky)) => {
+            if gelled > 0 {
+                eprintln!("{where_}: {gelled} placed lights' gels are left out of their bounce light on the GPU; their direct light keeps them");
+            }
             let inputs = gpu_paths::Inputs {
                 world: input.world,
-                sources: &sources,
+                sources: gpu_sources.as_ref().unwrap_or(&sources),
                 lights: &lights,
                 looks: &looks,
                 tail: cache,

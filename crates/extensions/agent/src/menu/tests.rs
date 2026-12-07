@@ -154,10 +154,15 @@ impl Rig {
             .iter()
             .position(|r| r.label == label)
             .unwrap_or_else(|| panic!("no row {label}: {rows:?}"));
+        // Moving skips heading rows, so step until the cursor is on the row.
         let n = if i > at { Nav::Down } else { Nav::Up };
-        for _ in 0..i.abs_diff(at) {
+        for _ in 0..rows.len() {
+            if self.menu.lock().menu.cursor() == i {
+                break;
+            }
             self.menu.key(Key::Nav(n));
         }
+        assert_eq!(self.menu.lock().menu.cursor(), i, "the cursor reaches {label}");
     }
 }
 

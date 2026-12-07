@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use agent_proto::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
+use agent_proto_render::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 use guest_layout::GuestMemory;
 use render_bridge::flare_pass::{LastWalk, VISIBILITY_SCALE};
 use render_bridge::native_flare_query::{self as query, SlotReading};
@@ -18,7 +18,7 @@ use scene_extract::flares::{self as fl, Entry};
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_flares_source(source);
+    crate::render_agent::set_flares_source(source);
 }
 
 /// The guest's memory with the flare region read from the render's copy.
