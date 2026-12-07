@@ -271,6 +271,8 @@ fn a_large_graph_is_split_into_resources_the_animation_cache_holds() {
         modes: Vec::new(),
         weapons: Vec::new(),
         left_arm: Vec::new(),
+        suspension: Vec::new(),
+        object_overlays: Vec::new(),
         losses: Vec::new(),
     };
     let (root, raw) = convert(&g).unwrap();
@@ -379,4 +381,93 @@ fn disc_spartan_model_skin_weights_sum_to_one() {
         }
     }
     assert_eq!(skinned, 17_857);
+}
+
+/// A vehicle graph's suspension entries and object overlays are written at
+/// `+0x3c` and `+0x44` (the layouts Halo 3 and Halo 2 share), and the
+/// overlays name the object functions the vehicle must carry.
+#[test]
+fn a_vehicle_graphs_suspension_and_object_overlays_are_written() {
+    let (header, member) = invented_member();
+    let clip = decode_member(&header, &member, 2, 3, "invented").unwrap();
+    let node = |name: &str, parent: i16| GraphNode {
+        name: name.into(),
+        next_sibling: -1,
+        first_child: if parent < 0 { 1 } else { -1 },
+        parent,
+        model_flags: 0,
+        joint_flags: 0,
+        base_vector: [0.0; 3],
+        vector_range: 0.0,
+    };
+    let animation = Animation {
+        name: "spin".into(),
+        weight: 1.0,
+        loop_frame: 0,
+        playback: 0,
+        screen: None,
+        kind: 0,
+        frame_info: 0,
+        node_list_checksum: 0,
+        parent: -1,
+        next: -1,
+        frame_events: Vec::new(),
+        clip,
+    };
+    let overlay = |label: &str, function: &str, controls: u16| ObjectOverlay {
+        label: label.into(),
+        graph: -1,
+        animation: 0,
+        unknown_8: 0,
+        controls,
+        function: function.into(),
+        unknown_10: 0,
+    };
+    let g = Graph {
+        path: "invented".into(),
+        nodes: vec![node("root", -1), node("child", 0)],
+        screens: Vec::new(),
+        animations: vec![animation],
+        modes: Vec::new(),
+        weapons: Vec::new(),
+        left_arm: Vec::new(),
+        suspension: vec![Suspension {
+            label: "left_front".into(),
+            graph: -1,
+            animation: 0,
+            marker: "left_front_tire".into(),
+            mass_point_offset: 0.1,
+            full_extension: 0.5,
+            full_compression: 0.25,
+            region: String::new(),
+            destroyed_offset: 0.0,
+            destroyed_extension: 0.5,
+            destroyed_compression: 0.25,
+        }],
+        object_overlays: vec![overlay("wheel", "wheel_fl", 1), overlay("wheel_again", "wheel_fl", 0), overlay("barrel", "barrel_spin", 0)],
+        losses: Vec::new(),
+    };
+    assert_eq!(g.overlay_functions(), ["wheel_fl", "barrel_spin"]);
+    let (root, _) = convert(&g).unwrap();
+    let (n, s) = child(&root, 0x3c);
+    assert_eq!(n, 1);
+    assert_eq!(s.bytes.len(), 0x28);
+    assert_eq!(&s.bytes[4..8], &[0xff, 0xff, 0, 0], "this graph, animation 0");
+    assert_eq!(f32::from_le_bytes(s.bytes[0x10..0x14].try_into().unwrap()), 0.5);
+    assert_eq!(f32::from_le_bytes(s.bytes[0x14..0x18].try_into().unwrap()), 0.25);
+    let (n, o) = child(&root, 0x44);
+    assert_eq!(n, 3);
+    assert_eq!(o.bytes.len(), 3 * 0x14);
+    assert_eq!(&o.bytes[4..8], &[0xff, 0xff, 0, 0]);
+    assert_eq!(&o.bytes[0xa..0xc], &[1, 0], "scale controls");
+    assert_eq!(&o.bytes[0x14 + 0xa..0x14 + 0xc], &[0, 0], "frame controls");
+}
+
+#[test]
+fn an_entry_into_another_graph_is_not_kept() {
+    assert!(own_animation(-1, 0, 1));
+    assert!(own_animation(0, 2, 3));
+    assert!(!own_animation(1, 0, 3), "an inherited graph's");
+    assert!(!own_animation(-1, 3, 3), "past the animations");
+    assert!(!own_animation(-1, -1, 3));
 }

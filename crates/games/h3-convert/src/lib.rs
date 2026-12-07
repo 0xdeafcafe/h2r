@@ -83,6 +83,7 @@ pub mod shader;
 pub mod sound_scenery;
 pub mod structure;
 pub mod textures;
+pub mod vehicle_functions;
 pub mod vehicles;
 pub mod visibility;
 pub mod water;

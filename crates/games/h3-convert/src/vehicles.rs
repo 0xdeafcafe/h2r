@@ -38,9 +38,10 @@ use tags::defs::{self, Defs, Record, Str, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
-use crate::characters::{collision_globals, graph_out_modes, hlmt_materials};
+use crate::vehicle_functions::{self, FunctionSource};
+use crate::characters::{collision_globals, damage_information, graph_out_modes, hlmt_materials};
 use crate::objects::{
-    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, read_collision,
+    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
 };
 use crate::{Error, Result, invalid, model};
@@ -785,6 +786,20 @@ pub struct VehicleSource {
     /// The mode labels of the vehicle's converted graph; empty when it has
     /// none (every seat label is then kept).
     pub graph_modes: Vec<String>,
+    /// The converted looping sounds (`lsnd`) the Halo 3 vehicle attaches
+    /// (its engine loop), in attachment order: each replaces the sound of
+    /// the template's looping-sound attachment of the same index, which
+    /// keeps its marker and its speed-driven pitch and gain functions.
+    pub engine_sounds: Vec<TagKey>,
+    /// The vehicle's own object functions and the ones its graph's object
+    /// overlays name ([`crate::vehicle_functions`]).
+    pub functions: Vec<FunctionSource>,
+    pub overlay_functions: Vec<String>,
+}
+
+/// Whether the attachment `a` is a looping sound.
+fn is_looping(a: &Record) -> bool {
+    matches!(a.get("type"), Some(Val::Ref { group, .. }) if *group == FourCC(*b"lsnd").as_u32())
 }
 
 /// The `vehi` of `src`: Halo 2's `template` with what [`VehicleSource`]
@@ -815,10 +830,29 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     set(&mut p, "resource_index", Val::Int(-1))?;
     set(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     set(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
-    if let Some(Val::Block(att)) = r.at("unit.obje.attachments").cloned() {
-        let (kept, dropped): (Vec<Record>, Vec<Record>) = att.into_iter().partition(|a| match a.get("marker") {
-            Some(Val::String(Str::Text(m))) => src.markers.iter().any(|x| x == m),
-            _ => true,
+    if let Some(Val::Block(mut att)) = r.at("unit.obje.attachments").cloned() {
+        // The engine loop: Halo 3's looping sound over the template's, the
+        // template's marker and functions (pitch and gain by speed) kept.
+        let mut engine = src.engine_sounds.iter();
+        for a in att.iter_mut().filter(|a| is_looping(a)) {
+            match engine.next() {
+                Some(k) => set(a, "type", Val::Ref { group: FourCC(*b"lsnd").as_u32(), target: Target::Key(k.clone()) })?,
+                None if !src.engine_sounds.is_empty() => {
+                    losses.push("a template looping sound is kept: the Halo 3 vehicle attaches fewer".into());
+                }
+                None => {}
+            }
+        }
+        let extra = engine.count();
+        if extra > 0 {
+            losses.push(format!("{extra} Halo 3 looping sounds are left out: the template has no attachment for them"));
+        }
+        let (kept, dropped): (Vec<Record>, Vec<Record>) = att.into_iter().partition(|a| {
+            is_looping(a)
+                || match a.get("marker") {
+                    Some(Val::String(Str::Text(m))) => src.markers.iter().any(|x| x == m),
+                    _ => true,
+                }
         });
         if !dropped.is_empty() {
             losses.push(format!(
@@ -834,6 +868,10 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         losses.push(format!("the template's {} widgets are dropped (Halo 2's, on its model)", w.len()));
         set(&mut r, "unit.obje.widgets", Val::Block(Vec::new()))?;
     }
+
+    // The moving parts: the object functions the graph's overlays name.
+    let fd = d.child("unit.obje.functions").expect("vehi functions");
+    vehicle_functions::records(&mut r, fd, "unit.obje.functions", &src.functions, &src.overlay_functions, &mut losses)?;
 
     // The unit.
     copy_pairs(&mut r, "unit.", &src.root, UNIT_FIELDS)?;
@@ -1301,6 +1339,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let drive = fields_of(drive_el, &strings);
         let gears = drive_el.block("gears").map_or_else(Vec::new, |g| g.iter().map(|e| fields_of(e, &strings)).collect());
         let root = fields_of(s, &strings);
+        let functions = vehicle_functions::read(s, &strings);
         let each = |name: &str| -> Vec<Fields> {
             s.block(name).map_or_else(Vec::new, |b| b.iter().map(|e| fields_of(e, &strings)).collect())
         };
@@ -1311,6 +1350,15 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             None => Vec::new(),
         };
         let default_variant = text(&root, "default_model_variant").to_owned();
+        // The looping sounds it attaches (its engine loop).
+        let mut loop_ids = Vec::new();
+        for a in s.block("attachments").unwrap_or_default() {
+            if let Some(t) = a.tag_ref("type").filter(|t| !t.datum.is_none())
+                && self.set.main.tag_group(t.datum)? == FourCc::new("lsnd").expect("fourcc")
+            {
+                loop_ids.push(t.datum);
+            }
+        }
 
         // The model chain.
         let h = Header::read(&self.set.main.read_tag(id)?, &what)?;
@@ -1355,10 +1403,12 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
         let mut graph_modes = Vec::new();
+        let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
             Some(g) => match graph_out_modes(self.set, g, prefix) {
-                Ok((out, lost, modes)) => {
+                Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
+                    overlay_functions = functions;
                     let k = out.key.clone();
                     self.losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                     self.tags.push(out);
@@ -1414,14 +1464,26 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let coll_id = hlmt_refs.id(&coll_key);
         let phmo_id = hlmt_refs.id(&phmo_key);
         let graph_id = graph.as_ref().map(|g| hlmt_refs.id(g));
-        let hlmt_root = hlmt_root_variants(
+        let (info, section_names) = model_damage(&mut self.set.main, hlmt)?;
+        let mut damage_losses = Vec::new();
+        let hlmt_root = hlmt_root_edited(
             &h1,
             mode_id,
             Some((coll_id, &col, globals.as_slice())),
             Some(phmo_id),
             graph_id,
             &variants,
+            &mut |r| {
+                if let Some(i) = &info {
+                    damage_losses = damage_information(r, i, &section_names)?;
+                }
+                Ok(())
+            },
         )?;
+        if info.is_none() {
+            damage_losses.push("no damage information: the vehicle has no body or shield vitality".to_owned());
+        }
+        self.losses.extend(damage_losses.into_iter().map(|l| (hlmt_key.clone(), l)));
 
         // The unit weapons.
         let mut weapons = Vec::new();
@@ -1449,6 +1511,23 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             }
         }
 
+        let mut engine_sounds = Vec::new();
+        for id in loop_ids {
+            match self.sounds.as_mut() {
+                Some(store) => match store(self.set, id) {
+                    Ok(k) => engine_sounds.push(k),
+                    Err(e) => self.losses.push((key.clone(), format!("engine sound not converted: {e}"))),
+                },
+                None => {
+                    self.losses.push((key.clone(), "engine sound not converted: no sound store given".into()));
+                    break;
+                }
+            }
+        }
+        if s.tag_ref("material_effects").is_some_and(|t| !t.datum.is_none()) {
+            self.losses.push((key.clone(), "impact sounds (material effects) stay the template's: Halo 3's are not converted".into()));
+        }
+
         let src = VehicleSource {
             key: key.clone(),
             hlmt: hlmt_key.clone(),
@@ -1469,6 +1548,9 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             regions: h1.regions.iter().map(|g| g.name.clone()).collect(),
             markers: m.markers.iter().map(|g| g.name.clone()).collect(),
             graph_modes,
+            engine_sounds,
+            functions,
+            overlay_functions,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));
@@ -1480,6 +1562,17 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         self.vehicles.push(tag);
         Ok(key)
     }
+}
+
+/// The Halo 3 `hlmt` `id`'s damage information and its damage sections'
+/// names, in order (the biped path's reader, `characters::damage_information`
+/// writes it).
+pub fn model_damage<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<(Option<DamageInformation>, Vec<String>)> {
+    let info = h3_map::biped::read_damage_information(m, id)?;
+    let names = info.as_ref().map_or_else(Vec::new, |i| {
+        i.sections.iter().map(|x| m.string_id(x.name).unwrap_or("").to_owned()).collect()
+    });
+    Ok((info, names))
 }
 
 /// The volume of the pieces [`vehicle_physics`] builds (mass of a vehicle

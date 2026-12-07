@@ -126,7 +126,11 @@ V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inven
 
 ## Rules and limits
 
-Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inherited graphs, vehicle suspension, object overlays, additional node data.
+Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inherited graphs, suspension entries and object overlays that name another graph, additional node data.
+
+### Vehicle overlays
+
+Halo 3's `vehicle_suspension` (`0x28` each) and `object_overlays` (`0x14` each) have Halo 2's layouts and go to graph `+0x3c` and `+0x44` as they are (`Suspension`, `ObjectOverlay`; `animation::convert`). Each names an animation of this graph (graph index -1 or 0, `own_animation`); one into an inherited graph is a named loss. An object overlay's function name is an object function the vehicle carries (`Graph::overlay_functions`, [vehicles.md](vehicles.md), "Moving parts"). Tests: `a_vehicle_graphs_suspension_and_object_overlays_are_written`, `an_entry_into_another_graph_is_not_kept`.
 
 Refused: a codec past 8, uncompressed or pill data, an animation whose blob is over 3 MiB (the smallest animation cache), a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
 
