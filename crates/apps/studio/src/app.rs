@@ -50,6 +50,7 @@ pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
 pub mod environment;
+pub mod place_tools;
 pub mod mesh_tool;
 pub mod model_edit;
 pub mod modeling;
@@ -820,6 +821,9 @@ pub struct App {
     /// The viewport's tool options: nudge steps, gravity, snaps and
     /// random turns (docs/tools/scenario-edit/scenario-editor.md, "Tool options").
     pub tool_options: crate::viewport::placing::ToolOptions,
+    /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
+    /// "Scatter" and "Launchers").
+    pub place_tools: place_tools::PlaceTools,
     /// What the viewport's level shows: the Lighting menu's mode.
     pub lighting: scenario_edit::native_view::Lighting,
     /// The placements `tag.uses highlight` outlines in the viewport
@@ -1024,6 +1028,7 @@ impl App {
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),
+            place_tools: Default::default(),
             lighting: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,

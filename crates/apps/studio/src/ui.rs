@@ -36,6 +36,7 @@ pub(crate) mod reference;
 mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
+mod place_tools;
 pub(crate) mod inspector;
 mod props;
 mod areas;

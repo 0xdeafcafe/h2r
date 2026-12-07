@@ -42,20 +42,20 @@ group phmo 0x110 align 4
   0x8 unknown 0x4 seen=5 -- floats; 1.0 or 2.0 (collision.rs mass_scales, meaning not established)
   0xc unknown 0x4 seen=3 -- floats
   0x10 unknown 0x18 seen=zero
-  0x28 block block_28 0x68 align 4 -- D layout not established (collision.md)
+  0x28 block phantom_types 0x68 align 4 -- D a material's phantom_type indexes it; the push terms are named after the public Halo 2 phmo layout, their force semantics not established against the engine (collision.md "Phantom types")
     0x0 flags32 flags bits=generates_effects|use_acc_as_force|negates_gravity|ignores_players|ignores_nonplayers|ignores_bipeds|ignores_vehicles|ignores_weapons|ignores_equipment|ignores_garbage|ignores_projectiles|ignores_scenery|ignores_machines|ignores_controls|ignores_light_fixtures|ignores_sound_scenery|ignores_crates|ignores_creatures|_|_|_|_|_|_|localizes_physics|disable_linear_damping|disable_angular_damping|ignores_dead_bipeds
     0x4 unknown 0x4 seen=2 -- small integers
     0x8 string string_8
     0xc string string_c
     0x10 unknown 0x8
     0x18 f32 hookes_law_e
-    0x1c unknown 0x4 seen=5 -- floats
-    0x20 unknown 0x4 seen=9 -- floats
-    0x24 unknown 0x4 seen=6 -- floats
-    0x28 unknown 0x4 seen=19 -- floats
-    0x2c unknown 0x4 seen=16 -- floats
-    0x30 unknown 0x4 seen=30 -- floats
-    0x34 unknown 0x4 seen=28 -- floats
+    0x1c f32 linear_dead_radius -- D public layout name
+    0x20 f32 center_acceleration -- D public layout name
+    0x24 f32 center_max_velocity -- D public layout name
+    0x28 f32 axis_acceleration -- D public layout name
+    0x2c f32 axis_max_velocity -- D public layout name
+    0x30 f32 direction_acceleration -- D public layout name: the push along the phantom's direction; Studio's launcher tool reads it (docs/apps/studio/editor-scenario.md, "Launchers")
+    0x34 f32 direction_max_velocity unit=world_units_per_second -- D public layout name and unit: the speed the push brings a rider to along the direction; Studio's launcher tool writes it (docs/apps/studio/editor-scenario.md, "Launchers")
     0x38 unknown 0x1c seen=zero
     0x54 unknown 0x4 seen=2 -- floats
     0x58 unknown 0x4 seen=7 -- floats
