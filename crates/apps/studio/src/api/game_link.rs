@@ -92,8 +92,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_VR,
-        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state",
-        r#"{"op":"enable|disable|status|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
+        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; filled only while the view is open or a record runs)",
+        r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
     ),
@@ -294,6 +294,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             use crate::play::vr::VrOp;
             let op = match p.str("op")? {
                 "status" => return Ok(need_window(app)?.0["vr"].clone()),
+                // Studio's rolling 60 s of `vr.stream.status` samples (the
+                // Performance view's), read from the published state.
+                // The read also arms the window for 30 s, so the next one has data.
+                "perf" => {
+                    let view = need_window(app)?.0["vr"]["perf"].clone();
+                    enqueue(app, Request::Vr(VrOp::PerfWatch))?;
+                    return Ok(view);
+                }
                 "enable" => VrOp::Enable { lan: p.get("lan").is_some_and(|v| v == &Value::Bool(true)) },
                 "disable" => VrOp::Disable,
                 "pose" => {
@@ -323,7 +331,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "recordings" => VrOp::Recordings,
                 "replay" => VrOp::Replay(p.str("file")?.to_owned()),
                 "replay_stop" => VrOp::ReplayStop,
-                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, pose, capture, recordings, replay or replay_stop")),
+                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, perf, pose, capture, recordings, replay or replay_stop")),
             };
             enqueue(app, Request::Vr(op))
         }

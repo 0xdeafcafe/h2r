@@ -76,10 +76,35 @@ off without a restart (`play::vr`, `game.vr`).
 | Cable loss | The section polls `vr.stream.status` once a second. A headset pose that was held and goes away is named released; the game side releases it when the last posting connection closes. The service stays open for the headset to return |
 
 `game.vr {op}` drives it for agents: `enable {lan?}`, `disable`, `pose
-{yaw_deg?, pitch_deg?, head?, hands?}`, `capture {view?}`, `recordings`, `replay {file}`, `replay_stop` and `status`
+{yaw_deg?, pitch_deg?, head?, hands?}`, `capture {view?}`, `recordings`, `replay {file}`, `replay_stop`, `perf` and `status`
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The section is part
 of the Game panel, so it is drawn under the panel's four gate fixtures
 ([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
+
+#### Performance
+
+With VR on, the section's **Performance** fold (`ui::play::vr_perf`, data in
+`play::vr_perf`) charts the game's `vr.stream.status` `perf` block and
+`timing` ([vr-head-look.md, "Performance profile"](../../extensions/game/vr-head-look.md#performance-profile)).
+
+| Part | Contract |
+|---|---|
+| Headline | fps, latency (pose to photon when the headset reports its times, else the game's pose-to-socket median), Mbit/s, drops a second; codec, per-eye size, target rate, route, keyframes |
+| Charts | a sparkline per metric over the last 60 s (game and headset fps, latency, bitrate, drops, jitter, ack round trip, game CPU, send backlog) with its latest, mean and max; a metric nobody reports is listed as not reported |
+| Stages | one stacked bar of the six stage medians (`draw`, `gpu`, `readback`, `copy`, `encode`, `send`), then a row per stage with its median bar and a tick at its p95 |
+| Bottleneck | the stage with the largest median, named with it |
+| Counters | inbox replaced, ring skipped, eye frames skipped, queue drops, send stalls, backlog, encoder queue, frame interval p50/p99, process CPU by thread role, resident memory, headset decode and display |
+| Record / Copy summary | **Record** writes each sample as one JSON line `{t_ms, status}` (the whole status) to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop record**; **Copy summary** puts per-metric now/mean/min/max/p95, the stage table and the bottleneck on the clipboard |
+
+The poll is once a second as before. While the fold is drawn, or a record
+runs, or an agent read `perf` in the last 30 s, it is twice a second and each
+reply is kept in a 60 s window; with none of those nothing is kept.
+`game.vr {op: "perf"}` answers the window: `series` (a value per sample,
+`null` where not reported, per metric key: `fps`, `headset_fps`,
+`latency_ms`, `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`,
+`cpu_percent`, `backlog_kb`), `stats` (latest, mean, min, max, p95), `t_ms`,
+`latest` (the newest `perf`, `timing`, `stream`), `bottleneck` and `recording`.
+The first read arms the window, so ask twice.
 
 ### VR bench
 

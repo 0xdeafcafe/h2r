@@ -2,6 +2,7 @@
 
 mod toasts;
 mod vr_bench;
+mod vr_perf;
 mod vr_scene;
 
 use std::path::PathBuf;
@@ -308,7 +309,7 @@ impl PlayUi {
     pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         self.vr_scene(ui, app);
         if self.play.displayed_link(app).paired {
-            self.vr(ui, gpu);
+            self.vr(ui, app, gpu);
         }
     }
 
@@ -685,7 +686,7 @@ impl PlayUi {
 
     /// Enable VR on the one game, the synthetic rig and the eyes it draws
     /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
+    fn vr(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         use play::pair::Request as R;
         use play::vr::VrOp;
         let on = self.play.vr.on();
@@ -752,6 +753,10 @@ impl PlayUi {
             }
         }
         self.vr_replay(ui);
+        // The Performance view polls at 2 Hz only while this fold is drawn.
+        if theme::fold(ui, "Performance##vr-perf-fold", false) {
+            self.vr_perf(ui, app);
+        }
         if let Some(shot) = self.play.vr.shot.as_ref()
             && let Some(tex) = self.game_view.vr_shot(shot, gpu)
         {

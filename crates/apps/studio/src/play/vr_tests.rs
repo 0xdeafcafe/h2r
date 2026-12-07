@@ -233,6 +233,34 @@ fn a_headset_pose_that_goes_away_is_named_released() {
 }
 
 #[test]
+fn the_performance_window_fills_only_while_watched_and_game_vr_perf_reads_it() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-perf");
+    play.request(Request::Vr(VrOp::Enable { lan: true }));
+    until(&mut play, &mut app, "the service on", |p, _| p.vr.on());
+    {
+        let mut f = fake.lock().unwrap();
+        f.status.perf.frames.stream_fps = Some(71.5);
+        f.status.timing.encode.p50 = Some(9.0);
+    }
+    // Closed: polls come, nothing is kept.
+    until(&mut play, &mut app, "a poll with the figure", |p, _| {
+        p.vr.status.as_ref().is_some_and(|s| s.perf.frames.stream_fps == Some(71.5))
+    });
+    assert!(play.vr.perf.is_empty());
+    // An agent's read arms it.
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let first = api.call(&mut app, studio_proto::method::GAME_VR, json!({"op": "perf"})).unwrap();
+    assert_eq!(first["samples"], 0);
+    until(&mut play, &mut app, "samples kept", |p, _| p.vr.perf.len() >= 2);
+    play.publish(&mut app);
+    let view = api.call(&mut app, studio_proto::method::GAME_VR, json!({"op": "perf"})).unwrap();
+    assert_eq!(view["series"]["fps"][0], 71.5);
+    assert_eq!(view["bottleneck"]["stage"], "encode");
+    assert_eq!(view["window_s"], 60);
+}
+
+#[test]
 fn losing_the_session_forgets_the_service_and_says_why() {
     let (_t, _game, mut app, mut play, _fake) = setup("vr-lost");
     play.request(Request::Vr(VrOp::Enable { lan: true }));
