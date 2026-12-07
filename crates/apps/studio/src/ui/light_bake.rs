@@ -160,7 +160,7 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
     slider(ui, "Sky gain", "light-recipe-sky", &mut v.sky_gain, 0.0, 4.0);
     ui.set_item_tooltip("What the sky's fitted radiance is multiplied by");
     slider(ui, "Fill", "light-recipe-fill", &mut v.fill, 0.0, 4.0);
-    ui.set_item_tooltip("What the fitted fill (the light retail holds that the fitted sources leave out) is multiplied by");
+    ui.set_item_tooltip("Scale on the fitted fill: the retail light the fitted sources leave out");
 
     let dirty = edit.dirty();
     if dirty {

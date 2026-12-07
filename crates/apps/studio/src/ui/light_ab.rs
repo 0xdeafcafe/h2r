@@ -140,7 +140,7 @@ fn slot_menu(ui: &Ui, app: &mut App, b: bool, sets: &[light_sets::DialSet]) -> O
     let slot = if b { "B" } else { "A" };
     let now = app.pairing.light_tools.slot(b).clone();
     let id = format!("light-ab-slot-{}", slot.to_ascii_lowercase());
-    let tip = "What this slot flips to: a lighting, the dials left as they are, or a saved set of this map's";
+    let tip = "What this slot flips to: a lighting, the dials as they are, or a saved set";
     let _list = controls::menu(ui, &format!("{slot}: {}", now.label()), &id, tip)?;
     let mut picked = None;
     for l in Lighting::ALL {

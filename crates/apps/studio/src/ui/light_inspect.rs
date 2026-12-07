@@ -22,7 +22,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         // The click is the Inspect tool's.
         app.pairing.inspect.on |= !armed;
     }
-    ui.set_item_tooltip("The next click in the World names the dynamic lights that lit that point; the strongest is shown");
+    ui.set_item_tooltip("Click in the World to list the lights at that point; the strongest shows");
     ui.same_line();
     if controls::ghost(ui, "Pick at centre", "light-pick-centre") {
         app.pairing.light_tools.inspect.pick([0.5, 0.5], true);
