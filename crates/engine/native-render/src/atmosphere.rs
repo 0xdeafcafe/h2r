@@ -724,13 +724,12 @@ pub fn sun_ratio(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3]) -
 /// The drawn sun's angular radius, radians: [`crate::day_cycle::DISC_DEGREES`]
 /// (the true disc) times [`DISC_SCALE`].
 pub fn disc_radius() -> f32 {
-    crate::day_cycle::DISC_DEGREES.to_radians() * DISC_SCALE
+    crate::day_cycle::drawn_disc_radius()
 }
 
-/// How much larger the drawn sun is than the true one. **Guess**: a
-/// 0.53 degree disc is a handful of pixels, and Halo's painted suns are
-/// larger; the owner's call ("what the owner decides" in the 3D sky note).
-pub const DISC_SCALE: f32 = 2.0;
+/// How much larger the drawn sun is than the true one
+/// ([`crate::day_cycle::DISC_SCALE`]).
+pub const DISC_SCALE: f32 = crate::day_cycle::DISC_SCALE;
 /// The disc's radiance at the authored sun's strength, a channel over the
 /// scene's 1: past 1 the core saturates to white, and the long path of a
 /// low sun takes it down to orange. **Guess**.

@@ -1908,6 +1908,7 @@ fn every_method_in_methods_has_a_test() {
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
+                        | m::ENV_SKY
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT

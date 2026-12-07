@@ -66,6 +66,7 @@ pub mod sky_tags;
 pub mod world_tag;
 pub mod environment;
 pub mod environment_undo;
+pub mod sky3d;
 pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;

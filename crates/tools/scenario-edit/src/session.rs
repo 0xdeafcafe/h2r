@@ -541,6 +541,15 @@ impl Session {
         }
     }
 
+    /// Give the open map a scene of the test's own (a sky model's parts for
+    /// the 3D sky's survey, `app::sky3d`).
+    #[doc(hidden)]
+    pub fn set_scene_for_tests(&mut self, scene: Scene) {
+        if let Some(d) = self.doc.as_mut() {
+            d.scene = Some(Arc::new(scene));
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {

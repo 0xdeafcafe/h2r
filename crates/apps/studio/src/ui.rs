@@ -28,6 +28,7 @@ mod light_ab;
 mod light_inspect;
 mod light_env;
 mod light_sky;
+mod light_sky3d;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;

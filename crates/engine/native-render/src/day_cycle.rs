@@ -23,6 +23,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// The sun's disc's half-width, degrees: the direct sun fades out over
 /// the disc's width as it sets (`disc_fade`).
 pub const DISC_DEGREES: f32 = 0.2665;
+/// How much larger the drawn sun is than the true one. **Guess**: a
+/// 0.53 degree disc is a handful of pixels, and Halo's painted suns are
+/// larger; the owner's call ("what the owner decides" in the 3D sky note).
+pub const DISC_SCALE: f32 = 2.0;
+
+/// The drawn sun's angular radius, radians: [`DISC_DEGREES`] times
+/// [`DISC_SCALE`] (the disc the sky shows and the 3D sky's bodies cover).
+pub fn drawn_disc_radius() -> f32 {
+    DISC_DEGREES.to_radians() * DISC_SCALE
+}
 /// How far below the horizon the sun goes (degrees past its disc) while
 /// the moon's light comes up: the moon casts only once the sun casts
 /// nothing, and from nothing.
@@ -464,6 +474,12 @@ pub fn set_sky_3d(on: bool) {
 
 pub fn sky_3d() -> bool {
     SKY_3D.load(Ordering::Relaxed)
+}
+
+/// Counts a change the sky's caches must see that is not the world's or
+/// the night's (the 3D sky's bodies, `sky_bodies::set_bodies`).
+pub fn touch() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 static WORLD: Mutex<Option<World>> = Mutex::new(None);

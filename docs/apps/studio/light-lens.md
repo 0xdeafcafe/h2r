@@ -122,6 +122,20 @@ shows in the World viewport's clouds the same frame
 | Light, Painted tones | a swatch a colour (sun, sky, the three tones), bars for sunlight, silver lining, shafts and the painted grade | `clouds::set_fields` |
 | Save clouds | greyed with the reason while nothing has changed; shows the change first | `clouds::plan_save`, `sky_tags::write` |
 
+### Original sky or 3D sky
+
+The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies, its ring, one planet and one moon where, as large as and in the colour it paints them, lit by the live sun, which sets behind them ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+
+| Control | Does | Calls |
+|---|---|---|
+| Original sky \| 3D sky | the map's choice, in Studio's renderer at once (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`). The first 3D choice reads the bodies from the level's sky model; a sky with no ring, planet or moon refuses it and says why. Back to the original keeps the bodies | `sky3d::choose` |
+| The ball (planet, moon); Axis (ring) | where a sphere's centre stands (round: the orbit angle; out and in: its height); a compass for the ring's spin axis | `sky3d::set_body` (`yaw`, `pitch`) |
+| Lean, Bands; the swatch | a knob: the ring's axis off the level, a sphere's bands' lean; its colour (from the painted part's picture) | `tilt`, `colour` |
+| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, over powers of ten of km (only the bodies' shadows on each other read it) | `size`, `distance_km` |
+| Read again | the bodies from the level's sky over the edited ones | `sky3d::resurvey` |
+
+The choice and the bodies are the environment draft's (`EnvDoc::sky`, `EnvDoc::bodies`): **Save environment** keeps them in the map's environment file, which the game reads at each map load; Cmd+Z takes back an edit, a drag one step.
+
 ### Dials
 
 `ui::light::dial_or_colour` draws each of the game's parameters by its
@@ -538,7 +552,7 @@ answer ──> strongest light ──> sim.lights again ──> match by positio
 ## Interfaces
 
 `light.params`, `light.set`, `clouds.save`, `light.sets`, `light.view`,
-`light.inspect`, `env.get` and `env.set` in
+`light.inspect`, `env.get`, `env.set` and `env.sky` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md). The game's
 `render.param` and `render.clouds`
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"),
