@@ -631,7 +631,6 @@ maps = "multiplayer"
 | `primitives` | one UI primitive YAML ([ui-primitives.md](../../engine/ui-prim/ui-primitives.md)); no `tag` | no tag: the game draws the doc on the overlay (built: checked by YAML path, `workspace::primitives`) | client |
 | `vr-grip` | one weapon's VR pose YAML (`content/vr/grips/*.grip.yaml`), checked by `workspace::vr_grip` | opens in **VR poses** offline. The editor saves the trigger and support palms, shoulder contact, supported aim settling time, barrel and arm settings to a local package. **Preview contact in game** sends the right-hand contact to the equipped weapon in a paired Edit session. The game's stock grip loader reads the checkout's `content/vr` package ([vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)) | client |
 | `sky-light` | one map's sky light and atmosphere YAML (`content/sky/*.light.yaml`, `sky_light::SkyLight`), checked by `workspace::sky_light`; `maps` names the levels it covers | no tag: the game hands the renderer the item of the map it loads ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"); lists under **Sky** | client |
-| `sky-clouds` | one map's volumetric cloud layer YAML (`content/sky/*.clouds.yaml`, `sky_clouds::SkyClouds`), checked by `workspace::sky_clouds`; `maps` names the levels it covers | no tag: the game puts the item of the map it loads in force ([clouds.md](../../engine/native-render/post/clouds.md), "The content item"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
 | `strings` | YAML by name and language | `unic` rows | client |
@@ -701,7 +700,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-clouds`, `sky-light`, `sandbox`, `card`, `lightmap`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags

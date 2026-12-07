@@ -1043,9 +1043,9 @@ h2 agent render.markers '{"kind":"hill"}'
 ### `render.clouds`
 
 `render.clouds` reads the map's volumetric cloud layer
-([clouds.md](../../engine/native-render/post/clouds.md), "The content
-item"): the layer in force, where the last map load took it from, each
-link to a converted level's own layer, and the renderer's side: the sky
+([clouds.md](../../engine/native-render/post/clouds.md), "The cloud
+tag"): the layer in force, the `clds` and `wrld` tags it came from, each
+link to a converted level's own layer, the live edits taken, and the renderer's side: the sky
 cube's numbers and the sun the clouds are lit by. It takes no params.
 
 ```json
@@ -1059,7 +1059,8 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
  "level": {"data_root": "/data", "built_for": "halo1",
            "file": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
            "file_exists": true, "missing": null},
- "package": "/src/h2recomp/content/sky",
+ "tag": null, "painted_listed": [], "live_edits": 0,
+ "world": {"tag": "0xe1f00013", "in_force": {"kind": "ring", "...": "..."}},
  "sky": {"cube": {"held": true, "peak": 0.41, "mean": 0.22,
                   "ambient": [0.04, 0.04, 0.09], "bounce": [0.05, 0.05, 0.08],
                   "lobe": {"to_sun": [0.26, -0.96, 0.1], "azimuth_deg": 285.0,
@@ -1072,27 +1073,31 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | Field | Is |
 |---|---|
 | `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
-| `yaml` | `in_force` as an item's YAML document, to paste into the package once tuned (the item's `painted_clouds` list is not in it) |
-| `painted_listed` | the `shad` tag names of the sky's painted cloud layers the item crossfades with (its `painted_clouds`; [clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
+| `yaml` | `in_force` as a `SkyClouds` YAML document (the tag's `painted_clouds` are not in it) |
+| `tag` | the `clds` tag in force, its datum as hex; `null` with none |
+| `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted layers it crossfades with ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
+| `world` | the `wrld` tag in force: `tag` (its datum, hex) and `in_force` (`sky_light::world::SkyWorld`); both `null` with none |
+| `live_edits` | the live edits of either tag put in force since the map's load |
 | `painted.crossfading` | whether the sky faded a listed layer in the last frame it drew (`sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
 | `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
 | `sky_light` | the map's sky light and atmosphere item ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"): `map`, `generation`, `in_force` (`native_render::atmosphere::in_force`: the loaded item with the session's dials over it, never `null`: the defaults when no item takes the map), `yaml`, `overrides` (the `sky.*`, `atmo.*` and `fog.aerial` params set this session, by `render.param` name), `source` (`package` or `none`), `path`, `problems` and `package`. Studio's Save to map reads it |
 | `material_look` | the map's material looks ([material-look.md](../../engine/native-render/material-look.md)): `installed`, `map`, `files`, `taken` (each shader a look took, with `specular`, `gloss`, `reflection`, `glow`) and `problems` |
 | `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |
-| `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
-| `path` | the file the layer was read from |
-| `problems` | what did not read: the package, an item, the level's file |
+| `source` | `tag` (the map's `clds` tag), `level` (the store level's `clouds.yaml`) or `none` |
+| `path` | the level file the layer was read from; `null` for a tag |
+| `problems` | what did not read: a tag's value out of range (at the load or a live edit), a second tag of a group, the level's file |
 | `level.built_for` | the sandbox the map's image was built for; `null` for a disc map |
 | `level.missing` | the first missing link to the level's file: no data root, not a store level's image, no level of the name; `null` when there is a file |
 | `sky.cube` | the clouds' sky cube's numbers as last read back ([clouds.md](../../engine/native-render/post/clouds.md), "The sky cube"); `null` until a cube is drawn and its numbers mapped, a few frames after the first cloud frame. `held`: the cube holds a sky; `peak`, `mean`: lumas, display values; `ambient`, `bounce`: the upper hemisphere's and the horizon ring's light, linear |
 | `sky.cube.lobe` | the painted sky's brightest patch: `to_sun`, its heading (`azimuth_deg`, from +x towards +y, as an item's `sun_azimuth_deg`) and `elevation_deg`, its `luma` and `hue` (its light at luma 1). The clouds do not use it; it is there to aim an item's sun at the painted glow |
-| `sky.sun` | the sun the last cloud frame was lit by: `source` `sky` (the one a Halo 3 level's sky names), `dynamic` (the Dynamic lighting's) or `item` (the item's `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |
+| `sky.sun` | the sun the last cloud frame was lit by: `source` `sky` (the one a Halo 3 level's sky names), `dynamic` (the Dynamic lighting's) or `item` (the layer's own `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |
 | `sky.noted` | the frame's noted sun (the sky tag's through the live override), as `sky.sun`'s direction; it lights the clouds under Dynamic only; `null` when the world has no sun bake |
 
 Before any map load, `map` and `level` are `null`. A layer is put in force
-once per map load, at its first BSP (`sky_clouds_package::ensure`, called
-from `native_world_glue`'s `load_bsp`). The method is the game's
-(`crates/extensions/game-render/src/sky_clouds_package.rs`, `state` and
+once per map load, at its first BSP (`game_render::sky_tags::ensure`, called
+from `native_world_glue`'s `load_bsp`), and again at each live edit of the
+`clds` or `wrld` tag (`game_core::sky_tags::written`). The method is the game's
+(`crates/extensions/game-render/src/sky_tags.rs`, `state` and
 `sky_json` over `native_render::clouds::sky_report`; the name is
 `agent_proto::method::RENDER_CLOUDS`). `sky` is `null` in a build without
 the GPU renderer.

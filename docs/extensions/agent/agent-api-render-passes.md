@@ -132,7 +132,7 @@ from its own sky.
 | Param | Does |
 |---|---|
 | `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep; setting either stops the time of day. The pitch runs from -90 (the nadir) to 90 (the zenith): below the horizon the sun fades out over its disc and the moon takes over ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night") |
-| `time` | the time of day, clock hours (noon 12; wraps at 24): the sun goes where the map's world (its `sky-world` item) has it at that hour, the moon opposite. Null clears it (the tag's sun or the angles). It drops `yaw`, `pitch` and a sweep. A fixed world ignores it and says so once |
+| `time` | the time of day, clock hours (noon 12; wraps at 24): the sun goes where the map's world (its `wrld` tag) has it at that hour, the moon opposite. Null clears it (the tag's sun or the angles). It drops `yaw`, `pitch` and a sweep. A fixed world ignores it and says so once |
 | `speed` | the clock's speed, clock hours a game second (default 0, the time stands); it counts game ticks, so a pause holds it |
 | `real` | true: the clock runs at the world's own day length (`day_length_hours`) |
 | `moon` | `{on, strength, colour: [r, g, b], offset}`: the moon's dials (`moon.*`); `strength` null is the world's |

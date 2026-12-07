@@ -133,7 +133,7 @@ the map gives the colour.
 
 A map with no sky light (22 of 91 skies, **V**, live-gi.md) and a sealed
 cluster take no sky term. A map's `sky-light` item (in `content/sky`,
-beside its `sky-clouds` item) can set the atmosphere's Rayleigh and Mie
+beside its `clds` and `wrld` tags) can set the atmosphere's Rayleigh and Mie
 scale, ground albedo and `a`; with no item the defaults are Earth's from
 the paper, tinted as above.
 

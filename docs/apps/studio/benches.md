@@ -522,7 +522,7 @@ body, with no level's rows.
 | A light's look | `ligh`: shape, colour, intensity, falloff, gel, shadow flags, functions | `set` | next spawn |
 | The lightmap | `ltmp` pages, per-vertex buckets, probes ([lighting.md](../../formats/tags/lighting.md)) | a bake recipe in the package (sources, quality, the inputs' hash); the pages are baked on each machine and cached | Raw at the same page sizes, else reload |
 | Cloud layers | the sky model's cloud shaders: scroll and tint | `set` on the `shad` | Field |
-| Volumetric clouds | the layer's fields, as the game lists them (`render.param` `clouds.*`) | **Save to map…**: the set fields into the map's `sky-clouds` item of `content/sky` ([light-lens.md](light-lens.md)) | Host, `render.param` |
+| Volumetric clouds | the layer's fields, as the game lists them (`render.param` `clouds.*`) | the map's `clds` tag, by tag edit ([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag") | Host, `render.param` |
 | Weather | `weat` | read: its layout is not reviewed | |
 
 The loop: a source moved marks the lightmap `out of date` and names the source. **Bake**
