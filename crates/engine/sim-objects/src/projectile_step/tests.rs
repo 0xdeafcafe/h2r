@@ -33,6 +33,7 @@ pub(crate) struct Fake {
     pub(crate) detonation: Option<Detonation>,
     pub(crate) fuse: Fuse,
     pub(crate) settle: Option<Settle>,
+    pub(crate) follow: Option<Vec3>,
     forward_set: Option<Vec3>,
 }
 
@@ -63,6 +64,7 @@ impl Fake {
             detonation: None,
             fuse: Fuse::Run,
             settle: None,
+            follow: None,
             forward_set: None,
         }
     }
@@ -102,6 +104,9 @@ impl StepHost for Fake {
     }
     fn fuse(&mut self, _: &ObjectRecord, _: &Tick) -> Fuse {
         self.fuse
+    }
+    fn follow(&mut self, _: &ObjectRecord) -> Option<Vec3> {
+        self.follow
     }
     fn settle(&mut self, _: &ObjectRecord, _: f32) -> Option<Settle> {
         self.settle
@@ -431,4 +436,34 @@ fn a_game_drag_turns_the_nose_toward_the_velocity() {
     block_on(step(&mut h, OBJECT, 0));
     let f = h.forward_set.expect("a transform");
     assert!(f[0].abs() < 1e-5 && (f[1] - 1.0).abs() < 1e-5, "{f:?}");
+}
+
+/// A held projectile that follows an object is carried to the position the
+/// game answers; a free one is not asked.
+#[test]
+fn a_game_follow_carries_a_held_projectile_with_its_object() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::FLAGS, flags::NO_ATTACHMENT | flags::ARMING_ON);
+    h.follow = Some([4.0, 5.0, 6.0]);
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([4.0, 5.0, 6.0]));
+    let mut free = Fake::new();
+    free.follow = h.follow;
+    block_on(step(&mut free, OBJECT, 0));
+    assert_ne!(free.position_set, Some([4.0, 5.0, 6.0]));
+}
+
+#[test]
+fn a_type_4_record_names_its_hit_object_and_a_level_hit_names_none() {
+    let mut record = Collision::new();
+    record.0[0x40..0x44].copy_from_slice(&0xe001_0005u32.to_le_bytes());
+    // Type 0 (no hit) and type 2 (the level) are not an object's.
+    assert_eq!(record.hit_object(), None);
+    record.0[0..4].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(record.hit_object(), None);
+    record.0[0..4].copy_from_slice(&4u32.to_le_bytes());
+    assert_eq!(record.kind(), 4);
+    assert_eq!(record.hit_object(), Some(0xe001_0005));
+    record.0[0x40..0x44].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(record.hit_object(), None);
 }

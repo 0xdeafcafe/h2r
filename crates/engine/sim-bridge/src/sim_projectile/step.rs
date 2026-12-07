@@ -235,6 +235,25 @@ impl ProjectileStepHost for ProjTags {
     fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
         self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
     }
+
+    fn object_frame(&mut self, object: u32) -> Option<projectile_steps::Frame> {
+        let (cx, base) = (&self.cx, points::OBJECTS.base);
+        let word = |a: u32| cx.read(|m| m.u32(a)).ok();
+        let triple = |a: u32| Some([word(a)?, word(a + 4)?, word(a + 8)?].map(f32::from_bits));
+        let array = word(base)?;
+        // The index below the high-water mark, and the salt live.
+        if (object & 0xffff) as i32 >= word(array.wrapping_add(0x38))? as i32 {
+            return None;
+        }
+        let data = word(array.wrapping_add(DATA))?;
+        let header = data.wrapping_add((object & 0xffff) * 12);
+        let salt = word(header)? & 0xffff;
+        if salt == 0 || salt != object >> 16 {
+            return None;
+        }
+        let body = word(header.wrapping_add(8))?;
+        Some(projectile_steps::Frame { position: triple(body + 0x64)?, forward: triple(body + 0x70)?, up: triple(body + 0x7c)? })
+    }
 }
 
 /// Whether the response row for `material` (its own row, else the default
@@ -332,13 +351,15 @@ impl StepHost for StepCalls {
     }
 
     fn stick(&mut self, body: &ObjectRecord, velocity: Vec3, record: &Collision) -> Option<kernel::Stick> {
-        // The surface's response row says `attach` (3); the hit object's
-        // protection from the rules is not read (a named gap).
+        // The surface's response row says `attach` (3); the rules'
+        // protection of a hit player is not read (a named gap).
         let surface_attaches = self.game_step_data(body, |p| attaches(p, record.material()));
         let contact = Contact {
             handle: self.object,
             velocity,
             forward: body.field(ObjectCore::FORWARD),
+            position: body.field(ObjectCore::POSITION),
+            object: record.hit_object(),
             normal: record.normal(),
             surface_attaches: surface_attaches.unwrap_or(false),
             protected: false,
@@ -355,6 +376,11 @@ impl StepHost for StepCalls {
     fn fuse(&mut self, body: &ObjectRecord, tick: &kernel::Tick) -> kernel::Fuse {
         self.game_step(body, |step, definition, host| step.fuse(tick.handle, definition, tick, host).map(Some))
             .unwrap_or(kernel::Fuse::Run)
+    }
+
+    fn follow(&mut self, body: &ObjectRecord) -> Option<Vec3> {
+        let handle = self.object;
+        self.game_step(body, |step, definition, host| step.follow(handle, definition, host))
     }
 
     fn settle(&mut self, body: &ObjectRecord, time: f32) -> Option<kernel::Settle> {

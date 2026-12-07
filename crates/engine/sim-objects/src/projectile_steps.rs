@@ -1,8 +1,8 @@
 //! The projectile seam (docs/dev/multi-game.md, "Seams"; docs/games/h3/weapon-sim.md,
 //! "Grenade projectiles"): a game other than Halo 2 adds to the projectile
 //! step ([`crate::projectile_step`]) through a [`ProjectileStep`] it
-//! registers at startup. Halo 2's step runs unchanged; it asks the host five
-//! questions at five points, and a host with no answer leaves Halo 2's
+//! registers at startup. Halo 2's step runs unchanged; it asks the host six
+//! questions at six points, and a host with no answer leaves Halo 2's
 //! behaviour as it is.
 //!
 //! | Question | Where in the step | Halo 2's path the answer rides on |
@@ -11,7 +11,8 @@
 //! | [`ProjectileStep::stick`] | after a hit | the hold bit (flags bit 3) the sticky plasma grenade is held by |
 //! | [`ProjectileStep::detonation`] | before the end-state detonation | the detonation's effects and spawned projectiles, from the moved position |
 //! | [`ProjectileStep::fuse`] | each tick, as the age timer advances | the age timer: held, or run out |
-//! | [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
+//! | [`ProjectileStep::follow`] | each tick of a held projectile | the position, carried with the object it stuck to |
+| [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
 //!
 //! The engine names no game: a step says which [`MovementModel`] key it
 //! serves and claims a definition by its format (rule 5, by content).
@@ -52,6 +53,14 @@ pub struct Drag {
     pub spin: f32,
 }
 
+/// An object's world frame: its position and its forward and up vectors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub position: Vec3,
+    pub forward: Vec3,
+    pub up: Vec3,
+}
+
 /// What a hit knows: the velocity at the hit, and what the host read from
 /// the collision.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +70,11 @@ pub struct Contact {
     pub velocity: Vec3,
     /// The projectile's nose.
     pub forward: Vec3,
+    /// The projectile's position where the hit holds it.
+    pub position: Vec3,
+    /// The object the hit is on (the collision record's hit object), none
+    /// for the level.
+    pub object: Option<u32>,
     /// The hit surface's normal; zero when not read.
     pub normal: Vec3,
     /// The hit surface's material response says `attach`.
@@ -122,6 +136,10 @@ pub trait ProjectileStepHost {
     fn store(&mut self, _kind: u16) -> Option<&mut dyn Store> {
         None
     }
+    /// The world frame of a live `object`; `None` when it is gone.
+    fn object_frame(&mut self, _object: u32) -> Option<Frame> {
+        None
+    }
 }
 
 /// A host with nothing behind it: every question is unported there.
@@ -157,6 +175,11 @@ pub trait ProjectileStep: Send + Sync {
     /// slow projectile runs it out. The default leaves Halo 2's timer.
     fn fuse(&self, _handle: u32, _definition: u32, _tick: &Tick, _host: &mut dyn ProjectileStepHost) -> Result<Fuse, Unported> {
         Ok(Fuse::Run)
+    }
+    /// Where a held projectile that stuck to an object is this tick (world
+    /// position), from the object's frame; `None` keeps it where it is.
+    fn follow(&self, _handle: u32, _definition: u32, _host: &mut dyn ProjectileStepHost) -> Result<Option<Vec3>, Unported> {
+        Ok(None)
     }
     /// A held projectile's settling this tick, from its nose `forward`;
     /// `None` when it has none.
