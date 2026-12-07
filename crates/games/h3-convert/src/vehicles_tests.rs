@@ -157,6 +157,7 @@ fn source() -> VehicleSource {
         weapons: vec![Some(k(b"weap", "halo3\\objects\\vehicles\\mongoose\\weapon\\mongoose_horn"))],
         regions: names(&["hull", "lf_wheel", "seat"]),
         markers: names(&["fx_headlight", "driver"]),
+        graph_modes: Vec::new(),
     }
 }
 
@@ -200,8 +201,8 @@ fn a_vehicle_takes_halo_3_seats_drive_and_points_over_the_template() {
     assert!(matches!(seats[1].get("unit_hud_interface"), Some(Val::Block(b)) if b.is_empty()));
     assert_eq!(seats[0].get("invisible_seat_region_index"), Some(&Val::Int(2)));
     assert_eq!(seats[1].get("invisible_seat_region_index"), Some(&Val::Int(-1)));
-    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("0x40000000")), "{losses:?}");
-    assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("0x2000000")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("closes early opens late")), "{losses:?}");
     // Friction point: material and region by name.
     assert_eq!(r.at("friction_points[0].collision_material_index"), Some(&Val::Int(1)));
     assert_eq!(r.at("friction_points[0].region_index"), Some(&Val::Int(1)));
@@ -766,4 +767,52 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
             eprintln!("  {k}: {l}");
         }
     }
+}
+
+#[test]
+fn seat_flags_keep_bits_0_to_18_and_name_the_rest() {
+    // Driver, gunner, allow-AI-noncombatants and boarding are kept as they are.
+    let kept = (1 << 2) | (1 << 3) | (1 << 10) | (1 << 11) | (1 << 18);
+    assert_eq!(seat_flags(kept | 1 << 22 | 1 << 24, -1), (kept, vec!["allows exit and detach", "exits to ground"]));
+    // A seat naming a boarding target is a boarding seat.
+    assert_eq!(seat_flags(1 << 2, 1), (1 << 2 | SEAT_BOARDING, vec![]));
+    assert_eq!(seat_flags(0, 0).0, SEAT_BOARDING);
+    assert_eq!(seat_flags(0, -1), (0, vec![]));
+}
+
+#[test]
+fn a_seat_marker_the_model_lacks_falls_to_the_templates_then_the_origin() {
+    let markers = names(&["driver", "passenger_enter"]);
+    assert_eq!(seat_marker("driver", "x", &markers), ("driver".into(), false));
+    assert_eq!(seat_marker("", "x", &markers), (String::new(), false));
+    assert_eq!(seat_marker("side_enter", "passenger_enter", &markers), ("passenger_enter".into(), true));
+    assert_eq!(seat_marker("side_enter", "warthog_enter", &markers), (String::new(), true));
+}
+
+#[test]
+fn a_seat_label_the_graph_lacks_takes_the_templates() {
+    let modes = names(&["mongoose_d"]);
+    assert_eq!(seat_label("mongoose_d", "warthog_d", &modes), "mongoose_d");
+    assert_eq!(seat_label("mongoose_p", "warthog_p", &modes), "warthog_p");
+    assert_eq!(seat_label("mongoose_p", "warthog_p", &[]), "mongoose_p", "no graph: the label stays");
+}
+
+#[test]
+fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
+    let mut src = source();
+    src.graph_modes = names(&["other"]);
+    src.seats[1] = {
+        let mut f = src.seats[1].clone();
+        f.insert("entry_marker_s_name".into(), txt("missing_enter"));
+        f.insert("boarding_seat_index".into(), int(0));
+        f
+    };
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    let Some(Val::Block(seats)) = r.at("seats") else { panic!("seats") };
+    assert!(matches!(seats[1].get("label"), Some(Val::String(Str::Text(m))) if m == "warthog_p"));
+    assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
+    assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
+    assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
 }
