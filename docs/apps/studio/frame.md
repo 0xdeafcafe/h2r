@@ -762,7 +762,7 @@ The World has two views, chosen in the View menu (`app/world_view.rs`,
 
 | View | The level | Over it |
 |---|---|---|
-| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)) |
+| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); Studio's captions, gizmo and selection label with the Free or Editor camera ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
 With `game.settings {live_world: false}` no game starts and Render draws

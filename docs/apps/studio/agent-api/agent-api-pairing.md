@@ -201,8 +201,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   waits for an outstanding batch, reverts the journal, and disconnects on
   acknowledgement. Omitting `leave` opens the prompt in the window. Both `edit.set` and
   `edit.revert` enforce the same game-side session check as `edit.batch`.
-- **Game picture.** The Game panel shows the paired game's own frames,
-  read from the game's `render.picture` ring ([game-view.md](../game-view.md),
+- **Game picture.** The Game panel and the World's Render view show the
+  paired game's own frames, from the game's `render.picture` shared
+  surfaces, else its ring ([game-view.md](../game-view.md#frames),
   `play/picture.rs`). `game.status` answers the session (above) with the link fields of
   the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
   `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
@@ -216,7 +217,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `state` is `connecting`, `open`, `stalled` (no new frame for two
   seconds; `age_ms` says how long), `closed` (the game closed the picture)
   or `failed` (`why`: a game over `tcp://`, whose JPEG stream Studio does
-  not decode, a game with no frame source, a lost connection). It also has
+  not decode, a game with no frame source, a lost connection). `transport`
+  is `surface` or `ring` (null until the game answered) and `fell_back`
+  why the surfaces are not used. It also has
   `size` of the newest frame, `asked_fps`, the frames taken, `dropped`
   (frames the game published that no poll took), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
@@ -629,7 +632,15 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   native model (`models`), how many placements draw one (`placed`), and
   each tag that draws no model with why (`errors`, `tag` and
   `error`). What each field means is in [editor.md](../editor.md),
-  "What the viewport shows".
+  "What the viewport shows". `render_view` is the Render view's
+  picture of the game, null with no game picture: its `source`
+  (`surface`, the game's shared GPU surfaces drawn with no copy, or
+  `ring`, one CPU copy a frame; null until the game answered), `state`
+  (as `game.status`' picture), `fps` (frames Studio took over the last
+  second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
+  are not used: the game's refusal or the surface Studio could not open;
+  null on the surfaces) ([game-view.md](../game-view.md#frames)).
+  Reading it takes the newest frame, as `game.status` does.
 - **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
   debug_modes}`. `view` is `render` (the default: the game's frame
   alone) or `edit` (the same frame with the editor's overlays). `mode` is
