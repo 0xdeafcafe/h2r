@@ -63,10 +63,12 @@ cirrus: 0.0
 # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
 # resolution with their scrolling tile, stood up as columns through the
 # slab: most of the cloud about 70% see-through (`paint_mean` 0.3), the
-# brightest painted patches opaque and the thin edges running through 20%
-# to clear (`paint_spread`), carved by the painting's own fine texture
-# (`paint_detail`), a dense column rising the whole slab and a thin one
-# lower (`paint_height`). The procedural weather above stays for a sky
+# brightest twentieth of the painted cloud opaque and the faintest tenth
+# clear whatever the painting's own histogram (`paint_spread`; the shares
+# `paint_opaque_share` and `paint_clear_share` by default), carved by the
+# painting's own fine texture (`paint_detail`), a dense bank rising the
+# whole slab and a thin one lower by the blurred painting (`paint_height`),
+# its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
 # whose painted layers draw nothing (the crossfade off).
 paint_shape: 1.0
 paint_mean: 0.3

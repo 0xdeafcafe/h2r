@@ -31,10 +31,16 @@
 //! With the item's `paint_shape` the shape is the painted layer's own:
 //! the sky's painted cloud layers alone, drawn over black into a cube
 //! ([`PaintCube`], `Walk::paint_cube`, the sky stages replayed under
-//! [`paint_scope`]), are projected up onto the slab, each texel's value
-//! (with its fine texture) mapped to a column's opacity and extruded up a
-//! soft-based, soft-topped profile whose height follows the opacity
-//! ([`light::paint_opacity`], [`light::paint_profile`]).
+//! [`paint_scope`]), are read along the direction from the map's origin
+//! at every sample of the slab, each texel's value (with its fine texture)
+//! ranked in the painting's own histogram and mapped to a column's opacity
+//! ([`light::paint_rank`], [`light::paint_opacity`]), its density scaled by
+//! the elevation's sine so the opacity holds at every angle
+//! ([`light::paint_slant`]), and stood up a soft-based, soft-topped
+//! profile whose base and top follow the blurred painting
+//! ([`light::paint_column`], [`light::paint_profile`]); marched in 16
+//! jittered steps with a depth-blended phase
+//! ([`light::painted_scatter`]).
 //!
 //! The clouds sit in the map's painted sky rather than replace it: the
 //! sky's model is drawn once per level into a small cube ([`SkyCube`],
@@ -128,14 +134,16 @@ pub fn paint_source() -> &'static str {
 /// much detail a quarter turn; and its levels down to one texel.
 pub const PAINT_SIZE: u32 = 512;
 pub const PAINT_LEVELS: u32 = PAINT_SIZE.ilog2() + 1;
-/// Frames between draws of the paint cube: the painted tile scrolls, so
-/// the shape follows it a step at a time.
-pub const PAINT_REFRESH: u32 = 20;
+/// The paint cube's faces, all of which a first draw or a cut draws
+/// ([`PaintCube::due`]); after that one a frame in turn, so the painted
+/// tile's scroll is followed a face at a time with no step.
+pub static PAINT_FACES: [u8; 6] = [0, 1, 2, 3, 4, 5];
 /// Compute passes a paint cube's draw records after its faces: the levels
 /// and the numbers.
 pub const PAINT_PASSES: u64 = 2;
-/// The paint cube's numbers' bytes (one vector, `PaintStats`).
-pub const PAINT_STATS_BYTES: u64 = 16;
+/// The paint cube's numbers' bytes (`PaintStats`: one vector, and the
+/// histogram's 32 cumulative shares in eight).
+pub const PAINT_STATS_BYTES: u64 = 16 + 4 * light::PAINT_BINS as u64;
 /// The band a painted cloud layer's draw takes in the paint cube
 /// ([`paint_scope`]): sines past the zenith, so its painted share is 1 at
 /// every elevation (`sky_clouds::painted_share`) and it draws whole.
@@ -419,54 +427,155 @@ pub mod light {
     pub const AMBIENT_OCC: f32 = 0.8;
     pub const OWN_BASE: f32 = 0.6;
     /// The painted shape (`clouds.wgsl`'s constants of the same names): a
-    /// painted value at or under `PAINT_CLEAR` is clear sky; a column's
-    /// profile rises over its lower `PAINT_BASE` and fades from
-    /// `PAINT_CORE` to its top, its integral `PAINT_PROFILE`; a thin
-    /// column's top at `paint_height` 1 is `PAINT_LOW_TOP` of the slab; the
-    /// densest column's opacity is `PAINT_MAX`; the painting's blurred twin
-    /// is `PAINT_BLUR` levels down; at `paint_spread` 0 a cloud reaches the
-    /// mean from `PAINT_EDGE` of the value; the sun's slant through a
-    /// column is at most `PAINT_SLANT`.
+    /// painted value at or under `PAINT_CLEAR` of the typical cloud is
+    /// clear sky; a column's profile rises over its lower `PAINT_BASE` and
+    /// fades from `PAINT_CORE` to its top, its integral `PAINT_PROFILE`; a
+    /// thin column's top at `paint_height` 1 is `PAINT_LOW_TOP` of the slab
+    /// and its base `PAINT_LIFT` of it; the densest column's opacity is
+    /// `PAINT_MAX`; the painting's blurred twin is `PAINT_BLUR` levels down;
+    /// the opacity ramps over `PAINT_EDGE` of the painting's ranks at its
+    /// clear and opaque ends and its plateau runs `PAINT_PLATEAU_LOW` to
+    /// `PAINT_PLATEAU_HIGH` times the mean at `paint_spread` 1; the sun's
+    /// slant through a column is at most `PAINT_SLANT`; the histogram's
+    /// `PAINT_BINS` bins span 0 to `PAINT_BIN_TOP` times the typical cloud;
+    /// the elevation's sine the density follows is at least
+    /// `PAINT_MIN_SINE`.
     pub const PAINT_CLEAR: f32 = 0.01;
     pub const PAINT_BASE: f32 = 0.2;
     pub const PAINT_CORE: f32 = 0.45;
     pub const PAINT_PROFILE: f32 = 0.625;
     pub const PAINT_LOW_TOP: f32 = 0.3;
+    pub const PAINT_LIFT: f32 = 0.15;
     pub const PAINT_MAX: f32 = 0.985;
     pub const PAINT_BLUR: f32 = 2.0;
-    pub const PAINT_EDGE: f32 = 0.2;
+    pub const PAINT_EDGE: f32 = 0.1;
+    pub const PAINT_PLATEAU_LOW: f32 = 0.6;
+    pub const PAINT_PLATEAU_HIGH: f32 = 1.5;
     pub const PAINT_SLANT: f32 = 4.0;
+    pub const PAINT_BINS: usize = 32;
+    pub const PAINT_BIN_TOP: f32 = 3.0;
+    pub const PAINT_MIN_SINE: f32 = 0.05;
+    /// The painted march (`march_painted`): `PAINT_STEPS` jittered steps
+    /// across the slab; `PAINT_LIGHT_STEPS` light samples out to
+    /// `PAINT_LIGHT_REACH` of the slab's thickness; `PAINT_OCTAVES`
+    /// octaves; the phase's eccentricity from `PAINT_G_DEEP` to
+    /// `PAINT_G_OPEN` (Patry).
+    pub const PAINT_STEPS: i32 = 16;
+    pub const PAINT_LIGHT_STEPS: i32 = 2;
+    pub const PAINT_LIGHT_REACH: f32 = 0.25;
+    pub const PAINT_OCTAVES: i32 = 2;
+    pub const PAINT_G_DEEP: f32 = -0.15;
+    pub const PAINT_G_OPEN: f32 = 0.85;
+    /// The painting's grain at the composite (`grained`): the value over
+    /// its blurred twin, each offset by `PAINT_GRAIN_FLOOR`, held within
+    /// `1 / PAINT_GRAIN_SPAN` to `PAINT_GRAIN_SPAN`.
+    pub const PAINT_GRAIN_FLOOR: f32 = 0.02;
+    pub const PAINT_GRAIN_SPAN: f32 = 4.0;
     /// The paint cube's numbers (`clouds_paint.wgsl`): the directions read
-    /// over the sky above `PAINT_LOW` of elevation sine, the level read, and
-    /// the value over which a direction holds painted cloud.
+    /// over the sky above `PAINT_LOW` of elevation sine, the level the
+    /// typical cloud is read at and the level the histogram is, and the
+    /// value over which a direction holds painted cloud.
     pub const PAINT_DIRS: u32 = 4096;
     pub const PAINT_STATS_LEVEL: f32 = 2.0;
+    pub const PAINT_HIST_LEVEL: f32 = 0.0;
     pub const PAINT_LOW: f32 = 0.2;
     pub const PAINT_CLOUDY: f32 = 0.02;
 
-    /// The painted value at a point, 0 to 1 (`paint_value`): the painting's
-    /// light `m` (premultiplied luma) plus `detail` of its fine texture (`m`
-    /// over its `blurred` value), over the painting's `typical` cloud, so a
-    /// typical cloud is 0.5 at `gain` 1.
+    /// The painted value at a point over the painting's `typical` cloud (1
+    /// at a typical cloud, `paint_value`): the painting's light `m`
+    /// (premultiplied luma) plus `detail` of its fine texture (`m` over its
+    /// `blurred` value), times `gain`.
     pub fn paint_value(m: f32, blurred: f32, typical: f32, gain: f32, detail: f32) -> f32 {
         let v = m + detail * (m - blurred);
-        (0.5 * gain * v / typical.max(1e-3)).clamp(0.0, 1.0)
+        (gain * v / typical.max(1e-3)).max(0.0)
     }
 
-    /// A painted column's opacity at value `u` (`paint_opacity`): `mean` at
-    /// a typical cloud (0.5); with `spread` 1 rising to `PAINT_MAX` at the
-    /// brightest and falling to nothing at the edges (`u^g`, `g` putting 0.5
-    /// at the mean); with `spread` 0 the mean wherever there is cloud. None
-    /// at or under `PAINT_CLEAR`.
-    pub fn paint_opacity(u: f32, mean: f32, spread: f32) -> f32 {
-        if u <= PAINT_CLEAR {
+    /// The bin of a value `r` over the typical cloud (`bin_of` in
+    /// `clouds_paint.wgsl`).
+    pub fn paint_bin(r: f32) -> usize {
+        ((r.max(0.0) * PAINT_BINS as f32 / PAINT_BIN_TOP) as usize).min(PAINT_BINS - 1)
+    }
+
+    /// The rank of a painted value `r` (over the typical cloud) in the
+    /// painting whose cumulative histogram is `cdf` (`paint_rank`): the
+    /// cumulative share, linear within a bin.
+    pub fn paint_rank(r: f32, cdf: &[f32; PAINT_BINS]) -> f32 {
+        let x = r.clamp(0.0, PAINT_BIN_TOP) * PAINT_BINS as f32 / PAINT_BIN_TOP;
+        let b = (x as usize).min(PAINT_BINS - 1);
+        let below = if b > 0 { cdf[b - 1] } else { 0.0 };
+        mix(below, cdf[b], (x - b as f32).clamp(0.0, 1.0))
+    }
+
+    /// A painted column's opacity at rank `rank` in its painting
+    /// (`paint_opacity`): clear below the `clear` share (times `spread`),
+    /// ramping over `PAINT_EDGE` of the ranks to the plateau, `mean` at the
+    /// median, `PAINT_MAX` over the top `opaque` share (times `spread`). The
+    /// plateau runs `PAINT_PLATEAU_LOW` to `PAINT_PLATEAU_HIGH` times the
+    /// mean at `spread` 1 and is the mean alone at 0.
+    pub fn paint_opacity(rank: f32, mean: f32, spread: f32, clear: f32, opaque: f32) -> f32 {
+        let s = spread.clamp(0.0, 1.0);
+        let m = mean.clamp(0.02, 0.95);
+        let c = clear.clamp(0.0, 0.3) * s;
+        let o = opaque.clamp(0.0, 0.3) * s;
+        let lo = m * mix(1.0, PAINT_PLATEAU_LOW, s);
+        let hi = (m * mix(1.0, PAINT_PLATEAU_HIGH, s)).min(PAINT_MAX);
+        let top = mix(hi, PAINT_MAX, s);
+        let f = rank.clamp(0.0, 1.0);
+        if f <= c {
             return 0.0;
         }
-        let m = mean.clamp(0.02, 0.95);
-        let g = m.ln() / 0.5f32.ln();
-        let curve = u.clamp(0.0, 1.0).max(1e-6).powf(g);
-        let flat = m * smoothstep(0.0, PAINT_EDGE, u);
-        mix(flat, curve, spread.clamp(0.0, 1.0)).clamp(0.0, PAINT_MAX)
+        if f >= 1.0 - o {
+            return top;
+        }
+        if f < c + PAINT_EDGE {
+            return lo * smoothstep(c, c + PAINT_EDGE, f);
+        }
+        if f < 0.5 {
+            return mix(lo, m, (f - c - PAINT_EDGE) / (0.5 - c - PAINT_EDGE).max(1e-4));
+        }
+        let knee = 1.0 - o - PAINT_EDGE;
+        if f < knee {
+            return mix(m, hi, (f - 0.5) / (knee - 0.5).max(1e-4));
+        }
+        mix(hi, top, smoothstep(knee, 1.0 - o, f))
+    }
+
+    /// A painted value's opacity in the painting `cdf` for the item's
+    /// dials (`paint_alpha`): none at or under `PAINT_CLEAR`.
+    pub fn paint_alpha(r: f32, cdf: &[f32; PAINT_BINS], look: &SkyClouds) -> f32 {
+        if r <= PAINT_CLEAR {
+            return 0.0;
+        }
+        paint_opacity(paint_rank(r, cdf), look.paint_mean, look.paint_spread, look.paint_clear_share, look.paint_opaque_share)
+    }
+
+    /// A painted column's base and top as shares of the slab by the
+    /// blurred painting's opacity `alpha` (`paint_column`).
+    pub fn paint_column(alpha: f32, height: f32) -> [f32; 2] {
+        let a = alpha.clamp(0.0, 1.0);
+        [PAINT_LIFT * (1.0 - a) * height, paint_top(a, height)]
+    }
+
+    /// The density's scale at elevation sine `up` from the map's origin
+    /// for the item's `slant` (`paint_slant`).
+    pub fn paint_slant(up: f32, slant: f32) -> f32 {
+        mix(1.0, up.max(PAINT_MIN_SINE), slant.clamp(0.0, 1.0))
+    }
+
+    /// The sun's light a painted point scatters (`painted_scatter`): one
+    /// lobe from `PAINT_G_OPEN` (lit, seen through clear air) to
+    /// `PAINT_G_DEEP` by `beer(d) * seen`, `PAINT_OCTAVES` octaves.
+    pub fn painted_scatter(d: f32, cos_sun: f32, seen: f32, multi: f32) -> f32 {
+        let through = beer(d) * seen.clamp(0.0, 1.0);
+        let g = mix(PAINT_G_DEEP, PAINT_G_OPEN, through);
+        let (mut sum, mut a, mut b, mut k) = (0.0, 1.0, 1.0, 1.0);
+        for _ in 0..PAINT_OCTAVES {
+            sum += b * beer(a * d) * 4.0 * PI * henyey_greenstein(cos_sun, g * k);
+            a *= MS_ATTEN;
+            b *= multi;
+            k *= MS_ECC;
+        }
+        sum
     }
 
     /// A painted column's top as a share of the slab by its opacity
@@ -510,10 +619,11 @@ pub mod light {
     }
 
     /// The extinction per world unit at a painted column's fullest
-    /// (`paint_sigma`): the column of opacity `alpha`, top `top` (share of
-    /// the slab) in a slab `thickness` deep holds [`paint_tau`] of it.
-    pub fn paint_sigma(alpha: f32, top: f32, thickness: f32) -> f32 {
-        paint_tau(alpha) / (thickness * top * PAINT_PROFILE).max(1e-3)
+    /// (`paint_sigma`): the column of opacity `alpha`, `span` high (its
+    /// top less its base, a share of the slab) in a slab `thickness` deep
+    /// holds [`paint_tau`] of it.
+    pub fn paint_sigma(alpha: f32, span: f32, thickness: f32) -> f32 {
+        paint_tau(alpha) / (thickness * span * PAINT_PROFILE).max(1e-3)
     }
 
     /// The optical depth from `hn` up a painted column of opacity `alpha`
@@ -548,6 +658,28 @@ pub mod light {
             peak = peak.max(m);
         }
         [sum / f32::max(n, 1.0), n / PAINT_DIRS as f32, peak, if n > 0.0 { 1.0 } else { 0.0 }]
+    }
+
+    /// The painting's cumulative histogram (`cs_paint_stats`'s `cdf`): the
+    /// share of the cloudy directions whose value in `full` (the painting
+    /// at `PAINT_HIST_LEVEL`) over the typical cloud of `stats` (the
+    /// painting at `PAINT_STATS_LEVEL`, [`paint_stats`]) is under each
+    /// bin's top; with no cloud an even ramp.
+    pub fn paint_cdf(stats: impl Fn([f32; 3]) -> [f32; 3], full: impl Fn([f32; 3]) -> [f32; 3]) -> [f32; PAINT_BINS] {
+        let typical = paint_stats(stats)[0].max(1e-3);
+        let mut bins = [0u32; PAINT_BINS];
+        for i in 0..PAINT_DIRS {
+            let m = luma(full(paint_dir(i)));
+            if m > PAINT_CLOUDY {
+                bins[paint_bin(m / typical)] += 1;
+            }
+        }
+        let total: u32 = bins.iter().sum();
+        let mut run = 0;
+        std::array::from_fn(|b| {
+            run += bins[b];
+            if total > 0 { run as f32 / total as f32 } else { (b + 1) as f32 / PAINT_BINS as f32 }
+        })
     }
 
     pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
@@ -1156,7 +1288,7 @@ pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
 }
 
-/// The block the shader reads (`clouds.wgsl`, `Params`): 25 vectors and a
+/// The block the shader reads (`clouds.wgsl`, `Params`): 26 vectors and a
 /// matrix.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -1186,6 +1318,7 @@ pub struct Params {
     pub lit_tone: [f32; 4],
     pub paint_map: [f32; 4],
     pub paint_form: [f32; 4],
+    pub paint_look: [f32; 4],
     pub prev: [[f32; 4]; 4],
 }
 
@@ -1256,7 +1389,8 @@ impl Params {
             mid_tone: v4(look.mid_tone, 0.0),
             lit_tone: v4(look.lit_tone, 0.0),
             paint_map: [look.paint_shape, look.paint_gain, look.paint_detail, look.paint_height],
-            paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, 0.0],
+            paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, look.paint_slant],
+            paint_look: [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0],
             prev: history.unwrap_or(IDENTITY),
         }
     }
@@ -1564,23 +1698,30 @@ impl SkyCube {
 /// the map's item lists draw, whole, over black: each texel holds what the
 /// painting adds to the sky there (its colour times its alpha, the mask
 /// times the scrolled tile at full resolution), mipped, and the numbers
-/// the march takes its typical cloud from (`clouds_paint.wgsl`). Drawn on
-/// a cut and every [`PAINT_REFRESH`] frames, for the tile's scroll. A cube
-/// whose faces hold no painted cloud (no listed layer drew: the crossfade
-/// off, or a sky with none) leaves the procedural weather in force.
+/// the march takes its typical cloud and its histogram from
+/// (`clouds_paint.wgsl`). All six faces are drawn on the first frame and on
+/// a cut, then one face a frame in turn ([`PAINT_FACES`]), its levels and
+/// the numbers after it, so the tile's scroll is followed with no step.
+/// The groups the levels and the numbers bind are made with the cube, so a
+/// frame's draw makes nothing. A cube whose faces hold no painted cloud (no
+/// listed layer drew: the crossfade off, or a sky with none) leaves the
+/// procedural weather in force.
 pub struct PaintCube {
     cube: wgpu::Texture,
     view: wgpu::TextureView,
     stats: wgpu::Buffer,
     stats_pipe: wgpu::ComputePipeline,
-    sampler: wgpu::Sampler,
+    /// The numbers' group (the cube, its sampler, the numbers).
+    stats_group: wgpu::BindGroup,
     mips: crate::frame_graph::probe::Mips,
+    /// Each face's levels' groups ([`crate::frame_graph::probe::Mips::kept_groups`]).
+    levels: Vec<Vec<wgpu::BindGroup>>,
     /// A face's colour and depth, drawn and then copied into the cube.
     pub(crate) colour: crate::frame_graph::Target,
     pub(crate) depth: crate::frame_graph::Target,
     drawn: bool,
-    /// Frames since the faces were drawn.
-    age: u32,
+    /// The face the next frame draws.
+    next: u8,
 }
 
 impl PaintCube {
@@ -1631,17 +1772,29 @@ impl PaintCube {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let stats_group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+            label: Some("Clouds paint stats"),
+            layout: &stats_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: stats.as_entire_binding() },
+            ],
+        });
+        let mips = crate::frame_graph::probe::Mips::new(device);
+        let levels = mips.kept_groups(device, &cube);
         Self {
             cube,
             view,
             stats,
             stats_pipe,
-            sampler,
-            mips: crate::frame_graph::probe::Mips::new(device),
+            stats_group,
+            mips,
+            levels,
             colour: crate::frame_graph::Target::new(device, "clouds paint face", (PAINT_SIZE, PAINT_SIZE), COLOUR_FORMAT, 1),
             depth: crate::frame_graph::Target::new(device, "clouds paint depth", (PAINT_SIZE, PAINT_SIZE), DEPTH_FORMAT, 1),
             drawn: false,
-            age: 0,
+            next: 0,
         }
     }
 
@@ -1660,11 +1813,16 @@ impl PaintCube {
         self.drawn
     }
 
-    /// Whether this frame draws the faces again: never drawn, a cut, or
-    /// [`PAINT_REFRESH`] frames since the last. Counts the frame.
-    pub fn due(&mut self, cut: bool) -> bool {
-        self.age = self.age.saturating_add(1);
-        !self.drawn || cut || self.age >= PAINT_REFRESH
+    /// The faces this frame draws: all six when never drawn or on a cut,
+    /// else the next one in turn. Moves the turn on.
+    pub fn due(&mut self, cut: bool) -> &'static [u8] {
+        if !self.drawn || cut {
+            self.next = 0;
+            return &PAINT_FACES;
+        }
+        let face = usize::from(self.next);
+        self.next = (self.next + 1) % 6;
+        &PAINT_FACES[face..face + 1]
     }
 
     /// Writes level 0 of face `face` (0 to 5, world z turned) from `rgba`
@@ -1684,30 +1842,21 @@ impl PaintCube {
         );
     }
 
-    /// After the faces' first levels are written: the levels below them
-    /// and the numbers. Returns the passes recorded ([`PAINT_PASSES`]).
-    pub fn finish(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) -> u64 {
-        self.mips.encode(device, encoder, &self.cube, &[0, 1, 2, 3, 4, 5]);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Clouds paint stats"),
-            layout: &self.stats_pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: self.stats.as_entire_binding() },
-            ],
-        });
+    /// After `faces`' first levels are written: the levels below them and
+    /// the numbers (over the whole cube), through the kept groups. Returns
+    /// the passes recorded ([`PAINT_PASSES`]).
+    pub fn finish(&mut self, encoder: &mut wgpu::CommandEncoder, faces: &[u8]) -> u64 {
+        self.mips.encode_kept(encoder, PAINT_SIZE, &self.levels, faces);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("Clouds paint stats"),
                 timestamp_writes: gfx::timing::pass_stamps("Clouds paint stats").compute(),
             });
             pass.set_pipeline(&self.stats_pipe);
-            pass.set_bind_group(0, &group, &[]);
+            pass.set_bind_group(0, &self.stats_group, &[]);
             pass.dispatch_workgroups(1, 1, 1);
         }
         self.drawn = true;
-        self.age = 0;
         PAINT_PASSES
     }
 
@@ -1934,10 +2083,11 @@ impl Clouds {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
                 ..Default::default()
             }),
-            // Zero: `bounce.w` 0, no sky.
+            // Zero: `bounce.w` 0, no sky; `v.w` 0, no painting. Sized for
+            // both blocks.
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("clouds no sky stats"),
-                size: SKY_STATS_BYTES,
+                size: SKY_STATS_BYTES.max(PAINT_STATS_BYTES),
                 usage: wgpu::BufferUsages::UNIFORM,
                 mapped_at_creation: false,
             }),
@@ -2465,10 +2615,24 @@ mod tests {
             ("PAINT_BLUR", PAINT_BLUR),
             ("PAINT_EDGE", PAINT_EDGE),
             ("PAINT_SLANT", PAINT_SLANT),
+            ("PAINT_LIFT", PAINT_LIFT),
+            ("PAINT_PLATEAU_LOW", PAINT_PLATEAU_LOW),
+            ("PAINT_PLATEAU_HIGH", PAINT_PLATEAU_HIGH),
+            ("PAINT_BIN_TOP", PAINT_BIN_TOP),
+            ("PAINT_MIN_SINE", PAINT_MIN_SINE),
+            ("PAINT_LIGHT_REACH", PAINT_LIGHT_REACH),
+            ("PAINT_G_DEEP", PAINT_G_DEEP),
+            ("PAINT_G_OPEN", PAINT_G_OPEN),
+            ("PAINT_GRAIN_FLOOR", PAINT_GRAIN_FLOOR),
+            ("PAINT_GRAIN_SPAN", PAINT_GRAIN_SPAN),
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
+        for (name, v) in [("PAINT_STEPS", PAINT_STEPS), ("PAINT_LIGHT_STEPS", PAINT_LIGHT_STEPS), ("PAINT_OCTAVES", PAINT_OCTAVES)] {
+            has(format!("const {name}: i32 = {v};"));
+        }
+        has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = EDGE_OFFSET;
@@ -2485,16 +2649,24 @@ mod tests {
         let paint = paint_source();
         let has = |line: String| assert!(paint.contains(&line), "clouds_paint.wgsl lacks `{line}`");
         has(format!("const PAINT_DIRS: u32 = {PAINT_DIRS}u;"));
-        for (name, v) in [("PAINT_STATS_LEVEL", PAINT_STATS_LEVEL), ("PAINT_LOW", PAINT_LOW), ("PAINT_CLOUDY", PAINT_CLOUDY)] {
+        for (name, v) in [
+            ("PAINT_STATS_LEVEL", PAINT_STATS_LEVEL),
+            ("PAINT_HIST_LEVEL", PAINT_HIST_LEVEL),
+            ("PAINT_BIN_TOP", PAINT_BIN_TOP),
+            ("PAINT_LOW", PAINT_LOW),
+            ("PAINT_CLOUDY", PAINT_CLOUDY),
+        ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
-        assert_eq!(super::PAINT_STATS_BYTES, 16, "one vector");
+        has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
+        assert!(paint.contains("cdf: array<vec4f, 8>,") && render_source().contains("cdf: array<vec4f, 8>,"), "the histogram's eight vectors");
+        assert_eq!(super::PAINT_STATS_BYTES, 9 * 16, "nine vectors");
         assert!(paint.contains("const GOLDEN_ANGLE: f32 = 2.39996323;"), "paint_dir's turn");
     }
 
     #[test]
-    fn the_block_is_the_shaders_twenty_nine_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 29 * 16);
+    fn the_block_is_the_shaders_thirty_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 30 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -2957,34 +3129,76 @@ mod tests {
         }
     }
 
-    /// The painted shape's opacity: a typical painted cloud (value 0.5) is
-    /// the item's mean (70% see-through at 0.3); the brightest are opaque,
-    /// the thin edges run through 20% to nothing and clear sky stays
-    /// clear; with no spread every cloud is the mean. The painting's fine
-    /// texture carves the value.
+    /// The painted shape's opacity by rank in its painting: the median is
+    /// the item's mean (70% see-through at 0.3); most of the ranks sit on
+    /// the plateau near it; the faintest clear share is clear and the
+    /// brightest opaque share opaque; it rises with the rank; with no
+    /// spread every cloud is the mean but its faint rim. The painting's
+    /// fine texture carves the value; a typical cloud's value is 1.
     #[test]
     fn the_painted_value_maps_to_mostly_translucent_patches() {
-        let (mean, spread) = (0.3, 1.0);
-        assert!((paint_opacity(0.5, mean, spread) - 0.3).abs() < 1e-4);
-        assert_eq!(paint_opacity(1.0, mean, spread), PAINT_MAX);
-        assert_eq!(paint_opacity(0.0, mean, spread), 0.0);
-        assert_eq!(paint_opacity(PAINT_CLEAR, mean, spread), 0.0);
-        let edge = paint_opacity(0.4, mean, spread);
-        assert!((0.15..0.25).contains(&edge), "an edge about 20% opaque: {edge}");
+        let (mean, spread, clear, opaque) = (0.3, 1.0, 0.1, 0.05);
+        let opacity = |f: f32| paint_opacity(f, mean, spread, clear, opaque);
+        assert!((opacity(0.5) - mean).abs() < 1e-5, "the median is the mean: {}", opacity(0.5));
+        assert_eq!(opacity(0.05), 0.0, "the clear share");
+        assert_eq!(opacity(0.99), PAINT_MAX, "the opaque share");
         let mut last = 0.0;
-        for i in 1..=100 {
-            let a = paint_opacity(i as f32 / 100.0, mean, spread);
-            assert!(a >= last, "rises with the value");
+        let mut near = 0;
+        for i in 0..=1000 {
+            let a = opacity(i as f32 / 1000.0);
+            assert!(a >= last - 1e-6, "rises with the rank at {i}");
             last = a;
+            if (0.15..=0.45).contains(&a) {
+                near += 1;
+            }
         }
-        for u in [0.3, 0.5, 0.9] {
-            assert!((paint_opacity(u, mean, 0.0) - mean).abs() < 1e-5, "no spread: the mean at {u}");
+        assert!(near > 600, "mostly about 70% see-through: {near} of 1001");
+        for f in [0.3, 0.5, 0.95] {
+            assert!((paint_opacity(f, mean, 0.0, clear, opaque) - mean).abs() < 1e-5, "no spread: the mean at {f}");
         }
-        assert!((paint_value(0.2, 0.2, 0.2, 1.0, 0.5) - 0.5).abs() < 1e-6, "a typical cloud is 0.5");
-        assert!(paint_value(0.2, 0.3, 0.2, 1.0, 0.5) < 0.5, "a texel darker than round it is carved");
-        assert!(paint_value(0.2, 0.1, 0.2, 1.0, 0.5) > 0.5);
+        // A painting whose values sit evenly over 0 to PAINT_BIN_TOP of
+        // the typical cloud ranks a value by its share of the range.
+        let even: [f32; PAINT_BINS] = std::array::from_fn(|b| (b + 1) as f32 / PAINT_BINS as f32);
+        assert!((paint_rank(0.5 * PAINT_BIN_TOP, &even) - 0.5).abs() < 1e-5);
+        assert_eq!(paint_rank(0.0, &even), 0.0);
+        assert_eq!(paint_rank(9.0, &even), 1.0);
+        // A painting whose every cloud is one value: the rank leaps there.
+        let one: [f32; PAINT_BINS] = std::array::from_fn(|b| if b >= paint_bin(1.0) { 1.0 } else { 0.0 });
+        assert!(paint_rank(0.5, &one) == 0.0 && paint_rank(2.0, &one) == 1.0);
+        let look = SkyClouds { paint_mean: mean, paint_spread: spread, ..Default::default() };
+        assert_eq!(paint_alpha(PAINT_CLEAR, &even, &look), 0.0, "clear sky stays clear");
+        assert!((paint_alpha(0.5 * PAINT_BIN_TOP, &even, &look) - mean).abs() < 1e-4);
+        assert!((paint_value(0.2, 0.2, 0.2, 1.0, 0.5) - 1.0).abs() < 1e-6, "a typical cloud is 1");
+        assert!(paint_value(0.2, 0.3, 0.2, 1.0, 0.5) < 1.0, "a texel darker than round it is carved");
+        assert!(paint_value(0.2, 0.1, 0.2, 1.0, 0.5) > 1.0);
         assert_eq!(paint_value(0.0, 0.1, 0.2, 1.0, 0.5), 0.0);
-        assert!((paint_value(0.2, 0.2, 0.2, 2.0, 0.5) - 1.0).abs() < 1e-6, "the gain");
+        assert!((paint_value(0.2, 0.2, 0.2, 2.0, 0.5) - 2.0).abs() < 1e-6, "the gain");
+    }
+
+    /// The radial lookup's density scale: a ray from the map's origin at
+    /// elevation sine `up` crosses `1 / up` of the slab, so at slant 1 its
+    /// optical depth is the column's at every elevation; at slant 0 the
+    /// slab's own; floored near the horizon.
+    #[test]
+    fn the_slant_holds_the_painted_opacity_at_every_elevation() {
+        for up in [1.0f32, 0.7, 0.4, 0.2, 0.1] {
+            assert!((paint_slant(up, 1.0) / up - 1.0).abs() < 1e-6, "{up}");
+            assert_eq!(paint_slant(up, 0.0), 1.0);
+        }
+        assert_eq!(paint_slant(0.0, 1.0), PAINT_MIN_SINE);
+    }
+
+    /// The painted phase (Patry): lit and seen through clear air the lobe
+    /// is forward, so a veil towards the sun is far brighter than one away
+    /// from it (dark edges); deep in shadow it turns back; towards the sun
+    /// more depth is darker, and away from it too once deep.
+    #[test]
+    fn the_painted_phase_blends_from_forward_to_back_by_depth() {
+        assert!(painted_scatter(0.0, 0.9, 1.0, 0.9) > 5.0 * painted_scatter(0.0, -0.9, 1.0, 0.9));
+        assert!(painted_scatter(6.0, -0.9, 1.0, 0.9) > painted_scatter(6.0, 0.9, 1.0, 0.9), "deep: turned back");
+        assert!(painted_scatter(0.2, 0.8, 1.0, 0.9) > painted_scatter(2.0, 0.8, 1.0, 0.9));
+        assert!(painted_scatter(0.5, -0.8, 1.0, 0.9) > painted_scatter(4.0, -0.8, 1.0, 0.9));
+        assert!(painted_scatter(0.0, 0.9, 0.1, 0.9) < painted_scatter(0.0, 0.9, 1.0, 0.9), "seen through cloud: less forward");
     }
 
     /// A painted column: its profile integrates to `PAINT_PROFILE` (and
@@ -3022,6 +3236,13 @@ mod tests {
         assert_eq!(paint_top(0.05, 0.0), 1.0, "no follow: every column fills the slab");
         assert!(paint_top(0.1, 0.6) < paint_top(0.3, 0.6));
         assert!(paint_tau(1.0).is_finite(), "the densest column is capped");
+        // The column's base and top follow the blurred painting: a thin
+        // bank is lifted and low, a dense one fills the slab; at no follow
+        // every column fills it.
+        assert_eq!(paint_column(1.0, 1.0), [0.0, 1.0]);
+        let thin = paint_column(0.05, 1.0);
+        assert!(thin[0] > 0.1 && thin[1] < 0.5 && thin[1] - thin[0] > 0.1, "{thin:?}");
+        assert_eq!(paint_column(0.05, 0.0), [0.0, 1.0]);
     }
 
     /// The paint cube's numbers: a painting over half the sky at 0.2 and
@@ -3038,6 +3259,32 @@ mod tests {
             let d = paint_dir(i);
             assert!(d[2] >= PAINT_LOW && ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - 1.0).abs() < 1e-5, "{d:?}");
         }
+    }
+
+    /// The painting's histogram: a painting whose cloud is 0.1 over a
+    /// quarter of the sky and 0.3 over another quarter ranks its faint
+    /// half under the typical cloud and its bright half over it; the
+    /// cumulative shares rise to 1; no painting is an even ramp.
+    #[test]
+    fn the_paint_cubes_histogram_ranks_the_painting() {
+        let paint = |d: [f32; 3]| match (d[0] > 0.0, d[1] > 0.0) {
+            (true, true) => [0.1; 3],
+            (true, false) => [0.3; 3],
+            _ => [0.0; 3],
+        };
+        let cdf = paint_cdf(paint, paint);
+        let typical = paint_stats(paint)[0];
+        assert!((typical - 0.2).abs() < 0.01, "{typical}");
+        assert!((cdf[PAINT_BINS - 1] - 1.0).abs() < 1e-6);
+        assert!(cdf.windows(2).all(|w| w[1] >= w[0]), "{cdf:?}");
+        // Between the two values' bins: half the cloud is under.
+        let faint = paint_rank(0.1 / typical + 0.12, &cdf);
+        let bright = paint_rank(0.3 / typical - 0.15, &cdf);
+        assert!((faint - 0.5).abs() < 0.05 && (bright - 0.5).abs() < 0.05, "{faint} {bright}");
+        assert!(paint_rank(0.1 / typical - 0.12, &cdf) < 0.01, "under the faint half: none");
+        assert!(paint_rank(0.3 / typical + 0.1, &cdf) > 0.99);
+        let none = paint_cdf(|_| [0.0; 3], |_| [0.0; 3]);
+        assert!((none[PAINT_BINS / 2 - 1] - 0.5).abs() < 1e-6, "an even ramp");
     }
 
     /// The paint scope nests and ends; a painted draw in the paint cube
@@ -3064,6 +3311,8 @@ mod tests {
         assert_eq!(p.paint_map, [1.0, 1.5, 0.7, 0.4]);
         assert_eq!(p.paint_form[..2], [0.3, 0.9]);
         assert!((p.paint_form[2] - std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32).abs() < 1e-9);
+        assert_eq!(p.paint_form[3], look.paint_slant);
+        assert_eq!(p.paint_look, [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0]);
     }
 
     /// A dusk sky: a dark indigo dome, a warm glow round azimuth `glow`

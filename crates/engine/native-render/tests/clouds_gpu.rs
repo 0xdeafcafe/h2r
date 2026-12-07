@@ -7,7 +7,10 @@
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
 use sky_clouds::SkyClouds;
-use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, PAINT_PASSES, PAINT_SIZE, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun, WEATHER_SIZE, light, noise};
+use native_render::clouds::{
+    Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, PAINT_FACES, PAINT_PASSES, PAINT_SIZE, PAINT_STATS_BYTES, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun,
+    WEATHER_SIZE, light, noise,
+};
 use native_render::frame_graph::targets::{COLOUR_FORMAT, Target};
 use native_render::glamour::{Glamour, Look};
 
@@ -505,25 +508,66 @@ fn fill_paint_cube(ctx: &gfx::GfxContext, clouds: &mut Clouds, paint: impl Fn([f
         cube.write_face(&ctx.queue, face, &texels);
     }
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    assert_eq!(cube.finish(&ctx.device, &mut enc), PAINT_PASSES);
+    assert_eq!(cube.finish(&mut enc, &PAINT_FACES), PAINT_PASSES);
     ctx.queue.submit([enc.finish()]);
 }
 
 /// The paint cube's numbers the GPU made (`PaintStats`'s four floats).
 fn read_paint_stats(ctx: &gfx::GfxContext, clouds: &mut Clouds) -> [f32; 4] {
+    let all = read_paint_block(ctx, clouds);
+    std::array::from_fn(|i| all[i])
+}
+
+/// The paint cube's whole block (`PaintStats`: the numbers, then the
+/// histogram's cumulative shares).
+fn read_paint_block(ctx: &gfx::GfxContext, clouds: &mut Clouds) -> Vec<f32> {
     let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: 16,
+        size: PAINT_STATS_BYTES,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    enc.copy_buffer_to_buffer(clouds.paint_cube(&ctx.device).stats(), 0, &buffer, 0, 16u64);
+    enc.copy_buffer_to_buffer(clouds.paint_cube(&ctx.device).stats(), 0, &buffer, 0, PAINT_STATS_BYTES);
     ctx.queue.submit([enc.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
-    std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()))
+    bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+}
+
+/// The painting's histogram (clouds.md, "The painted shape"): the GPU's
+/// cumulative shares are the CPU twin's (`light::paint_cdf`) for a painting
+/// of two values over two quarters of the sky (each in the middle of its
+/// bin, so the texels' 8-bit rounding keeps its bin), within the cube's
+/// filtering; and after the first draw the cube draws one face a frame in
+/// turn, all six again on a cut.
+#[test]
+fn the_paint_cubes_histogram_is_the_twins() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let painting = |d: [f32; 3]| match (d[0] > 0.0, d[1] > 0.0) {
+        (true, true) => [0.104; 3],
+        (true, false) => [0.296; 3],
+        _ => [0.0; 3],
+    };
+    let mut clouds = Clouds::new(&ctx.device);
+    fill_paint_cube(&ctx, &mut clouds, painting);
+    let block = read_paint_block(&ctx, &mut clouds);
+    let cpu = light::paint_cdf(painting, painting);
+    assert_eq!(block.len(), 4 + light::PAINT_BINS);
+    for (b, want) in cpu.iter().enumerate() {
+        let got = block[4 + b];
+        assert!((got - want).abs() < 0.05, "bin {b}: GPU {got}, CPU {want}");
+    }
+    assert!((block[4 + light::PAINT_BINS - 1] - 1.0).abs() < 1e-6, "the shares end at 1");
+    let cube = clouds.paint_cube(&ctx.device);
+    assert_eq!(cube.due(false), &[0u8][..], "drawn: one face a frame");
+    assert_eq!(cube.due(false), &[1u8][..]);
+    assert_eq!(cube.due(true), &PAINT_FACES[..], "a cut draws all six");
+    assert_eq!(cube.due(false), &[0u8][..]);
 }
 
 /// The painted shape (clouds.md, "The painted shape"): a painting over the
