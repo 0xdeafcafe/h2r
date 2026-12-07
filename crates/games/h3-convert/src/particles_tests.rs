@@ -146,3 +146,93 @@ fn a_movement_tag_is_one_physics_stage() {
     let r = defs::from_built(d, &root).unwrap();
     assert_eq!(r.at("movements[0].kind"), Some(&Val::Int(0)));
 }
+
+fn be(v: f32) -> [u8; 4] {
+    v.to_be_bytes()
+}
+
+/// A Halo 3 curve function: the output range, then one set of pieces (type,
+/// end, coefficients) per set.
+fn curve(range: [f32; 2], flags: u8, sets: &[&[(u8, f32, &[f32])]]) -> Vec<u8> {
+    let mut b = vec![8, flags, 0, 0];
+    b.extend(be(range[0]));
+    b.extend(be(range[1]));
+    b.resize(0x20, 0);
+    for set in sets {
+        b.extend((set.len() as u32).to_be_bytes());
+        for (kind, end, coefficients) in *set {
+            b.extend([*kind, 0, 0, 0xcd]);
+            b.extend(be(*end));
+            for c in *coefficients {
+                b.extend(be(*c));
+            }
+        }
+    }
+    b
+}
+
+/// An alpha that holds at 1 until 0.8 of the life and falls to 0 by its
+/// end (two lines, each given as slope and intercept of the age): sampled
+/// at 0, 1/3, 2/3 and 1.
+#[test]
+fn an_alpha_curve_over_the_age_is_sampled() {
+    let blob = curve([0.0, 1.0], 0x34, &[&[(4, 0.8, &[0.0, 1.0]), (4, f32::MAX, &[-5.0, 5.0])]]);
+    let s = age_samples(&blob).expect("a curve");
+    assert!((s[0] - 1.0).abs() < 1e-5 && (s[1] - 1.0).abs() < 1e-5 && (s[2] - 1.0).abs() < 1e-5, "{s:?}");
+    assert!(s[3].abs() < 1e-5, "{s:?}");
+}
+
+/// A cubic piece, the output range as the curve's limits (`0.5..1`, the
+/// sample a fraction of the larger), a ranged function's two sets as their
+/// mean.
+#[test]
+fn a_cubic_curve_maps_onto_its_range_and_a_ranged_one_is_the_mean() {
+    // 0.2 + 0.8 x: from 0.6 of the largest to 1.
+    let blob = curve([0.5, 1.0], 0x34, &[&[(7, f32::MAX, &[0.0, 0.0, 0.8, 0.2])]]);
+    let s = age_samples(&blob).unwrap();
+    assert!((s[0] - 0.6).abs() < 1e-5 && (s[3] - 1.0).abs() < 1e-5, "{s:?}");
+    // Two sets, x and 1 - x: the mean is a flat 0.5 of the range.
+    let ranged = curve([0.0, 1.0], 0x35, &[&[(4, f32::MAX, &[1.0, 0.0])], &[(4, f32::MAX, &[-1.0, 1.0])]]);
+    let m = age_samples(&ranged).unwrap();
+    assert!(m.iter().all(|v| (v - 0.5).abs() < 1e-5), "{m:?}");
+}
+
+/// A constant, a curve that stays at its maximum and a piece of another
+/// type are not age curves.
+#[test]
+fn only_a_readable_changing_curve_is_an_age_curve() {
+    let constant = {
+        let mut b = vec![1, 0x35, 0, 0];
+        b.extend(be(1.0));
+        b.extend(be(1.0));
+        b.resize(32, 0);
+        b
+    };
+    assert_eq!(age_samples(&constant), None);
+    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(4, f32::MAX, &[0.0, 1.0])]])), None);
+    assert_eq!(age_samples(&curve([0.0, 1.0], 0x34, &[&[(0xa, f32::MAX, &[0.0; 7])]])), None);
+}
+
+/// The curves land on the `prt3`'s size and alpha properties as a linear
+/// key function over the age (input 0), and a variant has its own key.
+#[test]
+fn the_curves_are_written_to_the_size_and_alpha_properties() {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).unwrap();
+    let root = defs::to_built(d, &defs::default_record(d), &mut |_| None).unwrap();
+    let alpha = [1.0, 1.0, 0.5, 0.0];
+    let made = with_curves(&root, None, Some(alpha)).unwrap();
+    let r = defs::from_built(d, &made).unwrap();
+    assert_eq!(r.at("alpha.input"), Some(&Val::Int(0)));
+    let Some(Val::Data(bytes)) = r.at("alpha.function") else { panic!("alpha function") };
+    let f = Function::parse(bytes).unwrap();
+    assert_eq!(f.kind, FunctionType::LinearKey);
+    for (i, want) in alpha.iter().enumerate() {
+        let got = f.evaluate(i as f32 / 3.0, 0.0);
+        assert!((got - want).abs() < 1e-4, "key {i}: {got} for {want}");
+    }
+    let base = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\smoke");
+    let a = curve_key(&base, None, Some(alpha));
+    assert_ne!(a, base);
+    assert_ne!(a, curve_key(&base, Some(alpha), None));
+    assert_eq!(a, curve_key(&base, None, Some(alpha)));
+}

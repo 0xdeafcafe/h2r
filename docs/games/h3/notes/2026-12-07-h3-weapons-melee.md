@@ -8,7 +8,9 @@ Design page: [weapon-sim.md](../weapon-sim.md#melee). Written without a build; t
 | Clang pair rule | `melee::clangs`; the caller asks both weapons |
 | Seam | `WeaponStep::melee` with a default that answers a gap |
 | Caller | `sim_bridge::sim_melee`: one before hook at `points::UNIT_MELEE_TARGET` (`0xcf954`); `sim_objects::melee_hook::decide` (route, then the step's answer) and `swap` |
-| Lunge | Halo 2's, with Halo 3's `lunge_melee_damage` in the retail slot; no dash code |
+| Lunge | Halo 2's, with Halo 3's `lunge_melee_damage` in the retail slot (the sword's lunge blow); no dash code, so the lunge's reach is Halo 2's |
+| Area blow | a chosen damage effect with a `jpt!` radius (the hammer's) queues `melee_hook::PendingArea`; `WeaponHost::step_area_damage` (`sim_weapon`) calls `0xd6660` then `0xd6c80(record, target)` at the next weapon update. Tests: `melee_hook.rs`, `weapon/tests.rs`, `sim_melee.rs` (`strike_area`) |
+| Brute shot blade | its own `player_melee_damage` through the same choice; no code |
 | Combo | the `Weap` reader names `n1st_hit_melee_damage` .. `n3rd_hit_melee_response` (`+0x1bc`..`+0x1e4`, datum at `+4`); the kind picks the hit |
 
 ## The hit test (retail `0xcf3d0`)
@@ -22,6 +24,8 @@ The routine casts nine rays (a 3 by 3 pyramid, `0x1697c0`) from the unit origin 
 - `struck_in_melee`: the target is a biped (object type 0) whose physics mode `+0x3dc` is `MODE_MELEE` (the field is "likely" in `guest_layout::unit`), or it struck this unit within three ticks (`sim_melee::WINDOW`). A clang is remembered, so the struck unit's own hit test on the first unit is cancelled as well.
 
 Left:
+
+- The area blow is written without a build or a run. The owner words are read from the striker's body `+0xc4`/`+0xc8`/`+0xc2` as the projectile burst reads its own; a unit with none there owns its blow (`owner[1]` = the unit). Watch the first hammer swing: the damage owner and the impulse on a vehicle. The area plays one tick late, at the target, and only when the swing finds a target. A hammer swing at the ground lands nothing.
 
 - The clang effect is played, one tick late and at the units' midpoint (`sim_melee::meeting_point`), by `WeaponHost::step_effect_at` (`sim_weapon`, `0x175fa0` from a descriptor with the chain point `0x1763a0`, laid out as the projectile chain-point loop in `sim_objects::projectile_detonate::sounds` lays it: flags 0, effect at `+4`, no object, marker or node, chain point at `+0x1c`, the two colours, full intensity and lift). Written without a build or a run: the descriptor's meaning of flags 0 (not the surface's) is read from the projectile hit's effect array (`projectile_hit/effects.rs`); the first clang in a game should be watched.
 - When neither unit is known to be meleeing at the first of two hit tests (the target's mode is not the melee mode and it has not struck yet), the first blow lands and the second clangs. Whether Halo 2's melee start puts the biped in the melee mode for every swing, not only lunges, is untested.

@@ -28,7 +28,7 @@ Every weapon below converts with Halo 3's tuning, model, projectiles, damage, ef
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
 | Missile pod | `missile_pod` | `weapon.missile.pod` | |
-| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the game-layer glue that triggers it is not written |
+| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the trigger is wired (`unit_update::detach`, action bit 21 read from the XBE's control update, button identity unconfirmed); the seat exit is held back to the release for a detachable turret and a tap still exits ([vehicles.md](vehicles.md)); not yet played |
 | Flag, ball, bomb | `flag`, `ball`, `assault_bomb` | no | Halo 2's game engine places its own objective items |
 
 Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.md)).
@@ -54,10 +54,10 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Machine-gun turret | `machinegun_turret` | `vehicle.turret.machinegun` | `h_turret_ap` | |
 | Shade | `shade` | `vehicle.turret.shade` | `c_turret_ap` | |
 | Plasma cannon | `plasma_cannon` | `vehicle.turret.plasma` | `c_turret_ap` | |
-| Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | Halo 3's handling where the Ghost's drive has no field |
-| Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | Halo 2 and Halo 1 drop it |
+| Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | yaw torque (turning stays the Ghost's); speeds, thrust and drag are Halo 3's ([vehicles.md](vehicles.md)) |
+| Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | the tank's forward arc, turn scales and differentials (turning stays the Scorpion's); engine, gears, mass are Halo 3's; Halo 2 and Halo 1 drop it |
 | Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
-| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | the lift arms, propellers, rise target and turn gains, kept in the extension, not run |
+| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | rise target (kept per tick), up acceleration, self-righting, rotor damping and yaw gains run; drag is type 3's terminal speeds; lift arms and propellers are model-function only |
 | Covenant defender | `snowbound\cov_defender` | `vehicle.turret.defender` | `c_turret_ap` | the map's turret AI: a manned turret; Halo 2 and Halo 1 alias it to the Shade |
 | Automated turrets | `shrine_defender`, `security_camera` | no | | the map's turret AI |
 

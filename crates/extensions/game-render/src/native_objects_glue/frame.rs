@@ -449,9 +449,9 @@ impl Glue {
                 let colours = scene_extract::layout::object_lighting::change_colours(object.lighting.as_ref(), &defaults);
                 // A weapon's rounds, for a material whose map frame follows
                 // them (the assault rifle's counter).
-                let rounds = if section.native.is_empty() { None } else { records.get(object.handle).and_then(|r| r.rounds) };
+                let weapon = if section.native.is_empty() { None } else { records.get(object.handle).and_then(|r| r.weapon) };
                 for part in &section.native {
-                    if !h3.add(h3_resident.as_ref(), model, object.sphere, (colours, rounds), section, part, &mut made) {
+                    if !h3.add(h3_resident.as_ref(), model, object.sphere, (colours, weapon), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
                 }
@@ -650,7 +650,7 @@ struct H3Draws {
 impl H3Draws {
     /// Part `native` of `section` of `model`, an object whose bounding
     /// sphere is `sphere` with change colours `colours` and, a weapon,
-    /// `rounds` in its magazine 0: drawn when it is a resident Halo 3 part
+    /// `weapon` values: drawn when it is a resident Halo 3 part
     /// (true), else left to the Halo 1 family (false).
     #[allow(clippy::too_many_arguments)]
     fn add(
@@ -658,7 +658,7 @@ impl H3Draws {
         resident: Option<&h3_render::objects::H3Objects>,
         model: u32,
         sphere: ([f32; 3], f32),
-        (colours, rounds): (h3_render::reference::ChangeColours, Option<i32>),
+        (colours, weapon): (h3_render::reference::ChangeColours, Option<frame_scene::object_state::WeaponValues>),
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
         made: &mut Instanced,
@@ -678,7 +678,7 @@ impl H3Draws {
                 probe
             }
         };
-        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, rounds });
+        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, weapon });
         true
     }
 }

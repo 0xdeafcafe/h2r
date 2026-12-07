@@ -6,9 +6,10 @@
 use std::sync::Arc;
 
 use sim_objects::grenade_steps::{
-    Dropped, GrenadeStep, GrenadeStepHost, GrenadeSteps, Held, Loadout, MODE_THROW, MODE_THROW_DUAL, NoHost,
+    Begin, Dropped, GrenadeStep, GrenadeStepHost, GrenadeSteps, Held, Loadout, MODE_THROW, MODE_THROW_DUAL, NoHost,
     PICKUP_FLAG, Refused, Route, SLOTS, STATE_THROW_FALLBACK, Slots, ThrowCtx,
 };
+use sim_objects::grenade_steps;
 use sim_objects::movement::MovementModel;
 use sim_tags::formats::TagFormat;
 use sim_tags::grenade::{GrenadeSlot, Grenades};
@@ -416,6 +417,34 @@ fn deleting_the_unit_drops_its_state() {
     assert!(host.store.grenade(0x8002_0003).is_some());
     host.store.remove(0x8002_0003);
     assert_eq!(host.store.grenades().count(), 0, "the store's own remove covers it too");
+}
+
+#[test]
+fn every_type_of_grenade_spends_one_of_its_own_and_makes_its_own_projectile() {
+    // The throw as the engine runs it (`sim-bridge` `sim_grenade.rs`): the
+    // step's start and release together, for frag (0), plasma (1), spike (2)
+    // and firebomb (3) with two of each.
+    for slot in 0..SLOTS {
+        let mut host = host();
+        host.store.grenade_mut(UNIT).high = [2, 2];
+        let held = Held { selected: slot as i8, wanted: slot as i8, low: [2, 2] };
+        let step = Halo3Grenade;
+        let made = grenade_steps::begin(
+            Some((MovementModel::Halo3, &step as &dyn GrenadeStep)),
+            UNIT,
+            ctx(),
+            held,
+            true,
+            &mut host,
+        );
+        let Begin::Made { projectile, slots: Some(after) } = made else { panic!("slot {slot}: not made") };
+        assert_eq!(projectile, 0x30 + slot as u32, "slot {slot} makes its own projectile");
+        let mut want = [2i8; SLOTS];
+        want[slot] = 1;
+        assert_eq!(after.counts, want, "slot {slot} spends one of its type and no other");
+        assert_eq!(host.store.grenade(UNIT).unwrap().high, [want[2], want[3]]);
+        assert_eq!(host.store.grenade(UNIT).unwrap().throwing, NO_THROW);
+    }
 }
 
 #[test]
