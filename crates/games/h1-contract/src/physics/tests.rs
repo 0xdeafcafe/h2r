@@ -209,6 +209,8 @@ fn materials_keep_one_terrain_row_per_type_and_refuse_another_count() {
 #[test]
 fn the_player_part_keeps_the_information_head_and_is_empty_without_one() {
     let (mut matg, _) = matg_tag();
+    // The fixture's falling damage row is the vehicle tail's; this test has none.
+    block(&mut matg, player::MATG_FALLING_DAMAGE, 0, 0);
     let map = Map { blocks: vec![(0x7000, pattern(player::LEN, 3))] };
     assert_eq!(player::part(&matg, &map.resolve()).unwrap(), Vec::<u8>::new());
     assert_eq!(player::read(&[]).unwrap(), None);
