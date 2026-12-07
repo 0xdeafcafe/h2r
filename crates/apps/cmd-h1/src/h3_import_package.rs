@@ -1,14 +1,15 @@
 //! The `halo3` converter of `convert` items (docs/apps/studio/studio-redesign.md,
 //! "Conversions"): the Halo 3 tag store import ([`crate::h3_store_import`])
 //! as a [`workspace::Converter`], the same as `h2 import halo3` with no
-//! arguments: `halo3.iso` beside the Halo 2 disc, and the default maps
-//! ([`DEFAULT_MAPS`]). Each map is one unit; the store skips each map it
+//! arguments: `halo3.iso` beside the Halo 2 disc, and every multiplayer
+//! map of that disc ([`disc_maps`]). Each map is one unit; the store skips each map it
 //! recorded under the current converter, so a run after a finished one
 //! converts nothing.
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
 //! for another reason), the import says so, no unit is done, and the game
-//! boots; the next prepare tries again.
+//! boots; the next prepare tries again. A map that cannot import is that
+//! unit's failure, named; the other maps' units are done.
 use std::fs::File;
 use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -18,7 +19,7 @@ use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 use xiso::Xiso;
 
-use super::{DEFAULT_MAPS, Request, Summary, converter_version, import};
+use super::{Request, Summary, converter_version, disc_maps, import};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -78,7 +79,7 @@ fn size_mtime(iso: &Path) -> std::io::Result<(u64, u64)> {
     Ok((m.len(), mtime))
 }
 
-fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
+pub(crate) fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
     p.downcast_ref::<&str>()
         .map(|s| s.to_string())
         .or_else(|| p.downcast_ref::<String>().cloned())
@@ -127,7 +128,7 @@ impl Converter for Halo3 {
                 .is_ok_and(|s| !s.sources().is_empty())
     }
 
-    fn units(&self, _: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {
+    fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {
         if let Some(k) = spec.settings.keys().next() {
             return Err(format!(
                 "settings: the halo3 converter has no setting {k:?}"
@@ -136,10 +137,11 @@ impl Converter for Halo3 {
         let output = content::store::tags_root(&self.data)
             .join("halo3")
             .join("sources.txt");
-        Ok(DEFAULT_MAPS
-            .iter()
+        let maps = disc_maps(&input.path).map_err(|e| format!("{e:#}"))?;
+        Ok(maps
+            .into_iter()
             .map(|m| Unit {
-                name: (*m).to_owned(),
+                name: m,
                 key: String::new(),
                 output: Some(output.clone()),
             })
@@ -163,9 +165,10 @@ impl Converter for Halo3 {
         // disc lacks) is not done: it runs at the next prepare. Tags that
         // did not convert are named errors in the store, not a failed map.
         match r {
-            Ok(_) => {
+            Ok(sum) => {
                 for u in todo {
-                    done(&u.name, Ok(()));
+                    let failed = sum.maps.iter().find(|m| m.stem == u.name).and_then(|m| m.failed.clone());
+                    done(&u.name, failed.map_or(Ok(()), Err));
                 }
             }
             Err(e) => eprintln!("halo3: not imported: {e:#}"),

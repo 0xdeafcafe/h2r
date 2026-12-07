@@ -32,7 +32,7 @@ Halo 3 keeps each multiplayer level's menu data in two chunked files beside its 
 
 The 12 text slots are English, Japanese, German, French, Spanish, Mexican Spanish, Italian, Korean, Traditional and Simplified Chinese, Portuguese, Polish (`h3_map::level_info::LANGUAGES`). A slot with no text is empty. The map list holds 9 languages (`content::manifest::LANGUAGES`); the import takes the slots of the same languages (`h3_store_info::CODES`) and drops the two Spanish and Chinese variants the list has no row for.
 
-The eleven multiplayer levels each have both files. Campaign levels have a `.mapinfo` too; the import reads only the multiplayer ones.
+The eleven multiplayer levels each have both files, and the import reads them for every multiplayer map it imports ([import.md](import.md), "The maps"). Campaign levels have a `.mapinfo` too; the import reads only the multiplayer ones.
 
 ## What the entry keeps
 
@@ -69,4 +69,4 @@ A set of teams counts the non-neutral ones, at most 8; only neutral markers serv
 
 - **S** The retail flags byte (`+0xc50` of a list slot) is 0 on all but one retail map; its meaning is not known, so imported levels write 0.
 - **S** The picture's size on the disc is not checked against the list's frame; a level whose picture does not decode is named by `new_maps` and listed with the generated card.
-- The disc tier (`disc_the_eleven_multiplayer_levels_have_their_names_descriptions_and_pictures`) has not been run.
+- The disc tiers (`disc_the_eleven_multiplayer_levels_have_their_names_descriptions_and_pictures`, `disc_every_multiplayer_map_is_listed_with_its_menu_data`) have not been run.

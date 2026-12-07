@@ -8,6 +8,7 @@ use std::io::{Read, Seek};
 
 use xiso::{FileSlice, Xiso};
 
+use crate::header::{HEADER_LEN, Header, MapType};
 use crate::map::H3Map;
 use crate::resource::MapSet;
 use crate::{Error, Result};
@@ -55,6 +56,62 @@ pub fn list_maps<R: Read + Seek>(image: R) -> Result<Vec<(String, u64)>> {
         .collect();
     out.sort();
     Ok(out)
+}
+
+/// One `maps/*.map` of the disc and what its header says it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscMap {
+    /// The file's stem, lower case (`guardian`).
+    pub stem: String,
+    /// The header's map type (`+0x13c`), or why the header did not read.
+    pub kind: std::result::Result<MapType, String>,
+}
+
+/// Every `maps/*.map` of the disc with its header's map type, sorted by
+/// stem. Only each file's [`HEADER_LEN`] bytes are read, in place.
+pub fn map_kinds<R: Read + Seek>(image: R) -> Result<Vec<DiscMap>> {
+    let mut iso = Xiso::open(image).map_err(disc_err)?;
+    let mut files: Vec<(String, u64, u64)> = iso
+        .entries()
+        .map_err(disc_err)?
+        .into_iter()
+        .filter(|e| !e.is_dir)
+        .filter_map(|e| {
+            let name = e.path.strip_prefix('/')?;
+            let lower = name.to_ascii_lowercase();
+            let lower = lower.strip_prefix(MAPS_DIR)?;
+            let stem = lower.strip_suffix(".map").filter(|s| !s.is_empty() && !s.contains('/'))?;
+            let (at, len) = iso.file_range(&e);
+            Some((stem.to_owned(), at, len))
+        })
+        .collect();
+    files.sort();
+    let mut r = iso.into_inner();
+    let mut out = Vec::with_capacity(files.len());
+    for (stem, at, len) in files {
+        let kind = if len < HEADER_LEN as u64 {
+            Err(format!("{len} bytes, shorter than the header"))
+        } else {
+            let mut head = vec![0u8; HEADER_LEN];
+            r.seek(std::io::SeekFrom::Start(at))
+                .and_then(|_| r.read_exact(&mut head))
+                .map_err(|e| e.to_string())
+                .and_then(|()| Header::parse(&head).map(|h| h.map_type).map_err(|e| e.to_string()))
+        };
+        out.push(DiscMap { stem, kind });
+    }
+    Ok(out)
+}
+
+/// The stems of the multiplayer maps among `maps` (header type 1), in order.
+pub fn multiplayer(maps: &[DiscMap]) -> Vec<String> {
+    maps.iter().filter(|m| m.kind == Ok(MapType::Multiplayer)).map(|m| m.stem.clone()).collect()
+}
+
+/// The disc's multiplayer maps by stem, sorted: every `maps/*.map` whose
+/// header says multiplayer ([`map_kinds`], [`multiplayer`]).
+pub fn multiplayer_maps<R: Read + Seek>(image: R) -> Result<Vec<String>> {
+    Ok(multiplayer(&map_kinds(image)?))
 }
 
 /// Opens the map `name` (a stem such as `guardian`) and the shared maps its
