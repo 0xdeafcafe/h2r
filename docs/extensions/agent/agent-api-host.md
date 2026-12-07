@@ -132,7 +132,10 @@ local game on that game type's default variant, built by
 ([community-gametypes.md](../../formats/variants/community-gametypes.md)). The options
 are the level boot's ([level-boot.md](../../apps/app/level-boot.md)), made by the
 agent's guest calls at the next tick (`Call::QueueGame`), as
-`maps.test.load` queues a test map. Host method,
+`maps.test.load` queues a test map. A store level loads in the sandbox in
+force: loading the running level again after `settings.set game.sandbox`
+copies the new build, since the queue retires the running slot's key
+([cache-slots.md](../../runtime/cache-slots.md#changed-maps)). Host method,
 `crates/extensions/game-core/src/game_load.rs`; it needs the `agent-calls`
 feature.
 
