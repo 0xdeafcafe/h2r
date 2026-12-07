@@ -308,7 +308,7 @@ impl Glue {
         let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
             return Ok(false);
         };
-        let stage = RunPass { light: prepared, only, cones };
+        let stage = RunPass { light: prepared, only, cones, glow: false };
         push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         Ok(true)
     }
