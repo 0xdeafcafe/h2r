@@ -331,6 +331,68 @@ metadata, including blocks shared between tags in a store-built level.
   unreadable or unsupported file is `REFUSED`; skipped channels are in
   `notes`.
 
+### The Model tab: setup, player and port
+
+`model.setup.*`, `anim.play`, `anim.sample` and `anim.port` drive the
+Tags tool's Model tab ([model-tab.md](../model-tab.md)) of an `hlmt`,
+`mode`, `bipd`, `vehi` or `weap` tag. The window and these methods share
+one state (`app::model_view::ModelView`): what one sets, the other shows.
+Code: `api/anim/player.rs`.
+
+| Method | Params | Reply |
+|---|---|---|
+| `model.setup.read` | `{tag}` | `{tag, hlmt, mode, graph, variant, default_variant, variants, regions, nodes}` |
+| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `delete`, `rename` | `{said, setup}` |
+| `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
+| `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, png, width, height, covered, notes}` |
+| `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
+
+- `model.setup.read`: `variants` is `[{index, name, regions: [{region,
+  permutations: [{name, probability}]}]}]`, read from the Tags tool's
+  document, so unsaved edits show. `regions` is the render model's,
+  each `{name, permutations, picked, visible, variant, overridden}`:
+  `picked` is the user's pick, else the shown variant's likeliest
+  permutation the model has, else the first; `null` is hidden.
+- `model.setup.set`: `variant` (an index, `null` for the default) shows
+  a variant and drops the picks. `pick {region, permutation}` draws a
+  permutation (`null` hides the region); `show {region, visible}` hides
+  or shows it; `reset` drops the picks. These change the picture only.
+  `save` (an index) writes each region's pick into that variant as its
+  one permutation at probability 1, adding the variant region and its
+  `region_map` entry when it lacks one. `new` (a name) adds a variant
+  and writes the picks into it; `delete` (an index) removes one;
+  `rename {index, name}` renames one. Each write is one undo step of the
+  Tags tool (`doc.undo {doc: "tags"}`). Two changes in one call, or none,
+  are `INVALID_PARAMS`; a browsed map, a taken name and a full block
+  are `REFUSED`.
+- `anim.play`: the list is the model's graph's animations, then those of
+  the graphs it inherits (`parent` and `inheritance`, nearest first, a
+  name once), then the graph's session documents. `animation` is a
+  name; `null` is the rest pose. `frame` is held inside the clip;
+  `speed` is one of 0.25, 0.5, 1, 2, 4; `overlay` is `{animation,
+  weight}` or `null`. Unset params keep their value. `list: true` adds
+  `animations`, `[{name, graph, kind, frames, inherited, mode, class,
+  label}]`, narrowed by `filter`. The window moves the head while
+  `playing`; an agent reads frames with `anim.sample`.
+- `anim.sample` draws the tab's picture to a PNG outside Git. Its
+  params apply to this picture only; the shared state is put back.
+  `shading` is `textured` (the native object renderer; shaded, with a
+  note, where there is no renderer), `shaded` or `wireframe`. `camera`
+  is a preset: `three_quarter`, `front`, `back`, `left`, `right`, `top`.
+  `picks` is `{region: permutation or null}`.
+- `anim.port`: `from` and `to` are `jmad` tags, or models whose graph is
+  used. Each clip in `animations` is retargeted onto `to`'s skeleton
+  through `anim.retarget`'s rules (names, then `map`; rest-pose
+  rotation deltas and bone lengths) and opened as a document. `labels`
+  (`[{from, to}]`) renames clips. With `save`, each is written to
+  `package` (default the edit target) as an animation item: a clip of a
+  name the target has replaces it, a new one is placed by its name's
+  `mode:class:type:action`. A target that inherits is `REFUSED` for
+  `save`: the package builder writes no clip into one. `preview`
+  answers the node table alone. `clips` is `[{source, name, doc,
+  replaces, saved, item}]`; the first clip made is drawn on the target's
+  model at `frame` (`png`).
+
 ### `model.colors` and `model.emblem` (planned)
 
 `model.colors {player?, colors?}` and `model.emblem {player?, emblem?}`
@@ -420,3 +482,16 @@ the rotation leaves its stored quaternions unchanged.
 map scoping, lock updates and key round-trips through `anim.save`.
 `api/anim/transfer_tests.rs` covers `anim.retarget` and `anim.import`
 on the invented graph and an invented glTF file.
+
+`api/anim/player_tests.rs` runs the Model tab's methods on the same
+two-bone map with a second permutation (`torso`, the body box alone) and
+an `hlmt` variant (`tests::anim_map_with`). It checks the setup read; a
+pick that drops the triangles from four to two and covers less of the
+picture; save, rename and delete each undone in one step; new refused
+for a taken name and adding a variant where the block may grow; the
+player's list, held frame, speed and refusals; a sample whose picture
+moves with the frame and leaves the shared state alone; and a port's
+node table, its clip listed by the player, and save refused with no
+edit target. `app/model_view.rs`, `app/model_view/raster.rs` and
+`app/anim/player.rs` test the pick rule, the presets, the depth test,
+the name-based node remap and the placement a name spells.

@@ -659,6 +659,7 @@ Reading and converting Halo 1 data:
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, game variants and playlists
 - [editor-tags.md](apps/studio/editor-tags.md): the editor for developers, the Tags tool: field registry, document, bundles, windows and panel
+- [model-tab.md](apps/studio/model-tab.md): the Tags tool's Model tab: a model's variants and region picks, its animations (inherited too) played on it, and clips ported from another graph
 - [project-history.md](apps/studio/project-history.md): a project's history in Git: the authoring root, ignore and LFS rules, status, diff, stage, commit, restore, per-asset log
 - [encounters.md](tools/scenario-edit/encounters.md): a campaign level's encounter blocks read, edited as one undo step and written in place or grown
 - [scenario-editor.md](tools/scenario-edit/scenario-editor.md): the scenario placement editor (`crates/tools/scenario-edit`): blocks, fields, save rules, packages

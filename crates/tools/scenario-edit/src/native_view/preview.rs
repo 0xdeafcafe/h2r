@@ -8,6 +8,8 @@
 //!   for its first entry, as the viewport draws it).
 //! - [`render_model`]: a `mode` no `hlmt` names, such as a weapon's
 //!   first-person model or the globals' first-person hands.
+//! - [`Pickable`]: a `mode` read once, drawn with a permutation chosen
+//!   (or the region hidden) per region, for Studio's Model tab.
 //! - [`markers`]: a `mode`'s markers (`mode +0x58`), and [`marker_frame`]
 //!   where one sits in the rest pose, so a weapon can be put in a hand.
 //! - [`render`]: the pieces, each placed by a node matrix, into a picture.
@@ -181,6 +183,106 @@ pub fn render_model<R: Read + Seek>(
     finish(map, files, mode, mode, built.model, &geo)
 }
 
+/// One region of a render model as Studio's Model tab lists it: its name
+/// and its permutations' names, in the tag's order (an unnamed one reads
+/// `region <n>` or `permutation <n>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelRegion {
+    pub name: String,
+    pub permutations: Vec<String>,
+}
+
+/// A render model read once so its permutations can be swapped live
+/// (docs/apps/studio/model-tab.md): the geometry, and the base maps
+/// decoded so far by material.
+pub struct Pickable {
+    pub mode: TagId,
+    geo: RenderModelGeometry,
+    decoded: HashMap<u16, Option<Image>>,
+}
+
+impl Pickable {
+    pub fn read<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, mode: TagId) -> Result<Self, String> {
+        let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+        Ok(Self {
+            mode,
+            geo,
+            decoded: HashMap::new(),
+        })
+    }
+
+    /// The render model's regions and their permutations.
+    pub fn regions(&self) -> Vec<ModelRegion> {
+        self.geo
+            .regions
+            .iter()
+            .enumerate()
+            .map(|(i, r)| ModelRegion {
+                name: r.name.clone().unwrap_or_else(|| format!("region {i}")),
+                permutations: r
+                    .permutations
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| p.name.clone().unwrap_or_else(|| format!("permutation {k}")))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The render model's node count.
+    pub fn nodes(&self) -> usize {
+        self.geo.nodes.len()
+    }
+
+    /// The model with one permutation per region: `(region, Some(name))`
+    /// draws that permutation, `(region, None)` leaves the region out, and
+    /// a region `picks` does not name draws its first permutation, as the
+    /// game draws a region its variant does not list
+    /// ([`model_load::pick_permutations`]). `key` is the object the
+    /// piece is drawn as. A name the model lacks is refused by name.
+    pub fn piece<R: Read + Seek>(
+        &mut self,
+        map: &mut Map<R>,
+        files: &mut ResourceFiles,
+        key: TagId,
+        picks: &[(String, Option<String>)],
+    ) -> Result<Piece, String> {
+        let named = |r: &tags::model::Region, i: usize, want: &str| {
+            r.name.as_deref().map_or_else(|| format!("region {i}") == want, |n| n == want)
+        };
+        // A hidden region's permutations name no section while the model
+        // builds, then get their sections back.
+        let mut kept = Vec::new();
+        for (i, r) in self.geo.regions.iter_mut().enumerate() {
+            if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
+                for (k, p) in r.permutations.iter_mut().enumerate() {
+                    kept.push((i, k, std::mem::replace(&mut p.lod_sections, [None; 6])));
+                }
+            }
+        }
+        let variant: Vec<VariantRegion<'_>> = picks
+            .iter()
+            .filter_map(|(region, p)| {
+                Some(VariantRegion {
+                    name: Some(region.as_str()),
+                    permutations: vec![Some(p.as_deref()?)],
+                })
+            })
+            .collect();
+        let built = model_load::variant_model_any(&self.geo, &variant).map_err(|e| e.to_string());
+        for (i, k, lods) in kept {
+            self.geo.regions[i].permutations[k].lod_sections = lods;
+        }
+        let built = built?;
+        let mut piece = finish_cached(map, files, key, self.mode, built.model, &self.geo, &mut self.decoded)?;
+        piece.picked = picks
+            .iter()
+            .filter_map(|(region, p)| Some((region.clone(), p.clone()?)))
+            .collect();
+        Ok(piece)
+    }
+}
+
 /// The least mean brightness (0..1) a preview's base map is lifted to. The
 /// preview renderer is unlit (flat base maps), so a dark map (a black
 /// rifle) would vanish on the dark well; this stands for the 0.40 ambient
@@ -253,8 +355,23 @@ fn finish<R: Read + Seek>(
     files: &mut ResourceFiles,
     key: TagId,
     mode: TagId,
+    model: Model,
+    geo: &RenderModelGeometry,
+) -> Result<Piece, String> {
+    finish_cached(map, files, key, mode, model, geo, &mut HashMap::new())
+}
+
+/// [`finish`] with the base maps decoded so far by material (`None`: the
+/// material has none the preview decodes), so a permutation swap
+/// ([`Pickable::piece`]) decodes only the materials it adds.
+fn finish_cached<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    key: TagId,
+    mode: TagId,
     mut model: Model,
     geo: &RenderModelGeometry,
+    decoded: &mut HashMap<u16, Option<Image>>,
 ) -> Result<Piece, String> {
     if model.draws.is_empty() && model.transparents.is_empty() {
         return Err(NOTHING_TO_DRAW.into());
@@ -268,15 +385,23 @@ fn finish<R: Read + Seek>(
     let mut untextured = Vec::new();
     let mut library = None;
     for m in model.materials() {
-        let picture = geo.materials.get(usize::from(m)).and_then(|material| {
-            let shader = material.shader.id;
-            let surface = load::base_map(map, shader).map(|id| (id, 0)).or_else(|| {
-                let lib = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok());
-                bound_base_map(map, lib.as_mut()?, shader)
-            })?;
-            load::decode_image(map, files, surface.0, surface.1)
-        });
-        let image = picture.map(lift_dark).unwrap_or_else(|| {
+        let picture = match decoded.get(&m) {
+            Some(known) => known.clone(),
+            None => {
+                let picture = geo.materials.get(usize::from(m)).and_then(|material| {
+                    let shader = material.shader.id;
+                    let surface = load::base_map(map, shader).map(|id| (id, 0)).or_else(|| {
+                        let lib = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok());
+                        bound_base_map(map, lib.as_mut()?, shader)
+                    })?;
+                    load::decode_image(map, files, surface.0, surface.1)
+                });
+                let picture = picture.map(lift_dark);
+                decoded.insert(m, picture.clone());
+                picture
+            }
+        };
+        let image = picture.unwrap_or_else(|| {
             untextured.push(m);
             Image::solid(UNTEXTURED)
         });

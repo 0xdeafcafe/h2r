@@ -29,7 +29,7 @@ as `registry::Field::view`). A view is one of two shapes:
 | Shape | Attached by | Shown as | Examples |
 |---|---|---|---|
 | Field view | a `view=<word>` attribute on the field's definition line (below) | the row's own widget; a button on the row opens a dialog for the full editor | colour, function curve, mouth curve |
-| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings |
+| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
 
 `view=` joins the definition attributes of tag-editing.md's slice T4
 (`label`, `unit`, `axes`, `title`, `applies`). Its word list is closed and
@@ -48,7 +48,9 @@ A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
 tab the selected tag's group lacks shows **Fields**. A group with no view
-has no bar. The table is empty until a slice that adds a view.
+has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
+`fields::model_view::draw` with the app mutable, as the tab reads and
+caches the model while it draws.
 
 A view reads and writes through three things only:
 

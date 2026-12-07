@@ -189,6 +189,19 @@ impl App {
         }))
     }
 
+    /// Make authored document `doc` stand for animation `index` of its
+    /// graph: its save replaces that clip by name (`anim.port` onto a
+    /// graph that already has the name).
+    pub(super) fn anim_doc_replaces(&mut self, doc: u64, index: usize) -> Result<(), AnimError> {
+        let entry = self
+            .anim
+            .docs
+            .get_mut(doc_index(doc)?)
+            .ok_or_else(|| unknown_doc(doc))?;
+        entry.retail_index = Some(index);
+        Ok(())
+    }
+
     /// Start an empty base clip on the graph's skeleton.
     pub fn anim_new(&mut self, id: TagId, name: &str, frames: usize) -> Result<u64, AnimError> {
         self.ensure_anim(id)?;

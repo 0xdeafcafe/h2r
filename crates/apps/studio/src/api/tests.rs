@@ -895,6 +895,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
             app.dispatch(Action::OpenSource(map));
         }
+        // The Model tab's fixture: the two-bone model with a second
+        // permutation and an hlmt variant (api/anim/player_tests.rs).
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+            let map = t.path("model.map");
+            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {
@@ -1298,9 +1305,12 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // No tag view is registered for a weapon: Fields is its only tab, and
+    // A weapon has Fields and the Model tab (docs/apps/studio/model-tab.md);
     // another tab is refused by name.
-    assert_eq!(alone["tabs"], json!([{"id": "fields", "label": "Fields"}]));
+    assert_eq!(
+        alone["tabs"],
+        json!([{"id": "fields", "label": "Fields"}, {"id": "model", "label": "Model"}])
+    );
     assert_eq!(alone["tab"], "fields");
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"}))),
