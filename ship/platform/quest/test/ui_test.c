@@ -223,6 +223,8 @@ static void the_wire(void) {
     CHECK(!strcmp(b, "{\"op\":\"quality\",\"quality\":\"fast\",\"why\":\"menu\"}"));
     CHECK(app_request_json(APP_FLAT, UI_Q_AUTO, NULL, b, sizeof b) > 0);
     CHECK(strstr(b, "\"op\":\"flat\""));
+    CHECK(app_request_json(APP_MENU, UI_Q_AUTO, "menu", b, sizeof b) > 0);
+    CHECK(!strcmp(b, "{\"op\":\"menu\",\"why\":\"menu\"}"));
     CHECK(app_request_json(APP_STATUS, UI_Q_AUTO, "menu", b, 8) == -1);
     // what app_control.rs's Status serialises as
     const char *ok = "{\"paused\":true,\"held\":true,\"available\":true,\"quality\":\"sharp\"}";

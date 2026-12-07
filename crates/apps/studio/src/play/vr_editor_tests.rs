@@ -58,6 +58,7 @@ fn install(game: &Game, fake: &Shared, with_bindings: bool) {
     let mut names = vec![
         "settings.list",
         "settings.set",
+        "editor.pause_menu",
         "sim.give",
         method::VR_STREAM_START,
         method::VR_STREAM_STATUS,
@@ -154,6 +155,17 @@ fn the_video_settings_are_read_on_pairing_and_a_set_comes_back_as_the_game_holds
     let status = api.call(&mut app, m::VR_EDITOR_STATUS, json!({})).unwrap();
     assert_eq!(status["graphics"]["rows"][0]["shown"], "90");
     assert_eq!(status["graphics"]["rows"][1]["kind"], "choice");
+}
+
+#[test]
+fn the_pause_menu_is_asked_of_the_game_and_refused_with_no_game() {
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-pause-menu", false);
+    let mut api = Api::new();
+    until(&mut play, &mut app, "the Video rows", |p, _| p.editor.graphics.rows.len() == 2);
+    ask(&mut api, &mut app, m::VR_EDITOR_PAUSE_MENU, json!({}));
+    until(&mut play, &mut app, "the game's answer", |p, _| p.editor.line.contains("pause menu"));
+    assert_eq!(sent(&fake, "editor.pause_menu").len(), 1);
+    assert!(!play.editor.error);
 }
 
 #[test]
@@ -317,6 +329,7 @@ fn the_controls_that_need_a_game_are_refused_with_none() {
     let mut api = Api::new();
     for (method, params) in [
         (m::VR_EDITOR_GRAPHICS, json!({})),
+        (m::VR_EDITOR_PAUSE_MENU, json!({})),
         (m::VR_EDITOR_STREAM, json!({"on": true})),
         (m::VR_EDITOR_ORBIT, json!({"on": true})),
         (m::VR_EDITOR_WEAPON, json!({"weapon": "shotgun"})),

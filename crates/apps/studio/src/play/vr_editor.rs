@@ -39,6 +39,7 @@ use crate::app::App;
 pub const BINDINGS_SET: &str = "vr.bindings.set";
 const SETTINGS_LIST: &str = "settings.list";
 const SETTINGS_SET: &str = "settings.set";
+const PAUSE_MENU: &str = "editor.pause_menu";
 
 /// The stream's rate in frames a second, and what a press of the
 /// rate control starts at.
@@ -60,6 +61,8 @@ pub enum EditorOp {
     Weapon(String),
     Keys(KeysOp),
     Record(RecordOp),
+    /// Open the game's own pause menu (`editor.pause_menu`).
+    PauseMenu,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -174,42 +177,45 @@ impl Row {
     }
 }
 
-/// Where a VR setting sits on the workspace's **Settings** tab
-/// (docs/apps/studio/game-view.md, "Enable VR"). Rows that are not VR
-/// settings are not shown there.
+/// Where a setting sits on the workspace's **Settings** tab
+/// (docs/apps/studio/game-view.md, "Enable VR"): the VR rows in their
+/// groups, then the game's other Video rows (the flat picture's: field of
+/// view, lighting, shadows) under **Video**, as Settings > Video lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingGroup {
     Picture,
     Comfort,
     Input,
+    Video,
 }
 
 impl SettingGroup {
-    pub const ALL: [SettingGroup; 3] = [SettingGroup::Picture, SettingGroup::Comfort, SettingGroup::Input];
+    pub const ALL: [SettingGroup; 4] = [SettingGroup::Picture, SettingGroup::Comfort, SettingGroup::Input, SettingGroup::Video];
 
     pub fn label(self) -> &'static str {
         match self {
             SettingGroup::Picture => "Picture",
             SettingGroup::Comfort => "Comfort",
             SettingGroup::Input => "Input",
+            SettingGroup::Video => "Video",
         }
     }
 
-    /// The group of a setting's key, or `None` for a row that is not about VR
-    /// (skulls, the HUD, the flat picture).
-    pub fn of(key: &str) -> Option<SettingGroup> {
+    /// The group of a setting's key: a VR row's own, else `Video` (the rows
+    /// asked for are the Video screen's, so every other row is one of those).
+    pub fn of(key: &str) -> SettingGroup {
         let vr = key.starts_with("vr.") || key.contains(".vr_") || key.starts_with("vr_");
         if !vr {
-            return None;
+            return SettingGroup::Video;
         }
         let words = |list: &[&str]| list.iter().any(|w| key.contains(w));
-        Some(if words(&["resolution", "supersample", "foveat", "refresh", "sharpen", "bitrate", "codec"]) {
+        if words(&["resolution", "supersample", "foveat", "refresh", "sharpen", "bitrate", "codec"]) {
             SettingGroup::Picture
         } else if words(&["on_headset", "hand", "bind", "trigger", "stick", "grip", "input"]) {
             SettingGroup::Input
         } else {
             SettingGroup::Comfort
-        })
+        }
     }
 }
 
@@ -445,6 +451,12 @@ impl Play {
                     false,
                 );
             }
+            EditorOp::PauseMenu => {
+                if let Some(why) = self.editor_blocked(PAUSE_MENU) {
+                    return self.editor_fail(app, why);
+                }
+                self.call(PAUSE_MENU, Value::Null, Purpose::VrEditor);
+            }
             EditorOp::Weapon(name) => self.editor_weapon(app, &name),
             EditorOp::Keys(op) => self.editor_keys(app, op),
             EditorOp::Record(RecordOp::Status) => {
@@ -633,6 +645,7 @@ impl Play {
                     self.editor.say(said, false);
                 }
             }
+            PAUSE_MENU => self.editor.say("The pause menu is asked for on the game", false),
             method::VR_HANDS => self.editor_pad(app, reply),
             method::VR_RECORD_STATUS => match serde_json::from_value::<VrRecordStatus>(reply) {
                 Ok(s) => {
@@ -687,12 +700,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_settings_tab_keeps_vr_rows_in_their_groups() {
-        assert_eq!(SettingGroup::of("graphics.vr_resolution"), Some(SettingGroup::Picture));
-        assert_eq!(SettingGroup::of("vr.world_scale"), Some(SettingGroup::Comfort));
-        assert_eq!(SettingGroup::of("vr.on_headset"), Some(SettingGroup::Input));
-        for flat in ["graphics.fov", "skulls.iron", "hud.halo3_style", "graphics.lighting"] {
-            assert_eq!(SettingGroup::of(flat), None, "{flat}");
+    fn the_settings_tab_groups_vr_rows_and_keeps_the_flat_video_rows() {
+        assert_eq!(SettingGroup::of("graphics.vr_resolution"), SettingGroup::Picture);
+        assert_eq!(SettingGroup::of("vr.world_scale"), SettingGroup::Comfort);
+        assert_eq!(SettingGroup::of("vr.on_headset"), SettingGroup::Input);
+        for flat in ["graphics.fov", "graphics.lighting", "graphics.shadows", "graphics.vsync"] {
+            assert_eq!(SettingGroup::of(flat), SettingGroup::Video, "{flat}");
         }
     }
 

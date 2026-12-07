@@ -10,6 +10,7 @@
 //! | `resume` | releases the latch this module holds, and only that one |
 //! | `quality` | `auto`, `sharp` or `fast`: the stream's tuning values |
 //! | `flat` | closes the headset service (VR off on the game side) |
+//! | `menu` | asks for the game's own pause menu (`agent_proto::editor::pause_menu`): an editor-mode game's pad gate hides Start, and lets this one press through |
 //! | `status` | changes nothing |
 //!
 //! The pause is a want ([`WANT`]) that a hook before the UI update
@@ -89,6 +90,7 @@ pub enum Op {
     Resume,
     Quality(Quality),
     Flat,
+    Menu,
     Status,
 }
 
@@ -110,13 +112,14 @@ pub fn parse(body: &[u8]) -> Result<(Op, Option<String>), String> {
         ("pause", None) => Op::Pause,
         ("resume", None) => Op::Resume,
         ("flat", None) => Op::Flat,
+        ("menu", None) => Op::Menu,
         ("status", None) => Op::Status,
         ("quality", Some(q)) => Op::Quality(q),
         ("quality", None) => return Err("quality needs `quality`: auto, sharp or fast".into()),
-        ("pause" | "resume" | "flat" | "status", Some(_)) => {
+        ("pause" | "resume" | "flat" | "menu" | "status", Some(_)) => {
             return Err(format!("{} takes no `quality`", r.op));
         }
-        (other, _) => return Err(format!("unknown op {other:?}: pause, resume, quality, flat, status")),
+        (other, _) => return Err(format!("unknown op {other:?}: pause, resume, quality, flat, menu, status")),
     };
     Ok((op, r.why))
 }
@@ -282,6 +285,11 @@ pub fn handle(op: Op, why: Option<&str>) -> Status {
                 Err(e) => Status { error: Some(e), ..status() },
             }
         }
+        Op::Menu => {
+            logging::info!(target: "vr_app", "the game's pause menu ({why})");
+            agent_proto::editor::pause_menu::ask();
+            status()
+        }
         Op::Flat => {
             logging::info!(target: "vr_app", "back to the flat screen ({why})");
             // After the answer has gone out: closing the service ends the
@@ -344,6 +352,8 @@ mod tests {
         assert_eq!(p(r#"{"op":"resume","why":"menu"}"#), Ok(Op::Resume));
         assert_eq!(p(r#"{"op":"quality","quality":"sharp"}"#), Ok(Op::Quality(Quality::Sharp)));
         assert_eq!(p(r#"{"op":"flat"}"#), Ok(Op::Flat));
+        assert_eq!(p(r#"{"op":"menu","why":"menu"}"#), Ok(Op::Menu));
+        assert!(p(r#"{"op":"menu","quality":"fast"}"#).is_err());
         assert_eq!(p(r#"{"op":"status"}"#), Ok(Op::Status));
         assert!(p(r#"{"op":"quality"}"#).is_err());
         assert!(p(r#"{"op":"quality","quality":"ultra"}"#).is_err());
