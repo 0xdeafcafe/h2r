@@ -34,6 +34,18 @@ use super::game_view::GameViewUi;
 
 pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
+const LAUNCH_POPUP: &str = "Launch";
+
+/// **Launch**'s rows for `search` (by name, any case): every mode but the
+/// map's default, which is no normal game of its own.
+pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
+    let needle = search.trim().to_lowercase();
+    crate::play::mode::Mode::catalogue()
+        .into_iter()
+        .filter(|e| e.mode != crate::play::mode::Mode::Default)
+        .filter(|e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.group.to_lowercase().contains(&needle))
+        .collect()
+}
 const LEVEL_CONTROLS: &str = "level-game-controls";
 
 /// The panel's state around [`Play`].
@@ -60,7 +72,8 @@ pub struct PlayUi {
     pub game_view: GameViewUi,
     level_game: bool,
     preview_kind: Option<(u64, map::CacheType)>,
-    campaign_walkthrough: bool,
+    /// **Launch**'s game type search.
+    launch_search: String,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
     compare: bool,
@@ -78,7 +91,7 @@ impl Default for PlayUi {
             game_view: GameViewUi::default(),
             level_game: false,
             preview_kind: None,
-            campaign_walkthrough: false,
+            launch_search: String::new(),
             world_seen: Source::Draft,
             compare: false,
             wipe: 0.5,
@@ -272,33 +285,36 @@ impl PlayUi {
         app.game_window.raise();
     }
 
-    fn start_scenario_test(&mut self, app: &mut App, walkthrough: bool, held: bool) {
+    /// **Walk here**: the Spartan at `at` (else the camera's ground point)
+    /// in the game at rest, its simulation mounted; the World shows his view.
+    pub(super) fn walk_here(&mut self, app: &mut App, at: Option<scenario_edit::geometry::Vec3>) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
         if app.areas.mode == AreaMode::Geometry {
             app.dispatch(crate::app::Action::Area(AreaAction::Mode(AreaMode::Objects)));
         }
         self.focus_level_game(app);
         app.pairing.start_failure = None;
-        app.pairing.hold_next = false;
-        app.pairing.view.choose(camera::Mode::Player, None);
-        if walkthrough {
-            self.play.request(Request::StartWalkthrough);
-        } else if held {
-            // Play from rest mounts the simulation in the same game and
-            // picture and drops the player where the Editor camera looks.
-            app.world_release();
-            self.play.request(Request::PlayHere);
-        } else {
-            self.play.request(Request::StartOwn);
-        }
+        self.play.request(Request::WalkHere(at));
     }
 
+    /// **Launch**: a fresh start of the level as a normal game in
+    /// `variant` (a multiplayer game type's text; none for a campaign
+    /// mission from its start), on the Spartan's camera.
+    fn launch(&mut self, app: &mut App, variant: Option<String>) {
+        use crate::app::bsp_areas::{AreaAction, AreaMode};
+        if app.areas.mode == AreaMode::Geometry {
+            app.dispatch(crate::app::Action::Area(AreaAction::Mode(AreaMode::Objects)));
+        }
+        self.focus_level_game(app);
+        self.play.request(Request::Launch(variant));
+    }
+
+    /// F5: Walk here with a game at rest on the level, else Play.
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        let walkthrough = self.campaign_walkthrough && Play::walkthrough_available(app);
-        if held || (walkthrough && !view.paired && view.own.is_none()) {
-            self.start_scenario_test(app, walkthrough, held);
+        if held {
+            self.walk_here(app, None);
         } else {
             app.pairing.hold_next = false;
             self.play.request(Request::Play);
@@ -380,9 +396,8 @@ impl PlayUi {
         // names a level that never opened); never retried on its own.
         let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
-        let walkthrough = campaign && self.campaign_walkthrough;
         if running {
-            if super::controls::ghost(ui, "End test", "end-scenario-test") {
+            if super::controls::ghost(ui, "Stop", "end-scenario-test") {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
@@ -390,36 +405,71 @@ impl PlayUi {
                 ui.same_line();
                 super::controls::readout(ui, "Campaign walkthrough", None);
             }
-        } else if let Some(why) = &failure {
+            return;
+        }
+        if let Some(why) = &failure {
             super::controls::readout(ui, why, None);
-            super::controls::same_line_if_fits(ui, "Start again");
-            if super::controls::primary_action_off(ui, "Start again", "live-view-start-again", None) {
-                self.start_scenario_test(app, walkthrough, held);
-            }
-        } else {
-            let label = if walkthrough {
-                "Start walkthrough"
+            super::controls::same_line_if_fits(ui, "Walk here");
+        }
+        let walk_off = (!held).then_some("Wait until the live view of the level is ready");
+        if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
+            self.walk_here(app, None);
+        }
+        ui.set_item_tooltip("A Spartan at the camera's spot; G over the World walks at the cursor");
+        super::controls::same_line_if_fits(ui, "Launch");
+        let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
+        if super::controls::primary_action_off(ui, "Launch", "launch-level", launch_off) {
+            if campaign {
+                self.launch(app, None);
             } else {
-                match self.preview_kind.map(|(_, kind)| kind) {
-                    Some(map::CacheType::Campaign) => "Run mission",
-                    Some(map::CacheType::Multiplayer) => "Start round",
-                    _ => "Run scenario",
-                }
-            };
-            let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
-            if super::controls::primary_action_off(ui, label, "run-scenario", off) {
-                self.start_scenario_test(app, walkthrough, held);
+                self.launch_search.clear();
+                ui.open_popup(LAUNCH_POPUP);
             }
         }
-        if campaign && !running {
-            super::controls::same_line_if_fits(ui, "Test mode");
-            if let Some(_menu) = super::controls::menu(ui, "Test mode", "scenario-test-mode", "Run the mission or walk through it with AI and cinematics off") {
-                if ui.selectable_config("Full mission").selected(!walkthrough).build() {
-                    self.campaign_walkthrough = false;
+        ui.set_item_tooltip(if campaign {
+            "Start the mission from its start as a normal game"
+        } else {
+            "Start a round as a normal game in a game type you pick"
+        });
+        self.launch_picker(ui, app);
+    }
+
+    /// **Launch**'s game type dialog: the game types, scripts and Firefight
+    /// in their groups, searched by name, the last one chosen (else Slayer)
+    /// marked.
+    fn launch_picker(&mut self, ui: &Ui, app: &mut App) {
+        let Some(document) = app.session.map_name().map(str::to_owned) else { return };
+        let Some(_modal) = ui.begin_modal_popup_config(LAUNCH_POPUP).begin() else { return };
+        let current = app.pairing.modes.launch_mode(&document);
+        theme::search(ui, "##launch-search", "Search game types", &mut self.launch_search, 320.0);
+        let entries = launch_entries(&self.launch_search);
+        let mut chosen = None;
+        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
+            let mut group = "";
+            for entry in &entries {
+                if entry.group != group {
+                    group = entry.group;
+                    ui.text_disabled(group);
                 }
-                if ui.selectable_config("Campaign walkthrough").selected(walkthrough).build() {
-                    self.campaign_walkthrough = true;
+                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == current).build() {
+                    chosen = Some(entry.mode.clone());
                 }
+            }
+            if entries.is_empty() {
+                ui.text_disabled("No game type has that name");
+            }
+        });
+        if ui.button("Cancel##launch") {
+            ui.close_current_popup();
+        }
+        if let Some(mode) = chosen {
+            ui.close_current_popup();
+            match mode.variant_text() {
+                Ok(text) => {
+                    app.pairing.modes.set(&document, mode);
+                    self.launch(app, text);
+                }
+                Err(why) => app.error(format!("Launch: {why}")),
             }
         }
     }
@@ -466,6 +516,7 @@ impl PlayUi {
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
         self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still);
+        self.walk_key(ui, app, ui.is_window_hovered());
         if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
@@ -778,12 +829,13 @@ impl PlayUi {
                 .thickness(theme::LIVE_FRAME)
                 .build();
         }
+        let m = ui.io().mouse_pos();
+        let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
+        self.walk_key(ui, app, inside && ui.is_window_hovered());
         let p = &self.play;
         if !p.is_paired() {
             return;
         }
-        let m = ui.io().mouse_pos();
-        let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         if inside
             && ui.is_window_hovered()
             && !ui.io().want_text_input()
@@ -795,6 +847,26 @@ impl PlayUi {
                 Some(q) => self.play.player_here(app, q, ui.io().key_shift()),
                 None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
             }
+        }
+    }
+
+    /// G over the World: **Walk here** at the point under the cursor (else
+    /// the camera's spot), while the level's game is at rest.
+    fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
+        let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        // G is the mesh tool's grab while a model is in edit mode.
+        let editing_mesh = app.modeling.session.active.is_some();
+        if over
+            && !editing_mesh
+            && held
+            && !app.pairing.input.captured()
+            && !ui.io().want_text_input()
+            && !ui.io().key_ctrl()
+            && !ui.io().key_super()
+            && ui.is_key_pressed_with_repeat(Key::G, false)
+        {
+            let at = Play::cursor_destination(app);
+            self.walk_here(app, at);
         }
     }
 }

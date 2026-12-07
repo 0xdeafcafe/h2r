@@ -55,6 +55,16 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
+- **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z]}` is
+  **Walk here**: the Spartan in the game at rest at `at` (default the
+  camera's ground point), facing the camera, the simulation mounted. It is
+  `REFUSED` until the game at rest is on this level. `game.play {mode:
+  "launch", variant?}` is **Launch**: a fresh start as a normal game. A
+  campaign mission takes no `variant`; any other level takes a game type's
+  or script's key or a `.h2variant` path, default the last chosen, else
+  Slayer. Both reply `{mode, requested}`, walk with `at` and launch with
+  the mode id in `variant` ([editor-play.md](../editor-play.md), "Walk here
+  and Launch").
 - **Playtest.** `game.play {}` queues F5 and reports the step for the
   window's published state: `launch`, `pair` (use the game running),
   `resume`, `reload` or `ask`. With a connected or reconnecting session F5

@@ -320,6 +320,27 @@ fn every_way_into_the_render_view_follows_the_camera() {
     moves_the_game(&mut play, &mut app, &views, [10.0, 11.0, 12.0]);
 }
 
+/// **Walk here** mounts the game at rest in place and stands the Spartan
+/// at the point, facing the camera, on his own camera; Stop unmounts it
+/// and gives the World back to the editor camera.
+#[test]
+fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
+    let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-here");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(game.calls(SIM_MOUNT).first(), Some(&json!({"mounted": true})), "mounted in place");
+    let moved = &game.calls("sim.state.set")[0];
+    assert_eq!((moved["pos"][0].as_f64(), moved["pos"][1].as_f64()), (Some(3.0), Some(4.0)), "{moved}");
+    assert!(!app.pairing.held);
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    assert_eq!(app.frame.world.asked, crate::app::world::Source::Game);
+    assert!(play.child.is_none(), "no second boot");
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.calls(SIM_MOUNT).last() == Some(&json!({"mounted": false})));
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+}
+
 /// Leaving the Spartan's view for Edit puts the editor camera in his eye
 /// with his lens on that very frame, and the flight out of his head
 /// starts there (`play::fly_out`).

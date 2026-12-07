@@ -1556,7 +1556,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_)) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 app.error(why);
@@ -1669,6 +1669,17 @@ impl Play {
                     }
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
+                Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Launch(variant) => {
+                    app.pairing.hold_next = false;
+                    app.pairing.start_failure = None;
+                    app.pairing.view.choose(camera::Mode::Player, None);
+                    app.frame.world.asked = crate::app::world::Source::Game;
+                    if let Err(why) = self.start_own_variant(app, variant.as_deref()) {
+                        app.error(format!("Launch: {why}"));
+                        app.pairing.start_failure = Some(why);
+                    }
+                }
                 Request::Film(op) => self.film_request(app, op),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
@@ -2344,6 +2355,21 @@ impl Play {
     /// co-op or client session, and here first).
     pub fn teleport(&mut self, app: &mut App, pos: Vec3) {
         self.player_here(app, pos, false);
+    }
+
+    /// **Walk here**: the game at rest mounts its simulation in place and
+    /// the Spartan stands at `at` (else the ground under the camera's
+    /// focus), facing the camera's heading; the World shows his view. Stop
+    /// unmounts it and the editor camera flies out of his head where he
+    /// stands (`play::fly_out`).
+    pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        if std::mem::take(&mut app.pairing.held) {
+            self.resume();
+        }
+        app.pairing.view.choose(camera::Mode::Player, None);
+        app.frame.world.asked = crate::app::world::Source::Game;
+        self.player_here(app, pos, true);
     }
 
     /// Move the player to the ground under the camera's focus.

@@ -18,14 +18,14 @@ map and edit it from the first frame. Someone else started it, so Studio
 watches it, edits it only under the pairing's existing consent
 ([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
 
-#On campaign maps, **Test mode** offers **Full mission** and **Campaign walkthrough**. The walkthrough runs mission scripts with AI and cinematic presentation suppressed. A script that waits for those systems may stop advancing.
+**Walk here** and **Launch** ([editor-play.md](editor-play.md), "Walk here and Launch") are the World's two ways to play the level.
 
 ## The one session
 
 | Part | Contract |
 |---|---|
 | Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
-| Launch or connect | The scenario viewport starts a held preview once per open level. Run mission or Start round releases it, or starts a test if a preview is unavailable. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
+| Launch or connect | The scenario viewport starts a held preview once per open level. Walk here mounts it; Launch starts the level afresh as a normal game. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
 | Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
@@ -264,17 +264,17 @@ sealed scene at a tick, not whatever was last presented.
 
 Studio starts no game to show the open map: the World draws it with Studio's
 own render (Draft) from the moment a map opens, and opening a map or changing
-tabs queues no start. A game starts only on an explicit action: **Run
-mission**, **Start round**, **Run scenario**, bots, a package preview, `game.start`,
+tabs queues no start. A game starts only on an explicit action: **Walk
+here**, **Launch**, bots, a package preview, `game.start`,
 or the **Live view (starts a game)** toggle in the World's bar (`world.source`
-`game` asks the same). **Run mission** and **Start round** start the game
-unheld (`Request::StartOwn`) and the level plays at once.
+`game` asks the same). **Launch** starts the game
+unheld (`Request::Launch`) and the level plays at once.
 
 The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
 queues that launch once per level, and the host records whether it is held.
 The viewport keeps drawing its own frame (the game's renderer, no game) while a matching game frame is
-prepared. **Run mission** or **Start round** on a held game calls
-`App::world_release` to resume it; nothing else does. The launch's own finish
+prepared. **Walk here** on a held game resumes it (`Play::walk_here`); nothing
+else does. The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
 went to its main menu. View and lighting changes leave it held. Active
@@ -390,8 +390,8 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the toggle's held start (fly cam), Player, **Run
-mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
+game's render, in every mode: the toggle's held start (fly cam), Player, **Walk
+here**, **Launch**, a script mode, Forge, bots,
 a package preview and a map reload. No Halo 2 menu, movie or loading
 screen is drawn in the World.
 
@@ -672,7 +672,7 @@ the one the Edit view already trusts. It does not see objects that move
 
 ### In the viewport
 
-Run mission and Start round show the game in the World's own surface, where
+Walk here and Launch show the game in the World's own surface, where
 the map is: Studio owns the game process and embeds its picture, so there
 is no game window, Dock icon, menu bar, loading screen or Game panel to go
 to. Until the game's first frame in the level the World keeps Studio's frame
@@ -684,7 +684,7 @@ and a quiet line (`Preparing the live view of <level>…`, "No loading screens")
 | It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
 | No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
 | Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
-| **End test** and Stop return the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| Stop returns the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
 | Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
 
 The World's bar has no **Pop out**. The Game window below is reached only

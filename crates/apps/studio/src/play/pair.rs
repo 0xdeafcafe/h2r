@@ -297,6 +297,15 @@ pub enum Request {
     PlayerMoveRefused(super::feedback::MoveContext, String),
     /// Block-out's Play here: the player to the World camera's ground point.
     PlayHere,
+    /// **Walk here**: the Spartan at a point (else the World camera's
+    /// ground point), facing the camera's heading, in the game at rest
+    /// with its simulation mounted (docs/apps/studio/editor-play.md, "Walk
+    /// here and Launch").
+    WalkHere(Option<scenario_edit::geometry::Vec3>),
+    /// **Launch**: a fresh start of the level as a normal game, in the
+    /// variant text given (a multiplayer game type), else the level's own
+    /// start (a campaign mission from its start).
+    Launch(Option<String>),
     /// The film player (`play::film`, docs/apps/studio/films.md): start the
     /// session on a film, or drive the film it plays.
     Film(crate::app::films::FilmOp),
@@ -319,7 +328,10 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
-            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
+            Self::WalkHere(_) if !link.paired || link.own.is_none() => {
+                Some("wait until the live view of the level is ready")
+            }
+            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge | Self::Launch(_) if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings

@@ -181,6 +181,24 @@ World's Render view and the Game panel, fed by a shared-memory ring of
 the game's frames, one game session, launched in editor mode or
 connected, with the game always a separate process.
 
+## Walk here and Launch
+
+The World's bar has two actions on an open level (`ui/play.rs`,
+`level_game`). Stop replaces both while one runs.
+
+| Action | What it does | Code |
+|---|---|---|
+| **Walk here** | The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World (or F5 at rest) walks at the point under the cursor | `Request::WalkHere`, `Play::walk_here` |
+| **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+
+Stop on a walk unmounts the simulation and keeps the game at rest; the
+editor camera flies out of his head to behind him
+([game-view.md](game-view.md), "Out of his head"). Walk here needs the game
+at rest on this level, and is off until it is ready.
+
+`game.play {mode: "walk", at?}` and `game.play {mode: "launch", variant?}`
+are the same two actions ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
 ## Start mode
 
 **Start mode.** The Game panel's **Start** has a mode button beside it

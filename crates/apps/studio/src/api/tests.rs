@@ -2134,6 +2134,39 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 
+/// `game.play`'s two ways in: **Walk here** needs the level's game at rest;
+/// **Launch** starts a multiplayer level in the game type given, else the
+/// last one chosen, else Slayer, and a campaign mission from its start.
+#[test]
+fn game_play_walks_here_or_launches() {
+    use crate::play::pair::Request;
+    let t = Temp::new("play-walk-launch");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk"}))), code::REFUSED, "no game at rest");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "fly"}))), code::INVALID_PARAMS);
+    if crate::play::Play::walkthrough_available(&app) {
+        let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+        assert_eq!(v["variant"], Value::Null);
+        assert_eq!(app.pairing.requests.last(), Some(&Request::Launch(None)));
+        assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}))), code::INVALID_PARAMS);
+        return;
+    }
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(v["variant"], "type:slayer", "Slayer when none was chosen: {v}");
+    assert!(matches!(app.pairing.requests.last(), Some(Request::Launch(Some(_)))));
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}));
+    let koth = v["variant"].as_str().unwrap().to_owned();
+    assert!(koth.ends_with(":koth"), "{v}");
+    let again = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(again["variant"], koth.as_str(), "the last one chosen");
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "no-such-type"}))),
+        code::INVALID_PARAMS
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn pair_playtest_describes_manual_reload_and_prompt_answers() {

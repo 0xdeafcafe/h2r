@@ -222,7 +222,7 @@ right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 | **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
 | **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
-**Run mission** or **Start round** starts the test from the scenario. The session
+**Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
 A multiplayer level with authored [camera points](cinematics.md#camera-points)
@@ -893,8 +893,8 @@ h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.pn
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
-and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or
-**Start round** starts simulation. Projection and lighting options affect the
+and editing handles (`scenario_edit::render::Viewport::antialiased`). **Walk here** or
+**Launch** starts simulation. Projection and lighting options affect the
 picture. A launch failure preserves the editor camera and selection and puts
 retry and details next to the run action. The trace and render comparison
 remain under Controls.
