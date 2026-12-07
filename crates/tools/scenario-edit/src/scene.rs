@@ -251,7 +251,7 @@ pub fn blend_of_state(state: &wgpu::BlendState) -> Option<Blend> {
 /// the renderer's shared render-state decoder
 /// (`gfx::pass_state::decode`, each pass's first
 /// implementation). `None` when no pass says.
-pub fn material_blend(material: &tags::material::Material) -> Option<Blend> {
+pub fn material_blend(material: &tags_material::Material) -> Option<Blend> {
     material
         .layers
         .iter()
@@ -303,8 +303,8 @@ pub struct StageBinding {
 
 /// Every implementation of a resolved material, in layer and pass order,
 /// as [`StageBinding`]s.
-pub fn stage_bindings(material: &tags::material::Material) -> Vec<[StageBinding; 4]> {
-    use tags::material::TextureSource;
+pub fn stage_bindings(material: &tags_material::Material) -> Vec<[StageBinding; 4]> {
+    use tags_material::TextureSource;
     let mut out = Vec::new();
     for layer in &material.layers {
         for pass in &layer.passes {
@@ -1527,7 +1527,7 @@ pub struct SceneBuilder<'a, R> {
     bitmaps: HashMap<(TagId, bool, bool), Option<usize>>,
     /// The map's shader library, read the first time a shader's detail
     /// maps are asked for (`None` inside when it does not read).
-    library: Option<Option<tags::material::ShaderLibrary>>,
+    library: Option<Option<tags_material::ShaderLibrary>>,
 }
 
 impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
@@ -1944,7 +1944,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
     fn blend_of_passes(&mut self, shader: TagId) -> Option<Blend> {
         let library = self
             .library
-            .get_or_insert_with(|| tags::material::ShaderLibrary::read(&mut *self.map).ok());
+            .get_or_insert_with(|| tags_material::ShaderLibrary::read(&mut *self.map).ok());
         let material = library.as_mut()?.material(shader, None).ok()?;
         material_blend(&material)
     }
@@ -1955,7 +1955,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
     fn detail_plan(&mut self, shader: TagId, base: TagId) -> DetailPlan {
         let library = self
             .library
-            .get_or_insert_with(|| tags::material::ShaderLibrary::read(&mut *self.map).ok());
+            .get_or_insert_with(|| tags_material::ShaderLibrary::read(&mut *self.map).ok());
         let Some(material) = library.as_mut().and_then(|l| l.material(shader, None).ok()) else {
             return DetailPlan::default();
         };
@@ -1979,7 +1979,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
     ) -> Option<(TagId, [f32; 2])> {
         let library = self
             .library
-            .get_or_insert_with(|| tags::material::ShaderLibrary::read(&mut *self.map).ok());
+            .get_or_insert_with(|| tags_material::ShaderLibrary::read(&mut *self.map).ok());
         let material = library.as_mut().and_then(|l| l.material(shader, None).ok());
         let map = &*self.map;
         let is_mask = |id: TagId| {

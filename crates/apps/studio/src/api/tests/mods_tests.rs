@@ -515,7 +515,7 @@ fn a_package_file_that_is_a_raw_resource_of_the_store_is_a_finding_of_check_and_
 
     // The store holds a raw resource with the icon's bytes.
     let bytes = std::fs::read(dir.join("art/icon.png")).unwrap();
-    let hash = content::Sha256::of(&bytes).to_string();
+    let hash = content_hash::Sha256::of(&bytes).to_string();
     let at = app.tags_root().join("raw").join(&hash[..2]);
     std::fs::create_dir_all(&at).unwrap();
     std::fs::write(at.join(&hash), &bytes).unwrap();

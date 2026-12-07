@@ -4,7 +4,7 @@
 //! reflecting its cube or, under the Reflections row, the frame's mirrors
 //! and probe.
 //!
-//! The input is a [`content::water_pack::Pack`]: surfaces of triangles
+//! The input is a [`level_packs::water_pack::Pack`]: surfaces of triangles
 //! whose vertices carry the water's own values, and the looks (options,
 //! values, maps by texture pack key) they draw with. Nothing here names a
 //! game: the light a surface reads comes from its game's adapter as WGSL
@@ -21,7 +21,7 @@
 pub mod gpu;
 pub mod reference;
 
-use content::water_pack::{Look, Pack, Surface, Vertex, param};
+use level_packs::water_pack::{Look, Pack, Surface, Vertex, param};
 
 /// The shader (`water.wgsl`): after `family::VIEW`, the light's WGSL and
 /// the reflections' declarations (`shaders::psh::ssr`).

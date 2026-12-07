@@ -3,7 +3,7 @@
 //! kit's bases are unchanged) is moved to where a drop is wanted and
 //! labelled `ff_drop`; the build must equal the kit's own over the same
 //! labels.
-use content::Sha256;
+use content_hash::Sha256;
 use firefight_kit::{
     Mode,
     ground::{self, Labels, Marker},

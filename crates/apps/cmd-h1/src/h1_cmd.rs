@@ -655,7 +655,7 @@ pub fn read_h2_map(disc: &Path, name: &str) -> Result<Vec<u8>> {
 /// as new tags (docs/games/h1/multiplayer/multiplayer.md, "Halo 1 sandbox").
 pub fn prepare_mp<R: Read + Seek>(
     h1: &H1Map,
-    sha: content::Sha256,
+    sha: content_hash::Sha256,
     base: &mut map::Map<R>,
     base_name: &str,
 ) -> Result<h1_convert::convert::Prepared> {

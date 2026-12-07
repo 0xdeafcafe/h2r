@@ -1,7 +1,7 @@
 //! The slice pair decode by hand; the disc tier converts Guardian's
 //! lighting from `$H3_ISO` and skips without it.
 
-use content::lightmap_bundle::{self as lm, Bundle, Owner, Texel, f16_unpack};
+use level_packs::lightmap_bundle::{self as lm, Bundle, Owner, Texel, f16_unpack};
 
 use super::*;
 

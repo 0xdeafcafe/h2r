@@ -11,6 +11,7 @@ live-floor-bench = []
 
 [dependencies]
 # MapId and the map package manifest (docs/formats/content/maps.md §5).
+content-hash.workspace = true
 content.workspace = true
 # The start gate's census (docs/formats/rules/rules-start-gate.md): a map's labelled
 # placements and tags, which `MapCensusSet` carries.

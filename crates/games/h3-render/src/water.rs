@@ -10,7 +10,7 @@
 //! lights a diffuse surface. A surface with no page reads the bundle's
 //! mean light, as a level material does.
 
-use content::lightmap_bundle::{Bundle, ShLevel, f16_pack};
+use level_packs::lightmap_bundle::{Bundle, ShLevel, f16_pack};
 use gfx::external::ExternalAttachments;
 use native_render::gpu::GpuWorld;
 use native_render::program::{ProgramSet, ViewInputs};
@@ -72,8 +72,8 @@ pub fn light() -> Light {
 pub fn new(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    pack: &content::water_pack::Pack,
-    textures: Option<&content::texture_pack::Pack>,
+    pack: &level_packs::water_pack::Pack,
+    textures: Option<&level_packs::texture_pack::Pack>,
     bundle: Option<&Bundle>,
 ) -> Option<Water> {
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -115,8 +115,8 @@ pub fn install(
     set: &mut ProgramSet,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    pack: &content::water_pack::Pack,
-    textures: Option<&content::texture_pack::Pack>,
+    pack: &level_packs::water_pack::Pack,
+    textures: Option<&level_packs::texture_pack::Pack>,
     bundle: Option<&Bundle>,
 ) {
     set.install_level_water(new(device, queue, pack, textures, bundle));

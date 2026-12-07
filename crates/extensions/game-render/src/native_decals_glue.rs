@@ -34,7 +34,7 @@ use native_render::program::{self, ViewInputs};
 use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
 use shaders::psh::PixelShaderDef;
 use shaders::vsh::VertexUniforms;
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 
 use crate::native_map::NativeMap;
 

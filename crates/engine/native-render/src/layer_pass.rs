@@ -60,7 +60,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use frame_scene::{FrameScene, LayerInputs, LayerItem, LayerOwner, LayerPass, Lighting};
-use tags::material::{AnimationKind, EngineInputs, InputReads, Material, ResolvedImplementation};
+use tags_material::{AnimationKind, EngineInputs, InputReads, Material, ResolvedImplementation};
 use tags::shader::AnimatedProperty;
 
 use crate::object_lighting::{LIGHTING_SCALARS, LIGHTING_VECTORS, ShaderValues, scalar_input, vector_input};
@@ -133,7 +133,7 @@ pub struct Instance {
 /// A shader instance's animated properties (`shad +0x3c`, its first
 /// postprocess block's): what its passes' animated constants read. Empty
 /// when the instance does not read or animates nothing.
-pub fn instance_properties(lib: &tags::material::ShaderLibrary, shader: map::TagId) -> Vec<AnimatedProperty> {
+pub fn instance_properties(lib: &tags_material::ShaderLibrary, shader: map::TagId) -> Vec<AnimatedProperty> {
     lib.shader(shader)
         .ok()
         .and_then(|instance| instance.postprocess.into_iter().next())
@@ -826,7 +826,7 @@ pub fn order_free(imp: &ResolvedImplementation, read: &dyn Fn(u32) -> Option<u32
         return false;
     }
     if !imp.engine_render_states.is_empty() {
-        let Some((render, _)) = tags::material::engine_states(imp) else {
+        let Some((render, _)) = tags_material::engine_states(imp) else {
             return false;
         };
         if render.iter().any(|s| canonical(s.state).is_none_or(watched)) {
@@ -955,7 +955,7 @@ pub fn skip_holds_with(imp: &ResolvedImplementation, inputs: Option<&EngineInput
     if imp.engine_render_states.is_empty() {
         return true;
     }
-    let Some((render, _)) = tags::material::engine_states(imp) else {
+    let Some((render, _)) = tags_material::engine_states(imp) else {
         return false;
     };
     let mut kept = render.iter().filter(|s| !restored(s.state)).peekable();
@@ -965,9 +965,9 @@ pub fn skip_holds_with(imp: &ResolvedImplementation, inputs: Option<&EngineInput
     let Some(inputs) = inputs.filter(|_| !imp.per_draw_inputs) else {
         return false;
     };
-    let evaluated = |s: &tags::material::EngineState| match s.source {
-        tags::material::EngineStateSource::Scalar(n) => n < 64 && imp.input_reads.scalars & (1u64 << n) != 0,
-        tags::material::EngineStateSource::Colour(n) => n < 64 && imp.input_reads.vectors & (1u64 << n) != 0,
+    let evaluated = |s: &tags_material::EngineState| match s.source {
+        tags_material::EngineStateSource::Scalar(n) => n < 64 && imp.input_reads.scalars & (1u64 << n) != 0,
+        tags_material::EngineStateSource::Colour(n) => n < 64 && imp.input_reads.vectors & (1u64 << n) != 0,
     };
     kept.all(|s| {
         let held = read(u32::from(s.state));
@@ -993,7 +993,7 @@ pub(crate) mod tests {
     };
     use map::TagId;
     use std::collections::HashMap;
-    use tags::material::{AnimatedTarget, Origin, Register, ResolvedLayer, ResolvedPass};
+    use tags_material::{AnimatedTarget, Origin, Register, ResolvedLayer, ResolvedPass};
     use tags::shader::{AnimationBinding, PropertyRef};
 
     const SHADER: u32 = 0xe000_0040;
@@ -1247,25 +1247,33 @@ pub(crate) mod tests {
         assert_eq!(property_value(&bad, 2, Some(10.0), false), Err(LayerRefusal::Property { property: 2 }));
     }
 
-    /// A property on a wave the procedural tables lack (the hologram's scan
-    /// noise, wave 9) refuses until a game installs the engine's tables,
-    /// then samples them (`Tables::engine`).
+    /// Waves 9 and 10 take adjacent bytes of their own tables through
+    /// 0x0017c900's ordinary interpolation branch at 0x0017c9e9.
     #[test]
     fn an_engine_wave_samples_once_the_game_installs_its_tables() {
         use tags::effects::function::{TABLE_LEN, Tables};
-        let mut f = vec![3u8, 0, 9, 0];
-        f.extend(0.0f32.to_le_bytes());
-        f.extend(1.0f32.to_le_bytes());
-        f.extend([0u8; 8]);
-        for w in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0] {
-            f.extend(w.to_le_bytes());
+        let property = |wave| {
+            let mut f = vec![3u8, 0, wave, 0];
+            f.extend(0.0f32.to_le_bytes());
+            f.extend(1.0f32.to_le_bytes());
+            f.extend([0u8; 8]);
+            for w in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0] {
+                f.extend(w.to_le_bytes());
+            }
+            timed(1.0, f)
+        };
+        // At period 1, the engine's 1024/28 scale selects index 0,
+        // a quarter of the way to index 1.
+        let time = Some(7.0 / 1024.0);
+        for wave in [9, 10] {
+            assert_eq!(property_value(&property(wave), 1, time, false), Err(LayerRefusal::Wave { property: 1, wave }));
         }
-        let p = timed(4.0, f);
-        assert_eq!(property_value(&p, 1, Some(1.0), true), Err(LayerRefusal::Wave { property: 1, wave: 9 }));
         let mut slab = Tables::procedural_slab();
-        slab[9 * TABLE_LEN..10 * TABLE_LEN].fill(255);
+        slab[9 * TABLE_LEN] = 255;
+        slab[10 * TABLE_LEN + 1] = 255;
         Tables::install_engine_slab(&slab).unwrap();
-        assert_eq!(property_value(&p, 1, Some(1.0), true), Ok(1.0));
+        assert_eq!(property_value(&property(9), 1, time, false), Ok(0.75));
+        assert_eq!(property_value(&property(10), 1, time, false), Ok(0.25));
     }
 
     pub(crate) fn animated(kind: AnimationKind, refs: &[(i16, i16)]) -> AnimatedTarget {
@@ -1418,7 +1426,7 @@ pub(crate) mod tests {
     fn frame_target(stages: &[(u8, u32)], refs: &[(i16, i16)]) -> AnimatedTarget {
         let mut t = animated(AnimationKind::Bitmap, refs);
         t.binding.target = 5;
-        t.stages = stages.iter().map(|&(stage, images)| tags::material::FrameStage { stage, images }).collect();
+        t.stages = stages.iter().map(|&(stage, images)| tags_material::FrameStage { stage, images }).collect();
         t
     }
 
@@ -1558,7 +1566,7 @@ pub(crate) mod tests {
     fn an_animated_frame_under_a_size_constant_is_refused() {
         let props = [timed(4.0, identity([0.0, 8.0], 0))];
         let mut imp = implementation(0, InputReads::default(), vec![frame_target(&[(1, 3)], &[(0, 0)])]);
-        imp.dimension_bindings.push(tags::material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 });
+        imp.dimension_bindings.push(tags_material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 });
         assert_eq!(
             sample_with_frames(&imp, &props, Some(1.0), false, 3).unwrap_err(),
             LayerRefusal::FrameSize { pass: 3, slot: 5, stage: 1 }

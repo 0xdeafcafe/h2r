@@ -1,5 +1,5 @@
 use super::*;
-use content::Sha256;
+use content_hash::Sha256;
 use live_proto::maps::ModPackSummary;
 use serde::Deserialize;
 

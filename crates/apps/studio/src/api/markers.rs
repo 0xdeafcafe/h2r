@@ -31,7 +31,7 @@ pub struct Markers {
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::MARKERS_LIST,
-        summary: "Every game type marker of the open map as the viewport draws it (its edit form, the plate facing the marker's front; `icon` names the plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), item spawners and trigger volumes. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
+        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), item spawners and trigger volumes. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
         params: r#"{"kind?":"string","layer?":"string"}"#,
         result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
         example: r#"{"kind":"spawn"}"#,
@@ -193,11 +193,11 @@ fn list(app: &App, p: &P) -> Reply {
         .filter(|x| kind.is_none_or(|k| x.marker.kind.name() == k))
         .filter(|x| layer.is_none_or(|l| x.layer.id() == l))
         .map(|x| {
-            let mesh = x.mesh(&palette, false);
+            let mesh = x.rest_mesh(&palette);
             let n = counts.entry(x.marker.kind.name().to_owned()).or_insert(json!(0));
             *n = json!(n.as_u64().unwrap_or(0) + 1);
             let mut r = row(x, &mesh);
-            r["colour"] = json!(x.marker.colour(&palette));
+            r["colour"] = json!(x.rest_colour(&palette));
             r
         })
         .collect();

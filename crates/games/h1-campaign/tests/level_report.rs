@@ -7,6 +7,9 @@
 //! has no body for (`engine::hs_runtime`'s named gaps, which answer zero).
 //! `$H1_LEVELS` (comma-separated, default `b30`). Nothing is written to disk.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 

@@ -1038,7 +1038,7 @@ pub fn was_of(
     roots: &Roots,
     file: &ProjectFile,
     tag: &TagKey,
-) -> Result<content::Sha256, ProjectError> {
+) -> Result<content_hash::Sha256, ProjectError> {
     let mut stack = open_stack(roots, file, false)?.stack;
     let t = stack.below_mut().read(tag)?.ok_or_else(|| {
         invalid(format!(

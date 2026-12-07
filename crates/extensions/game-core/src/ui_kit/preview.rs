@@ -1811,7 +1811,7 @@ fn on_screen_point(p: tui::Point) -> bool {
 pub type RetailPlaces = BTreeMap<String, [i16; 4]>;
 
 /// Where a retail widget's place is in its screen tag: a field path of
-/// the `wgit` definition (`crates/formats/tags/src/defs/wgit.txt`) and
+/// the `wgit` definition (`crates/formats/tag-defs-data/defs/wgit.txt`) and
 /// whether it is a rectangle or a point.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RetailField {

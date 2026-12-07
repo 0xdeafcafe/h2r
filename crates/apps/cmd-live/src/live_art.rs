@@ -1864,7 +1864,7 @@ mod tests {
                 name: format!("Mod {id}"),
                 map_id,
                 base: base.into(),
-                sha256: content::Sha256([id; 32]),
+                sha256: content_hash::Sha256([id; 32]),
                 image: None,
             },
         }

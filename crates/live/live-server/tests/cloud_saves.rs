@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use common::*;
-use content::Sha256;
+use content_hash::Sha256;
 use live_proto::lxm;
 use live_proto::storage::{StorageItem, StorageList};
 use live_server::Policy;

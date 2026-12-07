@@ -1,6 +1,9 @@
 //! The socket end to end: a client connects, a "game thread" answers.
 #![cfg(any(unix, windows))]
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;

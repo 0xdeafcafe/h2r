@@ -5,7 +5,7 @@
 use anyhow::{Context, Result, ensure};
 use map::{FourCC, TagId};
 use std::collections::HashMap;
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use tags::shader::{RenderStateValue, TemplatePostprocess, TextureBinding, render_state_name};
 
 #[derive(Clone, Copy, Default)]

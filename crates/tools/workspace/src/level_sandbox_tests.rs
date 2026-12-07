@@ -873,7 +873,7 @@ fn level_sandbox_a_native_retail_level_is_the_discs_bytes() {
     let a = assemble_sandbox(&req).unwrap();
     assert!(a.image.is_none() && !a.built);
     let map_id = a.map_id.expect("the retail identity");
-    assert_eq!(map_id, content::MapId::retail("tiny", content::Sha256::of(&s.bytes)));
+    assert_eq!(map_id, content::MapId::retail("tiny", content_hash::Sha256::of(&s.bytes)));
     // Its own game by name is the same.
     let own = assemble_sandbox(&Request { sandbox: "own", ..req }).unwrap();
     assert_eq!(own.id, a.id);

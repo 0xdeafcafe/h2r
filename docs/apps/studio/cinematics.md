@@ -84,7 +84,8 @@ that finishes with its body.
 The viewport draws every point with the way it looks, the shown cutscene's
 path through them and the playhead's camera
 (`crates/apps/studio/src/viewport/cinematics.rs`). The picked point takes
-the move and rotate gizmo.
+the move and rotate gizmo. In a multiplayer level, Studio opens the viewport
+on the first authored point with its default lens ([Opening a level](frame.md#opening-a-level)).
 
 ### Scrub and look through
 

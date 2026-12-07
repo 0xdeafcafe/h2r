@@ -1,13 +1,14 @@
-//! The fixed bar under the main menu (docs/apps/studio/frame.md): the
-//! global bar (Go to, where edits go, the one game) above the chain row.
-//! There are no destinations and no document tabs: a document is a link of
-//! the chain. Every control is one of `controls`' kinds
+//! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
+//! holding the global controls (Go to, where edits go), the chain
+//! breadcrumbs and the game session at the right edge.
+//! Open document tabs sit in the strip below this bar.
+//! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::controls;
-use super::play::PlayUi;
+use super::play::{LINK_POPUP, PlayUi};
 use crate::app::{Action, App};
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts};
@@ -15,8 +16,6 @@ use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
-/// The game pill's height (`theme::pill_labelled`), centred in the row.
-const PILL_H: f32 = 24.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -25,16 +24,16 @@ pub(super) enum Command {
     Find,
 }
 
-/// One row for the global bar, one for the chain.
-pub(super) const fn height(home: bool) -> f32 {
-    if home { theme::BAR } else { 2.0 * theme::BAR }
+/// One row: the global bar and the chain row share it.
+pub(super) const fn height() -> f32 {
+    theme::BAR
 }
 
-/// The rows of the bar's own window: the global bar. The chain row under
-/// it is a window of its own ([`chain`]).
-const ROWS: f32 = theme::BAR;
+/// The room the breadcrumbs keep between the package controls and the
+/// game menu before the menu is hidden.
+const CHAIN_MIN: f32 = 220.0;
 
-/// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
+/// Draw the global bar and its breadcrumbs.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
@@ -47,7 +46,7 @@ pub(super) fn draw(
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
-    let bar_height = ROWS;
+    let bar_height = theme::BAR;
     ui.set_next_window_viewport(vp.id());
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_DOCKING
@@ -67,7 +66,7 @@ pub(super) fn draw(
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _font = ui.push_font(fonts.regular);
-            let row = (theme::BAR - ui.frame_height()) * 0.5;
+            let row = ((theme::BAR - theme::control_h()) * 0.5).round();
 
             // The link keeps the right edge.
             let view = play.play.displayed_link(app);
@@ -77,27 +76,24 @@ pub(super) fn draw(
                     .unwrap_or(&view.text);
                 format!("{headline}\n{summary}")
             });
-            let pill_width = {
+            let session_width = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                controls::menu_pill_width(ui, label)
+                controls::status_menu_width(ui, label)
             };
-            let style = ui.clone_style();
-            let spacing = style.item_spacing()[0];
-            let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = controls::menu_width(ui, "Workspace") + controls::menu_width(ui, "Engine") + controls::menu_width(ui, "Content") + ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
-                + pad
-                + spacing
+            let spacing = ui.clone_style().item_spacing()[0];
+            let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
+                + controls::menu_width(ui, "Workspace")
+                + controls::menu_width(ui, "Content")
+                + controls::menu_width(ui, "Engine")
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
             // link's left (`update::Update::bar_items`).
             let update_items = app.update.bar_items();
             let update_width: f32 = update_items
                 .iter()
-                .map(|item| ui.calc_text_size(item.label)[0] + pad + spacing)
+                .map(|item| controls::button_width(ui, item.label))
                 .sum();
-            let show_link = width - pill_width - update_width - nav_width > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { pill_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             if controls::picker(ui, GO_TO, "bar-studio") {
                 command = Some(Command::Find);
@@ -132,6 +128,17 @@ pub(super) fn draw(
                 }
             }
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
+            let crumbs = if app.frame.home {
+                Vec::new()
+            } else {
+                super::chain_row::links(app)
+            };
+            let chain_reserve = if crumbs.is_empty() { 0.0 } else { CHAIN_MIN };
+            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
+            let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
+            let end = if show_link { link_start - update_width } else { width - EDGE };
+            super::chain_row::draw(ui, app, &crumbs, end - spacing);
+            controls::bar_bottom_rule(ui);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
                 return;
@@ -141,8 +148,8 @@ pub(super) fn draw(
             let mut x = link_start - update_width;
             for item in &update_items {
                 ui.set_cursor_pos([x, row]);
-                x += ui.calc_text_size(item.label)[0] + pad + spacing;
-                if controls::action(ui, item.label, &format!("update-{:?}", item.kind)) {
+                x += controls::button_width(ui, item.label);
+                if controls::ghost(ui, item.label, &format!("update-{:?}", item.kind)) {
                     restart = Some(item.kind);
                 }
                 ui.set_item_tooltip(&item.tip);
@@ -159,15 +166,15 @@ pub(super) fn draw(
             let clicked = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                ui.set_cursor_pos([link_start, ((theme::BAR - PILL_H) * 0.5).round()]);
-                controls::menu_pill(ui, theme::link_colour(view.tone), label, "link-pill")
+                let height = controls::status_menu_height(ui, label);
+                ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
+                controls::status_menu(ui, view.tone, label, "link-pill", ui.is_popup_open(LINK_POPUP))
             };
-            // The one game: its pill is a menu (pair, the Engine bench, the
-            // patches that wait), drawn by `PlayUi::link_popup`.
+            // The session menu holds pairing, the Engine bench and waiting patches.
             if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);
             }
-            play.bar_pill(ui, app, &view, clicked);
+            play.session_menu(ui, app, &view, clicked);
         });
     command
 }
@@ -207,41 +214,4 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
     if ui.menu_item_enabled_selected_no_shortcut(format!("{placement} ({browser})"), false, !layout.locked) {
         layout.browser_on_right = !layout.browser_on_right;
     }
-}
-
-/// The chain row, under the bar's row (docs/apps/studio/frame.md).
-pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
-    let vp = ui.main_viewport();
-    let pos = vp.work_pos();
-    let width = vp.work_size()[0];
-    ui.set_next_window_viewport(vp.id());
-    let flags = WindowFlags::NO_DECORATION
-        | WindowFlags::NO_DOCKING
-        | WindowFlags::NO_MOVE
-        | WindowFlags::NO_SAVED_SETTINGS
-        | WindowFlags::NO_SCROLLBAR
-        | WindowFlags::NO_SCROLL_WITH_MOUSE
-        | WindowFlags::NO_FOCUS_ON_APPEARING
-        | WindowFlags::NO_NAV_FOCUS;
-    let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
-    let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
-    // The bar's own surface, with no rule above; the hairline at its
-    // bottom is the gap to the panes.
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
-    ui.window("##studio-chain")
-        .flags(flags)
-        .position([pos[0], pos[1] + ROWS], Condition::Always)
-        .size([width, theme::BAR], Condition::Always)
-        .build(|| {
-            let _font = ui.push_font(fonts.regular);
-            let row = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([EDGE, row]);
-            super::chain_row::draw(ui, app);
-            let y = pos[1] + ROWS + theme::BAR - 0.5;
-            ui.get_window_draw_list()
-                .add_line([pos[0], y], [pos[0] + width, y], theme::RULE)
-                .build();
-        });
-    super::chain_row::peek_card(ui, app);
 }

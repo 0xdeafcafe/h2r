@@ -40,7 +40,7 @@ pub const OWN_BLOCKS: [&[u8; 4]; 1] = [b"bitm"];
 /// region (each picture's offset a multiple of `0x80`).
 pub const LOW_DETAIL_ALIGN: usize = 0x80;
 
-// `bitm` (defs/bitm.txt): the images block, and in each image the
+// `bitm` (tag-defs-data/defs/bitm.txt): the images block, and in each image the
 // low-detail picture's offset into the region, then its size.
 const BITMAP_HEADER: usize = 0x4c;
 const BITMAP_IMAGES: u32 = 0x44;
@@ -503,7 +503,7 @@ impl Ctx<'_> {
     }
 }
 
-/// An animation graph's lookup tree (`jmad`, defs/jmad.txt): modes at
+/// An animation graph's lookup tree (`jmad`, tag-defs-data/defs/jmad.txt): modes at
 /// `+0x34`, each mode's classes at `+0x4`, each class's types at `+0x4`,
 /// and in each type its actions (`+0x4`), overlays (`+0xc`) and damage
 /// sets (`+0x14`). [`TYPE_LISTS`] is (offset in the type, stride).

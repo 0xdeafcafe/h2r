@@ -14,7 +14,7 @@ use gfx::vertex::OwnedVertexBufferLayout;
 
 use shaders::psh::{self, PixelOptions, PixelShaderDef, PixelUniforms, TextureDim};
 use shaders::vsh::{self, InputFetch, VertexOptions, VertexUniforms};
-use tags::material::Register;
+use tags_material::Register;
 use tags::shader::StageStates;
 
 use crate::gpu::{Image, texture};
@@ -230,7 +230,7 @@ pub struct MaterialProgram {
     /// binds the one `frame_image` picks at the render clock
     /// ([`ProgramSet::animate`], `ProgramSet::frame_group`).
     pub frame_images: [Vec<Stage>; 4],
-    pub(crate) texaccum_dimensions: Vec<(tags::material::EngineVertexConstant, u8)>,
+    pub(crate) texaccum_dimensions: Vec<(tags_material::EngineVertexConstant, u8)>,
 }
 
 /// A world pass linked with its vertex program's rigid classification
@@ -2124,10 +2124,12 @@ impl ViewInputs {
     ///   depth scale, and the half pixel).
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
     ///   `c[6]`, `c[7..9]`, are not given
-    ///   on a camera alone; a game view gives them ([`game_view_block`])
+    ///   on a camera alone; a game view gives them
+    ///   ([`ViewInputs::with_game_view_block`], [`game_view_block`])
     ///   and the fog ramps at `c[12..17]` (`0x00025a10`) from its fog
-    ///   block ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads
-    ///   one is refused ([`ungiven_view_read`]), not drawn with the zeros.
+    ///   block ([`ViewInputs::with_view_fog`]; [`GAME_VIEW_GIVEN`]). A
+    ///   pass whose vertex program reads one the caller does not give is
+    ///   refused ([`ungiven_view_read`]), not drawn with the zeros.
     ///
     /// The clip range is the game's, `[near / far, 1] · zs`, culled.
     pub fn from_camera(camera: &crate::camera::RenderCamera, size: (u32, u32)) -> Self {
@@ -2158,11 +2160,22 @@ impl ViewInputs {
 }
 
 impl ViewInputs {
+    /// These inputs with `c[4..11]` of the view setup's one upload for
+    /// `camera` (`0x00012fa0`, `0x003f7330` at `0x000132bb`;
+    /// [`game_view_block`]): the view basis, the eye position and the
+    /// viewport mapping, as the frame graph gives a game view's stages
+    /// (`frame_graph::view_inputs`). With [`Self::with_view_fog`] a
+    /// game-free host (the editor) gives every view register a game view
+    /// does ([`GAME_VIEW_GIVEN`]).
+    pub fn with_game_view_block(mut self, camera: &crate::camera::RenderCamera) -> Self {
+        set_game_view_block(&mut self.constants, camera);
+        self
+    }
+
     /// These inputs with the fog ramps `c[12..17]` that `0x00025a10`
     /// makes from `fog` for `camera` (`frame_scene::ViewFog::constants`,
     /// the camera's position and forward), as a game view's setup uploads
-    /// them before its draws ([`GAME_VIEW_GIVEN`]). A game-free host
-    /// gives them with [`CAMERA_FOG_GIVEN`].
+    /// them before its draws ([`GAME_VIEW_GIVEN`]).
     pub fn with_view_fog(mut self, fog: &ViewFog, camera: &crate::camera::RenderCamera) -> Self {
         let first = frame_scene::view_fog::FIRST;
         let ramps = fog.constants(camera.position, camera.forward);
@@ -2184,20 +2197,6 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[5] = 0b1000;
     given[10] = 0xf;
     given[11] = 0xf;
-    given
-};
-
-/// What an editor view gives with the sky's fog: [`CAMERA_GIVEN`] and
-/// all of the fog ramps `c[12..17]`, which a game view's setup uploads
-/// from its fog block (`0x00025a10`) and the editor makes from the sky's
-/// fog the same way ([`ViewInputs::with_view_fog`]).
-pub const CAMERA_FOG_GIVEN: [u8; VIEW_CONSTANTS] = {
-    let mut given = CAMERA_GIVEN;
-    let mut r = frame_scene::view_fog::FIRST;
-    while r < frame_scene::view_fog::FIRST + frame_scene::view_fog::REGISTERS {
-        given[r] = 0xf;
-        r += 1;
-    }
     given
 };
 
@@ -4176,10 +4175,10 @@ impl ProgramSet {
     /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
-        bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
-        live: Option<&content::live_bounce::LiveBounce>,
+        bundle: &level_packs::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
-        use content::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
+        use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
         // The bundle's light is linear in page units; the arm encodes it
         // as the retail page's value (gpu-lightmaps.md, "Units").
@@ -4197,7 +4196,7 @@ impl ProgramSet {
             Some(_) if to_sun.is_none() => None,
             other => other,
         };
-        let live_pages: HashMap<u32, &content::live_bounce::Page> =
+        let live_pages: HashMap<u32, &level_packs::live_bounce::Page> =
             live.map(|lb| lb.pages.iter().map(|p| (p.page, p)).collect()).unwrap_or_default();
         let mut out = BundleBatches {
             batches: [Vec::new(), Vec::new()],
@@ -5037,7 +5036,7 @@ impl ProgramSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::material::Origin;
+    use tags_material::Origin;
 
     /// A water pass's reflection stage (engine texture 19, target `0x15`)
     /// is the planar stage; a bitmap, the refraction (20, `0x16`) and an
@@ -5395,8 +5394,54 @@ mod tests {
         assert_eq!(at(13.0), 0.0);
         assert!((at(113.0) - 1.0).abs() < 1e-5, "{}", at(113.0));
         assert_eq!(v.constants[15][2], 0.5, "fog_a's density");
-        assert_eq!(CAMERA_FOG_GIVEN[..12], CAMERA_GIVEN[..12]);
-        assert!(CAMERA_FOG_GIVEN[12..18].iter().all(|&m| m == 0xf));
+    }
+
+    /// The editor's view (`from_camera`, the game view block, the fog
+    /// ramps) is the frame graph's for the same camera: `c[4..11]` are
+    /// `0x00012fa0`'s for it, `c[0..3]` and the ramps unchanged, and a
+    /// program reading `c[4].w`, `c[6].x` or `c[7].x` (the basis' `w`
+    /// lanes, the back vector, the eye) passes [`GAME_VIEW_GIVEN`],
+    /// which [`CAMERA_GIVEN`] refuses.
+    #[test]
+    fn the_editors_view_gives_the_game_view_block() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let camera = crate::camera::RenderCamera {
+            position: [3.0, -2.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 90f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let fog = ViewFog::of_sky(Some(SkyFog { colour: [0.5; 3], density: 0.5, start: 10.0, opaque: 110.0 }), None);
+        let plain = ViewInputs::from_camera(&camera, (640, 480));
+        let v = plain.with_game_view_block(&camera).with_view_fog(&fog, &camera);
+        assert_eq!(v.constants[4..12], game_view_block(&camera)[..]);
+        assert_eq!(v.constants[..4], plain.constants[..4]);
+        assert_eq!(v.constants[12..18], fog.constants(camera.position, camera.forward)[..]);
+        // The camera's own viewport constants are the block's.
+        assert_eq!(v.constants[10..12], plain.constants[10..12]);
+        assert_eq!(v.constants[5][3], plain.constants[5][3], "the pack scale");
+        // Back is minus forward, the eye the camera's with 767.8125.
+        assert_eq!(v.constants[6], [-1.0, 0.0, 0.0, 2.0]);
+        assert_eq!(v.constants[7], [3.0, -2.0, 1.0, 767.8125]);
+        let row = |c: u8, mask| {
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask)
+        };
+        for operand in [O::c(4).swz("w"), O::c(6).swz("x"), O::c(7).swz("x")] {
+            let code = program(&[
+                row(0, 8),
+                row(1, 4),
+                row(2, 2),
+                row(3, 1),
+                Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(false, OutReg::T(0), 0xf),
+            ]);
+            assert!(ungiven_view_read(&code, &CAMERA_GIVEN).is_some());
+            assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
+        }
     }
 
     /// 640x480, near 1/16, far 1024: the editor's constants are the
@@ -6314,7 +6359,7 @@ mod tests {
 
     #[test]
     fn a_bundle_takes_a_lightmap_pass_that_reads_the_accumulation_target() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6328,7 +6373,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -6338,7 +6383,7 @@ mod tests {
             Some("the bundle names no transfer: it was baked before page units"),
             "a bundle baked before page units would draw 255 times over"
         );
-        bundle.manifest.transfer = Some(content::lightmap_bundle::Transfer::Linear);
+        bundle.manifest.transfer = Some(level_packs::lightmap_bundle::Transfer::Linear);
         set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None, None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
@@ -6446,7 +6491,7 @@ mod tests {
     /// level the guest puts it at.
     #[test]
     fn a_level_one_part_takes_the_sun_split_and_the_bundle() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6473,7 +6518,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -6652,7 +6697,7 @@ mod tests {
         let mut program = compile(&look, &plain_program()).unwrap();
         if accumulation {
             program.texaccum_dimensions.push((
-                tags::material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
+                tags_material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
                 0b0011,
             ));
             program.vertex.constants[20] = [0.0, 0.0, -7.0, 11.0];
@@ -7932,7 +7977,7 @@ mod tests {
                 index: 23,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..look
         };
@@ -8066,7 +8111,7 @@ mod tests {
                 index: 20,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..live
         };

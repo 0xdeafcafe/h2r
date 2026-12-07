@@ -23,7 +23,7 @@ use native_render::look::{self, Stage};
 use native_render::object_streams::StreamFormats;
 use native_render::ocean_gpu::{self, OceanDraw, OceanGrid, OceanTarget, OceanProgram, OceanSet, OceanSource};
 use render_bridge::water_end::{self, ocean};
-use tags::material::Material;
+use tags_material::Material;
 use tags::shader::AnimatedProperty;
 
 use crate::native_world_glue::{
@@ -84,7 +84,7 @@ fn load_shader<R: Read + Seek>(
     images: &mut StageImages,
     decoder: &mut StageDecoder,
 ) -> Result<OceanData, String> {
-    let mut lib = tags::material::ShaderLibrary::read(map).map_err(|e| format!("shader library: {e}"))?;
+    let mut lib = tags_material::ShaderLibrary::read(map).map_err(|e| format!("shader library: {e}"))?;
     let rasterizer = map
         .tags()
         .iter()

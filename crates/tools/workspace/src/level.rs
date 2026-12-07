@@ -50,7 +50,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use content::package::{MapScope, Refusal};
-use content::{LevelId, LevelInputs, MapId, Sha256};
+use content::{LevelId, LevelInputs, MapId};
+use content_hash::Sha256;
 use map::{CacheType, Map};
 use serde::{Deserialize, Serialize};
 use tags::repo::StoreFile;

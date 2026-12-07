@@ -164,11 +164,18 @@ unsafe fn arg(ptr: *const u8, len: u32) -> String {
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len as usize) }).into_owned()
 }
 
+/// The field registry, with the tag definitions installed: this module is
+/// its own binary, so it hands them over (`tags::defs::install`).
+pub fn registry() -> &'static tags::registry::Registry {
+    tags::defs::install(tag_defs_data::FILES);
+    tags::registry::Registry::builtin()
+}
+
 /// The web editor's document for the map in `reader` at `base`, `len`
 /// bytes long, through the built-in field registry.
 pub fn doc_open<R: Read + Seek>(reader: R, base: u64, len: u64) -> Result<doc::WebDoc, String> {
     let mut map = map::Map::from_region(reader, base, len).map_err(|e| e.to_string())?;
-    doc::WebDoc::load(&mut map, tags::registry::Registry::builtin()).map_err(|e| e.to_string())
+    doc::WebDoc::load(&mut map, registry()).map_err(|e| e.to_string())
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "module"))]
@@ -213,7 +220,7 @@ mod editor {
         answer((|| -> Result<serde_json::Value, String> {
             let (base, len) = region(handle, &path)?;
             let (doc, ranges) =
-                ranges::record(PageFile::new(handle), base, len, tags::registry::Registry::builtin())?;
+                ranges::record(PageFile::new(handle), base, len, registry())?;
             let held = ranges.held();
             SAVED.with_borrow_mut(|s| *s = ranges.encode());
             Ok(serde_json::json!({

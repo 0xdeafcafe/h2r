@@ -6,7 +6,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use content::{Library, MapId, ResolveError, Sha256};
+use content::{Library, MapId, ResolveError};
+use content_hash::Sha256;
 use forge_build::{Built, Error, KIT_RECIPE, VERSIONS, build};
 use forge_doc::{
     BlockKind, Edit, Expected, F32, FORMAT, FieldWrite, ForgeDoc, MapRef, Op, OpId, Placement,

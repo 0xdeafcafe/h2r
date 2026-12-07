@@ -123,6 +123,7 @@ dependencies = [
  "sim-objects",
  "sim-state",
  "snapshot",
+ "tag-defs-data",
  "tags",
  "timeline",
  "tracing",
@@ -226,7 +227,7 @@ dependencies = [
  "android-properties",
  "bitflags 2.13.2",
  "cc",
- "jni",
+ "jni 0.22.4",
  "libc",
  "log",
  "ndk",
@@ -753,6 +754,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bit-set"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
+dependencies = [
+ "bit-vec 0.10.2",
+]
+
+[[package]]
 name = "bit-vec"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -766,6 +776,12 @@ checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "bit-vec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
 
 [[package]]
 name = "bitflags"
@@ -838,6 +854,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -856,6 +873,7 @@ dependencies = [
  "bots",
  "chrono",
  "content",
+ "content-hash",
  "coop",
  "debug-menu",
  "dsound",
@@ -917,6 +935,7 @@ dependencies = [
  "sim-bridge",
  "sim-state",
  "snapshot",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "timeline",
@@ -936,7 +955,7 @@ name = "bots"
 version = "0.1.0"
 dependencies = [
  "background",
- "content",
+ "content-hash",
  "engine",
  "game-markers",
  "guest-layout",
@@ -1100,6 +1119,12 @@ dependencies = [
  "ctr",
  "ctutils",
 ]
+
+[[package]]
+name = "cesu8"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c"
 
 [[package]]
 name = "cexpr"
@@ -1315,6 +1340,7 @@ dependencies = [
  "input",
  "ir",
  "kernel",
+ "level-packs",
  "libc",
  "lift",
  "light-bake",
@@ -1348,6 +1374,7 @@ dependencies = [
  "studio-proto",
  "symbols",
  "syn 2.0.119",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "time",
@@ -1493,6 +1520,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "tag-defs-data",
  "tags",
  "time",
  "toml 0.9.12+spec-1.1.0",
@@ -1543,6 +1571,7 @@ dependencies = [
  "cli-common",
  "cmd",
  "content",
+ "content-hash",
  "frame-types",
  "h1-assets",
  "h1-campaign",
@@ -1555,11 +1584,13 @@ dependencies = [
  "h3-map",
  "h3-tags",
  "hs",
+ "level-packs",
  "libc",
  "map",
  "serde_json",
  "sha2 0.10.9",
  "studio-proto",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "timeline",
@@ -1591,6 +1622,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "tag-defs-data",
  "tags",
  "ureq",
  "vfs",
@@ -1608,6 +1640,7 @@ dependencies = [
  "cmd",
  "cmd-h1",
  "content",
+ "content-hash",
  "flate2",
  "font",
  "forge",
@@ -1619,6 +1652,7 @@ dependencies = [
  "hs",
  "input",
  "kernel",
+ "level-packs",
  "light-bake",
  "live-hle",
  "live-proto",
@@ -1631,7 +1665,9 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shaders",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "time",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
@@ -1754,18 +1790,28 @@ dependencies = [
 name = "content"
 version = "0.1.0"
 dependencies = [
+ "content-hash",
  "host-dirs",
  "map",
  "png",
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "content-hash"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1775,6 +1821,7 @@ dependencies = [
  "anyhow",
  "collision-build",
  "content",
+ "content-hash",
  "dev-texture",
  "forge-shapes",
  "gfx",
@@ -1789,6 +1836,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -1804,6 +1852,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
 dependencies = [
  "unicode-segmentation",
+]
+
+[[package]]
+name = "cookie"
+version = "0.18.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
+dependencies = [
+ "time",
+ "version_check",
 ]
 
 [[package]]
@@ -1897,7 +1955,7 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
- "jni",
+ "jni 0.22.4",
  "js-sys",
  "libc",
  "mach2",
@@ -2259,6 +2317,29 @@ checksum = "eb2a7d3066da2de787b7f032c736763eb7ae5d355f81a68bab2675a96008b0bf"
 dependencies = [
  "lab",
  "phf 0.11.3",
+]
+
+[[package]]
+name = "cssparser"
+version = "0.38.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11119743ad110e8c1bdccd930d7f5c30c99e5fc76a7b63ec9807e84eef0c5f59"
+dependencies = [
+ "cssparser-macros",
+ "dtoa-short",
+ "itoa",
+ "phf 0.14.0",
+ "smallvec",
+]
+
+[[package]]
+name = "cssparser-macros"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
+dependencies = [
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2634,6 +2715,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "dirs"
+version = "7.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
+name = "dirs-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e01a3366d27ee9890022452ee61b2b63a67e6f13f58900b651ff5665f0bb1fab"
+dependencies = [
+ "libc",
+ "option-ext",
+ "redox_users",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2681,6 +2783,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dom_query"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b35b4f772a1a8b88e5545a67c2d3a62a93d4edccc5a68f2145fe52e39c96d275"
+dependencies = [
+ "bit-set 0.11.1",
+ "cssparser",
+ "foldhash 0.2.0",
+ "html5ever",
+ "precomputed-hash",
+ "selectors",
+ "tendril",
+]
+
+[[package]]
 name = "dotenvy"
 version = "0.15.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2713,6 +2830,21 @@ dependencies = [
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "wma",
+]
+
+[[package]]
+name = "dtoa"
+version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c3cf4824e2d5f025c7b531afcb2325364084a16806f6d47fbc1f5fbd9960590"
+
+[[package]]
+name = "dtoa-short"
+version = "0.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87"
+dependencies = [
+ "dtoa",
 ]
 
 [[package]]
@@ -2766,6 +2898,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "map",
  "serde",
  "serde_json",
@@ -3022,6 +3155,7 @@ name = "firefight"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "rules",
  "serde",
  "serde_json",
@@ -3035,6 +3169,7 @@ dependencies = [
  "anyhow",
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "firefight",
  "h1-assets",
@@ -3046,6 +3181,7 @@ dependencies = [
  "pathfind",
  "scenario-edit",
  "serde",
+ "tag-defs-data",
  "tags",
  "vfs",
 ]
@@ -3166,6 +3302,7 @@ name = "forge"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "forge-doc",
  "forge-shapes",
  "map",
@@ -3180,6 +3317,7 @@ version = "0.1.0"
 dependencies = [
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "firefight-kit",
  "forge-doc",
@@ -3187,6 +3325,7 @@ dependencies = [
  "game-markers",
  "map",
  "scenario-edit",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -3196,6 +3335,7 @@ name = "forge-doc"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "firefight",
  "forge-shapes",
  "game-markers",
@@ -3479,6 +3619,7 @@ dependencies = [
  "bots",
  "canvas-fit",
  "content",
+ "content-hash",
  "coop",
  "debug-menu",
  "dsound",
@@ -3502,6 +3643,7 @@ dependencies = [
  "indexmap",
  "input",
  "kernel",
+ "level-packs",
  "libc",
  "live-hle",
  "live-proto",
@@ -3612,6 +3754,7 @@ dependencies = [
  "blockout-build",
  "bots",
  "content",
+ "content-hash",
  "engine",
  "film",
  "font",
@@ -3631,6 +3774,7 @@ dependencies = [
  "hud-kit-core",
  "input",
  "kernel",
+ "level-packs",
  "logging",
  "map",
  "mem-watch",
@@ -3646,6 +3790,7 @@ dependencies = [
  "sim-bridge",
  "sim-state",
  "tags",
+ "tags-material",
  "timeline",
  "variants",
  "vfs",
@@ -3664,6 +3809,7 @@ dependencies = [
  "audio",
  "bots",
  "content",
+ "content-hash",
  "engine",
  "film",
  "firefight",
@@ -3690,6 +3836,7 @@ dependencies = [
  "sim-state",
  "sim-world",
  "superbounce",
+ "tag-defs-data",
  "tags",
  "timeline",
  "variants",
@@ -3727,6 +3874,7 @@ dependencies = [
  "settings",
  "sim-bench",
  "superbounce",
+ "tag-defs-data",
  "tags",
  "timeline",
  "variants",
@@ -3743,7 +3891,7 @@ dependencies = [
  "background",
  "bots",
  "chrono",
- "content",
+ "content-hash",
  "debug-menu",
  "engine",
  "film",
@@ -3821,6 +3969,7 @@ dependencies = [
  "sim-bridge",
  "sim-collision",
  "sim-objects",
+ "vr-grip",
  "xr-projection",
 ]
 
@@ -4127,6 +4276,7 @@ dependencies = [
  "lewton",
  "map",
  "png",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4151,6 +4301,7 @@ dependencies = [
  "pathfind",
  "scenario-edit",
  "sim-script",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "xbe",
@@ -4172,7 +4323,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "collision-build",
- "content",
+ "content-hash",
  "frame-types",
  "h1-assets",
  "h1-contract",
@@ -4185,7 +4336,9 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "thiserror 2.0.21",
  "xbe",
@@ -4210,7 +4363,7 @@ name = "h1-objects"
 version = "0.1.0"
 dependencies = [
  "assets",
- "content",
+ "content-hash",
  "font",
  "h1-assets",
  "h1-contract",
@@ -4222,7 +4375,9 @@ dependencies = [
  "mopp",
  "scenario-edit",
  "sha2 0.10.9",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "thiserror 2.0.21",
  "variants",
@@ -4246,6 +4401,7 @@ dependencies = [
  "naga",
  "native-render",
  "tags",
+ "tags-material",
  "wgpu",
 ]
 
@@ -4273,6 +4429,7 @@ dependencies = [
  "runtime",
  "sim-bridge",
  "sim-world",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -4304,6 +4461,7 @@ dependencies = [
  "map",
  "serde",
  "sha2 0.10.9",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4324,11 +4482,13 @@ name = "h1-view"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "content",
+ "content-hash",
  "editor-core",
  "h1-assets",
  "h1-contract",
  "h1-map",
+ "tag-defs-data",
+ "tags",
  "xiso",
 ]
 
@@ -4377,6 +4537,8 @@ dependencies = [
  "sha2 0.10.9",
  "sim-bench",
  "subtle",
+ "tag-defs-data",
+ "tags",
  "toml 0.9.12+spec-1.1.0",
 ]
 
@@ -4390,6 +4552,7 @@ dependencies = [
  "audio",
  "cli-common",
  "content",
+ "content-hash",
  "content-kit",
  "editor-core",
  "firefight-kit",
@@ -4409,7 +4572,9 @@ dependencies = [
  "sound-clips",
  "studio-proto",
  "superbounce",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "ureq",
  "variants",
  "vfs",
@@ -4430,6 +4595,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-proto",
+ "tag-defs-data",
  "tags",
  "xbe",
  "xiso",
@@ -4465,6 +4631,7 @@ dependencies = [
  "h1-store",
  "h3-map",
  "map",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "xma",
@@ -4475,7 +4642,7 @@ name = "h3-convert"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "frame-types",
  "gfx",
  "h1-assets",
@@ -4486,10 +4653,12 @@ dependencies = [
  "h3-map",
  "h3-render",
  "h3-tags",
+ "level-packs",
  "map",
  "mopp",
  "native-render",
  "png",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "wgpu",
@@ -4511,11 +4680,12 @@ name = "h3-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "frame-scene",
  "frame-types",
  "gfx",
  "h3-tags",
+ "level-packs",
  "logging",
  "map",
  "naga",
@@ -4708,6 +4878,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tag-defs-data",
+ "tags",
  "thiserror 2.0.21",
  "ureq",
  "vfs",
@@ -4724,6 +4896,7 @@ name = "host-log"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4758,6 +4931,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-collision",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -4778,6 +4952,17 @@ dependencies = [
  "thiserror 2.0.21",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "html5ever"
+version = "0.40.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130"
+dependencies = [
+ "log",
+ "markup5ever",
+ "memchr",
 ]
 
 [[package]]
@@ -4844,6 +5029,7 @@ dependencies = [
  "map",
  "png",
  "scenario-edit",
+ "tag-defs-data",
  "tags",
  "xiso",
 ]
@@ -4859,6 +5045,7 @@ dependencies = [
  "map",
  "scenario-edit",
  "serde_json",
+ "tag-defs-data",
  "tags",
  "xbe",
  "xiso",
@@ -4873,7 +5060,9 @@ dependencies = [
  "map",
  "serde",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
+ "tags-material",
 ]
 
 [[package]]
@@ -5367,6 +5556,22 @@ dependencies = [
 
 [[package]]
 name = "jni"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97"
+dependencies = [
+ "cesu8",
+ "cfg-if",
+ "combine",
+ "jni-sys 0.3.1",
+ "log",
+ "thiserror 1.0.69",
+ "walkdir",
+ "windows-sys 0.45.0",
+]
+
+[[package]]
+name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
@@ -5539,6 +5744,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "level-packs"
+version = "0.1.0"
+dependencies = [
+ "content-hash",
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
 name = "lewton"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5653,7 +5868,9 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "content",
+ "content-hash",
  "gfx",
+ "level-packs",
  "serde",
  "wgpu",
 ]
@@ -5699,6 +5916,7 @@ dependencies = [
  "background",
  "cloud-saves",
  "content",
+ "content-hash",
  "coop",
  "film",
  "flate2",
@@ -5746,6 +5964,7 @@ dependencies = [
  "brotli",
  "chacha20poly1305 0.10.1",
  "content",
+ "content-hash",
  "ed25519-dalek",
  "flate2",
  "getrandom 0.2.17",
@@ -5782,6 +6001,7 @@ dependencies = [
  "brotli",
  "bytes",
  "content",
+ "content-hash",
  "coop",
  "firefight",
  "flate2",
@@ -6026,6 +6246,17 @@ name = "map"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "markup5ever"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ab3dc68ac4a0f5719e560136778c1ee716e296030d75dbd4484e37e39e3a842"
+dependencies = [
+ "log",
+ "tendril",
+ "web_atoms",
 ]
 
 [[package]]
@@ -6278,18 +6509,18 @@ dependencies = [
 name = "native-render"
 version = "0.1.0"
 dependencies = [
- "agent-proto",
  "analyze",
  "assets",
  "background",
  "bytemuck",
  "canvas-fit",
- "content",
+ "content-hash",
  "font",
  "frame-scene",
  "frame-types",
  "gfx",
  "ir",
+ "level-packs",
  "lift",
  "lifted",
  "logging",
@@ -6302,7 +6533,9 @@ dependencies = [
  "serde_yaml_ng",
  "shaders",
  "tags",
+ "tags-material",
  "timeline",
+ "vr-grip",
  "wgpu",
  "xbe",
  "xiso",
@@ -6337,6 +6570,12 @@ checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
 ]
+
+[[package]]
+name = "new_debug_unreachable"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nix"
@@ -6576,6 +6815,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
 dependencies = [
  "objc2-encode",
+ "objc2-exception-helper",
 ]
 
 [[package]]
@@ -6603,6 +6843,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "objc2 0.6.5",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
 ]
@@ -6771,6 +7012,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
 
 [[package]]
+name = "objc2-exception-helper"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7a1c5fbb72d7735b076bb47b578523aedc40f3c439bea6dfd595c089d79d98a"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "objc2-foundation"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6925,6 +7175,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-ui-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-uniform-type-identifiers"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6956,6 +7218,20 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-web-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -7073,6 +7349,12 @@ dependencies = [
  "ir",
  "lift",
 ]
+
+[[package]]
+name = "option-ext"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "oracle"
@@ -7398,7 +7680,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd6780a80ae0c52cc120a26a1a42c1ae51b247a253e4e06113d23d2c2edd078"
 dependencies = [
- "phf_macros",
+ "phf_macros 0.11.3",
  "phf_shared 0.11.3",
 ]
 
@@ -7408,6 +7690,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
 dependencies = [
+ "phf_macros 0.14.0",
  "phf_shared 0.14.0",
  "serde",
 ]
@@ -7418,8 +7701,18 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aef8048c789fa5e851558d709946d6d79a8ff88c0440c587967f8e94bfb1216a"
 dependencies = [
- "phf_generator",
+ "phf_generator 0.11.3",
  "phf_shared 0.11.3",
+]
+
+[[package]]
+name = "phf_codegen"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b585a510fb76fdebead6897982ef2a03a21d8e6cbcca904999742a4afc6ffe"
+dependencies = [
+ "phf_generator 0.14.0",
+ "phf_shared 0.14.0",
 ]
 
 [[package]]
@@ -7433,13 +7726,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "phf_generator"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb62e0959d5a1bebc965f4d15d9e2b7cea002b6b0f5ba8cde6cc26738467100"
+dependencies = [
+ "fastrand",
+ "phf_shared 0.14.0",
+]
+
+[[package]]
 name = "phf_macros"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f84ac04429c13a7ff43785d75ad27569f2951ce0ffd30a3321230db2fc727216"
 dependencies = [
- "phf_generator",
+ "phf_generator 0.11.3",
  "phf_shared 0.11.3",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "phf_macros"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fa8d0ca26d424d27630da600c6624696e7dec8bf7b3b492b383c5dc49e5e085"
+dependencies = [
+ "phf_generator 0.14.0",
+ "phf_shared 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7672,6 +7988,12 @@ checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
 ]
+
+[[package]]
+name = "precomputed-hash"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "presser"
@@ -8069,6 +8391,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_users"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
+dependencies = [
+ "libredox",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "reference-kit"
 version = "0.1.0"
 dependencies = [
@@ -8146,6 +8478,7 @@ dependencies = [
  "sim-objects",
  "sim-players",
  "tags",
+ "tags-material",
  "timeline",
  "ui-prim",
  "xiso",
@@ -8272,6 +8605,7 @@ name = "rules"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "game-markers",
  "serde",
  "serde_json",
@@ -8421,7 +8755,7 @@ checksum = "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98"
 dependencies = [
  "core-foundation 0.10.1",
  "core-foundation-sys",
- "jni",
+ "jni 0.22.4",
  "log",
  "once_cell",
  "rustls",
@@ -8657,6 +8991,7 @@ dependencies = [
  "bytemuck",
  "collision-build",
  "content",
+ "content-hash",
  "game-markers",
  "gfx",
  "map",
@@ -8668,10 +9003,12 @@ dependencies = [
  "serde_json",
  "shaders",
  "tags",
+ "tags-material",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "wgpu",
+ "xbe",
  "xiso",
 ]
 
@@ -8781,6 +9118,23 @@ checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
 dependencies = [
  "core-foundation-sys",
  "libc",
+]
+
+[[package]]
+name = "selectors"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6"
+dependencies = [
+ "bitflags 2.13.2",
+ "cssparser",
+ "derive_more",
+ "log",
+ "new_debug_unreachable",
+ "precomputed-hash",
+ "rustc-hash 2.1.3",
+ "servo_arc",
+ "smallvec",
 ]
 
 [[package]]
@@ -8930,6 +9284,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "servo_arc"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
+dependencies = [
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
@@ -8995,8 +9358,9 @@ name = "shaders"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "gfx",
+ "level-packs",
  "naga",
  "pollster",
  "serde",
@@ -9299,6 +9663,7 @@ name = "sim-tags"
 version = "0.1.0"
 dependencies = [
  "sim-core",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -9724,6 +10089,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -9814,6 +10180,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "string_cache"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffa8a5dbe8b3f0bbe29d4c3225daafaeead63afdc1b65fc4c01a1384166038e6"
+dependencies = [
+ "new_debug_unreachable",
+ "parking_lot 0.12.5",
+ "phf_shared 0.14.0",
+ "precomputed-hash",
+]
+
+[[package]]
+name = "string_cache_codegen"
+version = "0.11.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "928dcdf75e47626b3617a976ec205d9f057584c371c1f23b782129268d0e6edc"
+dependencies = [
+ "phf_generator 0.14.0",
+ "phf_shared 0.14.0",
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "stringprep"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9869,6 +10259,7 @@ dependencies = [
  "boot",
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "dear-imgui-rs",
  "dear-imgui-wgpu",
@@ -9914,6 +10305,7 @@ dependencies = [
  "rfd",
  "rules",
  "scenario-edit",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
@@ -9922,13 +10314,16 @@ dependencies = [
  "starter-map",
  "studio-proto",
  "superbounce",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "term-core",
  "term-keys",
  "ureq",
  "variants",
  "vfs",
+ "vr-grip",
  "vt100",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -9937,6 +10332,7 @@ dependencies = [
  "winit",
  "wma",
  "workspace",
+ "wry",
  "xbe",
  "xiso",
 ]
@@ -9956,6 +10352,8 @@ version = "0.1.0"
 dependencies = [
  "dear-imgui-rs",
  "studio",
+ "tag-defs-data",
+ "tags",
  "wasm-bindgen",
 ]
 
@@ -10046,10 +10444,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tag-defs-data"
+version = "0.1.0"
+
+[[package]]
 name = "tag-names"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.41.0",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -10057,12 +10460,32 @@ dependencies = [
 name = "tags"
 version = "0.1.0"
 dependencies = [
- "content",
+ "content-hash",
  "flate2",
  "map",
  "sha2 0.10.9",
+ "tag-defs-data",
  "thiserror 2.0.21",
  "xiso",
+]
+
+[[package]]
+name = "tags-material"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tags",
+]
+
+[[package]]
+name = "tao-macros"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f7eeb6d99155545da6150a1795945f16ac9c178deb2a5f2e74d776107bd5849"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -10082,6 +10505,15 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tendril"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
+dependencies = [
+ "new_debug_unreachable",
 ]
 
 [[package]]
@@ -10147,7 +10579,7 @@ dependencies = [
  "fnv",
  "nom 7.1.3",
  "phf 0.11.3",
- "phf_codegen",
+ "phf_codegen 0.11.3",
 ]
 
 [[package]]
@@ -10958,6 +11390,7 @@ name = "variants"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "iced-x86",
  "map",
  "rules",
@@ -10992,6 +11425,7 @@ name = "vfs"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "host-dirs",
  "libc",
  "mem-watch",
@@ -11009,6 +11443,14 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "runtime",
+]
+
+[[package]]
+name = "vr-grip"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -11410,6 +11852,8 @@ dependencies = [
  "runtime",
  "serde_json",
  "settings",
+ "tag-defs-data",
+ "tags",
  "timeline",
  "vfs",
  "wasm-bindgen",
@@ -11442,6 +11886,18 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "web_atoms"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7572660c8890448ba236b7376f27e389c6a7e1c70195622faced601f855c0ada"
+dependencies = [
+ "phf 0.14.0",
+ "phf_codegen 0.14.0",
+ "string_cache",
+ "string_cache_codegen",
 ]
 
 [[package]]
@@ -11478,6 +11934,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "webview2-com"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f89fca7a704cee10dcb3654c1dbb8941d1783132f1917358af75bec37a7d7e6"
+dependencies = [
+ "webview2-com-macros",
+ "webview2-com-sys",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "webview2-com-macros"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67a921c1b6914c367b2b823cd4cde6f96beec77d30a939c8199bb377cf9b9b54"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "webview2-com-sys"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3a07132775117d6065853d9d1178157b8c90e228de47129d6bce2c7edebedfb"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -11878,6 +12368,15 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
+version = "0.45.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0"
+dependencies = [
+ "windows-targets 0.42.2",
+]
+
+[[package]]
+name = "windows-sys"
 version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "677d2418bec65e3338edb076e806bc1ec15693c5d0104683f2efe857f61056a9"
@@ -11910,6 +12409,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "windows-targets"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071"
+dependencies = [
+ "windows_aarch64_gnullvm 0.42.2",
+ "windows_aarch64_msvc 0.42.2",
+ "windows_i686_gnu 0.42.2",
+ "windows_i686_msvc 0.42.2",
+ "windows_x86_64_gnu 0.42.2",
+ "windows_x86_64_gnullvm 0.42.2",
+ "windows_x86_64_msvc 0.42.2",
 ]
 
 [[package]]
@@ -11953,6 +12467,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-version"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4060a1da109b9d0326b7262c8e12c84df67cc0dbc9e33cf49e01ccc2eb63631"
+dependencies = [
+ "windows-link",
+]
+
+[[package]]
+name = "windows_aarch64_gnullvm"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
+
+[[package]]
 name = "windows_aarch64_gnullvm"
 version = "0.48.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11966,6 +12495,12 @@ checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
 
 [[package]]
 name = "windows_aarch64_msvc"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
+
+[[package]]
+name = "windows_aarch64_msvc"
 version = "0.48.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc35310971f3b2dbbf3f0690a219f40e2d9afcf64f9ab7cc1be722937c26b4bc"
@@ -11975,6 +12510,12 @@ name = "windows_aarch64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+
+[[package]]
+name = "windows_i686_gnu"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
 
 [[package]]
 name = "windows_i686_gnu"
@@ -11996,6 +12537,12 @@ checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
 
 [[package]]
 name = "windows_i686_msvc"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
+
+[[package]]
+name = "windows_i686_msvc"
 version = "0.48.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f55c233f70c4b27f66c523580f78f1004e8b5a8b659e05a4eb49d4166cca406"
@@ -12005,6 +12552,12 @@ name = "windows_i686_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+
+[[package]]
+name = "windows_x86_64_gnu"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
 
 [[package]]
 name = "windows_x86_64_gnu"
@@ -12020,6 +12573,12 @@ checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
 
 [[package]]
 name = "windows_x86_64_gnullvm"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
+
+[[package]]
+name = "windows_x86_64_gnullvm"
 version = "0.48.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b7b52767868a23d5bab768e390dc5f5c55825b6d30b86c844ff2dc7414044cc"
@@ -12029,6 +12588,12 @@ name = "windows_x86_64_gnullvm"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+
+[[package]]
+name = "windows_x86_64_msvc"
+version = "0.42.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
 
 [[package]]
 name = "windows_x86_64_msvc"
@@ -12068,7 +12633,7 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
- "objc2-ui-kit",
+ "objc2-ui-kit 0.2.2",
  "orbclient",
  "percent-encoding",
  "pin-project",
@@ -12213,12 +12778,12 @@ dependencies = [
 name = "workspace"
 version = "0.1.0"
 dependencies = [
- "agent-proto",
  "anim-edit",
  "assets",
  "audio",
  "bitmap-edit",
  "content",
+ "content-hash",
  "content-kit",
  "firefight",
  "font",
@@ -12243,12 +12808,14 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sound-edit",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
  "ui-prim",
  "variants",
  "vfs",
+ "vr-grip",
 ]
 
 [[package]]
@@ -12256,6 +12823,42 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wry"
+version = "0.58.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9fadb3ce0a4ec6f7acddf364af8bbf14f5a1e532e5d5eed3b8141cdd3b3a774"
+dependencies = [
+ "base64 0.23.1",
+ "block2 0.6.2",
+ "cookie",
+ "crossbeam-channel",
+ "dirs",
+ "dom_query",
+ "dpi",
+ "dunce",
+ "http",
+ "jni 0.21.1",
+ "libc",
+ "ndk",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
+ "objc2-web-kit",
+ "percent-encoding",
+ "raw-window-handle",
+ "sha2 0.11.1",
+ "tao-macros",
+ "thiserror 2.0.21",
+ "url",
+ "webview2-com",
+ "windows",
+ "windows-core",
+ "windows-version",
+]
 
 [[package]]
 name = "x11-dl"

@@ -89,7 +89,7 @@ pub struct Grip {
     /// Contact point in its anchor frame. The tip and axis use the barrel anchor.
     pub point: [f32; 3],
     pub tip: Option<[f32; 3]>,
-    pub support: Option<agent_proto::vr_grip::VrGripSupport>,
+    pub support: Option<vr_grip::VrGripSupport>,
     pub axis: [f32; 3],
     /// Positive angles rotate local left towards up about barrel forward.
     pub roll_deg: f32,

@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 
 /// The file under the data root.
 pub const FILE: &str = "ark-stamp.toml";

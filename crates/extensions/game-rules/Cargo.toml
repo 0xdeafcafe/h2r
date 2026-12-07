@@ -21,6 +21,7 @@ recomp = { path = "../../runtime/recomp" }
 film = { path = "../../live/film" }
 runtime.workspace = true
 vfs.workspace = true
+content-hash.workspace = true
 content.workspace = true
 tags.workspace = true
 sim-state.workspace = true
@@ -59,6 +60,7 @@ gpu = ["game-core/gpu", "desktop-runtime"]
 rules = ["game-core/rules", "dep:rules"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # Core's shared test helpers for the rules modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
 

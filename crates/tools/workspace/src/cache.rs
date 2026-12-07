@@ -152,7 +152,7 @@ pub fn dir_of(roots: &Roots, project: &str) -> PathBuf {
 
 /// The kits' identity: each name and fingerprint, in order.
 pub fn kits_identity<'a>(kits: impl IntoIterator<Item = (&'a str, String)>) -> String {
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     for (name, fingerprint) in kits {
         for part in [name.as_bytes(), fingerprint.as_bytes()] {
             h.update(&(part.len() as u64).to_le_bytes());
@@ -165,7 +165,7 @@ pub fn kits_identity<'a>(kits: impl IntoIterator<Item = (&'a str, String)>) -> S
 /// An entry's input: the tag as the build takes it, its group's layout
 /// hash and the kits' identity.
 pub fn input_of(tag: &LooseTag, layout: &str, kits: &str) -> String {
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     let loose = loose_hash(tag).to_string();
     let key = key_text(&tag.key);
     for part in [
@@ -404,7 +404,7 @@ impl BuildCache {
     /// never reused.
     fn output_key(&self, key: &str) -> Option<String> {
         let inputs = self.inputs.as_ref()?;
-        let mut h = content::Hasher::default();
+        let mut h = content_hash::Hasher::default();
         for part in [
             &CACHE_VERSION.to_le_bytes()[..],
             key.as_bytes(),
@@ -422,7 +422,7 @@ impl BuildCache {
         let want = self.output_key(key)?;
         let kept = self.index.output.clone().filter(|k| k.key == want)?;
         let bytes = std::fs::read(self.dir.join(OUTPUT_FILE)).ok()?;
-        if content::Sha256::of(&bytes).to_string() != kept.sha {
+        if content_hash::Sha256::of(&bytes).to_string() != kept.sha {
             return None;
         }
         self.report.output_reused = true;
@@ -444,7 +444,7 @@ impl BuildCache {
             return Ok(());
         };
         kept.key = want;
-        kept.sha = content::Sha256::of(bytes).to_string();
+        kept.sha = content_hash::Sha256::of(bytes).to_string();
         write_atomic(&self.dir.join(OUTPUT_FILE), bytes)?;
         self.index.output = Some(kept);
         Ok(())
@@ -499,7 +499,7 @@ impl BuildCache {
 
 /// SHA-256 of `tag`'s file form: what its laid tree follows from.
 fn form_of(tag: &LooseTag) -> String {
-    content::Sha256::of(&tags::repo::format::encode(tag)).to_string()
+    content_hash::Sha256::of(&tags::repo::format::encode(tag)).to_string()
 }
 
 /// `bytes` to `path` through a hidden sibling, so a reader never sees half

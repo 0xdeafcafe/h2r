@@ -1,6 +1,7 @@
 //! Capture evidence for the Live mod galleries (docs/live/live-server/api/live-api.md).
 
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 pub const PROOF_HEADER: &str = "x-h2-capture-proof";

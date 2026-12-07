@@ -10,13 +10,13 @@ Commit: `d157afdad`. Method: `h2 disasm` of `0x0001ae70`, `0x00131ed0`, and of `
 - Both appliers convert alike. Kind 2: `fld; fistp`. Kind 1: the float's bits. Kind 0 from a scalar: `fld; fmul [0x0045dc38]; fistp; shl 24`, then `((held ^ v) & 0xffffff) ^ v`, the top byte over the held low 24 bits.
 - `0x00131ed0` multiplies the three channels by `[0x0045dc38]` (255), and stores the third at bit 0, the second at 8, the first at 16, each `and 0xff`: no clamp. The applier keeps the held top byte (`((held ^ c) & 0xffffff) ^ held`).
 
-`tags::material::EngineState::value` follows this under round-to-nearest-even. Not verified: the x87 control word in force at these draws (the engine port in `crates/engine/engine/src/render_loop/states.rs` reads it from the guest).
+`tags_material::EngineState::value` follows this under round-to-nearest-even. Not verified: the x87 control word in force at these draws (the engine port in `crates/engine/engine/src/render_loop/states.rs` reads it from the guest).
 
 ## 2026-11-22: the engine-state bindings' byte layout, read
 
 Commit: `a6ff6f83c`. Method: `h2 disasm` of `0x0001ab50` (to `0x0001ac58`) and of `0x0001a170`'s other-source branch `0x0001a89c`.
 
-The sampler-state applier does not share the render-state layout the entry below assumed. A sampler binding is `[stage, target, source, slot]`: `0x0001ab94` takes the target from byte 1 (into `0x46703c`), `0x0001ab98` compares byte 2 with 1, `0x0001ab9c` takes the slot from byte 3, and `0x0001abe2` the stage from byte 0 (the state's cache at `0x404dd0 + 4·(32·stage + state)`). A render binding is `[target, source, -, slot]`. A source other than 1 reads the colour at `ctx + 0x108 + 12·slot` (`0x0001a89c`: `(slot + 0x16)·12`), packs it through `0x00131ed0` and keeps the state's alpha byte (`and 0xffffff` with the cached word). `tags::material::EngineState` decodes both.
+The sampler-state applier does not share the render-state layout the entry below assumed. A sampler binding is `[stage, target, source, slot]`: `0x0001ab94` takes the target from byte 1 (into `0x46703c`), `0x0001ab98` compares byte 2 with 1, `0x0001ab9c` takes the slot from byte 3, and `0x0001abe2` the stage from byte 0 (the state's cache at `0x404dd0 + 4·(32·stage + state)`). A render binding is `[target, source, -, slot]`. A source other than 1 reads the colour at `ctx + 0x108 + 12·slot` (`0x0001a89c`: `(slot + 0x16)·12`), packs it through `0x00131ed0` and keeps the state's alpha byte (`and 0xffffff` with the cached word). `tags_material::EngineState` decodes both.
 
 ## 2026-11-22: the lightmap page a decorator samples, and what engine-driven states need
 
@@ -36,7 +36,7 @@ Not verified: that no code between `0x0004e277` and `0x0004e4b8` writes `[0x0048
 
 ### Engine-driven render and stage states
 
-**What they are.** An implementation's `+0x11e` (render states) and `+0x120` (stage states) are ranges into the `spas` engine bindings (`tags::material::Implementation::engine_render_states`, `engine_stage_states`). `0x0001a170` applies the render states per draw, and `0x0001ab50` the stage states. Per 4-byte binding, as `0x0001a170` reads it:
+**What they are.** An implementation's `+0x11e` (render states) and `+0x120` (stage states) are ranges into the `spas` engine bindings (`tags_material::Implementation::engine_render_states`, `engine_stage_states`). `0x0001a170` applies the render states per draw, and `0x0001ab50` the stage states. Per 4-byte binding, as `0x0001a170` reads it:
 
 - byte 0: the target, an index into `0x467020` (render states) or `0x46703c` (stage states), whose entries are `(state, component, kind)`; kind 0 is a colour, 1 a float, 2 an integer;
 - byte 1: the source. Byte 1 = 1 reads a float at `ctx + 0x5c + 4·byte3` (`0x0001a1cd`): the shader's evaluated parameter slot, which `0x00017550` fills per draw through `0x0001b230` and `0x0013b390`. Other sources branch to `0x0001a89c`, not read;

@@ -191,7 +191,7 @@ pub const SHADER_COLOUR: u32 = LAYERED_COLOR;
 /// The binding word that names the final combiner's first constant
 /// (`tags::shader::ParameterBinding`: register 8 in bits 6 to 9, `c0`),
 /// and its channel mask selector: red, green and blue
-/// (`tags::material::CHANNEL_MASKS[4]`).
+/// (`tags_material::CHANNEL_MASKS[4]`).
 pub const FINAL_C0: u16 = 0x200;
 pub const RGB_MASK: u8 = 4;
 
@@ -200,7 +200,7 @@ pub const RGB_MASK: u8 = 4;
 /// it in the final combiner's first constant, which the pass's pixel
 /// shader outputs: an edit of the colour changes the pass's colour. The
 /// pass draws in `layer` (the layered map's is [`LAYERED_LAYER`]; layer 1
-/// is one the editor refuses, `native_view::LAYER_1_UNCHECKED`).
+/// is one the editor refuses, `native_view::LAYER_1_TARGETS`).
 /// Everything is invented.
 pub fn fixture_with_shader_colour(layer: u8) -> Vec<u8> {
     assert!(layer < 6, "the template lists layers 0 to 5");

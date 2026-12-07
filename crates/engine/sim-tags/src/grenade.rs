@@ -2,7 +2,7 @@
 //! (docs/games/h3/weapon-sim.md, "Grenade slots").
 //!
 //! Halo 2's `matg` holds two grenade types in its `grenades` block
-//! (`crates/formats/tags/src/defs/matg.txt`, `+0x100`). A `matg` in Halo 3's
+//! (`crates/formats/tag-defs-data/defs/matg.txt`, `+0x100`). A `matg` in Halo 3's
 //! format also has the engine extension past the retail root, whose
 //! `h3_grenades` block lists all four slots in order (human fragmentation,
 //! Covenant plasma, brute spike, firebomb); any other tag has none: the bytes

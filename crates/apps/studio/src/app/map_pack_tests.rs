@@ -292,7 +292,7 @@ fn a_pack_map_saves_as_a_package_over_it_that_reopens_with_the_edit() {
     let pkgs = scenario_edit::package::packages_for(&app.session.maps_dir(), "basin");
     let p = pkgs.iter().find(|p| p.dir_name() == "basin-edit").unwrap();
     assert!(!p.manifest.base.derived);
-    assert_eq!(p.manifest.base.sha256, Some(content::Sha256::of(&original)));
+    assert_eq!(p.manifest.base.sha256, Some(content_hash::Sha256::of(&original)));
     assert_eq!(p.manifest.patches.len(), 1);
     assert_eq!(std::fs::read(&paths[1]).unwrap(), original);
     // The resolved package is the pack map with only the edit changed.

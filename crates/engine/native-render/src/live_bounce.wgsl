@@ -1,5 +1,5 @@
 // The live sun's bounce (docs/engine/native-render/lighting/live-bounce.md,
-// "The live sun's bounce"; the CPU reference is content::live_bounce::Solver).
+// "The live sun's bounce"; the CPU reference is level_packs::live_bounce::Solver).
 //
 //   cs_relight  every surfel: R = rho * (D + I), D the sun through the map
 //   cs_bounce   one slice of the surfels: I = sum of w * R[sender]

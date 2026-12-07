@@ -2,10 +2,10 @@
 //! (docs/engine/native-render/lighting/live-bounce.md, "The live sun's bounce"):
 //! the transport's surfels with their bounce colour, their links to other
 //! surfels (a sky sender carries no sun and is dropped), and each lightmap
-//! texel's taps on the surfels around it ([`content::live_bounce`]).
+//! texel's taps on the surfels around it ([`level_packs::live_bounce`]).
 use std::collections::HashMap;
 
-use content::live_bounce::{self, LiveBounce, Page, Surfel, TAPS, tap};
+use level_packs::live_bounce::{self, LiveBounce, Page, Surfel, TAPS, tap};
 
 use super::transport::{At, Cell, Transport, sender};
 use super::{V3, dot, length, sub};
@@ -22,7 +22,7 @@ const FACING: f32 = 0.5;
 
 /// What the file is made from beside the transport.
 pub struct Inputs<'a> {
-    pub state_hash: content::Sha256,
+    pub state_hash: content_hash::Sha256,
     /// The bundle's first sun: its direction towards the sun and `k`.
     pub to_sun: V3,
     pub k: V3,

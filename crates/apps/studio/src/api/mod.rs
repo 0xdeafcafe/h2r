@@ -695,6 +695,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"doc":"playlists","discard":true}"#,
     ),
     def(
+        m::RULES_VIEW,
+        "Read the disposable Rules web view's placement, responder, model versions and recent transitions",
+        "{}",
+        r#"{"enabled":"boolean","visible":"boolean","reason":"string","requested_bounds":"[x,y,width,height]|null","actual_bounds":"[x,y,width,height]|null","scale":"number|null","focus_owner":"string","composing":"boolean","epoch":"integer","model_version":"integer|null","mirror_version":"integer|null","lsp":"off","error":"string|null","last_save":"{target,version,epoch,count}|null","transitions":"[status with seq]"}"#,
+        "{}",
+    ),
+    def(
         m::SHELL_TABS,
         "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
         "{}",
@@ -703,7 +710,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_FRONT,
-        "The tab in front, `home` or a document tab's id, and the tabs in strip order (`home` first). With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
+        "The tab in front, `home` or a document tab's id, and the open documents in strip order preceded by `home`. With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
         r#"{"tab?":"string (home, or a document tab's id)"}"#,
         r#"{"front":"string","home":"boolean","scope":"string","tool":"string","tabs":"[string]"}"#,
         "null",
@@ -1369,7 +1376,7 @@ impl Api {
         }
         // A call may write a package: the window's cached set is read
         // again (`app::package_set`). The window's own reads do not.
-        if method != m::STUDIO_PERF && !method.starts_with("session.") {
+        if !matches!(method, m::STUDIO_PERF | m::RULES_VIEW) && !method.starts_with("session.") {
             app.packages_changed();
         }
         for p in &mut self.providers {
@@ -1380,6 +1387,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
+            "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => {

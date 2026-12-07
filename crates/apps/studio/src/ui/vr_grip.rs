@@ -1,6 +1,6 @@
 //! The native editor for a weapon's authored first-person VR pose.
 use crate::theme;
-use agent_proto::vr_grip::VrGripArm;
+use vr_grip::VrGripArm;
 use dear_imgui_rs::Ui;
 use dear_imgui_wgpu::ExternalTextureId;
 use serde_json::json;
@@ -34,7 +34,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
 
         let mut supported = draft.grip.support.is_some();
         if theme::checkbox(ui, &"Support hand", &mut supported) {
-            draft.grip.support = supported.then_some(agent_proto::vr_grip::VrGripSupport {
+            draft.grip.support = supported.then_some(vr_grip::VrGripSupport {
                 retail_palm: draft.grip.p, offset: [0.0; 3], settle_s: 0.0, shoulder: None,
             });
         }

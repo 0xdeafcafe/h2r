@@ -323,7 +323,7 @@ pub fn infer(maps: &mut [MapSample]) -> Schema {
 /// Groups only converters write: no retail map has an instance, so
 /// inference never sees them. Each takes its whole relocation layout from
 /// its definition. `hmt ` is the Halo 1 campaign's rebuilt HUD message list
-/// (`defs/hmt_.txt`, docs/games/h1/campaign/text.md): retail scenarios leave
+/// (`tag-defs-data/defs/hmt_.txt`, docs/games/h1/campaign/text.md): retail scenarios leave
 /// `scnr +0x208` null.
 pub const CONVERTER_GROUPS: &[FourCC] = &[FourCC(*b"hmt ")];
 
@@ -427,7 +427,7 @@ pub fn apply_engine_data(schema: &mut Schema) {
 /// Gulch's assault rifle read back with no flashlight effect).
 ///
 /// - `weap`'s item layer: `+0xfc` the collision sound, `+0x11c` the
-///   detonating and `+0x124` the detonation effect (`tags/src/defs/item.txt`);
+///   detonating and `+0x124` the detonation effect (`tag-defs-data/defs/item.txt`);
 /// - `weap +0x17c` the detonation effect (E `0x000cf19f` reads its datum
 ///   at `+0x180`), `+0x244` and `+0x24c` the light power-on and power-off
 ///   effects (S: `effe` group words on retail weapons);
@@ -539,7 +539,7 @@ pub fn apply_engine_strides(schema: &mut Schema) {
 
 /// Scenario AI blocks whose nested element sizes inference gets wrong:
 /// `scnr` root offsets whose whole layout comes from the scenario's
-/// definition (`defs/scnr.txt`). The smallest gap a block's instances
+/// definition (`tag-defs-data/defs/scnr.txt`). The smallest gap a block's instances
 /// allow is fooled by word pairs that pass for pointers: on 03a a pair at
 /// `scnr+0x7b374` (count `0x80004`, address `0x80501cdc`) ends a squad's
 /// two starting locations `0x44` bytes in, so starts came out `0x22`;

@@ -1,5 +1,5 @@
 //! Halo 2 `shad` tags written from their definition (`tags::defs`,
-//! `crates/formats/tags/src/defs/shad.txt`) and Halo 1's shader, with no byte of
+//! `crates/formats/tag-defs-data/defs/shad.txt`) and Halo 1's shader, with no byte of
 //! a Halo 2 shader instance copied.
 //!
 //! **The program.** A `shad` names a `stem`, the engine's shader program,
@@ -15,7 +15,7 @@
 //! detail or bump map, a sky picture, mask or tile) with that map's tiling,
 //! or a stem constant. D (`tests/shad_rebuild.rs`, every retail `shad`
 //! of the stem on the Halo 2 disc): the roles are the stages the stem's
-//! passes sample (`tags::material`), tiling is the vector bound to
+//! passes sample (`tags_material`), tiling is the vector bound to
 //! `c[18 + stage]` ([`crate::textures::stage_vector`]) or, on the
 //! transparent stems, a u row and a v row; a constant is a value every
 //! retail instance of the stem holds (the default bitmaps, the

@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use content::lightmap_bundle::{Bundle, ShLevel, f16_unpack};
+use level_packs::lightmap_bundle::{Bundle, ShLevel, f16_unpack};
 
 use super::world::{H3Look, atlas_texels, mean_texel};
 use native_render::world::{Owner, World};
@@ -248,8 +248,8 @@ impl Probes {
                 let (aw, ah, level) = self.atlas.as_ref()?;
                 let mut out = [[0.0f32; 4]; 4];
                 for k in 0..3 {
-                    let x = (t.uv[k][0] * content::lightmap_bundle::ATLAS_UNIT).round();
-                    let y = (t.uv[k][1] * content::lightmap_bundle::ATLAS_UNIT).round();
+                    let x = (t.uv[k][0] * level_packs::lightmap_bundle::ATLAS_UNIT).round();
+                    let y = (t.uv[k][1] * level_packs::lightmap_bundle::ATLAS_UNIT).round();
                     let texel = texel(level, *aw, *ah, x as i64, y as i64);
                     for (o, l) in out.iter_mut().zip(texel) {
                         for (a, b) in o.iter_mut().zip(l) {
@@ -310,7 +310,7 @@ fn bilinear(level: &ShLevel, width: u32, height: u32, uv: [f32; 2]) -> Probe {
 
 #[cfg(test)]
 mod tests {
-    use content::lightmap_bundle::f16_pack;
+    use level_packs::lightmap_bundle::f16_pack;
 
     use super::*;
 
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn a_vertex_chart_weighs_its_vertices_texels() {
         let atlas = level(&[lit(0.0), lit(3.0), lit(6.0)]);
-        let unit = 1.0 / content::lightmap_bundle::ATLAS_UNIT;
+        let unit = 1.0 / level_packs::lightmap_bundle::ATLAS_UNIT;
         let t = Tri { p: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], uv: [[0.0, 0.0], [unit, 0.0], [2.0 * unit, 0.0]], chart: Chart::Vertex };
         let p = Probes::of_triangles(vec![t], Vec::new(), Some((3, 1, atlas)), lit(0.5));
         // Weights 0.5, 0.25, 0.25.

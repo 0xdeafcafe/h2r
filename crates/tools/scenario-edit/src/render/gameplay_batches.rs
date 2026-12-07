@@ -10,8 +10,12 @@ use super::{COLOR_FORMAT, DEPTH_FORMAT, OverlayPipelines, Viewport};
 use crate::gameplay_view::{Batches, GameplayStats, Wire};
 
 /// The wire quads: the segment's ends projected, clipped to the near
-/// plane, and pushed out half the width either side in pixels. The depth
-/// is the native depth rule of the overlay shader (`render::SHADER`).
+/// plane, and pushed out half the width plus `FEATHER` (one) pixel either
+/// side. The fragment's coverage is the overlap of its one-pixel footprint
+/// with the line's width, measured from the centre line, so each edge
+/// fades over a pixel instead of stepping, and a line under a pixel wide
+/// draws as a fainter hairline rather than a broken one. The depth is the
+/// native depth rule of the overlay shader (`render::SHADER`).
 const WIRE_SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
@@ -31,7 +35,23 @@ fn decoded(c: vec3<f32>) -> vec3<f32> {
     let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     return select(pow((x + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), x / 12.92, x <= vec3<f32>(0.04045));
 }
-struct V { @builtin(position) clip: vec4<f32>, @location(0) c: vec4<f32> };
+// `e`: the fragment's signed distance across the line from its centre,
+// in pixels, interpolated in screen space (the quad is a parallelogram in
+// pixels, so it is exact); `h`: the line's half width in pixels.
+struct V {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) c: vec4<f32>,
+    @location(1) @interpolate(linear) e: f32,
+    @location(2) @interpolate(linear) h: f32,
+};
+const FEATHER: f32 = 1.0;
+// How much of a one-pixel footprint centred `e` pixels off the centre
+// line the line `h` pixels either side of it covers: 1 inside, 0 a pixel
+// out, a linear fade between, and at most `2h` for a hairline.
+fn coverage(e: f32, h: f32) -> f32 {
+    let d = abs(e);
+    return clamp(min(d + 0.5, h) - max(d - 0.5, -h), 0.0, 1.0);
+}
 const NEAR_W: f32 = 0.00001;
 // `p` moved along the segment to where it crosses the near plane, when
 // it is behind it.
@@ -59,19 +79,24 @@ fn near_clip(p: vec4<f32>, q: vec4<f32>) -> vec4<f32> {
     let half = s.size.xy * 0.5;
     var d = qb.xy / qb.w * half - qa.xy / qa.w * half;
     if (dot(d, d) < 1e-8) { d = vec2<f32>(1.0, 0.0); }
-    let n = normalize(vec2<f32>(-d.y, d.x)) * (a.w * 0.5) / half;
+    // Half the width, and the feather past it for the fade.
+    let h = a.w * 0.5;
+    let reach = h + FEATHER;
+    let n = normalize(vec2<f32>(-d.y, d.x)) * reach / half;
     // Two triangles: (a-, b-, b+) and (a-, b+, a+).
     let at_b = i == 1u || i == 2u || i == 4u;
     let side = select(-1.0, 1.0, i == 2u || i == 4u || i == 5u);
     let p = select(qa, qb, at_b);
     o.clip = vec4<f32>(p.xy + n * side * p.w, p.z, p.w);
+    o.e = side * reach;
+    o.h = h;
     return o;
 }
 @fragment fn fs(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * coverage(v.e, v.h)), depth_out(v.clip));
 }
 @fragment fn fs_hidden(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25 * coverage(v.e, v.h)), depth_out(v.clip));
 }
 "#;
 

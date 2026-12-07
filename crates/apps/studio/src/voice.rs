@@ -29,7 +29,7 @@ mod tests;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 
 /// The voice announcer lines use unless one is asked for: a Fish Audio
 /// model, https://fish.audio/m/86126c4c4dad4911979556b4569802cd/.

@@ -25,12 +25,60 @@ use native_render::load;
 use native_render::look::{HostStage, Stage};
 use native_render::model::{Model, NodeMatrix};
 use native_render::model_gpu::GpuModels;
-use native_render::program::{CAMERA_FOG_GIVEN, ViewFog, ViewInputs};
+use native_render::program::{GAME_VIEW_GIVEN, ViewFog, ViewInputs};
 use native_render::stage_images::{StageDecoder, StageImages};
 use native_render::world::{LightmapKey, Owner, World, keep_draws};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek};
 use std::sync::Arc;
+
+/// Supplies the same baked property waves used by the game before planning
+/// the level's layers. The retail shader property evaluator at 0x0001b230
+/// calls 0x0013b390. Its periodic sampler at 0x0017c900 indexes 1024-byte
+/// tables from 0x00468d48, including waves 9 and 10 (0x0046b148 and
+/// 0x0046b548). The known procedural tables in the slab validate the image.
+pub fn install_wave_tables(xbe: &xbe::Xbe<'_>) -> Result<(), String> {
+    use tags::effects::function::Tables;
+    let slab = xbe
+        .bytes_at(Tables::ENGINE_SLAB.start, Tables::ENGINE_SLAB.len())
+        .map_err(|e| format!("the property wave tables do not read: {e}"))?;
+    Tables::install_engine_slab(slab).map_err(|e| format!("the property wave tables are invalid: {e}"))
+}
+
+/// The 256 ARGB words the disc executable supplies for the device's default palette.
+#[derive(Clone, Debug)]
+pub struct ScenePalette([u32; 256]);
+
+impl ScenePalette {
+    /// Read the palette copied at startup from the open source's Xbox image.
+    pub fn read(xbe: &xbe::Xbe<'_>) -> Result<Self, String> {
+        // Check the retail startup call's arguments and size before treating
+        // fixed addresses in another executable (e.g. a title update) as colours.
+        const SOURCE: u32 = 0x0046_8848;
+        if xbe.read_u32(0x125fa).ok() != Some(0x0048_4dbc)
+            || xbe.read_u32(0x125ff).ok() != Some(SOURCE)
+            || xbe.read_u32(0x12604).ok() != Some(3)
+            || xbe.read_u32(0x0043_e8e8 + 4 * 3).ok() != Some(256)
+        {
+            return Err("the executable does not have the retail scene palette setup".into());
+        }
+        let bytes = xbe
+            .bytes_at(SOURCE, 256 * 4)
+            .map_err(|e| format!("the scene palette does not read: {e}"))?;
+        let mut words = [0; 256];
+        for (word, entry) in words.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*entry);
+        }
+        Ok(Self(words))
+    }
+
+    fn decoder(palette: Option<&Self>) -> StageDecoder {
+        // 0x15b70 sets the default on every stage. Structure draws can
+        // replace stage 3 at 0x4d416 with the current lightmap's palette.
+        let entries = palette.map(|p| p.0.to_vec());
+        StageDecoder::new([entries.clone(), entries.clone(), entries, None])
+    }
+}
 
 /// What the viewport's world shows (the Lighting menu).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -176,6 +224,22 @@ pub fn render_camera(camera: &Camera, [width, height]: [u32; 2]) -> RenderCamera
     }
 }
 
+/// The view constants the editor's world passes take for `camera` on a
+/// `size` target: every register a game view's setup uploads
+/// (`program::GAME_VIEW_GIVEN`): the camera's projection rows
+/// (`ViewInputs::from_camera`), `0x00012fa0`'s block `c[4..11]` for it
+/// (`ViewInputs::with_game_view_block`) and the fog ramps `c[12..17]`
+/// `0x00025a10` makes from `fog` (`ViewInputs::with_view_fog`).
+pub fn editor_view_inputs(
+    camera: &RenderCamera,
+    size: (u32, u32),
+    fog: &ViewFog,
+) -> ViewInputs {
+    ViewInputs::from_camera(camera, size)
+        .with_game_view_block(camera)
+        .with_view_fog(fog, camera)
+}
+
 /// A map's raw resources for the loader.
 struct Files<'a>(&'a mut ResourceFiles);
 
@@ -319,6 +383,15 @@ impl NativeLoad {
         files: &mut ResourceFiles,
         index: usize,
     ) -> Result<Self, String> {
+        Self::read_with_palette(map, files, index, None)
+    }
+
+    fn read_with_palette<R: Read + Seek>(
+        map: &mut Map<R>,
+        files: &mut ResourceFiles,
+        index: usize,
+        palette: Option<&ScenePalette>,
+    ) -> Result<Self, String> {
         let loaded = load::load_world(map, &mut Files(files), index).map_err(|e| e.to_string())?;
         let mut base = HashMap::new();
         let mut base_bitmaps = HashMap::new();
@@ -353,13 +426,15 @@ impl NativeLoad {
                 pages.insert(k, image);
             }
         }
-        let layers = NativeLayers::read(
+        let layers = NativeLayers::read_for_scene(
             map,
             files,
             &loaded.shaders,
             &loaded.world,
             &pages,
             loaded.lightmap_bitmap.is_none(),
+            0.0,
+            palette,
         );
         let mut out = Self::new(loaded.bsp, loaded.world, base, pages);
         // The base look samples as the game's own passes do.
@@ -499,8 +574,8 @@ impl NativeLoad {
 
 /// The layer drawn before the base look: the game draws layer 1 after the
 /// view's clear and before layer 3 (docs/engine/engine/render-loop.md, "Base
-/// layers"). Its plan is refused ([`LAYER_1_UNCHECKED`]), so nothing of
-/// it is uploaded until it is checked.
+/// layers"). Its plan is refused ([`LAYER_1_TARGETS`]), so nothing of
+/// it is uploaded to the viewport colour target.
 pub const LAYERS_BEFORE: [u8; 1] = [1];
 /// The layers drawn after it, in the game's order: 5, 8 and 20 with the
 /// base layers, then 7 at the start of the middle passes, then the
@@ -513,20 +588,24 @@ pub const LAYERS_AFTER: [u8; 5] = [5, 8, 20, 7, layers_load::TRANSPARENT_LAYER];
 /// (`layers_load::plan_layer3`).
 pub const PLANNED_LAYERS: [u8; 6] = [1, 5, 7, 8, 20, layers_load::TRANSPARENT_LAYER];
 
-/// Why the editor draws nothing of layer 1: the game draws it in a
-/// stencil mode, and the editor's stencil-free pass has not been checked
-/// against the game's picture (the game's own native path leaves layer 1
-/// to D3D while the stencil is on).
-pub const LAYER_1_UNCHECKED: &str = "layer 1: stencil mode not checked against the game";
+/// The main scene binds target 1 at 0x0002bde2, sets stencil mode 1 at
+/// 0x0002be36, then draws at 0x0002be45. Modes 1 and 2 (0x0001539d)
+/// replace passing pixels with 0 and 0xff respectively. The structure
+/// prologue (0x0004d6b5) selects mode 2 for a marked visibility record or
+/// mode 0 under the stencil-off flags. Its epilogue restores mode 1 at
+/// 0x0004d7ad after either switch. The offline viewport shares one colour
+/// target across layers and its Depth32Float surface cannot store marks.
+pub const LAYER_1_TARGETS: &str =
+    "layer 1: the viewport lacks render target 1 and per-section stencil writes";
 
 /// `plan` as the editor draws `layer`: layer 1's materials that would
-/// draw are refused with [`LAYER_1_UNCHECKED`]; the other layers' plans
+/// draw are refused with [`LAYER_1_TARGETS`]; the other layers' plans
 /// are kept.
 pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
     if layer == 1 && !plan.drawn.is_empty() {
         *plan
             .refused
-            .entry(LAYER_1_UNCHECKED.to_owned())
+            .entry(LAYER_1_TARGETS.to_owned())
             .or_default() += plan.drawn.len();
         plan.drawn.clear();
         plan.constants.clear();
@@ -538,12 +617,12 @@ pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
 /// One BSP's world layers 1, 5, 7, 8, 15 and 20 for the viewport (slice
 /// P15), on the CPU. Loaded as the game loads them
 /// (`layers_load::load_with`) from the world's draws before the base-map
-/// filter, with the view constants the editor's camera gives
-/// (`program::CAMERA_FOG_GIVEN`: the camera's and the fog ramps
-/// `c[12..17]` from the sky's fog block, [`NativeWorld::set_view_fog`]; a
-/// pass reading another is refused, named with the register) and no
-/// stage palettes (a palettized stage bitmap is
-/// refused, named). Each layer is planned with no game
+/// filter, with every view constant a game view gives
+/// (`program::GAME_VIEW_GIVEN`: the camera's, the view setup's block
+/// `c[4..11]` for it and the fog ramps `c[12..17]` from the sky's fog
+/// block, [`NativeWorld::render`], [`NativeWorld::set_view_fog`]) and the
+/// disc's scene palette for stage bitmaps at stages 0..2 when supplied.
+/// Each layer is planned with no game
 /// (`layers_load::plan_without_game` at the requested render time), and layer 1 is refused
 /// whole ([`editor_plan`]). Layer 3 is loaded with its own translated
 /// passes too (`layers_load::load_layer3`, planned by
@@ -586,6 +665,20 @@ impl NativeLayers {
         unlit_bsp: bool,
         time: f64,
     ) -> Self {
+        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, time, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn read_for_scene<R: Read + Seek>(
+        map: &mut Map<R>,
+        files: &mut ResourceFiles,
+        shaders: &[TagId],
+        world: &World,
+        pages: &HashMap<LightmapKey, Image>,
+        unlit_bsp: bool,
+        time: f64,
+        palette: Option<&ScenePalette>,
+    ) -> Self {
         let world = World {
             draws: world.draws.clone(),
             batches: world.batches.clone(),
@@ -594,8 +687,8 @@ impl NativeLayers {
             ..Default::default()
         };
         let mut images = StageImages::new();
-        let mut decoder = StageDecoder::new(Default::default());
-        let view = layers_load::load_with(
+        let mut decoder = ScenePalette::decoder(palette);
+        let mut view = layers_load::load_with(
             map,
             files,
             shaders,
@@ -603,8 +696,10 @@ impl NativeLayers {
             pages,
             &mut images,
             &mut decoder,
-            Some(&CAMERA_FOG_GIVEN),
+            Some(&GAME_VIEW_GIVEN),
         );
+        // Layer 3's cubes and volumes (engine texture 1's normalization
+        // map) beside the layers' own.
         let layer3 = layers_load::load_layer3(
             map,
             files,
@@ -612,9 +707,10 @@ impl NativeLayers {
             &world,
             pages,
             &mut images,
+            &mut view.layered,
             &mut decoder,
             unlit_bsp,
-            Some(&CAMERA_FOG_GIVEN),
+            Some(&GAME_VIEW_GIVEN),
         );
         let mut plans: BTreeMap<u8, StaticLayer> = PLANNED_LAYERS
             .into_iter()
@@ -694,10 +790,18 @@ pub fn read_all<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
 ) -> (Vec<NativeLoad>, Vec<(usize, String)>) {
+    read_all_with_palette(map, files, None)
+}
+
+pub(crate) fn read_all_with_palette<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    palette: Option<&ScenePalette>,
+) -> (Vec<NativeLoad>, Vec<(usize, String)>) {
     let count = load::scenario_bsps(map).map_or(0, |b| b.len());
     let (mut loads, mut errors) = (Vec::new(), Vec::new());
     for index in 0..count {
-        match NativeLoad::read(map, files, index) {
+        match NativeLoad::read_with_palette(map, files, index, palette) {
             Ok(l) => loads.push(l),
             Err(e) => errors.push((index, e)),
         }
@@ -924,7 +1028,11 @@ fn base_upload(
     }
     let stage_images = load.layers().map(|l| &l.images);
     let white = Image::solid([255; 4]);
-    let set = native_render::fog_gpu::FogSet::new(
+    let no_layered = HashMap::new();
+    // A layer-3 pass's cube or volume stage (engine texture 1's
+    // normalization map, `layers_load::load_layer3`).
+    let layered = load.layers().map_or(&no_layered, |l| &l.view.layered);
+    let set = native_render::fog_gpu::FogSet::with_layered(
         device,
         queue,
         &load.world,
@@ -945,6 +1053,7 @@ fn base_upload(
                     .unwrap_or_else(|| white.clone()),
             )
         },
+        layered,
     );
     Ok((set, keys, parts))
 }
@@ -1282,9 +1391,11 @@ impl NativeWorld {
     /// far plane), then draw the world seen by `camera` into the whole
     /// `size` target: layer 1, the base look, then layers 5, 8, 20, 7 and
     /// the transparents, back to front ([`LAYERS_BEFORE`],
-    /// [`LAYERS_AFTER`]) where they were uploaded, with the camera's view
-    /// constants (`ViewInputs::from_camera`) and each layer's sampled
-    /// constants. A part a set cannot draw is skipped and the rest drawn;
+    /// [`LAYERS_AFTER`]) where they were uploaded, with the view
+    /// constants a game view gives for the camera
+    /// (`ViewInputs::from_camera`, `ViewInputs::with_game_view_block`,
+    /// `ViewInputs::with_view_fog`; `program::GAME_VIEW_GIVEN`) and each
+    /// layer's sampled constants. A part a set cannot draw is skipped and the rest drawn;
     /// the first render names the skipped ones
     /// ([`NativeLoad::parts_refused`]). The
     /// world's cull runs on the GPU ([`NativeWorld::cull_stats`]).
@@ -1319,8 +1430,7 @@ impl NativeWorld {
                 encoder: &mut encoder,
                 arena: &arena,
             };
-            let inputs = ViewInputs::from_camera(&view, (size[0], size[1]))
-                .with_view_fog(&self.view_fog, &view);
+            let inputs = editor_view_inputs(&view, (size[0], size[1]), &self.view_fog);
             for l in self.base.iter().chain(&self.layers) {
                 self.gpu
                     .prepare_layer(l.layer, &mut uploads, &inputs, &l.fogs, &l.constants);

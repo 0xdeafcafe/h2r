@@ -25,6 +25,9 @@ studio = { path = "../studio", default-features = false, features = ["web"] }
 # (the dear-imgui-rs WASM guide).
 dear-imgui-rs = { version = "0.23", features = ["wasm"] }
 wasm-bindgen = "0.2.130"
+# The tag definitions the start function installs.
+tags.workspace = true
+tag-defs-data.workspace = true
 
 [lints]
 workspace = true

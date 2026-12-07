@@ -209,7 +209,7 @@ pub struct ModelPart {
     /// Float bits at +0x2c, before the non-positive size rule.
     pub size: u32,
     /// The part's material names a shader of a native family (a Halo 1
-    /// group, `tags::material::Drawn::Halo1`), as the loader that mounted
+    /// group, `tags_material::Drawn::Halo1`), as the loader that mounted
     /// it decided by the tag's group: the walk never reads that shader as
     /// a `shad` (its levels, layers or flags) and hands the part to the
     /// family instead ([`Items::native`];

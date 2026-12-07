@@ -12,7 +12,7 @@ use ::tags::repo::TagKey;
 
 use super::{Link, Scope};
 use crate::app::graph::Address;
-use crate::app::{App, Doc, NavAction, places, tag_api};
+use crate::app::{App, Doc, NavAction, cinematics, places, tag_api};
 
 /// The address of a placement of the open level.
 pub fn place_address(map: &str, kind: BlockKind, index: usize) -> Option<Address> {
@@ -57,18 +57,23 @@ impl App {
             .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
     }
 
-    /// Frame the level for the picture as it opens: the play space its
-    /// placements mark (`Session::opening_bounds`) filling it from low and
-    /// three-quarter, from open air (`Camera::frame_play_clear`). Framing
-    /// only; the renderer is untouched.
+    /// Open on the first authored multiplayer camera, or frame the play
+    /// space its placements mark (`Session::opening_bounds`).
     fn fit_level_camera(&mut self) {
+        let fresh = !self.frame.level_framed;
+        if fresh && let Some(camera) = self.session.source().and_then(cinematics::opening_camera) {
+            *self.session.camera_mut() = camera;
+            self.frame.level_framed = true;
+            // An authored pose does not need to be refitted on resize.
+            self.frame.level_fit = None;
+            return;
+        }
         let has_world = !self.session.world().0.is_empty();
         let has_markers = !self.session.markers().is_empty();
         if !has_world && !has_markers {
             return;
         }
         let aspect = self.frame.picture_aspect.unwrap_or(1.4).clamp(0.4, 4.0);
-        let fresh = !self.frame.level_framed;
         if !fresh {
             let Some((cam, was_aspect, had_world)) = self.frame.level_fit else {
                 return;
@@ -101,7 +106,7 @@ impl App {
     }
 
     /// A level newly open: the chain starts at its scenario and the World
-    /// frames its play space from low and three-quarter.
+    /// shows the level's opening camera.
     fn open_level(&mut self) {
         let level = self.loaded_map().map(str::to_owned);
         // The World frames the level the moment it is open, whether or not
@@ -137,6 +142,48 @@ impl App {
             selection: None,
             scope: Scope::Level(map),
         });
+    }
+
+    /// Bring the bench to the selected document. A chain link remembers its
+    /// lens and selection even when the document was visited via another tab.
+    pub(crate) fn focus_document_bench(&mut self, doc: Doc) {
+        if matches!(doc, Doc::Tag(_) | Doc::Map) {
+            self.open_level();
+        }
+        let key = match doc {
+            Doc::Map => self.scenario_key(),
+            Doc::Tag(id) => self.tags.tag(id).map(|t| TagKey::new(t.group, &t.name)),
+            _ => None,
+        };
+        let Some(key) = key else {
+            self.frame.chain.restore(None);
+            return;
+        };
+        let map_name = self.loaded_map();
+        let same_tag = |link: &Link| {
+            matches!(&link.address, Address::Tag { key: held, map, part: None }
+                if *held == key && map.as_deref().is_none_or(|m| Some(m) == map_name))
+                && match &link.scope {
+                    Scope::Level(level) => Some(level.as_str()) == map_name,
+                    Scope::Everywhere => true,
+                }
+        };
+        if let Some(i) = self.frame.chain.links.iter().rposition(same_tag) {
+            self.frame.chain.restore(Some(i));
+        } else if let Some(link) = self.tab_bench(doc).filter(|link| same_tag(link)).cloned() {
+            self.frame.chain.open(link);
+        } else {
+            let lens = match doc {
+                Doc::Tag(id) if self.as_fields(id) => "fields",
+                _ => "primary",
+            };
+            self.frame.chain.open(Link {
+                address: Address::tag(&key),
+                lens: lens.into(),
+                selection: None,
+                scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
+            });
+        }
     }
 
     /// Run once a frame before the frame draws.

@@ -45,7 +45,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
 

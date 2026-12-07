@@ -104,7 +104,7 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
 }
 
 /// The name of tag `id` in `map` (matched by tag index, the datum's low
-/// half, as `tags::material::Material::uses` does), empty when the map
+/// half, as `tags_material::Material::uses` does), empty when the map
 /// names it not.
 fn tag_name(map: &NativeMap, id: TagId) -> String {
     map.tags().iter().find(|t| t.id.0 & 0xffff == id.0 & 0xffff).and_then(|t| t.name.clone()).unwrap_or_default()

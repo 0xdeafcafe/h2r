@@ -39,7 +39,7 @@ HUD").
 ### Widgets (`nhdt`)
 
 [hud-editor.md](../hud-edit/hud-editor.md) is the home of the widget
-format and its placement rules, and `crates/formats/tags/src/defs/nhdt.txt`
+format and its placement rules, and `crates/formats/tag-defs-data/defs/nhdt.txt`
 of the fields. What the kit depends on:
 
 - **Two widget kinds.** Bitmap widgets (`nhdt +0x08`, `0x64` bytes each,
@@ -178,7 +178,7 @@ retail medal. That is the `Message` channel.
 Read for this page (E, `h2 disasm 0x1e70c3 190`, `0x1e9140 300`).
 
 - **The prompts.** `hudg +0x420` is a block of `0x14`-byte rows: a string
-  id, durations and flags (`crates/formats/tags/src/defs/hudg.txt`,
+  id, durations and flags (`crates/formats/tag-defs-data/defs/hudg.txt`,
   `training_prompts`). `0x001e8d50` returns a row and `0x001e8cb0` its
   string id. The per-player bits at `player +0x170` and `+0x174` record
   what has been taught (`0x001e8d80`).

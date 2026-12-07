@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed. Dynamic lights, the ripple pass and the underwater view are not drawn. Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`), `h3/water.rs` (the Halo 3 adapter), `crates/formats/content/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -21,7 +21,7 @@ flowchart LR
 
 ### The water pack
 
-`content::water_pack` (`.h2wp`, `<data>/materials/<map>-bsp<N>/water.h2wp`, beside the texture pack). Little-endian, checked on read and write.
+`level_packs::water_pack` (`.h2wp`, `<data>/materials/<map>-bsp<N>/water.h2wp`, beside the texture pack). Little-endian, checked on read and write.
 
 | Part | Holds |
 |---|---|

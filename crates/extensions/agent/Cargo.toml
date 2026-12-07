@@ -67,6 +67,7 @@ hs.workspace = true
 libc = { workspace = true }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # sim.hashes' rows against the sim report's (src/sim/hashes.rs); renamed

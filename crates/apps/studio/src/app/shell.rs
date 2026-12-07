@@ -21,8 +21,8 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
-//! One strip holds every tab, with **Home** first: it is not a document
-//! and cannot close ([`App::home_front`], [`App::show_home`],
+//! One strip holds every open document. **Workspace → Home** shows Home
+//! while keeping them open ([`App::home_front`], [`App::show_home`],
 //! `shell.front`). The tab in front picks the window's layout through
 //! [`Scope`], a private mapping from the front tab to a dock layout:
 //! `sync_scope` sets it after every command, and each layout keeps the
@@ -407,6 +407,8 @@ pub struct Tab {
     /// variant's origin says nothing about a file).
     pub item: Option<String>,
     pub item_path: Option<String>,
+    /// The tag bench as it was left, including its scope, lens and selection.
+    pub(super) bench: Option<super::frame::Link>,
 }
 
 /// The open tabs, in order, and the one in front.
@@ -469,6 +471,11 @@ impl App {
     pub fn tabs(&self) -> &[Tab] {
         self.tabs.list()
     }
+    /// The last bench this tab showed before another tab was focused.
+    pub(super) fn tab_bench(&self, doc: Doc) -> Option<&super::frame::Link> {
+        self.tabs.list().iter().find(|t| t.doc == doc)?.bench.as_ref()
+    }
+
     /// The tab in front.
     pub fn front_doc(&self) -> Option<Doc> {
         self.tabs.front()
@@ -536,7 +543,7 @@ impl App {
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
-            Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
             Doc::Variant => self
                 .variants
                 .as_ref()
@@ -652,7 +659,7 @@ impl App {
     /// A tool's document is open.
     fn tool_doc_open(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Map => self.session.is_open(),
+            Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
             Doc::Variant => self
                 .variants
                 .as_ref()
@@ -683,6 +690,7 @@ impl App {
                     map: None,
                     item: None,
                     item_path: None,
+                    bench: None,
                 });
                 self.tabs.front = Some(doc);
                 if doc == Doc::Rules {
@@ -913,6 +921,7 @@ impl App {
                         map,
                         item: None,
                         item_path: None,
+                        bench: None,
                     });
                     doc
                 }
@@ -923,6 +932,7 @@ impl App {
                     map: None,
                     item: None,
                     item_path: None,
+                    bench: None,
                 });
                 doc
             }
@@ -937,7 +947,35 @@ impl App {
         self.focus_doc(doc);
     }
 
-    /// [`super::Action::FocusDoc`]: show the tab's document in its editor.
+    /// A tab clicked in the strip or focused by shell.focus. Internal tag
+    /// navigation already has a chain link and calls focus_doc directly.
+    pub(super) fn focus_tab(&mut self, doc: Doc) {
+        if self.tabs.has(doc) {
+            if let Some(front) = self.front_doc()
+                && let Some(link) = self.frame.chain.current()
+                && let super::graph::Address::Tag { key, .. } = &link.address
+                && (match front {
+                    Doc::Tag(id) => self.tags.tag(id).is_some_and(|t| t.group == key.group && t.name == key.path),
+                    Doc::Map => key.group.0 == *b"scnr",
+                    _ => false,
+                })
+                && let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front)
+            {
+                tab.bench = Some(link.clone());
+            }
+            self.frame.home = false;
+            self.frame.repository = false;
+            if matches!(doc, Doc::Tag(_) | Doc::Map) {
+                self.tag_browse = None;
+            }
+        }
+        self.focus_doc(doc);
+        if self.front_doc() == Some(doc) {
+            self.focus_document_bench(doc);
+        }
+    }
+
+    /// Show the tab's document in its editor.
     pub(super) fn focus_doc(&mut self, doc: Doc) {
         self.sync_tabs();
         if !self.tabs.has(doc) {
@@ -985,7 +1023,7 @@ impl App {
         if self.vr_grip(doc).is_some_and(|grip| grip.dirty()) {
             return self.error("The VR pose has unsaved edits. Save it or undo the changes before closing.");
         }
-        let was_front = self.tabs.front() == Some(doc);
+        let previous_front = self.tabs.front();
         match doc {
             Doc::Tag(id) => {
                 self.fields_only.remove(&id);
@@ -1012,7 +1050,8 @@ impl App {
         }
         self.tabs.remove(doc);
         self.sync_tabs();
-        if !was_front {
+        // Closing a background map can also close the tag in front.
+        if previous_front.is_some_and(|front| self.tabs.has(front)) {
             return;
         }
         let next = before[..i]
@@ -1022,15 +1061,17 @@ impl App {
             .copied()
             .find(|&d| self.tabs.has(d));
         match next {
-            Some(next) => self.focus_doc(next),
+            Some(next) => self.focus_tab(next),
             None => {
                 self.tabs.front = None;
+                self.frame.chain.restore(None);
                 if doc == Doc::Package {
                     self.set_tool(ToolKind::Scenario);
                 }
                 // The level or the package closed and no tab is left:
                 // Project, where the next one is picked.
                 if matches!(doc, Doc::Map | Doc::Package) {
+                    self.frame.home = true;
                     self.tabs.scopes.shown = Scope::Project;
                     self.tabs.scopes.seen = (self.tool, self.tabs.front);
                 }

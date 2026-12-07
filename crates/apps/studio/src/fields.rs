@@ -341,15 +341,15 @@ impl PanelState {
 }
 
 /// The widest the label column is, in points.
-pub(crate) const LABEL: f32 = 200.0;
+pub(crate) const LABEL: f32 = 160.0;
 /// The narrowest the label column is, in points.
-const LABEL_MIN: f32 = 112.0;
+const LABEL_MIN: f32 = 96.0;
 
-/// Where the value column starts: two fifths of the panel, from
+/// Where the value column starts: just over a third of the panel, from
 /// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
 /// value. Every value runs from here to one right edge.
 pub(crate) fn label_col(ui: &Ui) -> f32 {
-    (ui.window_size()[0] * 0.4).clamp(LABEL_MIN, LABEL)
+    (ui.window_size()[0] * 0.36).clamp(LABEL_MIN, LABEL)
 }
 /// The screen x where tree labels stop: the value column, less a gap.
 fn label_stop(ui: &Ui) -> f32 {
@@ -762,7 +762,7 @@ impl Cx<'_, '_> {
                 .add_circle(
                     [sx + DOT * 0.4, sy + ui.frame_height() * 0.5],
                     3.0,
-                    theme::ACCENT,
+                    theme::TEXT,
                 )
                 .filled(true)
                 .build();
@@ -777,7 +777,8 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         self.dot(r);
         ui.align_text_to_frame_padding();
-        let width = (label_col(ui) - ui.cursor_pos()[0] - GAP).max(1.0);
+        let help_width = ui.calc_text_size("?")[0] + GAP;
+        let width = (label_col(ui) - ui.cursor_pos()[0] - GAP - help_width).max(1.0);
         // A named field's label is dim, an unnamed one's faint.
         let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
         let dim = Some(ui.push_style_color(StyleColor::Text, ink));
@@ -794,6 +795,9 @@ impl Cx<'_, '_> {
         drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
+        ui.same_line_with_pos(label_col(ui) - help_width);
+        ui.text_colored(theme::FAINT, "?");
+        self.hover(at, layout, r);
         ui.same_line_with_pos(label_col(ui));
         self.trailing = self.tail_width(r);
         ui.set_next_item_width(-self.trailing.max(1.0));
@@ -801,22 +805,36 @@ impl Cx<'_, '_> {
 
     fn tail_width(&self, r: &Row) -> f32 {
         let ui = self.ui;
-        let unit = r.unit.map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP);
+        let unit = row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP);
         let chip = r.chip.map_or(0.0, |c| ui.calc_text_size(c)[0] + 18.0 + GAP);
         let show_as = if matches!(r.field.kind, Kind::Unknown { .. }) {
             ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP
         } else {
             0.0
         };
-        unit + chip + show_as
+        self.type_width(r) + unit + chip + show_as
+    }
+
+    /// On wide panes the same type named by the help tooltip sits beside
+    /// the value. Leave compact panes their editing width.
+    fn type_width(&self, r: &Row) -> f32 {
+        if self.ui.window_size()[0] >= 480.0 && !matches!(r.field.kind, Kind::Block(_) | Kind::Data) {
+            self.ui.calc_text_size(r.type_words)[0] + GAP
+        } else {
+            0.0
+        }
     }
 
     /// After the widget, on its line: the unit, then the chip.
     fn tail(&mut self, r: &Row) {
         let ui = self.ui;
-        if let Some(unit) = r.unit {
+        if let Some(unit) = row::suffix(r.field) {
             ui.same_line();
             ui.text_disabled(unit);
+        }
+        if self.type_width(r) > 0.0 {
+            ui.same_line();
+            ui.text_colored(theme::FAINT, r.type_words);
         }
         if let Some(chip) = r.chip {
             ui.same_line();
@@ -1087,7 +1105,9 @@ impl Cx<'_, '_> {
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data | Kind::Flags { .. } => unreachable!(),
         }
-        self.hover(at, layout, r);
+        if !is_ref {
+            self.hover(at, layout, r);
+        }
         off.end();
         self.tail(r);
     }
@@ -1274,7 +1294,7 @@ impl Cx<'_, '_> {
     /// past [`FILTER_AFTER`]) of which one is open at a time. An empty list
     /// is one line and does not open.
     fn block(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, child: &Arc<Layout>) {
-        if self.form {
+        if self.form || self.trail.is_some() {
             return self.block_bar(at, layout, r, child);
         }
         let ui = self.ui;

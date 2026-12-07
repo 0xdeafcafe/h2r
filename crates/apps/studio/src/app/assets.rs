@@ -289,6 +289,25 @@ pub(super) fn overlay(set: &GameSet) -> Overlay {
     out
 }
 
+/// Tags added or changed by enabled packages, for the Repository's tree.
+pub(crate) fn package_tag_marks(set: &GameSet) -> BTreeMap<String, &'static str> {
+    let changes = overlay(set);
+    let mut marks: BTreeMap<_, _> = changes.edited.keys().map(|k| (tag_id(k), "Edited")).collect();
+    for key in changes.added.keys() {
+        marks.entry(tag_id(key)).or_insert("Package");
+    }
+    for entry in &set.on {
+        for item in &entry.loaded.package.manifest.items {
+            if item.kind == ItemKind::TagDelta
+                && let Some(key) = super::mods::delta_key(item)
+            {
+                marks.insert(tag_id(&key), "Edited");
+            }
+        }
+    }
+    marks
+}
+
 /// Whether an item's `maps` reaches a map of this name and class.
 fn applies(maps: &Maps, map: &str, scope: Option<MapScope>) -> bool {
     match maps {

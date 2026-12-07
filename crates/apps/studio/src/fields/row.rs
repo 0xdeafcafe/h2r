@@ -437,6 +437,21 @@ pub fn unit(f: &Field) -> Option<&'static str> {
     }
 }
 
+/// Compact suffix for the editor. The field tooltip and API keep the full unit name.
+pub(super) fn suffix(f: &Field) -> Option<&'static str> {
+    match f.unit {
+        Some(Unit::WorldUnits) => Some("wu"),
+        Some(Unit::WorldUnitsPerSecond) => Some("wu/s"),
+        Some(Unit::Seconds) => Some("s"),
+        Some(Unit::DegreesPerSecond) => Some("°/s"),
+        Some(Unit::Degrees) => Some("°"),
+        Some(Unit::Percent) => Some("%"),
+        Some(Unit::Pixels) => Some("px"),
+        None if matches!(f.kind, Kind::Float { hint: Hint::Angle, .. }) => Some("°"),
+        _ => unit(f),
+    }
+}
+
 /// A unit as the row writes it after the value.
 pub fn unit_words(u: Unit) -> &'static str {
     match u {

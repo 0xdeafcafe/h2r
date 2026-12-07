@@ -487,7 +487,7 @@ fn emblem_writes(writes: &mut Vec<(u32, u32)>, datum: u32, art: &Art) -> Result<
     }
     let emblem = art.emblem.filter(|e| e.player == datum).ok_or(Refusal::Emblem)?;
     for (i, colour) in emblem.colours.iter().enumerate() {
-        writes.push((global::EMBLEM_COLOURS + 4 * i as u32, tags::material::pack_colour(colour.map(f32::from_bits))));
+        writes.push((global::EMBLEM_COLOURS + 4 * i as u32, tags_material::pack_colour(colour.map(f32::from_bits))));
     }
     writes.push((global::EMBLEM_COUNT, (emblem.count_word & !0xff) | 4));
     let values = art.ui.wrapping_add(global::UI_EMBLEM_VALUES);

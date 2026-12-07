@@ -20,6 +20,7 @@ font = { path = "../../formats/font" }
 lewton.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 xiso.workspace = true
 tempfile = "3"
 png.workspace = true

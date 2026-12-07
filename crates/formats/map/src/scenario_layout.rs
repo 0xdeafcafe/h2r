@@ -561,7 +561,7 @@ pub fn block(kind: BlockKind) -> &'static BlockDef {
 
 /// Whether a block's elements are object placements. Their common head
 /// (palette index, name, flags, position, rotation, scale) sits in the
-/// `placement` struct of the scenario tag (`formats/tags/src/defs/scnr.txt`),
+/// `placement` struct of the scenario tag (`formats/tag-defs-data/defs/scnr.txt`),
 /// so a tag path to one of those fields goes through `placement`.
 pub fn is_object_placement(kind: BlockKind) -> bool {
     let fields = block(kind).fields;

@@ -409,7 +409,7 @@ pub struct ShaderPostprocess {
     /// +0x5c, +0x64, +0x6c: constant counts 5, 2, 6 on the disc, their data
     /// shared between shaders. Engine texture 26 (`0x00019a68`) reads the
     /// i16 at `+0x10` of the first's data, a bitmap parameter index
-    /// (`material::PROPERTY_BITMAP_TEXTURE`); the rest is not dereferenced.
+    /// (`tags_material::PROPERTY_BITMAP_TEXTURE`); the rest is not dereferenced.
     pub opaque_blocks: [RawBlock; 3],
     /// +0x74..+0x7c, uninterpreted.
     pub tail: [u8; 8],
@@ -1377,6 +1377,3 @@ pub const ANIMATED_STAGE_STATES: [(u8, u8, u8); 10] = [
     (0x1b, 9, 1),
 ];
 
-#[cfg(test)]
-#[path = "shader_tests.rs"]
-mod tests;

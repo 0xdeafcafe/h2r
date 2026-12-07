@@ -49,7 +49,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{MapId, Sha256};
+use crate::{MapId};
+use content_hash::Sha256;
 
 /// The manifest format of retail, patch, pack and converted maps.
 pub const FORMAT: u32 = 1;

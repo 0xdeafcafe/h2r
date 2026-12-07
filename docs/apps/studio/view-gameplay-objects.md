@@ -17,7 +17,7 @@ Switch: none.
 | H1A Sapien, `h1a-sapien-c20.jpg` | Lit interior in the Game window, hierarchy and properties alongside | Keep the lighting and silhouette legible while inspecting a row. |
 | H2 Sapien, `h2-sapien.jpg`, `netgame_equipment_04_large.jpg` | Small coloured wire boxes and facing handles over textured scenery. An equipment row has a selected position in the world and settings beside it. | Fine bounds, a clear selection and the same identity in the viewport and inspector. |
 | H3 Sapien, `h3-sapien.jpg` | Coloured triangles and wire handles over a lit arena, with spawn folders by game type | Direction at a glance and a game type filter. |
-| Reach Sapien, `hr-sapien.jpg` | Dense overlapping handles, outlined objects and an in-world caption | Keep captions local to the pointer and simplify distant marks. |
+| Reach Sapien, `hr-sapien.jpg` | Small solid pennants, hairline wire boxes and single ground outlines in the Game window | Keep one compact glyph per placement. Reveal the detailed Forge shape under the pointer or on selection. |
 
 The supplied screenshots guide composition and visual weight. They supply neither tag semantics nor assets.
 
@@ -26,7 +26,7 @@ The supplied screenshots guide composition and visual weight. They supply neithe
 | Stage | Existing path (**Code**) | Design |
 |---|---|---|
 | Scene | `Viewport::render` in `render.rs` draws available native BSPs and placed models, then the remaining scene geometry. `native_view::Lighting::Game` selects the game lighting path. Studio's `api/view.rs` (`native_stats`) reports missing models, unresolved materials and base-pass fallbacks. | Use the same camera, colour target, scene depth and lighting with annotations on or off. The Gameplay preset (`layers.rs`, `Preset::shows`) includes Structure, Sky, Fog and Objects under the annotations. Keep full game rendering as the visual target. Use the paired Game panel’s Editor camera for the reference frame. |
-| Placement | Studio's `viewport::upload_placements` serves the window and `api::view::draw_with`. It filters with `Layers::placement`, calls `marker_view::placed_with`, draws models and leaves unhandled rows to the generic glyph path. `viewport/gameplay.rs` builds the index with `gameplay_view::index` from those markers and each shown model's bounds (`Session::placement_bounds`), and uploads it packed with `Viewport::set_gameplay`. | The index holds one annotation per logical object: a hill keeps its member rows, a volume with several roles draws once in its most specific visible role, a live-linked placement has no box. Later slices add associated tags and Function records to the same index. |
+| Placement | Studio's `viewport::upload_placements` serves the window and `api::view::draw_with`. It filters with `Layers::placement`, calls `marker_view::placed_with`, draws models and indexes the fallback markers for unclassified rows. `viewport/gameplay.rs` builds the index with `gameplay_view::index` from those markers and each shown model's bounds (`Session::placement_bounds`), and uploads it packed with `Viewport::set_gameplay`. | The index holds one annotation per logical object: a hill keeps its member rows, a volume with several roles draws once in its most specific visible role, a live-linked placement has no box. Later slices add associated tags and Function records to the same index. |
 | Function | Map fields, model resources, static checks and optional game traces have different owners. | Cache facts and links by document revision and source row. Build expensive paths on demand. A record carries source and units. Field values are read, computed paths predicted and game samples measured. Editor defaults carry their own label. |
 | Draw and pick | The overlay pass loads scene depth and draws the layer overlays, then the gameplay batches (`render/gameplay_batches.rs`). Studio draws labels and gizmos separately. `Session::pick_visible_linked` and `pick_volume` handle placements and trigger volumes; the same picks name the hovered annotation (`viewport/gameplay.rs::hover_target`). | One filtered, projected set drives the gameplay batches, captions and overlay hit targets. Feed the same camera, viewport size and selection into snapshots. Keep model and volume intersection tests for world picks. |
 
@@ -36,37 +36,37 @@ The native editor frame and the paired game picture are separate surfaces. The p
 
 | State or mode | In the view | Interaction |
 |---|---|---|
-| Rest | Kind glyph or model, and a model's muted corner ticks. One-pixel outlines at most 0.55 alpha, floor edges and corner posts on zones. Rest fill at most 0.08. | Shapes carry the meaning at a distance. |
-| Hover | Outline two pixels wide, its colour a third of the way to white; a model's box grows to full size in its family colour. Short caption, nearest known relation. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
-| Selected | White two-pixel outline, applicable transform or area handles, function detail. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad or zone has one ground outline, and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. The fill batch stays empty. | Shapes carry the meaning at a distance. |
+| Hover | The detailed edit mesh adds its pad, plate, team pips and zone walls where applicable. Outlines widen to two pixels and lighten toward white. A model's full box takes its family colour. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
+| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
-`gameplay_view::pack_selection` gives each annotation its state: selected when a member row or its volume is selected, hovered when the pointer's target names it, else at rest. The constants (`REST_WIDTH`, `HOVER_WIDTH`, `REST_LINE`, `REST_FILL`, `HOVER_LIFT`) live beside it.
+`gameplay_view::pack_selection` gives each annotation its state: selected when a member row or its volume is selected, hovered when the pointer's target names it, else at rest. At rest it places the compact mesh from `Kind::rest_mesh`. Hover and selection use the detailed edit mesh from `Placed::mesh_toward`.
 
 ### Bounds
 
-Every shown model has its box (decision 1). There is no Bounds picker.
+The Placement markers layer shows model bounds (decision 1). A modelled spawner uses its pad at rest and reveals its bounds on hover or selection.
 
 | State | Modelled object | Object without a model |
 |---|---|---|
-| Rest | Corner ticks a fifth of each edge, one pixel, grey at 0.45 alpha (`BOUNDS_TICK`, `BOUNDS_REST`) | Kind glyph or authored volume |
+| Rest | One muted 12-edge box, centred at 35% of the model dimensions and 0.45 alpha, or the spawner's compact pad | Compact marker, authored footprint or 0.20-unit wire box |
 | Hover | The whole oriented box, two pixels, in its family colour | Glyph with a thin extent where known |
 | Selected | The whole box in white, with the normal selection handles | Same glyph and extent |
 
-`Session::placement_bounds` reads the model-space box of the scene's mesh, else the native model's. `gameplay_view::box_corners` places its eight corners with the placement's axes, scale and position (`scene::model_to_world`, the transform `native_view::placement_matrix` gives the native renderer). An empty or non-finite box is left out.
+`Session::placement_bounds` reads the model-space box of the scene's mesh, else the native model's. `gameplay_view::box_corners` places its eight corners with the placement's axes, scale and position (`scene::model_to_world`, the transform `native_view::placement_matrix` gives the native renderer). An unmodelled placement without a dedicated marker uses a small wire box.
 
 The boxes follow the Placement markers layer and each placement's layer, so the Art preset draws none. `placed_sphere` is a culling bound. Model picking in `scene.rs` tests model geometry. A missing model keeps its selectable glyph. A display box never changes a click on the mesh into a hit on empty air.
 
 ## The kinds
 
-Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout sources are `crates/formats/map/src/scenario_layout.rs` and `crates/formats/tags/src/defs/scnr.txt` unless another reader is named. H1 and H3 conversions show what survives in the edited map. Source-only features carry a separate label.
+Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout sources are `crates/formats/map/src/scenario_layout.rs` and `crates/formats/tag-defs-data/defs/scnr.txt` unless another reader is named. H1 and H3 conversions show what survives in the edited map. Source-only features carry a separate label.
 
 ### Players
 
 | Placement | Rest and selection | Function and evidence |
 |---|---|---|
-| Player start | Halo 3 Forge's respawn disc, copied in look (decision 6): a glowing rim, two inner rings, a faint centre and a filled chevron out of its front along authored yaw, with team pips behind it. Selection adds the existing 0.7-world-unit figure scale (`game-markers/src/kind.rs`). | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
-| Start use | Halo 3 Forge's initial spawn for a known initial-only start in the active mode: the disc with three plasma rings and a column of light above. Unknown use keeps the plain disc. | `starting_locations` at +0x100 has position, facing +0x0c and team +0x10. The schema names four mode words at +0x14 and four use words at +0x1c. `placed_with` emits `SpawnUse::Respawn`. The retail equipment matcher has no verified start-location caller. Show authored/imported use with its source. |
+| Player start | A flat 0.24-unit arrow and a 0.08-unit tick on the floor point along the authored yaw. Hover or selection shows Halo 3 Forge's full respawn disc with its rings and team pips. | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
+| Start use | Both uses share the resting arrow. The detailed initial-spawn form adds three plasma rings and a column above the disc. | `starting_locations` at +0x100 has position, facing +0x0c and team +0x10. The schema names four mode words at +0x14 and four use words at +0x1c. `placed_with` emits `SpawnUse::Respawn`. The retail equipment matcher has no verified start-location caller. Show authored/imported use with its source. |
 | Spawn influence and starting loadout | A source zone with known transform and extents draws its boundary. Map-wide settings and loadouts belong in the inspector. | Root +0x318, row +0x48 contains influence type, inner and outer radii and weight, with no centre or start index. Root +0x128 holds starting equipment, mode slots and five collection references beginning at row +0x3c. A matching loadout lists its choices beside the start. |
 
 `viewport/playtest.rs::build` draws spawn fairness as diamonds and posts, with crosses for spawn kills. Reuse its per-start measure for the selected start marker when that layer is visible. Preserve unused/stale states and the separate kill locations.
@@ -75,13 +75,13 @@ Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout so
 
 | H2 netgame flag type | Rest | Function |
 |---|---|---|
-| 0 / 1, CTF stand / return | Team pennant over a ringed pad (ours) / capture plate | Join a stand to same-team returns. Label the displayed boundary's source. Route distance requires a connected navigation path. |
-| 2 / 3, Assault spawn / goal | Bomb diamond / target ring | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
-| 4, Oddball | Ball on a ringed pad (ours) | Show the map's reset-height setting (+0x318 row +0x08) when available. It is shared across the map. |
-| 7 / 8, teleporter | Sender arrow up in amber / receiver arrow down in sky blue, with channel (ours: Bungie names no node colours) | Show the channel links below. |
-| 10, territory | Numbered pennant, floor outline and Halo 3's centre stake | Show its stored area or the labelled editor default. |
-| 11 through 18, hill | Crown and hill number from flag type minus ten, Halo 3's centre stake inside its plasma boundary | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
-| Other, including 5, 6 and 9 | Generic placement glyph and raw type | No inferred race route. Script-defined objectives need an explicit binding. |
+| 0 / 1, CTF stand / return | Solid pennant, 0.24 units wide by 0.18 high. A return with a stored area draws its ground outline. | Join a stand to same-team returns. Label the displayed boundary's source. Route distance requires a connected navigation path. |
+| 2 / 3, Assault spawn / goal | Solid pennant. A goal with a stored area draws its ground outline. | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
+| 4, Oddball | Team pennant | Show the map's reset-height setting (+0x318 row +0x08) when available. It is shared across the map. |
+| 7 / 8, teleporter | Small tilted triangle pointing up for a sender and down for a receiver | Show the channel links below. |
+| 10, territory | One ground outline of the territory | Show its stored area or the labelled editor default. |
+| 11 through 18, hill | One ground outline for the hill | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
+| Other, including 5, 6 and 9 | Team-coloured pennant. Hover or selection restores the generic flag glyph. | No inferred race route. Script-defined objectives need an explicit binding. |
 
 Root +0x118 names the flags. Row +0x10 is type, +0x12 team, +0x14 identifier and +0x16 flags. `marker_view::flag_kind` assigns default plate/area geometry. `placed_with` prefers a document area, else groups at least three eligible corners with the same **(type, identifier)** and a valid hull. Keep stored, inferred hull and editor default distinct in the inspector. An identifier alone establishes neither play order nor a scoring radius.
 
@@ -91,10 +91,10 @@ Use the existing area editor for live feedback and one undo step per drag (`crat
 
 | Placement | Rest and selection | Function |
 |---|---|---|
-| Netgame equipment at +0x120 | Show the resolved model at half opacity over its pad, with a kind-coloured rim and Halo 3 Forge's small start-location cone at its home (GO2). Selection shows it solid. An unresolved model keeps a selectable glyph. | Timer ring shows configured seconds, bounded visually at 180 s with the actual value printed. Read row +0x0e respawn, +0x10 abandon limit, +0x12 mode, +0x40 position, +0x4c orientation and +0x58 reference. Show the trigger mode and abandon field separately. |
+| Netgame equipment at +0x120 | The resolved model sits over a 16-segment ring of radius 0.12 for a weapon or item, or a 0.36 by 0.24 rectangle for a vehicle. Without a model the pad still marks the placement. Hover or selection restores Halo 3 Forge's start-location cone. GO5 adds ghost previews. | Timer ring shows configured seconds, bounded visually at 180 s with the actual value printed. Read row +0x0e respawn, +0x10 abandon limit, +0x12 mode, +0x40 position, +0x4c orientation and +0x58 reference. Show the trigger mode and abandon field separately. |
 | Item / vehicle collection | Use the first non-null entry as the representative, as `object_collision::resolve` does. Show its glyph if the model fails. | List weighted entries, variants and unresolved references from `itmc.txt` or `vehc.txt`. A zero placement override takes the signed collection delay at +0x08 when available. Label the dial as a configured delay. |
 | Placed vehicle | Model and oriented bounds. Seat pips only for resolved seat markers (`unit.txt`, `scene::marker_frames`). | Draw its footprint for clearance. A turn circle requires a steering model. Only a netgame spawner has the netgame delay. |
-| Weapons, equipment, crates, scenery | The ordinary placed model or a selectable glyph, with bounds on demand. | Preserve selection, palette resolution and live-linked model suppression. `scenario_layout::BLOCKS` owns the root offsets. |
+| Weapons, equipment, crates, scenery | The ordinary placed model and compact bounds, or a small selectable wire box when the model is missing. | Preserve selection, palette resolution and live-linked model suppression. `scenario_layout::BLOCKS` owns the root offsets. |
 
 Equipment mode matching uses `scenario_layout::game_types::{item_slots,first_match}` for the four signed slots from row +0x04, including the shared CTF/Assault codes and wildcard/exclusion slots. `RESPAWN_MODES` describes what starts a timer while the object exists. An absent object can respawn even with an unrecognised mode.
 
@@ -116,7 +116,7 @@ An unsupported codec, missing track or invalid node keeps the model and a named 
 
 | Kind | Rest | Function and limits |
 |---|---|---|
-| Trigger / kill / BSP switch | Floor wire and posts. Kill adds a hatched top, switch an arrow (GO2, `shapes::hatch`). Select for full box and editable faces. | `volumes.rs::entry_frame` reads forward +0x0c, up +0x18, corner origin +0x24 and full extents +0x30 in a +0x108 trigger row. Kill (+0x230) and switch (+0x130) rows reference that trigger. Show all roles in the inspector and the most specific visible style once. A switch names source and destination BSP indices. |
+| Trigger / kill / BSP switch | One ground outline. Hover or selection reveals walls and posts, the kill hatch or the BSP-switch arrow. Selection adds editable faces. | `volumes.rs::entry_frame` reads forward +0x0c, up +0x18, corner origin +0x24 and full extents +0x30 in a +0x108 trigger row. Kill (+0x230) and switch (+0x130) rows reference that trigger. Show all roles in the inspector and the most specific visible style once. A switch names source and destination BSP indices. |
 | Parented trigger | Listed with parent name | Resolve the +0x04 object-name index and a world transform before drawing. `TriggerVolume::in_world` excludes relative frames from world drawing today. |
 | Soft ceiling / soft kill | Drawn as the hard barrier it imports as (decision 8) | Soft ceilings import as hard barriers for now. Show type and ignore flags from H3 `scnr` +0x23c in the inspector. |
 | Placed light / machine with a light attachment | Bulb glyph at source | H2 +0xe8/+0xf0 names `ligh` placements/palette. For sphere or frustum, resolve placement overrides, scale and tag fields as in `crates/apps/cmd-live/src/lighting/solver/lamp.rs` (`Placement::read`, `lamp`). Use the solver's shape calculation independently of bake eligibility. An object attachment needs its marker transform. The `lifi` object slot is +0xc8/+0xd0. H1 fixtures can convert to machines. |
@@ -147,36 +147,37 @@ H3 `phmo.txt` has a phantom-types block at +0x34 with centre, axis, direction an
 
 | Family | Colour cue | Shape cue |
 |---|---|---|
-| Starts and owned objectives | Authored team colour, else neutral | Forge-style 3D start, pennant, target or crown. The caption names the team and 1 to 8 pips identify it without hue. |
-| Items / vehicles | Orange / blue | Item silhouette / vehicle wedge |
+| Starts and owned objectives | Authored team colour, else neutral | Floor arrow or pennant. Hover and selection reveal the detailed marker and its 1 to 8 team pips. |
+| Items / vehicles | Orange / blue | Single pad outline, with the item silhouette or vehicle wedge in the detailed form |
 | Devices / travel | Bluish green / sky blue, with amber senders | Door, platform arrows, hand, bulb / directional chevrons |
-| Trigger / danger | Yellow / vermilion | Open posts / hatched top, dashed soft edge |
+| Trigger / danger | Yellow / vermilion | Ground outline, with posts or a hatched top on inspection |
 | Sound / decal | Reddish purple | Speaker / surface square |
 | Selection / measurement | White | Selection box with handles / thin trace with time marks |
 
 One colour-blind-safe set serves Forge and Studio (decision 4): the Okabe-Ito swatches in `game_markers::look::set`, display sRGB, with `look::to_linear` for a drawer that blends in linear light. `look::Family` holds the family colours; `gameplay_view::family_of_block` and `family_of_layer` map a placement to its family. The kinds' colours are listed in [game type markers](../../formats/game-markers/gametype-markers.md), "Colours".
 
-Studio draws the open map's team colours: `viewport::gameplay::map_palette` reads the multiplayer globals' team colour block (`matg` +0x16c, `mulg` universal +0x10), the one the game hands Forge, over the shared stand-ins (`look::TEAMS`) for a team the map lacks. Neutral is Halo 3 Forge's spawn and plasma blue, the set's sky blue.
+Studio uses the authored team colour for a resting glyph, including team-owned teleporters. A marker without a valid team uses its neutral or kind colour.
 
-| Shape | What it says without hue | Source |
+`viewport::gameplay::map_palette` reads the multiplayer globals' team colour block (`matg` +0x16c, `mulg` universal +0x10), the one the game hands Forge, over the shared stand-ins (`look::TEAMS`) for a team the map lacks. Neutral is Halo 3 Forge's spawn and plasma blue, the set's sky blue.
+
+| Detailed edit shape (hover or selection) | What it says without hue | Source |
 |---|---|---|
-| Respawn disc: rim with a glow band, rings at 0.24 and 0.12, faint centre, opaque chevron ahead | facing | Halo 3 Forge (decision 6) |
+| Respawn disc of 0.25: rim with a glow band, a ring at 0.1 round a faint centre, chevron ahead to 0.42 | facing | Halo 3 Forge (decision 6) |
 | Initial spawn: the disc, three plasma rings to 0.75 and a column of light | first spawn | Halo 3 Forge |
 | Stake at a hill's, territory's or site's centre inside the boundary | zone centre | Halo 3 Forge |
 | Start-location cone at an item spawner's home, about a grenade | where the item comes back | Halo 3 Forge |
-| Inner ring on a flag stand's, bomb's and ball's pad | objective spawn, in the disc's language | ours |
 | Teleporter sender arrow up, receiver arrow down | direction of travel | ours |
 | Team pips: team n draws n + 1 opaque diamonds behind the body, edit form only (`Marker::pips`) | team | ours |
 | Hatched kill top, arrow on a BSP switch's top | danger, switch | ours |
 
-A dark fringe (`look::FRINGE`, one pixel past each side) runs under each expanded (hovered or selected) wire, drawn before the annotation's wires in the wire class (`gameplay_view::fringe`). Opaque glyphs stay solid at rest. The `markers.render` form sheets (`teams: "all"`, `background: dark|bright`) show every team and neutral in both forms on both floors.
+A dark fringe (`look::FRINGE` at 0.45 alpha, one pixel past each side) runs under each expanded (hovered or selected) wire, drawn before the annotation's wires in the wire class (`gameplay_view::fringe`). Resting glyph faces carry the marker colour at full opacity. The detailed form shades its faces by their angle to the floor (`GLYPH_SHADE`). The `markers.render` form sheets (`teams: "all"`, `background: dark|bright`) show every team and neutral in both forms on both floors.
 
 ## Density
 
 | Rule | Design default |
 |---|---|
 | Game type | All modes show (decision 3). The owner narrows the filter to a game type; then proven nonmatches fade to quarter alpha with no fill, and Hide others removes them from overlay picking too. Shared or unknown objects stay visible. |
-| Tiers | Under 24 world units, full form. From 24 to under 48, glyph and floor outline. From 48, three-pixel dot. Cross-fade neighbouring forms over the last quarter of the nearer tier. Hover and selection keep near detail when visible. These are new annotation distances. `PLATE_MAX_SCALE` caps plate scale and `PLATE_HIDE` hides the plate only. |
+| Tiers | Under 48 world units, keep the compact resting glyph or ground outline. Under 24, nearby captions and Function details are eligible. From 48, three-pixel dot. Cross-fade neighbouring forms over the last quarter of the nearer tier. Hover and selection keep near detail when visible. These are new annotation distances. `PLATE_MAX_SCALE` caps plate scale and `PLATE_HIDE` hides the plate only. |
 | Clusters | Group far dots of the same kind and team in 40-pixel screen cells. Show a count, click to frame member bounds, resolve ties by stable row order. Disable clustering in a top view narrower than 60 world units. |
 | Budget and priority | Selected, hovered, then nearest visible, with row ID as tie-break. At most 64 flight arcs and 128 relation lines per frame including selection. The inspector still lists every relation and reports omitted draws. A camera inside a volume sees its floor outline. |
 | Legend and labels | Solo a kind while preserving the scene and restore the preceding visibility on exit. All labels makes near captions eligible. Keep Studio's occlusion, overlap and count caps (`viewport/mirror.rs::mark_occluded`, `declutter`). |
@@ -185,7 +186,7 @@ A dark fringe (`look::FRINGE`, one pixel past each side) runs under each expande
 
 | Cost | Existing path (**Code**) | Design and acceptance |
 |---|---|---|
-| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide. One draw per nonempty class, 0 to 3, and one more each with x-ray. A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
+| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide plus a pixel of feather each side, whose fragments take their coverage from the distance to the centre line, so edges fade over one pixel. One draw per nonempty class, 0 to 3, and one more each with x-ray. A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
 | Depth and blend | The overlay pass loads colour and the scene depth **attachment**. Visible uses less-or-equal, hidden uses greater, with depth writes disabled. `native_view::DEPTH_RULE` supplies the native depth convention. Optional edge antialiasing runs after overlays. | Use the same depth mapping for expanded primitives. Order fills before outlines and glyphs, scale hidden alpha in the occluded variant. Include the gameplay batches when deciding whether to store scene depth and open the pass. Zero visible instances add zero draws. |
 | CPU and uploads | Studio's `viewport.rs` rebuilds placements when the quantised eye changes and `upload_placements` also uploads collision, nav and playtest overlays. A hover or selected-volume change packs the kept index again and uploads only the gameplay classes. Each class keeps a buffer grown to the next power of two and written in place. `Viewport::gameplay_stats` counts what the last upload holds, the last render's draws, uploads, uploaded bytes and buffer allocations. | Cache immutable shapes and indices, retain growing CPU/GPU instance buffers, update changed ranges. Camera, hover and filter changes reproject/repack visible rows without parsing tags or rebuilding unrelated layers. Recompute hulls, links and paths on changes to their inputs, including undo, map reload, tag content, collision, nav or gravity. |
 | Clustering, captions and trails | Screen labels are separate from GPU marker meshes. A single transparent batch can still cover most of the picture. | Cull behind-camera/offscreen bounds first, bin in screen cells and bound path samples, labels and relation expansion. Record visible instances, vertices, uploaded bytes, draws and skipped details. Exercise overlapping near volumes as well as many distant dots. |
@@ -198,8 +199,8 @@ Record adapter, backend, commit, build profile, lighting, AA, visible compositio
 
 | Surface | Contract |
 |---|---|
-| `Layers`, Overlays picker | Extend the existing layers and their counts. `LayerId::Placement(Machines)` and `Placement(SoundScenery)` already have rows. Use read-only rows for controls, lights, decals and script game type zones until their edit contracts exist. Function is a preset (decision 2). Filter and hide-others are view settings. Model bounds have no setting: they always draw (decision 1). Presets and Solo preserve their meaning. |
-| Existing Studio API | `view.layers` reads/applies layer state atomically. Extend it for the new settings. `view.snapshot` draws the scene. `markers.list` describes existing game type markers and their members. `markers.render` is a map-free form sheet. Use snapshots for placement-dependent links, paths and ghosts. |
+| `Layers`, View menu | Extend the existing layers and their counts. `LayerId::Placement(Machines)` and `Placement(SoundScenery)` already have rows. Use read-only rows for controls, lights, decals and script game type zones until their edit contracts exist. Function is a preset (decision 2). Filter and hide-others are view settings. Model bounds follow the Placement markers layer (decision 1). Presets and Solo preserve their meaning. |
+| Existing Studio API | `view.layers` reads/applies layer state atomically. Extend it for the new settings. `view.snapshot` draws the scene. `markers.list` gives the resting marker's bounds and primitive counts alongside its member rows. `markers.render` is a map-free sheet of the detailed edit and play forms. Use snapshots for placement-dependent links, paths and ghosts. |
 | Proposed `view.annotations` | Read the open map with optional kind/layer filters and a bounded cursor. Return map revision, logical ID, members, roles, tier and grade. Pin camera, viewport size, filters and revisions for each page sequence. Reject a stale cursor. |
 | Proposed `view.function` | Accept revision and annotation ID. Return typed values with units, targets, samples and origin or an explicit unavailable reason. Reject an unknown ID or stale revision. |
 | `view.stats` extension | Add a gameplay-overlay object for the evaluated frame: per-tier counts, clusters, requested/drawn/skipped details, actual batch counts and grouped gaps. A missing frame has no timing or draw count. |
@@ -240,12 +241,13 @@ The tests below specify acceptance for each proposed slice. A missing capability
 | GO1: one hill outline, a dual-role volume once, an unknown flag's glyph, bounds at rest and on hover | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,a_dual_role_volume_draws_once,an_unknown_flag_keeps_its_glyph,model_bounds_rest_small_and_muted_and_grow_on_hover,batch_classes_count_the_draws}` |
 | GO1: off/on scene pixels, x-ray, batch counts, both depth paths | **Test** `render::gameplay_batches::tests::{annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray,annotations_test_depth_against_the_native_floor}` |
 | GO2: one shared set, greyscale facing, opposite teleporter arrows, kill unlike trigger, pips | **Test** `game_markers` `tests::{every_marker_colour_is_a_swatch_of_the_shared_set,in_greyscale_a_spawn_has_a_facing,in_greyscale_sender_and_receiver_point_opposite_ways,in_greyscale_kill_and_trigger_differ,team_pips_count_the_team_in_the_edit_form}`; play geometry unchanged in `every_kind_has_its_lines_faces_and_bounds` |
+| Compact Studio geometry and batch counts | **Test** `game_markers::tests::resting_glyphs_keep_the_facing_and_authored_footprint`, `gameplay_view::tests::a_resting_spawn_is_one_solid_arrow_and_a_facing_tick` |
 | GO2: fringe and family colours | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,model_bounds_rest_small_and_muted_and_grow_on_hover,family_colours_are_the_shared_sets}` |
 | GO2: the map palette and the form sheets | **Test** Studio `viewport::gameplay::tests::the_map_palette_takes_the_maps_team_colours`, `api::tests::markers_tests::form_sheets_of_every_team_read_on_bright_and_dark` (needs a GPU) |
 | GO1: the 2,000-row CPU baseline | **Test** `gameplay_view::tests::two_thousand_rows_baseline` (ignored; run with `--ignored --nocapture`) |
 | Grouped hills, explicit areas, modelled pads and generic glyphs | **Test** `marker_view::tests::{a_hills_corners_give_one_hill,a_flag_with_an_area_is_one_hill_at_the_flag,a_modelled_item_keeps_its_pad_and_an_unread_flag_keeps_its_glyph}` |
-| Game type matcher, respawn conditions and collections | **Code** `crates/formats/map/src/scenario_layout.rs`, `crates/formats/tags/src/defs/itmc.txt` and `vehc.txt` |
-| Device placement, tags and pose | **Code** `crates/formats/tags/src/object/mod.rs`, `crates/formats/tags/src/defs/devi.txt`, `crates/formats/tags/src/anim_sample.rs` and `native_view.rs` |
+| Game type matcher, respawn conditions and collections | **Code** `crates/formats/map/src/scenario_layout.rs`, `crates/formats/tag-defs-data/defs/itmc.txt` and `vehc.txt` |
+| Device placement, tags and pose | **Code** `crates/formats/tags/src/object/mod.rs`, `crates/formats/tag-defs-data/defs/devi.txt`, `crates/formats/tags/src/anim_sample.rs` and `native_view.rs` |
 | Render order, filter and picking | **Code** `crates/tools/scenario-edit/src/render.rs`, `layers.rs`, `scene.rs`, Studio's `viewport.rs`, `viewport/mirror.rs` and `api/view.rs` |
 | Map conversions, bot edges and actor traces | **Code** `crates/games/h3-convert/src/objects.rs`, `scenario.rs`, `decals.rs`, `crates/live/bots/src/autonav/traversals.rs` and `crates/extensions/agent/src/trace.rs` |
 
@@ -265,12 +267,12 @@ The owner's picks (2026-12-06):
 
 | # | Question | Pick |
 |---|---|---|
-| 1 | Model bounds | Always drawn, muted and small; on hover the box scales up and takes its family colour. |
+| 1 | Model bounds | Draw a muted compact box at rest for an ordinary placed model. A spawner uses its pad. Hover shows the full box in its family colour. |
 | 2 | Function control | A preset of its own, **Function**, beside Art, Gameplay and the rest. |
 | 3 | Initial game type | All modes shown; the owner narrows the filter. |
 | 4 | Family colours | One colour-blind-safe set shared by Forge and Studio, replacing today's colours in both. |
 | 5 | H2 lift before force decoding | Nothing drawn for H2 lifts until the phantom forces are decoded (GO8's evidence gate). |
-| 6 | Spawn and placement glyphs | Halo 3 Forge's 3D markers and gizmos are the model: copy their look. |
+| 6 | Spawn and placement glyphs | Copy Halo 3 Forge's marker shapes. Give Studio's resting glyphs Reach Sapien's size and line weight. Reveal the full Forge shapes on hover or selection. |
 | 7 | Player flight previews | Standing, running and running jump; vehicles off. |
 | 8 | Dropped H3 features | VIP and infection zones are script game types: their zones are string ids a `.rules` script names, drawn as generic labelled zones. Soft ceilings import as hard barriers for now. |
 | 9 | Script references | Direct, typed operands in GO6. |

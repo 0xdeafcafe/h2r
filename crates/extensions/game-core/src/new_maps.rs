@@ -206,7 +206,7 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
         .map(|l| {
             let mut manifest = content::Manifest::retail(
                 l.map(),
-                content::Sha256::of(format!("store level {}", l.qualified()).as_bytes()),
+                content_hash::Sha256::of(format!("store level {}", l.qualified()).as_bytes()),
             );
             manifest.base.derived = true;
             let game_dir = content::store::tags_root(data_root).join(l.folder);

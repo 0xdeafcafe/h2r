@@ -35,6 +35,10 @@
 //! store, the HUD kit, aim assist, bot data) learn of an applied edit
 //! through one [`TagWrite`] per changed tag ([`notice`]).
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod arena;
 mod batch;
 pub use batch::{BatchError, Move, MoveRoot};

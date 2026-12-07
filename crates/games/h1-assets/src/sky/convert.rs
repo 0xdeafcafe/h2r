@@ -25,7 +25,7 @@ use crate::sky::h1;
 /// unknown meaning and are not copied.
 pub const LIGHT_FLAGS: u32 = 15;
 
-/// The Halo 2 `sky ` definition (`crates/formats/tags/src/defs/sky_.txt`).
+/// The Halo 2 `sky ` definition (`crates/formats/tag-defs-data/defs/sky_.txt`).
 pub fn sky_def() -> &'static tags::defs::StructDef {
     tags::defs::Defs::builtin()
         .group(FourCC(*b"sky "))

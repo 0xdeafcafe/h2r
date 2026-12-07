@@ -23,7 +23,7 @@ use gfx::xdk::{HALO2_BUILD, RenderStateTable};
 use map::TagId;
 use scene_extract::GuestRead;
 use scene_extract::layout::layer_inputs;
-use tags::material::{AnimationKind, EngineInputs, ResolvedImplementation, ShaderLibrary, TextureSource};
+use tags_material::{AnimationKind, EngineInputs, ResolvedImplementation, ShaderLibrary, TextureSource};
 use tags::shader::AnimatedProperty;
 
 use crate::layer_pass::{
@@ -122,7 +122,7 @@ pub struct HudShader {
     pub alpha_kill: u8,
     pub state: HudState,
     /// The image count of each stage an animated frame reaches
-    /// (`tags::material::FrameStage::images`), `None` for the others.
+    /// (`tags_material::FrameStage::images`), `None` for the others.
     frame_counts: [Option<u32>; 4],
     /// The instance's own engine inputs (integers 4 and 5, scalar 21) and
     /// its two input scales (`shad +0x44`, `+0x48`): what a draw's inputs
@@ -210,7 +210,7 @@ impl HudShader {
         if !imp.engine_render_states.is_empty() || !imp.engine_stage_states.is_empty() {
             return Err(HudRefusal::EngineStates);
         }
-        let state_animation = |a: &&tags::material::AnimatedTarget| {
+        let state_animation = |a: &&tags_material::AnimatedTarget| {
             matches!(a.kind, AnimationKind::RenderState | AnimationKind::StageState)
         };
         if let Some(a) = imp.animated.iter().find(state_animation) {
@@ -407,7 +407,7 @@ mod tests {
     use super::*;
     use crate::layer_pass::tests::{animated, identity, implementation};
     use gfx::state::{BlendFactor, RenderStateType as R};
-    use tags::material::{InputReads, StageTexture as TagStage};
+    use tags_material::{InputReads, StageTexture as TagStage};
     use tags::shader::{RenderStateValue, StageStates};
 
     fn slot(t: R) -> u8 {
@@ -585,7 +585,7 @@ mod tests {
         });
         imp.stage_states.push(imp.stage_states[0]);
         let mut frame = animated(AnimationKind::Bitmap, &[(0, FRAME_COMPONENT)]);
-        frame.stages = vec![tags::material::FrameStage { stage: 1, images: 4 }];
+        frame.stages = vec![tags_material::FrameStage { stage: 1, images: 4 }];
         let mut rows = animated(AnimationKind::VertexConstant, &[]);
         rows.binding.target = 0xb0;
         rows.binding.b1 = 0x01;
@@ -599,7 +599,7 @@ mod tests {
         // A frame reaching the widget's stage binds no image of a bitmap.
         let mut imp = widget();
         let mut frame = animated(AnimationKind::Bitmap, &[(0, FRAME_COMPONENT)]);
-        frame.stages = vec![tags::material::FrameStage { stage: 0, images: 0 }];
+        frame.stages = vec![tags_material::FrameStage { stage: 0, images: 0 }];
         imp.animated = vec![frame];
         let property = AnimatedProperty { input: HUD_INPUT_1, input_a: 0, input_b: 1f32.to_bits(), function: identity([0.0, 8.0], 0) };
         let hud = HudShader::from_implementation(TagId(7), imp, vec![property]).unwrap();

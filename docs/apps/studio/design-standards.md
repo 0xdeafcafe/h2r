@@ -1,0 +1,77 @@
+# Studio design standards
+
+## References
+
+| Reference image | Detail to carry into Studio |
+|---|---|
+| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | Flat near-black frame, active document tab, status strip, dense label/value/type columns and thin outlines around nested blocks |
+| Baboon, `baboon-sheet.webp`, panels 2, 4 and 6 | A coloured shape beside each type name and path. Viewport title left, Camera and View menus right, layers in a checkbox list |
+| Foundation, `foundation-hr-foundation.jpg`, scenario inspector | Field help beside labels, units beside values, Open and Clear beside references, element commands on the block header, writable tags distinguished in the tree |
+| Reach Sapien, `hr-sapien.jpg`, Properties palette | Position and rotation each occupy one row, with the three labelled components side by side |
+
+## Toolbar controls
+
+| Element | Treatment |
+|---|---|
+| Frame | Square edges and solid fills. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
+| Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
+| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
+| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
+| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
+| Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
+| Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
+
+## Type glyphs
+
+Use the same glyph in the tag tree, path and inspector header. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
+
+Placement glyphs use their marker family’s colour from `crates/formats/game-markers/src/look.rs`.
+
+| Kind | Glyph shape | sRGB |
+|---|---|---|
+| Biped, character | People | `#D55E00` |
+| Scenario, structure BSP | Folded map | `#009E73` |
+| Model, render model | Package | `#56B4E9` |
+| Weapon | Crossed swords | `#E69F00` |
+| Vehicle | Car | `#0072B2` |
+| Scenery | Mountain | `#DBDBDB` |
+| Sky, fog, weather | Stars | `#56B4E9` |
+| Shader | Stacked layers | `#009E73` |
+| Bitmap | Picture | `#F0E442` |
+| Sound, sound scenery, dialogue | Speaker | `#CC79A7` |
+| Crate | Box | `#DBDBDB` |
+| Equipment / item collection / projectile | Shield / tray / crosshair | `#E69F00` |
+| Device, machine, control | Cog | `#009E73` |
+| Collision, physics | Focus brackets | `#CC79A7` |
+| Animation | Four arrows | `#E69F00` |
+| Light, lightmap | Eye | `#F0E442` |
+| Effect / decal | Bolt / palette | `#D55E00` / `#CC79A7` |
+| HUD, UI, globals | Sliders | `#56B4E9` |
+| Strings / unclassified tag | Scroll / file | `#DBDBDB` / `#B8B8B8` |
+| Player start / objective flag | People / flag | `#56B4E9` |
+| Netgame equipment / starting equipment | Bolt / knife | `#E69F00` |
+
+## Inspector
+
+| Row | Layout |
+|---|---|
+| Heading | Name the selected item. Use **Scenario** for level details and keep the level name on its document tab |
+| Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
+| Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
+| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
+| Block | Thin square outline around the disclosure header and expanded body. Keep element navigation and **Add**, **Insert**, **Duplicate**, **Delete** with the block they affect |
+| Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
+| Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
+
+## Geometry
+
+| Element | Logical points |
+|---|---|
+| Type | Inter 13, captions 12. Bundled Lucide outlines for type glyphs and commands |
+| Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
+| Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
+| Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
+| Focus | 1 pt inset outline. The blue document uses dark focus ink against its fill |
+
+Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)

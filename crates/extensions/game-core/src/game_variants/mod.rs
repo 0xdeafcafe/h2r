@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use content::Sha256;
+use content_hash::Sha256;
 use live_hle::game_variants::{FetchError, LiveVariant};
 
 pub use store::Store;

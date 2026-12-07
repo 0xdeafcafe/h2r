@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ::game::campaign_cards::MAINMENU;
 use ::game::icons::Icons;
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Kind, Maps, Refusal};
 use content::patch::{Overlay, OverlayView, Source};
 use map::Map;
@@ -623,7 +623,7 @@ impl PackageRewrite {
             }
             return Ok(sha);
         }
-        let mut h = content::Hasher::default();
+        let mut h = content_hash::Hasher::default();
         h.update(b"H2 package base, uncached v1\0");
         h.update(name.as_bytes());
         h.update(&original.len().to_le_bytes());

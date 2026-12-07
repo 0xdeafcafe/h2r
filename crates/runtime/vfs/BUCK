@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -73,6 +74,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -105,6 +107,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -138,6 +141,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -171,6 +175,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -204,6 +209,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -237,6 +243,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -270,6 +277,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -303,6 +311,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",
@@ -336,6 +345,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:memmap2",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/tags:tags",

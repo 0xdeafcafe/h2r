@@ -66,6 +66,7 @@ workspace_test(
         "//crates/engine/engine:engine",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/runtime/runtime:runtime",

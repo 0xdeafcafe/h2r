@@ -2,6 +2,9 @@
 //! (`$H1_ISO`, `$H2_DISC`). Surveys print counts, offsets and tag names
 //! only; nothing is written to disk.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Cursor};

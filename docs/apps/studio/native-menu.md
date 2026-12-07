@@ -41,9 +41,11 @@ At startup `Studio::install_native_menu` builds the NSMenu (`appkit::install`)
 and sets `native_menu`; `menu_bar` then draws nothing. Each item's tag is
 its index in `native_menu::flat`. Every frame `native_menu_frame` sets the
 enabled and check state that changed (`appkit::sync`) and runs the picks
-queued since (`appkit::take_picks`). `MenuTarget::pick:` only queues the
-tag; the AppKit thread never touches `App`. `about_to_wait` wakes the
-redraw when a pick waits.
+queued since (`appkit::take_picks`).
+
+The AppKit target records the tag and its destination when the user picks
+the item. `about_to_wait` wakes the redraw so the next frame can deliver
+the action even if focus has moved.
 
 ## Key equivalents
 
@@ -55,3 +57,9 @@ stays with the window. Cut, Copy, Paste, Undo, Redo, Duplicate and Delete
 (their meaning depends on the focused panel or text field), and Export map
 (its key means another thing on other surfaces) show no equivalent; their
 keys still reach the window's shortcut handling.
+
+With the macOS Rules spike enabled, the child first responder gets the
+system Cut, Copy, Paste and Select All actions. Undo, Redo and Find become
+menu equivalents targeting its Monaco model. Leaving the child restores
+the panel key handling above. File > Save and Cmd+S record the front
+disposable model and its version in `rules.view`.

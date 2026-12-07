@@ -16,8 +16,9 @@
 //! fresh with every field at its default ([`default_record`]) and compared
 //! field by field with another ([`diff`]).
 //!
-//! The definitions are checked-in text files (`src/defs/*.txt`, format in
-//! `docs/formats/tags/tag-definitions.md`). A field's evidence identifies the
+//! The definitions are checked-in text files (`tag-defs-data/defs/*.txt`,
+//! format in `docs/formats/tags/tag-definitions.md`), handed over at startup
+//! ([`install`]). A field's evidence identifies the
 //! source of its layout. Its name and editor description are our own.
 
 use map::FourCC;
@@ -33,77 +34,39 @@ pub use value::*;
 #[cfg(test)]
 mod tests;
 
-/// The checked-in definition files, parsed in this order: a struct is
-/// defined before the files that use it.
-pub const FILES: &[(&str, &str)] = &[
-    ("char.txt", include_str!("defs/char.txt")),
-    ("obje.txt", include_str!("defs/obje.txt")),
-    ("scen.txt", include_str!("defs/scen.txt")),
-    ("bloc.txt", include_str!("defs/bloc.txt")),
-    ("ssce.txt", include_str!("defs/ssce.txt")),
-    ("crea.txt", include_str!("defs/crea.txt")),
-    ("unit.txt", include_str!("defs/unit.txt")),
-    ("item.txt", include_str!("defs/item.txt")),
-    ("devi.txt", include_str!("defs/devi.txt")),
-    ("proj.txt", include_str!("defs/proj.txt")),
-    ("jpt_.txt", include_str!("defs/jpt_.txt")),
-    ("hlmt.txt", include_str!("defs/hlmt.txt")),
-    ("mode.txt", include_str!("defs/mode.txt")),
-    ("coll.txt", include_str!("defs/coll.txt")),
-    ("phmo.txt", include_str!("defs/phmo.txt")),
-    ("shad.txt", include_str!("defs/shad.txt")),
-    ("bitm.txt", include_str!("defs/bitm.txt")),
-    ("jmad.txt", include_str!("defs/jmad.txt")),
-    ("snd_.txt", include_str!("defs/snd_.txt")),
-    ("lsnd.txt", include_str!("defs/lsnd.txt")),
-    ("sky_.txt", include_str!("defs/sky_.txt")),
-    ("effe.txt", include_str!("defs/effe.txt")),
-    ("prt3.txt", include_str!("defs/prt3.txt")),
-    ("clwd.txt", include_str!("defs/clwd.txt")),
-    ("tdtl.txt", include_str!("defs/tdtl.txt")),
-    ("ant_.txt", include_str!("defs/ant_.txt")),
-    ("pphy.txt", include_str!("defs/pphy.txt")),
-    ("cont.txt", include_str!("defs/cont.txt")),
-    ("ligh.txt", include_str!("defs/ligh.txt")),
-    ("deca.txt", include_str!("defs/deca.txt")),
-    ("udlg.txt", include_str!("defs/udlg.txt")),
-    ("foot.txt", include_str!("defs/foot.txt")),
-    ("lens.txt", include_str!("defs/lens.txt")),
-    ("garb.txt", include_str!("defs/garb.txt")),
-    ("itmc.txt", include_str!("defs/itmc.txt")),
-    ("vehc.txt", include_str!("defs/vehc.txt")),
-    ("sily.txt", include_str!("defs/sily.txt")),
-    ("stem.txt", include_str!("defs/stem.txt")),
-    ("spas.txt", include_str!("defs/spas.txt")),
-    ("vrtx.txt", include_str!("defs/vrtx.txt")),
-    ("ugh_.txt", include_str!("defs/ugh_.txt")),
-    ("pmov.txt", include_str!("defs/pmov.txt")),
-    ("MGS2.txt", include_str!("defs/MGS2.txt")),
-    ("skin.txt", include_str!("defs/skin.txt")),
-    ("wigl.txt", include_str!("defs/wigl.txt")),
-    ("wgtz.txt", include_str!("defs/wgtz.txt")),
-    ("wgit.txt", include_str!("defs/wgit.txt")),
-    ("unic.txt", include_str!("defs/unic.txt")),
-    ("hmt_.txt", include_str!("defs/hmt_.txt")),
-    ("goof.txt", include_str!("defs/goof.txt")),
-    ("matg.txt", include_str!("defs/matg.txt")),
-    ("sbsp.txt", include_str!("defs/sbsp.txt")),
-    ("ltmp.txt", include_str!("defs/ltmp.txt")),
-    ("fpch.txt", include_str!("defs/fpch.txt")),
-    ("snde.txt", include_str!("defs/snde.txt")),
-    ("fog_.txt", include_str!("defs/fog_.txt")),
-    ("nhdt.txt", include_str!("defs/nhdt.txt")),
-    (
-        "recorded_animation.txt",
-        include_str!("defs/recorded_animation.txt"),
-    ),
-    ("scnr.txt", include_str!("defs/scnr.txt")),
-    ("egor.txt", include_str!("defs/egor.txt")),
-    ("trak.txt", include_str!("defs/trak.txt")),
-    ("hudg.txt", include_str!("defs/hudg.txt")),
-    ("DECR.txt", include_str!("defs/DECR.txt")),
-    ("PRTM.txt", include_str!("defs/PRTM.txt")),
-];
+/// The definition files, `(name, text)` in parse order, as a binary hands
+/// them over ([`install`]).
+pub type Files = &'static [(&'static str, &'static str)];
+
+static INSTALLED: OnceLock<Files> = OnceLock::new();
+
+/// What a read of [`Defs::builtin`] says when no files were installed.
+const NOT_INSTALLED: &str = "tag definitions are not installed: call \
+    `tags::defs::install(tag_defs_data::FILES)` at the top of `main`, or put \
+    `tag_defs_data::install_for_tests!();` in the test binary with `tag-defs-data` \
+    as a dev-dependency (docs/formats/tags/tag-definitions.md, \"Installing the files\")";
+
+/// Hands `tags` the definition files ([`Defs::builtin`] parses them on first
+/// use). The files live in the `tag-defs-data` crate, so an edit to one
+/// rebuilds that crate and the binaries, not every crate that depends on
+/// `tags`. Every binary that reads definitions calls it at startup with
+/// `tag_defs_data::FILES`; a test binary uses
+/// `tag_defs_data::install_for_tests!()`.
+///
+/// Calling it again with the same files does nothing; with different files
+/// it panics.
+pub fn install(files: Files) {
+    let held = *INSTALLED.get_or_init(|| files);
+    assert!(
+        std::ptr::eq(held, files) || held == files,
+        "tags::defs::install: a second, different set of definition files"
+    );
+}
+
+/// Whether [`install`] has run.
+pub fn installed() -> bool {
+    INSTALLED.get().is_some()
+}
 
 /// One array element's layout (a group's root, a block's element, or a
 /// struct embedded in either).
@@ -297,12 +260,21 @@ pub struct ParseError {
 }
 
 impl Defs {
-    /// The checked-in definitions ([`FILES`]).
+    /// The installed definitions ([`install`]), parsed on first use.
+    ///
+    /// # Panics
+    ///
+    /// When no files were installed, naming the fix.
     pub fn builtin() -> &'static Defs {
         static DEFS: OnceLock<Defs> = OnceLock::new();
         DEFS.get_or_init(|| {
+            // This crate's unit tests install the files themselves; a
+            // dependent's test binary uses `install_for_tests!`.
+            #[cfg(test)]
+            install(tag_defs_data::FILES);
+            let files = INSTALLED.get().copied().unwrap_or_else(|| panic!("{NOT_INSTALLED}"));
             let mut d = Defs::default();
-            for (name, text) in FILES {
+            for (name, text) in files {
                 d.parse_into(name, text)
                     .unwrap_or_else(|e| panic!("built-in tag definitions: {e}"));
             }

@@ -178,6 +178,8 @@ impl Controller {
             || input.keys.iter().any(|&k| k != 0.0);
         if user {
             self.glide = None;
+            // Free controls take over from an authored opening pose.
+            cam.exact = None;
         }
         if let Some(g) = &mut self.glide {
             g.t = (g.t + dt / GLIDE).min(1.0);

@@ -5,10 +5,16 @@
 //! (`transplant`) copies more classes from donor maps. Scenario and BSP
 //! roots keep their addresses and point at new block trees in resident
 //! tag memory.
+
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 use std::{fmt, io::Cursor, path::Path};
 
 use anyhow::{Context, Result, ensure};
-use content::{Manifest, MapId, Sha256, manifest::Layer};
+use content::{Manifest, MapId, manifest::Layer};
+use content_hash::Sha256;
 use h1_campaign::ai::h2::layout;
 use map::{
     CacheType, FourCC, Map, TagId,

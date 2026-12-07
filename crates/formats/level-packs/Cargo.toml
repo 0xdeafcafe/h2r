@@ -1,0 +1,18 @@
+[package]
+name = "level-packs"
+description = "The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["engine/native-render/lighting/gpu-lightmaps.md", "games/h3/materials.md"]
+
+[dependencies]
+content-hash.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml = { workspace = true }
+
+[lints]
+workspace = true

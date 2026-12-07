@@ -34,6 +34,10 @@
 //! bounding sphere, physics sphere, rig, node and marker names and the
 //! weapon class it is held as. The Rust here reads them.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod atlas;
 pub mod blockout;
 pub mod flood_pod;

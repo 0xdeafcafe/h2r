@@ -27,7 +27,7 @@ impl Source {
     pub(super) fn read(palettes: StagePalettes) -> Result<Self, load::Error> {
         let (mut map, files) = native_map::open(MAP)?;
         let shader = map.tag(map::TagQuery::NameInGroup(SHADER, SHAD))?.id;
-        let mut lib = tags::material::ShaderLibrary::read(&mut map)?;
+        let mut lib = tags_material::ShaderLibrary::read(&mut map)?;
         let mut material = lib.material(shader, None)?;
         material
             .layers

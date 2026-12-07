@@ -19,25 +19,27 @@ them into the gameplay batches `render::Viewport::set_gameplay` draws
 ([view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md)).
 They replace the glyphs of those blocks and the volume boxes.
 
-A selected
-marker (any corner of a hill, the selected volume) is white; the one
-under the pointer draws its outline wider and lighter. The Show popover
-and `view.layers` hide and show them by their layer (`SpawnPoints`,
-`Flags`, `NetgameItems`, `Volume(kind)`), and X-ray draws them through
-walls. `view.snapshot` draws what the window draws. The map-free form
-sheet (`markers.render`) still draws `marker_view::overlays` as layer
-overlays.
+At rest each marker contributes one compact glyph or ground outline from
+`Kind::rest_mesh`. On hover the marker gains its detailed edit geometry
+and a wider, lighter outline. Selection draws the detail in white. A
+grouped hill responds to any of its corner rows.
 
-A flag of an unread type keeps its glyph. An item spawner draws its model
-over its pad and facing reticle when the model loads. Otherwise it uses the
-shared item marker. The item's tag group sets its class: `weap` and
+The View menu and
+`view.layers` control the marker layers (`SpawnPoints`, `Flags`,
+`NetgameItems`, `Volume(kind)`). X-ray draws hidden strokes through
+walls. `view.snapshot` uses the same placement upload as the window.
+The map-free `markers.render` sheet shows the detailed edit and play forms.
+
+A modelled item spawner has a single resting pad beneath its model.
+The item's tag group sets its class: `weap` and
 `itmc` are weapons, `vehi` and `vehc` are vehicles, and other groups
 are equipment.
 
 The overlay interpolates the mesh's opacity across each face, including
 the fade from a zone wall's foot to its top. X-ray draws occluded faces
-and lines at a quarter of their visible opacity. A standalone spawn
-shows its pad, facing reticle and icon. The paired game's Forge view
+and lines at a quarter of their visible opacity.
+
+A resting spawn shows its flat arrow and facing tick. Its pad and icon are part of the detailed form. The paired game's Forge view
 adds the player biped through the game's layer 21 hologram pass.
 
 A trigger volume's box is given by a corner and three full lengths
@@ -231,7 +233,7 @@ of a window ([agent API rules](../../../AGENTS.md)).
 
 | Method | API | Does |
 |---|---|---|
-| `markers.list {kind?, layer?}` (built) | Studio | every marker of the open map: `{id, kind, layer, team, icon, use, position, facing, label, number, area, area_from, members, bounds, lines, triangles}`, `id` the placement as `scenario.*` names it (`netgame_flags[3]`; `volume[2]` for a trigger volume), `area` as the document writes it (floats in hex) or `null`, `area_from` `corners` or `default` while the area is derived and not stored, `members` the placements it stands for, `bounds` the placed mesh's box; with `counts` by kind |
+| `markers.list {kind?, layer?}` (built) | Studio | every marker of the open map: `{id, kind, layer, team, icon, use, position, facing, label, number, area, area_from, members, bounds, lines, triangles}`, `id` the placement as `scenario.*` names it (`netgame_flags[3]`; `volume[2]` for a trigger volume), `area` as the document writes it (floats in hex) or `null`, `area_from` `corners` or `default` while the area is derived and not stored, `members` the placements it stands for, `bounds`, `lines` and `triangles` from the placed resting mesh; with `counts` by kind |
 | `markers.render {kind?, team?, teams?, area?, view?, background?, size?, out?}` (built) | Studio | draws markers with no map, on the grid at the scale of a 0.7 figure: one kind, or with none the contact sheet of `Kind::samples` in red, blue and neutral (a kind of one fixed colour once), or every team and neutral with `teams: "all"`, on a dark or bright floor; each cell reports the `pixels` it changed. Answers `{path, width, height, view, covered, kinds}`, each of `kinds` with its cell and its centre in pixels. `area` is `{radius, below?, above?}` or `{path, below?, above?}` in plain numbers and is refused with `Area::validate`'s sentence. Needs no disc |
 | `markers.area.set {id, area}` (built) | Studio | sets a flag's area (`{radius, below?, above?}` or `{path, below?, above?}`) or clears it (`null`), as one undo step; answers `{id, area}` as stored, or `Area::validate`'s sentence as `REFUSED`, the document untouched |
 | `markers.area.convert {id}` (built) | Studio | a retail hill's corners become one centre flag with an area, in one undo step; answers `{id, area, position}` of the kept flag |

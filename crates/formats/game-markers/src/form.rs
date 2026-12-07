@@ -9,7 +9,8 @@ use crate::area::Area;
 /// Which of a marker's forms to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// What an author sees: every part.
+    /// The detailed editing form in Forge, on the Studio form sheet and
+    /// on a focused Studio placement. The level overview uses [`crate::Kind::rest_mesh`].
     #[default]
     Edit,
     /// What a match draws: the parts a player walks into.
@@ -34,8 +35,8 @@ impl Form {
 }
 
 /// How tall the post from the pad to the plate is, in world units: the
-/// plate clears a player standing on the pad.
-pub const POST: f32 = 1.0;
+/// plate clears a player (0.7 tall) standing on the pad, and no more.
+pub const POST: f32 = 0.85;
 /// The radius of the plate an icon sits on.
 pub const PLATE: f32 = 0.14;
 /// How far over the top of a marker's body its plate's rim stays.

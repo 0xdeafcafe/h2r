@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::mod_packs::*;
 
-pub use content::{Manifest, MapId, Sha256};
+pub use content::{Manifest, MapId};
+pub use content_hash::Sha256;
 
 pub use crate::map_census::{CensusSet, MAP_CENSUS_SET, census_stream};
 pub use crate::map_details::{

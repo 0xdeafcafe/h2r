@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/runtime/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle"]
+services = ["machine", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
 # The frame step's scenes drawn on the page's canvas: boot's renderer and
 # its glue (`game::render_glue::install_game`) on the page's device, drawn
 # by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
@@ -58,6 +58,9 @@ x87 = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 timeline = { path = "../timeline", optional = true }
+# The tag definitions `h2rt_init` installs for the game (feature `services`).
+tags = { workspace = true, optional = true }
+tag-defs-data = { workspace = true, optional = true }
 # The services (feature `services`). No default features: no zstd (C), no
 # host input backends, no audio device.
 xapi = { path = "../../platform/xapi", default-features = false, optional = true }

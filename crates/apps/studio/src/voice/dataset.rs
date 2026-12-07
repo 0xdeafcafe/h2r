@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 use serde_json::{Value, json};
 
 use super::{VoiceError, audio, write_atomic};

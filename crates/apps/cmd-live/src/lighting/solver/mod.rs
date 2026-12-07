@@ -14,7 +14,7 @@ pub(in crate::lighting) use scene::lighting_sky;
 
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;
-use content::relight;
+use level_packs::relight;
 use map::{Map, RawPointer};
 use std::io::{Read, Seek};
 use tags::{geometry::RawSource, lighting::bsp_lightmaps, structure::StructureRender};

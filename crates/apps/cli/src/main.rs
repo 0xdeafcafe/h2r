@@ -1,3 +1,7 @@
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 #[cfg(feature = "desktop")]
 use std::fs;
 #[cfg(feature = "desktop")]
@@ -375,6 +379,8 @@ fn main() -> Result<()> {
     // The zero of the launch's step times (`launch:` line, load.timeline's
     // boot load).
     timeline::launch::begin();
+    // The tag definitions, before any command reads one.
+    boot::install_tag_definitions();
     // The game's map bases for `h2 live mod-capture`, which reaches them
     // without depending on the game.
     #[cfg(feature = "desktop")]

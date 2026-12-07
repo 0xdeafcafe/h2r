@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
-use content::lightmap_bundle::{Bundle, f16_unpack};
+use level_packs::lightmap_bundle::{Bundle, f16_unpack};
 use frame_scene::LightVolume;
 
 use native_render::cone_shadows::{Cone, FRUSTUM};
@@ -334,7 +334,7 @@ const FIT_GATHER: f32 = 0.5;
 /// The sun is that direction when it gathers [`FIT_GATHER`] of their
 /// luminance and stands above the horizon.
 pub fn fit_sun_texels(texels: impl IntoIterator<Item = [[f32; 4]; 4]>) -> Option<[f32; 3]> {
-    use content::lightmap_bundle::irradiance::{LUMINANCE, dominant_direction};
+    use level_packs::lightmap_bundle::irradiance::{LUMINANCE, dominant_direction};
     let lum = |c: [f32; 3]| dot(c, LUMINANCE);
     let mut lit: Vec<([f32; 3], f32)> = texels
         .into_iter()
@@ -386,7 +386,7 @@ pub fn sun_share(d: [f32; 3], to_sun: [f32; 3]) -> f32 {
 /// `lit` at the live sun's `strength`, less one. Zero where the texel is
 /// lit at a strength of 1.
 pub fn sun_live(texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], lit: f32, strength: f32) -> [f32; 3] {
-    use content::lightmap_bundle::irradiance::{HALO3_DOMINANT, dominant_direction};
+    use level_packs::lightmap_bundle::irradiance::{HALO3_DOMINANT, dominant_direction};
     let sh: [[f32; 3]; 4] = texel.map(|k| [k[0], k[1], k[2]]);
     let Some(d) = dominant_direction(&sh) else { return [0.0; 3] };
     let share = sun_share(d, to_sun);

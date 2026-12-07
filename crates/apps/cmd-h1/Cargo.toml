@@ -12,6 +12,8 @@ cli-common = { path = "../cli-common", optional = true }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd = { path = "../cmd", default-features = false }
 # The default data root (`content::store::default_data_root`).
+content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 assets = { workspace = true, optional = true }
@@ -66,6 +68,8 @@ default = ["desktop"]
 desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1-store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-campaign", "dep:h1-assets", "dep:h1-objects", "dep:h3-map", "dep:h3-tags", "dep:h3-assets", "dep:h3-convert", "dep:frame-types", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 tempfile = "3"
 # The game's map store and campaigns, for the tests that read what an import installed.
 boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }

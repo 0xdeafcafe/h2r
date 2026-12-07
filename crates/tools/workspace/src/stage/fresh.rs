@@ -8,7 +8,7 @@
 //! caller's (the VFS, in the game).
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use map::{Map, ResourceFile};
 use tags::repo::{MapSource, SharedFiles};
 use tags::schema::Schema;

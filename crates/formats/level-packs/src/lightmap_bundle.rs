@@ -33,7 +33,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Sha256, relight::sun_directory};
+use crate::{relight::sun_directory};
+use content_hash::Sha256;
 
 pub mod irradiance;
 pub mod measure;

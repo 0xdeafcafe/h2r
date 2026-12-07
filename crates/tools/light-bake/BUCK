@@ -44,7 +44,9 @@ workspace_library(
         "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:wgpu",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
+        "//crates/formats/level-packs:level-packs",
         "//crates/platform/gfx:gfx",
     ],
 )
@@ -65,7 +67,9 @@ workspace_test(
         "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:wgpu",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
+        "//crates/formats/level-packs:level-packs",
         "//crates/platform/gfx:gfx",
     ],
 )

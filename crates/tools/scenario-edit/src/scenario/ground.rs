@@ -7,7 +7,7 @@
 //! so a swap-removal or an append moves nothing, and an entry whose flag is
 //! gone waits for its undo. The position, facing and team of a label are
 //! the flag's own fields.
-use content::Sha256;
+use content_hash::Sha256;
 
 use super::*;
 

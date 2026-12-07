@@ -306,8 +306,9 @@ a dot when the value differs from the loaded file, the label in words
 (the definition's `label=`, else the name with underscores as spaces,
 the first letter upper case, and `LOD`, `HUD`, `AI`, `BSP`, `ID`, `FOV`
 and `UV` upper case; an unnamed field by its type and offset, `Value at
-+0x14`), the widget, the unit (the definition's `unit=` in words,
-`world units`; else `degrees` for an angle), and at the right edge when a change takes effect
++0x14`), a faint **?** for the field tooltip, the widget and a compact unit
+suffix (`wu` for world units, `°` for angles). A pane at least 480 pt wide
+also shows the type beside the value. The right edge shows when a change takes effect
 (`play::tag_sync::Effect`). That chip shows only with a game connected
 on the open map (`fields::Link`, set by `PanelState::follow`), never on
 a read-only row, and for a field whose effect is not known only once it
@@ -354,13 +355,14 @@ Loud` and opens to the named bits as checkboxes in two columns, then the
 rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
 bit is named). A tag reference or datum shows the tag's last path
 segment and kind (such as `blaster · Model`), with the whole path on
-hover. **Open tag** and **Choose tag...** are on the row. **More** holds
-the other actions (`fields/reference.rs`):
+hover. Click the value to choose a tag. **Open** and **Clear** follow
+the value and wrap together in a narrow pane. **More** holds **Import...** in
+the Tags tool. See `fields/reference.rs`.
 
 | Button | What it does | Off when |
 |---|---|---|
 | **Choose tag...** | opens the pick dialog with **No tag** and searchable tags of the allowed groups (including child groups). A **Kind** row appears when the field accepts several kinds | the row is read-only |
-| **Open tag** | shows the tag it names | it names no tag, or one the map lacks |
+| **Open** | shows the tag it names | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
 | **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
 
@@ -382,9 +384,10 @@ the value column. Multi-part values have room to show their components.
  [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
  Speed            [ 2.5000 ]
  Mode             [ Auto ]
- v Parts          [0  kit]  1 of 2
-     [+ Add] [Insert] [Duplicate] [Move up] [Move down] [Copy / Paste] [Open alone] [More]
-     Item           Item collection  kit   [...] [Open] [Import...] [Clear]
+ v Parts          2 items  [<] [1 of 2] [>]  [Add] [Insert] [Duplicate] [Delete]
+   ---------------------------------------------------------------------------
+     [Move up] [Move down] [Copy / Paste] [Open alone] [More]
+     Item        ?  [kit · Item collection] [Open] [Clear] […]
      Value          [ 7 ]
  > Sounds         [0  fire]  1 of 3
  --- Size class -------------------------------
@@ -394,7 +397,7 @@ the value column. Multi-part values have room to show their components.
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Bar | a section row with the list's name and a fill on selection or hover. Click to fold or open it | `fields/block_bar.rs` |
+| Bar | a thin outlined box around the header and open fields. Click the list name to fold it. When open, Add, Insert, Duplicate and Delete follow the element selector or wrap below it. A rule separates them from secondary actions | `fields/block_bar.rs` |
 | Reorder | **Move up** and **Move down** move the shown item and keep it selected. Drag between rows in the element picker to move farther | `fields/block_bar.rs` |
 | Copy and paste | **Copy / Paste** copies the shown element or the whole block and pastes before the shown item or at the end. Empty blocks offer **Paste**. Pasted elements use compatible layouts and start with empty nested lists | `fields/block_bar.rs`, `app/interact.rs` |
 | Copy several fields | Cmd/Ctrl-click a row's label adds or drops it, Shift-click picks the rows from the last one picked (the selected-row fill marks them; lists are not picked). Cmd+C or the row menu's **Copy N fields** copies them, with their relative path, label, kind and value, as readable JSON on the system clipboard. Cmd+V or **Paste N fields** (the same menu) opens a review: each change as old to new, then the fields skipped and why (no match, kind mismatch, read-only, value refused). **Paste** applies them as one undo step, in the edit scope and only where the tag may be written. A plain click or Esc drops the picked rows. Fields match by name and kind, else by label and kind, so they paste onto another element of the list, the same tag, or another tag of the group | `fields.rs` (`Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
@@ -426,8 +429,9 @@ per tag: the edit is an undo step and an edit line like any other
 which the page shows as the **In project** chip. Undoing to the disc's
 bytes takes the tag out again, its edit lines with it.
 
-The inspector and a tool's own panel (`fields::panel`) draw lists in
-rows instead:
+The inspector uses the same outlined block and element picker with Add,
+Insert, Duplicate, Delete and Show bytes. Embedded tool panels
+(`fields::panel`) draw lists in rows:
 
 A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
 **Add**. An empty one is that one line and does not open. A list of one

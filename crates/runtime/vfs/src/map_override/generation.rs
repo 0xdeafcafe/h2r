@@ -32,7 +32,7 @@ impl MapGeneration {
         len: u64,
         name: &OsStr,
         cancelled: &AtomicBool,
-    ) -> io::Result<(File, Self, content::Sha256, u32)> {
+    ) -> io::Result<(File, Self, content_hash::Sha256, u32)> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         check_cancelled(cancelled)?;
         reap_abandoned();
@@ -98,8 +98,8 @@ fn digest(
     len: u64,
     mut output: impl Write,
     cancelled: &AtomicBool,
-) -> io::Result<(content::Sha256, u32)> {
-    let mut hash = content::Hasher::default();
+) -> io::Result<(content_hash::Sha256, u32)> {
+    let mut hash = content_hash::Hasher::default();
     let mut checksum = XorChecksum::default();
     let mut buf = vec![0; 1 << 20];
     let mut offset = 0;

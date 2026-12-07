@@ -7,7 +7,7 @@
 //! and the pick is a hop to its bench (`app::frame::sync`). The picture, the
 //! grid, the gauges and the handles are `viewport/blockout.rs`; the brush's
 //! settings are the bench, `ui/frame/brush_lens.rs`; the grid size is in the
-//! World's Show popover (`ui/layers.rs`).
+//! World's View menu (`ui/layers.rs`).
 
 use dear_imgui_rs::Ui;
 

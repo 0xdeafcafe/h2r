@@ -816,7 +816,7 @@ fn halo1_folder(t: &Temp) -> (PathBuf, String) {
     std::fs::create_dir_all(&dir).unwrap();
     let map = h1_map::testing::tiny_map();
     std::fs::write(dir.join("bloodgulch.map"), &map).unwrap();
-    (dir, content::Sha256::of(&map).to_string())
+    (dir, content_hash::Sha256::of(&map).to_string())
 }
 
 #[test]
@@ -833,10 +833,17 @@ fn a_halo1_source_lists_its_maps_and_shows_one_read_only() {
     );
     app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
     assert_eq!(app.loaded_halo1(), Some("bloodgulch"));
+    assert!(app.tabs().iter().any(|tab| tab.doc == Doc::Map));
+    assert_eq!(app.doc_title(Doc::Map), "bloodgulch");
     assert!(app.halo1_view().is_some());
     assert!(app.session.reference().is_some());
     assert!(!app.session.is_open(), "nothing to edit");
     assert!(!app.is_dirty());
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert!(app.loaded_halo1().is_none());
+    assert!(app.session.reference().is_none());
+    assert!(app.tabs().iter().all(|tab| tab.doc != Doc::Map));
+    app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
     // Opening a Halo 2 map leaves it.
     let p = t.map("example", &fixture::fixture());
     app.dispatch(Action::OpenSource(p));

@@ -22,38 +22,47 @@ fn white(kind: &Kind) -> Mesh {
 fn every_kind_has_its_lines_faces_and_bounds() {
     // The samples include a round and a four-corner zone, each with three grid lines
     // per axis in the edit form. The same footprint stays clear in play.
+    // Markers stay player-sized: a spawn disc of SPAWN_RADIUS (0.25), pads of
+    // PAD (0.22) and the plate's post at POST (0.85, over a 0.7 player). The
+    // spawn has one inner ring, an objective pad none, and a round wall a post
+    // every ROUND_POST_STEP (8th) point. Keep these full-detail edit/play counts
+    // alongside the Studio rest counts so the compact view cannot change Forge.
     let hill = ([-1.0, -1.0, -0.5], [1.0, 1.0, 1.5]);
     let plate = ([-0.5, -0.5, -0.1], [0.5, 0.5, 1.0]);
     let cube = ([-1.0; 3], [1.0; 3]);
-    let pad = |r: f32| ([-r, -r, LIFT], [r, r, 1.0]);
+    let post = form::POST;
+    let pad = |r: f32| ([-r, -r, LIFT], [r, r, post]);
+    let p = crate::kind::PAD;
     #[rustfmt::skip]
     let expected: Vec<(&str, usize, usize, (Vec3, Vec3), usize, usize)> = vec![
-        ("spawn", 85, 82, ([-0.35, -0.35, LIFT], [0.58, 0.35, 1.0]), 0, 0),
-        ("spawn", 157, 114, ([-0.35, -0.35, LIFT], [0.58, 0.35, 1.0]), 0, 0),
-        ("flag_stand", 54, 65, pad(0.3), 33, 0),
-        ("flag_return", 191, 192, plate, 104, 64),
-        ("bomb_spawn", 61, 72, pad(0.3), 32, 0),
-        ("bomb_goal", 225, 192, plate, 138, 64),
-        ("ball_spawn", 85, 64, pad(0.3), 32, 0),
-        ("hill", 119, 68, hill, 72, 64),
-        ("territory", 119, 68, hill, 73, 64),
+        ("spawn", 53, 82, ([-0.25, -0.25, LIFT], [0.42, 0.25, post]), 0, 0),
+        ("spawn", 125, 114, ([-0.25, -0.25, LIFT], [0.42, 0.25, post]), 0, 0),
+        ("flag_stand", 38, 65, pad(p), 33, 0),
+        ("flag_return", 179, 192, plate, 100, 64),
+        ("bomb_spawn", 45, 72, pad(p), 32, 0),
+        ("bomb_goal", 213, 192, plate, 134, 64),
+        ("ball_spawn", 69, 64, pad(p), 32, 0),
+        ("hill", 115, 68, hill, 68, 64),
+        ("territory", 115, 68, hill, 69, 64),
         ("teleporter_sender", 100, 128, ([-0.4, -0.5, LIFT], [0.4, 0.5, 1.12]), 64, 64),
         ("teleporter_receiver", 104, 128, ([-0.4, -0.5, LIFT], [0.8, 0.5, 1.12]), 68, 64),
-        ("weapon_spawn", 58, 72, ([-0.3, -0.3, LIFT], [0.5, 0.3, 1.0]), 0, 0),
-        ("vehicle_spawn", 55, 72, ([-1.0, -1.0, LIFT], [1.4, 1.0, 1.0]), 0, 0),
-        ("equipment_spawn", 57, 80, pad(0.3), 0, 0),
+        // The long gun's outline reaches past the pad behind; the facing
+        // chevrons reach 0.2 past it in front.
+        ("weapon_spawn", 58, 72, ([-0.28, -p, LIFT], [p + 0.2, p, post]), 0, 0),
+        ("vehicle_spawn", 55, 72, ([-1.0, -1.0, LIFT], [1.4, 1.0, post]), 0, 0),
+        ("equipment_spawn", 57, 80, pad(p), 0, 0),
         ("trigger_volume", 18, 8, cube, 0, 0),
         ("kill_volume", 29, 8, cube, 0, 0),
         ("soft_volume", 18, 8, cube, 12, 8),
         ("bsp_switch", 21, 8, cube, 0, 0),
-        ("trigger_volume", 78, 64, ([-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]), 0, 0),
+        ("trigger_volume", 74, 64, ([-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]), 0, 0),
         ("trigger_volume", 38, 448, cube, 0, 0),
         ("ff_drop", 40, 64, ([-0.5, -0.5, LIFT], [0.9, 0.5, 1.3]), 0, 0),
         ("ff_base", 38, 3, pad(0.6), 0, 0),
-        ("ff_cover", 41, 2, ([-0.25, -0.3, LIFT], [0.6, 0.3, 1.0]), 0, 0),
-        ("siege_site", 119, 68, hill, 73, 64),
-        ("siege_goal", 225, 192, plate, 138, 64),
-        ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, 1.0]), 0, 0),
+        ("ff_cover", 41, 2, ([-0.25, -0.3, LIFT], [0.6, 0.3, post]), 0, 0),
+        ("siege_site", 115, 68, hill, 69, 64),
+        ("siege_goal", 213, 192, plate, 134, 64),
+        ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, post]), 0, 0),
     ];
     let samples = Kind::samples();
     assert_eq!(samples.len(), expected.len());
@@ -79,10 +88,50 @@ fn every_kind_has_its_lines_faces_and_bounds() {
             mesh.points().all(|p| p.iter().all(|c| c.is_finite())),
             "{name}"
         );
+        // A point is one opaque glyph (plus a spawn's facing tick); a pad or
+        // area is one closed wire footprint, irrespective of how tall it is.
+        let counts = match kind {
+            Kind::Spawn(_) | Kind::Drop | Kind::Cover => (1, 1),
+            Kind::FlagStand | Kind::BombSpawn | Kind::BallSpawn | Kind::Base | Kind::Line
+            | Kind::TeleporterSender | Kind::TeleporterReceiver => (0, 1),
+            Kind::Item(Item::Weapon | Item::Equipment) => (16, 0),
+            Kind::Item(Item::Vehicle) | Kind::Volume(_, Solid::Box { .. }) => (4, 0),
+            Kind::Volume(_, Solid::Sphere { .. } | Solid::Cylinder { .. }) => (32, 0),
+            Kind::FlagReturn(_) | Kind::BombGoal(_) | Kind::Hill(_) | Kind::Territory(_)
+            | Kind::Site(_) | Kind::Goal(_) => (32, 0),
+        };
+        let colour = Palette::default().teams[3];
+        let rest = kind.rest_mesh(colour);
+        assert_eq!((rest.lines.len(), rest.tris.len()), counts, "{name}: at rest");
+        assert!(rest.tris.iter().flat_map(|t| t.colours).all(|c| {
+            c == [colour[0], colour[1], colour[2], 1.0]
+        }), "{name}: solid glyph in the supplied colour");
         let play = kind.mesh_in(Form::Play, [1.0; 3]);
         assert_eq!(play.lines.len(), play_lines, "{name}: play lines");
         assert_eq!(play.tris.len(), play_tris, "{name}: play faces");
     }
+}
+
+#[test]
+fn resting_glyphs_keep_the_facing_and_authored_footprint() {
+    let c = [0.1, 0.5, 0.8];
+    let spawn = Kind::Spawn(SpawnUse::Start).rest_mesh(c);
+    let tick = &spawn.lines[0];
+    assert!(spawn.tris[0].points.contains(&tick.a));
+    assert!(near(tick.a, [0.12, 0.0, LIFT]));
+    assert!(near(tick.b, [0.20, 0.0, LIFT]));
+    assert!(spawn.points().all(|p| p[2] == LIFT));
+
+    let hill = Kind::Hill(Area::path(vec![[-2.0, -0.5], [1.5, -0.5], [0.0, 3.0]]));
+    let outline = hill.rest_mesh(c);
+    assert_eq!((outline.lines.len(), outline.tris.len()), (3, 0));
+    assert_eq!(outline.lines[0].a, [-2.0, -0.5, LIFT]);
+    assert_eq!(outline.lines[2].b, outline.lines[0].a);
+    assert!(outline.points().all(|p| p[2] == LIFT));
+    let volume = Kind::Volume(Volume::Kill, Solid::Box { half: [2.0, 1.0, 3.0] });
+    let (lo, hi) = volume.rest_mesh(c).bounds().unwrap();
+    assert!(near(lo, [-2.0, -1.0, -3.0 + LIFT]));
+    assert!(near(hi, [2.0, 1.0, -3.0 + LIFT]));
 }
 
 #[test]
@@ -284,14 +333,15 @@ fn a_placed_marker_turns_with_its_facing() {
     ));
     assert_eq!(placed.lines.len(), mesh.lines.len());
     assert_eq!(placed.tris.len(), mesh.tris.len());
-    // The arrow that ran along x runs along y; the post stands a unit.
+    // The arrow that ran along x runs along y; the post stands POST (0.85):
+    // a disc of 0.25 and a chevron tip at 0.42.
     let (low, high) = placed.bounds().unwrap();
-    assert!(near(low, [9.65, 19.65, 3.0 + LIFT]), "{low:?}");
-    assert!(near(high, [10.35, 20.58, 4.0]), "{high:?}");
+    assert!(near(low, [9.75, 19.75, 3.0 + LIFT]), "{low:?}");
+    assert!(near(high, [10.25, 20.42, 3.0 + form::POST]), "{high:?}");
     // No turn: the mesh moved.
     let moved = mesh.placed(&Place::facing([1.0, 2.0, 3.0], 0.0));
     let (low, high) = moved.bounds().unwrap();
-    assert!(near(low, [0.65, 1.65, 3.0 + LIFT]) && near(high, [1.58, 2.35, 4.0]));
+    assert!(near(low, [0.75, 1.75, 3.0 + LIFT]) && near(high, [1.42, 2.25, 3.0 + form::POST]));
 }
 
 #[test]
@@ -368,9 +418,10 @@ fn a_hill_on_a_path_has_a_wall_an_edge() {
         assert!(near(low, [-2.0, -2.0, -0.5]) && near(high, [2.0, 2.0, 1.5]));
     }
     // A wider radius has more cells inside the same number of wall segments
-    // (and the centre stake's four faces).
+    // (and the centre stake's four faces). The wall: foot and top rings of
+    // 32, a post every eighth point (4), the stake's 8 and the plate's post.
     let mesh = white(&Kind::Hill(Area::radius(3.0)));
-    assert_eq!((mesh.lines.len(), mesh.tris.len()), (81 + 32 + 22, 64 + 4));
+    assert_eq!((mesh.lines.len(), mesh.tris.len()), (77 + 32 + 22, 64 + 4));
     let (low, high) = mesh.bounds().unwrap();
     assert!(near(low, [-3.0, -3.0, -0.5]) && near(high, [3.0, 3.0, 1.5]));
 }
@@ -551,12 +602,12 @@ fn a_hills_corners_make_the_area_the_host_makes_of_them() {
 #[test]
 fn a_wall_is_the_boundary_alone() {
     // For the default hill, k the outline's points: the foot and the top,
-    // k lines each, and a post every fourth point; two faces an edge. No
-    // pip, no post and no plate.
+    // k lines each, and a post every ROUND_POST_STEP-th point; two faces an
+    // edge. No pip, no post and no plate.
     let area = Area::default();
     let k = area.outline().len();
     let wall = Kind::wall(&area, [1.0; 3]);
-    assert_eq!(wall.lines.len(), 2 * k + k / 4);
+    assert_eq!(wall.lines.len(), 2 * k + k / crate::look::ROUND_POST_STEP);
     assert_eq!(wall.tris.len(), 2 * k);
     // The same box as the hill's edit form: the pip and the post stay
     // inside the wall.
@@ -598,8 +649,9 @@ fn the_walls_alpha_falls_from_its_foot_to_its_top() {
         top.iter()
             .all(|l| l.colour[3] == LINE_ALPHA / 3.0 && l.a[2] == high)
     );
+    // A round wall stands four posts, not eight: a shell, not a cage.
     let posts = &wall.lines[2 * k..];
-    assert_eq!(posts.len(), k / 4);
+    assert_eq!(posts.len(), k / crate::look::ROUND_POST_STEP);
     assert!(
         posts.iter().all(|l| l.a[2] == low
             && l.b[2] == high

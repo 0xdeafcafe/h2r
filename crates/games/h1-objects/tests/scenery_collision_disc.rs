@@ -179,7 +179,7 @@ fn bloodgulch_boulder_doublewide_is_level_collision() {
     let mut objects = Objects::new(&h1, &templates);
     let p = prepare_halo1(
         &h1,
-        content::Sha256::of(b"bloodgulch"),
+        content_hash::Sha256::of(b"bloodgulch"),
         &mut base_map,
         &mut objects,
     )
@@ -362,7 +362,7 @@ fn every_multiplayer_map_merges_its_placed_scenery() {
         let mut objects = Objects::new(&h1, &templates);
         let p = prepare_halo1(
             &h1,
-            content::Sha256::of(name.as_bytes()),
+            content_hash::Sha256::of(name.as_bytes()),
             &mut base_map,
             &mut objects,
         )
@@ -417,7 +417,7 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
     let mut objects = Objects::new(&h1, &templates);
     let p = prepare_halo1(
         &h1,
-        content::Sha256::of(b"boardingaction"),
+        content_hash::Sha256::of(b"boardingaction"),
         &mut base_map,
         &mut objects,
     )

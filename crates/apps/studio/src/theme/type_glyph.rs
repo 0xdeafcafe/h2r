@@ -1,0 +1,132 @@
+//! Tag and placement glyphs share the marker palette. The shape and adjacent
+//! type name carry the same information when the colour cannot be seen.
+use super::{DIM, icon};
+use dear_imgui_rs::Ui;
+use map::FourCC;
+use scenario_edit::{BlockKind, gameplay_view::family_of_block, marker_view::game_markers::look};
+
+pub type Glyph = (&'static str, [f32; 4]);
+
+fn opaque((shape, [r, g, b]): (&'static str, [f32; 3])) -> Glyph {
+    (shape, [r, g, b, 1.0])
+}
+
+/// One small Lucide shape per family. Unknown tags keep their printed FourCC.
+pub fn tag(group: FourCC) -> Glyph {
+    use look::set;
+    opaque(match &group.0 {
+        b"weap" => (icon::SWORDS, look::WEAPON),
+        b"vehi" | b"vehc" => (icon::CAR, look::VEHICLE),
+        b"bipd" | b"char" | b"crea" => (icon::USERS, set::VERMILION),
+        b"scen" | b"DECR" => (icon::MOUNTAIN, look::SCENERY),
+        b"bloc" | b"garb" => (icon::BOX, look::SCENERY),
+        b"itmc" => (icon::INBOX, look::EQUIPMENT),
+        b"eqip" | b"item" => (icon::SHIELD, look::EQUIPMENT),
+        b"proj" => (icon::CROSSHAIR, look::WEAPON),
+        b"mach" | b"ctrl" | b"devi" => (icon::COG, look::DEVICE),
+        b"sky " | b"fog " | b"fpch" | b"weat" => (icon::SPARKLES, set::SKY_BLUE),
+        b"snd!" | b"ssce" | b"lsnd" | b"snde" | b"snmx" | b"sncl" | b"sfx+" | b"spk!" | b"ugh!"
+        | b"adlg" | b"mdlg" | b"udlg" => (icon::SOUND, look::SOUND),
+        b"bitm" | b"colo" => (icon::IMAGE, set::YELLOW),
+        b"shad" | b"stem" | b"spas" | b"vrtx" | b"pixl" => (icon::LAYERS, set::BLUISH_GREEN),
+        b"mode" | b"hlmt" => (icon::PACKAGE, set::SKY_BLUE),
+        b"coll" | b"phmo" | b"phys" | b"pmov" | b"pphy" | b"clwd" | b"bsdt" | b"foot" => {
+            (icon::FOCUS, set::REDDISH_PURPLE)
+        }
+        b"jmad" | b"ant!" | b"trak" => (icon::MOVE, set::ORANGE),
+        b"scnr" | b"sbsp" => (icon::MAP, set::BLUISH_GREEN),
+        b"ltmp" | b"gldf" | b"ligh" | b"lens" => (icon::EYE, set::YELLOW),
+        b"effe" | b"prt3" | b"PRTM" | b"cont" | b"MGS2" | b"jpt!" | b"egor" | b"<fx>" => {
+            (icon::ZAP, set::VERMILION)
+        }
+        b"deca" => (icon::PALETTE, look::SOUND),
+        b"wgit" | b"wgtz" | b"wigl" | b"skin" | b"hudg" | b"nhdt" | b"goof" | b"sily" | b"styl"
+        | b"tdtl" | b"matg" | b"mulg" => (icon::SLIDERS, set::SKY_BLUE),
+        b"unic" | b"hmt " => (icon::SCROLL, look::SCENERY),
+        _ => return (icon::FILE, DIM),
+    })
+}
+
+pub fn placement(kind: BlockKind) -> Glyph {
+    opaque((super::block_icon(kind), family_of_block(kind).colour()))
+}
+
+/// The same mark follows a document through links and the navigation path.
+pub fn address(address: &crate::app::graph::Address) -> Glyph {
+    use crate::app::graph::Address;
+    match address {
+        Address::Tag { key, .. } => tag(key.group),
+        Address::Map(_) => tag(FourCC(*b"scnr")),
+        Address::Other { kind, rest } if kind == "place" => {
+            use crate::app::places;
+            places::parse_rest(rest)
+                .ok()
+                .and_then(|(_, list, _)| {
+                    scenario_edit::layout::BLOCKS
+                        .iter()
+                        .find(|def| places::slug(def.label) == list)
+                })
+                .map_or((icon::BOX, DIM), |def| placement(def.kind))
+        }
+        Address::Other { kind, .. } => (
+            match kind.as_str() {
+                "pkg" | "patch" => icon::PACKAGE,
+                "cine" => icon::RUN,
+                "brush" => icon::BOX,
+                "plan" => icon::MAP,
+                _ => icon::FILE,
+            },
+            DIM,
+        ),
+        Address::Raw(_) => (icon::FILE, DIM),
+    }
+}
+
+/// A leading glyph for a text heading or path.
+pub fn lead(ui: &Ui, (shape, colour): Glyph) {
+    ui.text_colored(colour, shape);
+    ui.same_line_with_spacing(0.0, 4.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn common_tag_kinds_are_distinct_without_colour() {
+        let groups = [
+            b"bipd", b"scnr", b"hlmt", b"weap", b"vehi", b"scen", b"sky ", b"shad", b"bitm",
+            b"snd!",
+        ];
+        let shapes: HashSet<_> = groups.into_iter().map(|g| tag(FourCC(*g)).0).collect();
+        assert_eq!(shapes.len(), groups.len());
+        assert!(!shapes.contains(icon::FILE));
+        assert_eq!(tag(FourCC(*b"????")), (icon::FILE, DIM));
+    }
+
+    #[test]
+    fn placement_links_use_the_same_colour_and_shape_as_the_inspector() {
+        let link =
+            crate::app::frame::sync::place_address("lockout", BlockKind::Vehicles, 2).unwrap();
+        assert_eq!(address(&link), placement(BlockKind::Vehicles));
+        let unknown = crate::app::graph::Address::parse("place:lockout/unknown/0").unwrap();
+        assert_eq!(address(&unknown), (icon::BOX, DIM));
+    }
+
+    #[test]
+    fn placed_tags_match_their_marker_families() {
+        use BlockKind::*;
+        for (group, kind) in [
+            (b"weap", Weapons),
+            (b"vehi", Vehicles),
+            (b"eqip", Equipment),
+            (b"scen", Scenery),
+            (b"ssce", SoundScenery),
+            (b"mach", Machines),
+            (b"bloc", Crates),
+        ] {
+            assert_eq!(tag(FourCC(*group)), placement(kind));
+        }
+    }
+}

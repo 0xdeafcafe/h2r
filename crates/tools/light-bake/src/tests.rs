@@ -628,10 +628,10 @@ fn the_bake_lights_with_the_fitted_sources_in_page_units() {
     for (p, s) in light.surfels.iter().zip(&base.surfels) {
         assert!(close(*p, s.map(|c| c / (255.0 * pi))));
     }
-    assert_eq!(light.transfer, content::lightmap_bundle::Transfer::Linear);
+    assert_eq!(light.transfer, level_packs::lightmap_bundle::Transfer::Linear);
     assert_eq!(
         cache::Baseline { transfer_gamma: true, ..base }.page_light(1.0).transfer,
-        content::lightmap_bundle::Transfer::Gamma22
+        level_packs::lightmap_bundle::Transfer::Gamma22
     );
     // A group the fit has none of is dark, and every other group is left out.
     let (s, g) = cache::Baseline::group_scales(&[(Group::Glow(1), [3.0; 3]), (Group::Sky(0), [9.0; 3])], 1, 2);

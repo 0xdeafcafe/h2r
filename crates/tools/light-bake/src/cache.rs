@@ -5,7 +5,7 @@
 use super::V3;
 use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
 use anyhow::{Context, Result, bail, ensure};
-use content::lightmap_bundle::Transfer;
+use level_packs::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache older than

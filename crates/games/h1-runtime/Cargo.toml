@@ -50,6 +50,7 @@ desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "
 gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime", "dep:native-render"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # Core's shared test helpers for the Halo 1 modules' tests.
 game-core = { path = "../../extensions/game-core", default-features = false, features = ["testing"] }
 

@@ -7,6 +7,8 @@
 //! `[[test]]` of its own in Cargo.toml (the last test here fails until it
 //! has one or the other).
 
+tag_defs_data::install_for_tests!();
+
 #[path = "collision_leaves.rs"]
 mod collision_leaves;
 #[path = "map_build.rs"]

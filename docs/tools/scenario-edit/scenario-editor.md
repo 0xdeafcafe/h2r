@@ -147,7 +147,7 @@ that matches is used (E). They are not typed here.
 ### Scenario tag inspection
 
 The Tags panel reads the `0x3e0`-byte root through
-`crates/formats/tags/src/defs/scnr.txt`. It shows the placement and
+`crates/formats/tag-defs-data/defs/scnr.txt`. It shows the placement and
 palette fields above and the following labelled fields.
 
 | Root offset | Labelled fields | Evidence |

@@ -16,6 +16,10 @@
 //! brushes, the package) are `starter-map`'s.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod build;
 pub mod doc;
 pub mod gauges;

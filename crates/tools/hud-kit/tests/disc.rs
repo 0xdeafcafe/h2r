@@ -5,6 +5,9 @@
 //! glyphs in fonts 5, 6 and 8 (the superbounce medals as the font rewrite
 //! adds them).
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::path::PathBuf;
 
 use hud_edit::Mode;

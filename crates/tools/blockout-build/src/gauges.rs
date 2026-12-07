@@ -4,7 +4,7 @@
 //!
 //! What the tags give: the multiplayer biped's standing and crouching
 //! heights, radius, jump velocity, slope limit and top speed
-//! (`tags/src/defs/unit.txt`), and each vehicle's bounding radius. What
+//! (`tag-defs-data/defs/unit.txt`), and each vehicle's bounding radius. What
 //! they do not: gravity, the step limit, a vehicle's width, height and
 //! turn circle. Those are **measured** in a running game (a recorded jump,
 //! a Warthog between two walls) and given to [`Gauges::measured`]; until
@@ -26,14 +26,14 @@ use crate::{Error, Result};
 const BIPD: FourCC = FourCC(*b"bipd");
 const VEHI: FourCC = FourCC(*b"vehi");
 
-/// `bipd` offsets (`tags/src/defs/unit.txt`).
+/// `bipd` offsets (`tag-defs-data/defs/unit.txt`).
 const JUMP_VELOCITY: usize = 0x1f8;
 const HEIGHT_STANDING: usize = 0x268;
 const HEIGHT_CROUCHING: usize = 0x26c;
 const RADIUS: usize = 0x270;
 const SLOPE_DEGREES: usize = 0x29c;
 const MAXIMUM_VELOCITY: usize = 0x2dc;
-/// `obje +0x4`: the bounding sphere's radius (`tags/src/defs/obje.txt`).
+/// `obje +0x4`: the bounding sphere's radius (`tag-defs-data/defs/obje.txt`).
 const BOUNDING_RADIUS: usize = 0x4;
 
 /// A world unit is 3.048 metres.

@@ -7,7 +7,7 @@
 //! without the option is retail's, byte for byte. On a retail-shaped bump
 //! pass (the bump dotted with the lighting vector in `v1`, scaling the
 //! lightmap), `psh::bump_dot` finds the dot, the arm draws `light(n)` at
-//! the bump normal as `content::lightmap_bundle::irradiance` predicts, and
+//! the bump normal as `level_packs::lightmap_bundle::irradiance` predicts, and
 //! the block at 0 draws retail's dot times the page. With a `shade` layer
 //! (lighting-tiers.md, "The arm") the sun's shade is the smoothstep of the
 //! layer's distance and width over the page's crop, as
@@ -15,7 +15,7 @@
 
 mod common;
 
-use content::lightmap_bundle::{
+use level_packs::lightmap_bundle::{
     Bundle, HALO2_VECTOR_SCALE, Level, Manifest, Page, Sample, Shade, Sun, rgb9e5_pack, rgb9e5_unpack, snorm8_pack,
     snorm8_unpack,
 };
@@ -112,7 +112,7 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(b.len(), 80);
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15), f(16), f(17), f(18), f(19)], [2.0, 2.0, -0.5, -0.5, 8.0, 4.0, 0.5, 1.0]);
-    assert_eq!(psh::SHADE_SPREAD, content::lightmap_bundle::SHADE_SPREAD);
+    assert_eq!(psh::SHADE_SPREAD, level_packs::lightmap_bundle::SHADE_SPREAD);
     // The bake's sun, which Dynamic turns the live sun through.
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(Some([0.0, 0.6, 0.8])).to_bytes();
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
@@ -498,7 +498,7 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
 }
 
 /// `lightmap.view` (`xps.alpha_ref.w`): 0 draws today's light, each other
-/// value one term, as `content::lightmap_bundle::irradiance` has it.
+/// value one term, as `level_packs::lightmap_bundle::irradiance` has it.
 #[test]
 fn gpu_each_lightmap_view_draws_its_term() {
     let Some(gpu) = common::gpu() else {
@@ -546,7 +546,7 @@ fn bundle_of(w: &Wall, crop: Option<[u32; 4]>) -> Bundle {
     let sh = [0, 1, 2].map(|c| w.vectors[c].clone());
     let level = Level { ambient: w.ambient.clone(), sh, suns: vec![w.sun.clone()] };
     let sun = Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: w.k };
-    let manifest = Manifest::new("invented", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, vec![sun]);
+    let manifest = Manifest::new("invented", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, vec![sun]);
     let shade = crop.map(|crop| Shade {
         crop,
         width: w.shade_size[0],
@@ -610,8 +610,8 @@ fn gpu_a_page_with_a_shade_layer_draws_the_smoothstep_the_reference_gives() {
         }
     }
     // A one-texel layer (a page whose V is one value) is that value.
-    let soft = content::lightmap_bundle::irradiance::soft_texel(0.3);
-    w.shade = vec![content::lightmap_bundle::irradiance::unorm_pack(soft)];
+    let soft = level_packs::lightmap_bundle::irradiance::soft_texel(0.3);
+    w.shade = vec![level_packs::lightmap_bundle::irradiance::unorm_pack(soft)];
     w.shade_size = [1, 1];
     let bundle = bundle_of(&w, Some([0, 0, 4, 1]));
     let got = draw(&gpu, &w, base.with_shade([4, 1], [0, 0, 4, 1], [1, 1]), false);

@@ -15,7 +15,7 @@ use map::{Map, TagId};
 use native_render::look;
 use shaders::psh::{self, PSDEF_SIZE, PixelShaderDef};
 use shaders::vsh::{self, VertexOptions};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 
 /// The world-space classification of the vertex shader tag, the program
 /// the editor's material preview draws (`look::WORLD_CLASSIFICATION`).

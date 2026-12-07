@@ -169,7 +169,7 @@ fn h1_plasma_the_vertex_colour_is_the_constants_at_the_facing_saturated() {
 fn h1_plasma_the_look_is_a_transparent_that_adds_and_never_writes_depth() {
     let root = root([7, 8]);
     let l = plasma::look(TagId(3), Origin::Object, false, &root).expect("a root that reads");
-    assert_eq!((l.group, l.family, l.blend), (tags::material::H1Group::Spla, Family::Plasma, Some(Blend::AlphaMultiplyAdd)));
+    assert_eq!((l.group, l.family, l.blend), (tags_material::H1Group::Spla, Family::Plasma, Some(Blend::AlphaMultiplyAdd)));
     assert!(!l.state.depth_write && l.state.primitive.cull_mode.is_none() && l.state.alpha_test.is_none());
     assert_eq!(l.slot, frame_types::Slot::Transparents);
     assert_eq!(l.bitmaps, vec![(Role::NoiseA, TagId(7)), (Role::NoiseB, TagId(8))]);
@@ -451,7 +451,7 @@ fn h1_plasma_a_look_of_another_family_has_no_plasma_pipeline() {
         return;
     };
     let mut pipelines = plasma::Pipelines::new(&ctx.device);
-    let other = h1_render::look::look(tags::material::H1Group::Spla, TagId(1), Origin::Object, false);
+    let other = h1_render::look::look(tags_material::H1Group::Spla, TagId(1), Origin::Object, false);
     assert_eq!(other.family, Family::Placeholder);
     let (c, d) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(pipelines.get(&ctx.device, &other, c, d).is_none());

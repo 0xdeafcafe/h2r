@@ -16,6 +16,13 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+#[cfg(all(target_os = "macos", feature = "rules-web"))]
+mod rules_web;
+#[cfg(all(target_os = "macos", feature = "rules-web"))]
+mod rules_web_assets;
+#[cfg(all(target_os = "macos", feature = "rules-web"))]
+mod rules_window;
+
 // Counted for `studio.perf`'s allocations per frame (studio::perf).
 #[global_allocator]
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
@@ -299,6 +306,8 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
+    // The tag definitions, before anything reads one.
+    boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
     boot::registration::register_screens();
     // The UI screens' docs are the checkout's `ui` package's (boot installs
@@ -621,6 +630,9 @@ struct Runner {
 }
 
 struct Win {
+    // Drop the AppKit child before its parent window.
+    #[cfg(all(target_os = "macos", feature = "rules-web"))]
+    rules: rules_window::RulesWindow,
     _census: mem_watch::gpu::DeviceRegistration,
     window: Arc<Window>,
     /// The surfaces' instance: the Game window's surface comes from it too.
@@ -698,6 +710,8 @@ impl Win {
         // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         Ok(Self {
+            #[cfg(all(target_os = "macos", feature = "rules-web"))]
+            rules: Default::default(),
             _census: census,
             window,
             instance,
@@ -727,6 +741,10 @@ impl Win {
         let _scope = mem_watch::scope("studio.render");
         studio::perf::begin_frame();
         let r = self.draw(app, api);
+        #[cfg(all(target_os = "macos", feature = "rules-web"))]
+        if !matches!(r, Ok(true)) {
+            self.rules.child.hide(&mut app.rules_view, "surface unavailable");
+        }
         // The Game window's frame follows this one's: the game link ran
         // in it, and the Game window feeds the input it sends next.
         if matches!(r, Ok(true)) {
@@ -815,6 +833,8 @@ impl Win {
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
+        #[cfg(all(target_os = "macos", feature = "rules-web"))]
+        studio::ui::rules_slot::begin();
         let ui = main_ctx(&mut self.ctx)?.frame();
         let mut gpu = Gpu {
             device: &self.device,
@@ -861,6 +881,16 @@ impl Win {
                     FramebufferExtent::from_texture(&frame.texture),
                 )
                 .map_err(imgui_err)?;
+        }
+        #[cfg(all(target_os = "macos", feature = "rules-web"))]
+        if app.rules_view.enabled {
+            let (bounds, obstruction) = studio::ui::rules_slot::placement(main_ctx(&mut self.ctx)?);
+            let obstruction = if self.rules.occluded || self.window.is_minimized() == Some(true) {
+                Some("window occluded")
+            } else {
+                obstruction
+            };
+            self.rules.child.place(&self.window, &mut app.rules_view, bounds, obstruction);
         }
         self.queue.submit([enc.finish()]);
         drop(render);
@@ -1197,6 +1227,20 @@ impl ApplicationHandler for Runner {
                 Ok(mut w) => {
                     // macOS draws its menus in the system menu bar.
                     w.studio.install_native_menu(&self.app);
+                    #[cfg(all(target_os = "macos", feature = "rules-web"))]
+                    {
+                        self.app.rules_view.enabled = w.studio.has_native_menu();
+                        self.app.rules_view.reason = if self.app.rules_view.enabled {
+                            "hidden tab"
+                        } else {
+                            "native menu unavailable"
+                        };
+                        self.app.rules_view.scale = w.window.scale_factor();
+                        if self.app.rules_view.enabled {
+                            self.app.rules_view.text = rules::builtin::GUN_GAME.to_owned();
+                        }
+                        self.app.rules_view.record();
+                    }
                     self.win = Some(w);
                     // The Game panel can pop out into a window of its own.
                     self.app.game_window.set_hosted(true);
@@ -1210,6 +1254,10 @@ impl ApplicationHandler for Runner {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        #[cfg(all(target_os = "macos", feature = "rules-web"))]
+        if self.route_rules_event(id, &event) {
+            return;
+        }
         let Some(win) = self.win.as_mut() else {
             return;
         };
@@ -1295,6 +1343,8 @@ impl ApplicationHandler for Runner {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(all(target_os = "macos", feature = "rules-web"))]
+        self.pump_rules_view();
         if self.app.update.poll() {
             self.app
                 .info("Studio update ready. Restart from the bar to use it.");

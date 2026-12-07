@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tags::effects::function::{Function, FunctionType, Tables};
-use tags::material::{AnimationKind, Origin, Register, ResolvedImplementation};
+use tags_material::{AnimationKind, Origin, Register, ResolvedImplementation};
 use tags::shader::AnimatedProperty;
 
 use super::{LayerRefusal, pixel, texture_transform::TextureTransforms};
@@ -144,7 +144,7 @@ pub fn frame_image(frame: f32, count: u32) -> Option<u32> {
 
 /// The frames a draw's animation writes, per texture stage: `Some` where
 /// a bitmap animation's component 0 reaches the stage
-/// (`tags::material::AnimatedTarget::stages`), the frame before
+/// (`tags_material::AnimatedTarget::stages`), the frame before
 /// [`frame_image`] wraps it.
 pub type StageFrames = [Option<f32>; 4];
 
@@ -506,7 +506,7 @@ impl PassAnimation {
     }
 
     /// The image count of each stage an animated frame reaches
-    /// (`tags::material::FrameStage::images`, 0 for a slot with no instance
+    /// (`tags_material::FrameStage::images`, 0 for a slot with no instance
     /// bitmap), `None` for the others: what a draw wraps the frame by and
     /// how many images the stage preloads.
     pub fn frame_counts(&self) -> [Option<u32>; 4] {

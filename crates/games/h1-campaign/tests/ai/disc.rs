@@ -6,6 +6,9 @@
 //! cargo test -p h1ai --release --test disc -- --ignored --nocapture
 //! ```
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 mod common;
 
 use std::collections::BTreeMap;

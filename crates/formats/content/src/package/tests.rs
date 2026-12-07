@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::Sha256;
+use content_hash::Sha256;
 
 fn h(n: u8) -> Sha256 {
     Sha256([n; 32])

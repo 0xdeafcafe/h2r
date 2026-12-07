@@ -46,8 +46,9 @@ pub fn set_waker(wake: impl Fn() + Send + 'static) {
     let _ = WAKER.set(std::sync::Mutex::new(Box::new(wake)));
 }
 
+/// Wake Studio's event loop when a socket request or Rules page event arrives.
 #[cfg(any(unix, windows))]
-fn wake() {
+pub fn wake() {
     if let Some(w) = WAKER.get()
         && let Ok(w) = w.lock()
     {

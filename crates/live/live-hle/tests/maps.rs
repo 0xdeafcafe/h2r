@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use content::manifest::Layer;
-use content::{Library, Manifest, MapId, Sha256};
+use content::{Library, Manifest, MapId};
+use content_hash::Sha256;
 use live_hle::maps::{Bases, HttpFetch, MapGate, Refusal};
 use live_proto::lxm;
 use live_proto::maps::{MAP_PUBLISHED, MapDocument, package_stream};

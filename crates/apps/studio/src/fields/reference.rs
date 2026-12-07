@@ -1,6 +1,6 @@
 //! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): one
 //! line, the referenced tag as a field button (its group glyph, name and
-//! kind; a click is **Choose tag…**), **Open** as an icon, and **More**.
+//! kind; a click is **Choose tag…**), **Open**, and **Clear**.
 //! The pick dialog ([`super::picker`]) lists tags of
 //! the allowed kinds. **More** holds **Import...**, which replaces the
 //! referenced tag with a bundle's (the Tags tool only, where a file dialog
@@ -13,7 +13,7 @@ use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use tags::registry::Kind;
 
-use super::{Cx, Row, picker, reference_action, row};
+use super::{Cx, Row, command, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
@@ -166,20 +166,25 @@ impl Cx<'_, '_> {
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        // One row, the column's whole width: the reference as a field button
-        // (a click chooses), and over its right end Open (with a target) and
-        // More. An empty reference has only the field.
-        const ICON: f32 = 20.0;
-        let reserve = if empty { 0.0 } else if target.is_some() { 2.0 * ICON + 8.0 } else { ICON + 6.0 };
-        let field_w = (ui.content_region_avail()[0] - self.trailing).max(60.0);
-        let glyph = target.map_or(theme::icon::FILE, |t| theme::icon::for_group(t.group));
-        let [fx, fy] = ui.cursor_screen_pos();
+        let gap = 2.0;
+        let has_more = self.form && !empty;
+        let padding = 2.0 * theme::space().bar_control_pad;
+        let actions_width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
+            + 2.0 * (padding + gap)
+            + if has_more { theme::control_h() + gap } else { 0.0 };
+        let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
+        // Keep the path legible in a narrow inspector. Actions wrap to a
+        // second line, still aligned with the value column.
+        let inline = room >= actions_width + 80.0;
+        let field_w = if inline { room - actions_width } else { room };
+        let value_x = ui.cursor_pos()[0];
         {
             let _off = ui.begin_disabled_with_cond(b.pick.is_some());
             let clicked = if empty {
                 theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
             } else {
-                theme::field_button_glyph(ui, "ref-pick", glyph, &name, kind.as_deref().unwrap_or(""), field_w, reserve)
+                let glyph = target.map_or((theme::icon::FILE, theme::FAINT), |t| theme::type_glyph::tag(t.group));
+                theme::field_button_glyph(ui, "ref-pick", glyph, &name, kind.as_deref().unwrap_or(""), field_w, 0.0)
             };
             if clicked {
                 self.open_picker(r, picker::What::Reference);
@@ -208,70 +213,18 @@ impl Cx<'_, '_> {
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        if empty {
-            return;
-        }
-        let top = fy + (theme::control_h() - ICON) * 0.5;
-        let mut right = fx + field_w - 4.0;
-        right -= ICON;
-        ui.set_cursor_screen_pos([right, top]);
-        let more = theme::inset_dots(ui, "ref-more", if self.form {
-            "Import over the target or clear this reference"
+        if inline {
+            ui.same_line_with_spacing(0.0, gap);
         } else {
-            "Clear this reference"
-        }, ICON);
-        if more {
-            ui.open_popup("ref-more-list");
+            ui.set_cursor_pos_x(value_x);
         }
-        if target.is_some() {
-            right -= ICON + 2.0;
-            ui.set_cursor_screen_pos([right, top]);
-            let _off = ui.begin_disabled_with_cond(b.open.is_some());
-            let tip = b.open.unwrap_or("Open the referenced tag");
-            if theme::inset_icon(ui, theme::icon::FOLDER_OPEN, "ref-open", tip, ICON)
-                && let Some(target) = target.map(|t| t.id)
-            {
-                self.actions.push(reference_action(
-                    self.trail,
-                    &self.prefix,
-                    &r.field.name,
-                    target,
-                ));
-            }
-            drop(_off);
-            if let Some(why) = b.open
-                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-            {
-                ui.set_item_tooltip(why);
-            }
-        }
-        // The field is the row's last item: the cursor goes back over it and
-        // a dummy of its size ends the line, so the next row starts below it
-        // (a bare cursor set left the next row on this line, drawn over it).
-        ui.set_cursor_screen_pos([fx, fy]);
-        ui.dummy([field_w, theme::control_h()]);
-        let Some(_menu) = ui.begin_popup("ref-more-list") else {
-            return;
-        };
-        if self.form
-            && menu_row(
-                ui,
-                "Import...##ref-import",
-                b.import,
-                "Replace the tag it names with a bundle's: one undo step",
-            )
-            && let Some(target) = target.map(|t| t.id)
-            && let Some(path) = import_file(self.st.dialogs)
+        if command(ui, "Open##ref-open", b.open, "Open the referenced tag")
+            && let Some(target) = target
         {
-            self.actions.push(Action::TagImport {
-                path,
-                options: ImportOptions {
-                    target: Some(target),
-                    skip_missing: false,
-                },
-            });
+            self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, target.id));
         }
-        if menu_row(
+        ui.same_line_with_spacing(0.0, gap);
+        if command(
             ui,
             "Clear##ref-clear",
             b.clear,
@@ -286,6 +239,32 @@ impl Cx<'_, '_> {
                 merge: None,
             })));
             self.actions.push(Action::Tag(TagAction::Seal));
+        }
+        if !has_more {
+            return;
+        }
+        ui.same_line_with_spacing(0.0, gap);
+        if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
+            ui.open_popup("ref-more-list");
+        }
+        let Some(_menu) = ui.begin_popup("ref-more-list") else {
+            return;
+        };
+        if menu_row(
+            ui,
+            "Import...##ref-import",
+            b.import,
+            "Replace the tag it names with a bundle's: one undo step",
+        ) && let Some(target) = target.map(|t| t.id)
+            && let Some(path) = import_file(self.st.dialogs)
+        {
+            self.actions.push(Action::TagImport {
+                path,
+                options: ImportOptions {
+                    target: Some(target),
+                    skip_missing: false,
+                },
+            });
         }
     }
 }

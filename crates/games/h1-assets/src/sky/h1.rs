@@ -34,7 +34,7 @@ pub const AMBIENT_SECOND_RGB: usize = 4;
 /// density, start, opaque distance: indices 4 to 11 and 12 to 19). V: the
 /// density is a fraction, the start the smaller and the opaque distance
 /// the larger distance on every sky, the shape of Halo 2's sky fog
-/// (`crates/formats/tags/src/defs/sky_.txt`, `fog_a`).
+/// (`crates/formats/tag-defs-data/defs/sky_.txt`, `fog_a`).
 pub const FOG_RUNS: [usize; 2] = [4, 12];
 
 /// One fog run of the lighting scalars.

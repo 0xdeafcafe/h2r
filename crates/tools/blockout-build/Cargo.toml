@@ -25,5 +25,8 @@ serde_yaml_ng.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

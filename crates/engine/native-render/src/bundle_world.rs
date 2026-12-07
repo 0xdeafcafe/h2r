@@ -11,7 +11,7 @@
 //! the bundle binds [`retail`]'s black layers and a block whose `w` is 0,
 //! which draws the page.
 
-use content::lightmap_bundle::{Level, Page};
+use level_packs::lightmap_bundle::{Level, Page};
 use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LightmapArmBlock};
 
 /// One page's layers and the arm's block, as a texture group binds them.
@@ -144,7 +144,7 @@ fn layer_texture(
 
 /// `page`'s six layers with all their mips. The page's size and its mips'
 /// sizes are the bundle's, checked when it was read
-/// (`content::lightmap_bundle::Bundle::read`); the `shade` layer is the
+/// (`level_packs::lightmap_bundle::Bundle::read`); the `shade` layer is the
 /// first sun's over the page's crop, or one black texel where the page has
 /// none ([`page_block`] then tells the arm to draw `sun.w`).
 pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 6] {
@@ -275,7 +275,7 @@ mod tests {
     /// block, whose `h.w` of 0 draws `sun.w`.
     #[test]
     fn a_pages_block_carries_its_crop_or_none() {
-        use content::lightmap_bundle::Shade;
+        use level_packs::lightmap_bundle::Shade;
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut page = Page { index: 3, width: 64, height: 32, mips: vec![level], shade: None };
         let base = LightmapArmBlock::bundle([1.0; 3], 4.0, false);
