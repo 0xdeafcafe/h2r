@@ -318,11 +318,40 @@ pub struct ObjectRecord {
     /// source does not read.
     #[serde(skip)]
     pub light: Option<SourceLight>,
-    /// The rounds in magazine 0 when the object is a weapon with a
-    /// magazine (body `+0x22c`, `i16`; the weapon definition's `+0x2c0`
-    /// counts magazines), as Halo 2's `primary_ammunition_ones` and
-    /// `_tens` (`0x000ffb4d`, `0x000ffbbd`) read them; `None` otherwise.
+    /// The values a Halo 3 material's inputs read when the object is a
+    /// weapon; `None` for any other object.
+    pub weapon: Option<WeaponValues>,
+}
+
+/// Steps a weapon's fractions ([`WeaponValues::heat`], [`WeaponValues::ammo`])
+/// are kept in: a Halo 3 meter draws at one of these many values, so one
+/// material group each.
+pub const WEAPON_STEPS: u8 = 32;
+
+/// A weapon object's values for Halo 3 materials (docs/games/h3/materials.md,
+/// "Map frames" and "Meters").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct WeaponValues {
+    /// Magazine 0's rounds (body `+0x22c`, `i16`) when the weapon definition
+    /// has a magazine (`+0x2c0` counts them), as Halo 2's
+    /// `primary_ammunition_ones` and `_tens` (`0x000ffb4d`, `0x000ffbbd`)
+    /// read them.
     pub rounds: Option<i32>,
+    /// The weapon's heat, body `+0x180` times the definition's `+0x164`
+    /// (the end of the weapon import handler, `0x000ff785`), clamped to 0
+    /// to 1, in [`WEAPON_STEPS`].
+    pub heat: u8,
+    /// Magazine 0's rounds over its record's `+0x0a` word (`0x000ffaa9`),
+    /// clamped, in [`WEAPON_STEPS`].
+    pub ammo: Option<u8>,
+}
+
+impl WeaponValues {
+    /// The values as a Halo 3 draw reads them (fractions 0 to 1).
+    pub fn draw_values(&self) -> (Option<i32>, f32, Option<f32>) {
+        let f = |s: u8| f32::from(s) / f32::from(WEAPON_STEPS);
+        (self.rounds, f(self.heat), self.ammo.map(f))
+    }
 }
 
 /// A view's records: its globals and each visible object's and
@@ -381,7 +410,7 @@ mod tests {
             extra_resident: Some(false),
             pass: None,
             light: None,
-            rounds: None,
+            weapon: None,
         }
     }
 
