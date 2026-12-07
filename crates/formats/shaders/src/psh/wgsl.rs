@@ -830,7 +830,8 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 // xps_sun_lit filtered wider, for the lightmap arm under Dynamic
 // (docs/engine/native-render/lighting/live-sun-facing.md, "The shadow"):
 // nine of the sampler's 2 by 2 compares, a texel apart, tent-weighted
-// (1 2 1 by 1 2 1), so the edge is a smooth ramp about two texels wide
+// (1 2 1 by 1 2 1), read as four gathers of the 4x4 texels they cover
+// with each texel's weight, so the edge is a smooth ramp about two texels wide
 // per pixel and never a cascade texel's step. The lookup sits 2.5 texels
 // off the surface (the taps reach one texel across it) at the cascade's
 // bias. The same lit and unlit as xps_sun_lit away from an edge.
@@ -859,13 +860,32 @@ fn xps_sun_lit_soft(p: vec4f, n: vec3f) -> f32 {
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return 1.0;
     }
-    let texel = 1.0 / vec2f(textureDimensions(xps_sun_map));
+    // The nine bilinear compares' tent is a weight per texel of the 4x4
+    // round the lookup: per axis, with `f` the lookup's fraction past the
+    // texel centre `base`, (1 - f, 2 - f, 1 + f, f) over base - 1 .. base
+    // + 2, the sum 4. Four gathers of 2x2 compares read those sixteen
+    // texels once, with the weights exact rather than the sampler's
+    // fixed-point fractions.
+    let size = vec2f(textureDimensions(xps_sun_map));
+    let t = uv * size - 0.5;
+    let base = floor(t);
+    let f = t - base;
+    var wx = array<f32, 4>(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
+    var wy = array<f32, 4>(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
     var sum = 0.0;
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let weight = f32((2 - abs(dx)) * (2 - abs(dy)));
-            let at = uv + vec2f(f32(dx), f32(dy)) * texel;
-            sum += weight * textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, at, k, z);
+    for (var gy = 0; gy < 2; gy++) {
+        for (var gx = 0; gx < 2; gx++) {
+            // The texel corner between base - 1 + 2 gx and base + 2 gx (and
+            // in y): the gather's 2x2 are those texels.
+            let corner = (base + vec2f(f32(2 * gx), f32(2 * gy))) / size;
+            let c = textureGatherCompare(xps_sun_map, xps_sun_cmp, corner, k, z);
+            let x0 = wx[2 * gx];
+            let x1 = wx[2 * gx + 1];
+            let y0 = wy[2 * gy];
+            let y1 = wy[2 * gy + 1];
+            // Gather order: (x0, y1), (x1, y1), (x1, y0), (x0, y0), y0 the
+            // smaller v.
+            sum += c.x * x0 * y1 + c.y * x1 * y1 + c.z * x1 * y0 + c.w * x0 * y0;
         }
     }
     return sum / 16.0;

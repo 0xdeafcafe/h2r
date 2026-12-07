@@ -59,7 +59,10 @@ facets take the sun as one surface, as the bake's own sun layer does.
 `S` is `xps_sun_lit_soft`: the cascade the fragment's clip `w` selects,
 looked up 2.5 texels off the surface along the geometric normal (turned to
 the sun), as nine of the comparison sampler's 2 by 2 taps a texel apart,
-tent-weighted 1 2 1 by 1 2 1. The edge is a ramp about two cascade texels
+tent-weighted 1 2 1 by 1 2 1. Those nine taps cover 4x4 texels, so the
+lookup reads them as four `textureGatherCompare`s and weights each texel
+(per axis `1 - f, 2 - f, 1 + f, f`, `f` the lookup's fraction): the same
+filter in four fetches rather than nine. The edge is a ramp about two cascade texels
 wide at every pixel, never a texel's step, and the same lit and unlit as
 `xps_sun_lit` away from an edge. Objects and the split (`I + D · S`) keep
 `xps_sun_lit`'s one compare.
