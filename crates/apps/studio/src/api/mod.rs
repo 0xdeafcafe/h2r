@@ -60,6 +60,7 @@ mod h1_shaders;
 mod curves;
 mod fx;
 mod docs;
+mod content;
 mod disc;
 mod forge_variants;
 mod game_script;

@@ -1,10 +1,12 @@
 //! Studio's job forms, runners and retained output (docs/apps/studio/studio-console.md).
 mod catalog;
+mod install;
 mod log;
 mod task;
 
 use std::{
     collections::VecDeque,
+    sync::Arc,
     fs::{self, File},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -13,7 +15,7 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{App, problems::Problem};
-pub use catalog::{BAKE_LIGHTMAPS, CATALOG, JobSpec, Param, catalog_json};
+pub use catalog::{BAKE_LIGHTMAPS, CATALOG, INSTALL_CONTENT, JobSpec, Param, catalog_json};
 use log::Log;
 use task::{ChildJob, Job, StudioJob};
 
@@ -217,6 +219,18 @@ impl App {
             catalog::Action::Studio(method) => {
                 log.line("system", format!("{method} {params}"));
                 Ok(Box::new(StudioJob::new(method, params.clone())))
+            }
+            catalog::Action::Install => {
+                let source = params["source"].as_str().unwrap_or_default();
+                log.line("system", format!("install {source}"));
+                let job = self.jobs.last_id;
+                self.begin_content_install(source, job).and_then(|(kind, folder, data, progress)| {
+                    install::InstallJob::spawn(kind, folder, data, Arc::clone(&progress))
+                        .map(|j| Box::new(j) as Box<dyn Job>)
+                        .inspect_err(|e| {
+                            progress.lock().unwrap_or_else(|p| p.into_inner()).finished = Some(Err(e.clone()));
+                        })
+                })
             }
         };
         let (task, state) = match task {

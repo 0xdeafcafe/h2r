@@ -19,7 +19,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM
-            | m::SOURCE_MAPS | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
+            | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
             | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS

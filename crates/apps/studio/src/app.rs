@@ -14,6 +14,7 @@ pub mod sound_mouth;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
@@ -233,6 +234,15 @@ pub enum Action {
     OpenSource(PathBuf),
     /// Open a map from the source's list.
     SelectMap(String),
+    /// Open a map of a disc folder source (Home's content cards): the
+    /// source first when it is not the open one (`app::content_sources`).
+    OpenContent {
+        kind: cmd_ark::Kind,
+        path: PathBuf,
+        map: String,
+    },
+    /// Install a disc folder source by its id, as a console job.
+    InstallContent(String),
     /// Save the map to its current destination, or write the edit lines to
     /// the edit target (asking for one first when there is none).
     Save,
@@ -663,7 +673,7 @@ impl Action {
             Action::Quit | Action::RestartStudio => {
                 ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t))
             }
-            Action::OpenSource(_) => dirty_map(),
+            Action::OpenSource(_) | Action::OpenContent { .. } => dirty_map(),
             // A dropped file that is no source file opens as a source.
             Action::DropFile { file, .. } if assets::DropKind::of(file).is_none() => dirty_map(),
             Action::Drop { payload, .. } => app.drop_discards(payload),
@@ -869,6 +879,8 @@ pub struct App {
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     pub jobs: jobs::Jobs,
+    /// The disc folder's sources for Home (`content_sources`).
+    content: content_sources::ContentSources,
     /// The Light lens's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -990,6 +1002,7 @@ impl App {
             tool: ToolKind::Scenario,
             problems: Default::default(),
             jobs: Default::default(),
+            content: Default::default(),
             light_bake: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
@@ -1489,7 +1502,7 @@ impl App {
 
     fn run_action(&mut self, action: Action) {
         if matches!(&action,
-            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_)
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
@@ -1502,6 +1515,12 @@ impl App {
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
+            Action::OpenContent { kind, path, map } => self.open_content(kind, &path, &map),
+            Action::InstallContent(id) => {
+                if let Err(e) = self.content_install(&id) {
+                    self.error(format!("install: {e}"));
+                }
+            }
             // Re-picking the open map keeps it (and its edits).
             Action::SelectMap(name)
                 if self.loaded.as_deref() == Some(name.as_str())

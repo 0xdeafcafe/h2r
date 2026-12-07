@@ -60,6 +60,7 @@ mod edit_target_tests;
 mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;
+mod content_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod pixels_tests;
@@ -174,6 +175,11 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
         text = text.replace("$DISC", &disc.display().to_string());
     }
     text = text.replace("$OUT", &out.display().to_string());
+    if text.contains("$CONTENT") {
+        let folder = t.path("content");
+        content_tests::folder(&folder);
+        text = text.replace("$CONTENT", &folder.display().to_string());
+    }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
@@ -1799,6 +1805,10 @@ fn every_method_in_methods_has_a_test() {
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
+                        // No disc folder is read here; installing one runs
+                        // the real converters (api/tests/content_tests.rs
+                        // checks the refusals).
+                        | m::CONTENT_INSTALL
                 ) && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}

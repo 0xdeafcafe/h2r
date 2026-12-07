@@ -63,7 +63,8 @@ install`, which runs the game's own installer (`boot::new_maps`,
 `crates/apps/cli/src/maps.rs`), `h2 forge looks`, which reads the disc
 the way Live's art extractor does (`crates/apps/cmd-live/src/forge_looks.rs`),
 and `h2 package prepare`, which runs the packages' `convert` items with the
-Halo 1 and Map Pack converters (`crates/apps/cli/src/package_prepare.rs`).
+Halo 1, Halo 3 and Map Pack converters (`crates/apps/cli/src/package_prepare.rs`
+over `crates/apps/ark-install/src/prepare.rs`).
 
 `cli-common` holds what both binaries use: the default disc (`$H2_DISC`,
 else the Halo 2 `.iso` in the checkout's `disc/`), opening a disc image or

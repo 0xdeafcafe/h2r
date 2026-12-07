@@ -85,6 +85,8 @@ mod image_gen;
 mod textures;
 mod variants;
 mod vr_grip;
+/// Home's content sections: the disc folder's sources and their maps.
+mod content_home;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).
@@ -481,6 +483,8 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        // The disc folder's sources and an install's end, for Home.
+        app.poll_content();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);

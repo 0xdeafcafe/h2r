@@ -63,6 +63,24 @@ example runs in `every_method_in_methods_has_a_test`.
 `problems`, or `failed` with the `error`. Status starts the Index when
 there is a tree and none yet; a finished extraction starts it again.
 
+## The disc folder
+
+What Home's Maps page shows ([home.md](../home.md)): the disc folder's
+sources as `h2 ark` finds them, by contents ([ark.md](../../cli/ark.md)).
+The code is `api/content.rs` over `app/content_sources.rs`; the tests are
+`api/tests/content_tests.rs`.
+
+| Method | Params | Answers |
+|---|---|---|
+| `content.sources` | `{folder?, wait?}` | `folder`, `scanning` (true until the first look lands), `fingerprint` (`Scan::fingerprint`, 16 hex), `sources` and `unknown` (`{path, reason}` for each `.iso` and `.map` no kind matched), and `last_install` (`{source, ok, error}`). Each source: `id`, `kind` (`halo2`, `mappack`, `dlc`, `halo2-vista`, `halo1-xbox`, `halo1-pc`, `ce`, `halo3`), `label`, `game`, `path`, `bytes`, `maps` (lower-case stems), `state` (`new`, `stale`, `installed`, `installing`, `unsupported`), `opens` and `why_not` (whether Studio opens its maps), and while it installs `job` and `progress` (`{done, total, line}`). `folder` looks in another folder from now on; `wait` holds the call up to 10 s for the first look |
+| `content.install` | `{source}` | `{job, source}`: the console job `install-content` started (`job.log` has its lines). `source` is an `id`, or a kind when the folder holds one source of it. `REFUSED` while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold |
+
+The folder is the one `H2_DISC` names (its folder when it names a file),
+else the checkout's `disc/`. The scan runs on a worker at start and again
+when the folder's fingerprint changes (checked every 5 s), so a new disc
+image shows without a call. An install cannot be stopped part way:
+`job.stop` on it is refused.
+
 ## The graph
 
 Everything that can be clicked is a node with one address
