@@ -49,18 +49,30 @@ agrees with its own by 0.9:
 A texel draws `E = sum of share * R[surfel]` at the live sun, so its
 bounce follows its smooth shading normal across a faceted cliff as the
 bundle's `ambient` does, and a texel whose nearest surfels gather nothing
-still draws what its receiver sees. Surfels are not read at a texel:
-a surfel gathers from its cell's mean point, lifted 1 mm, and a surfel
-whose mean sits under a bump or a convex crease meets back faces with
-every ray and gathers nothing
-([notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
-Surfels still carry the bounce between themselves. A surfel's normal is
-the mean over its area of the smoothed shading normal
+still draws what its receiver sees. A receiver's rays leave the smooth
+surface over its facet, spread over its texel's footprint, and a
+direction below the facet is dropped and drawn again rather than
+mirrored ([live-gi.md](live-gi.md), "Normals"), so the receivers of two facets of one
+smooth surface gather alike and a texel's sky openness and bent direction ([dynamic-live-gi.md](dynamic-live-gi.md)) and its shares do not
+step at a facet edge.
+
+Surfels are not read at a texel; they carry the
+bounce between themselves. A surfel's normal, and the facing that keys
+its cell, is the mean over its area of the smoothed shading normal
 (`transport::smooth_normals`: at each corner, the area-weighted face
 normals of the cluster's triangles that share the point and face within
 60 degrees), so the facets of a cliff take the sun, gather and send as one
-smooth surface and its bounce paints no triangles on what it lights; a
-wall meeting a floor keeps its edge.
+smooth surface, a cell of a cliff near 45 degrees is one surfel rather
+than one a triangle, and its bounce paints no triangles on what it
+lights; a wall meeting a floor keeps its edge. A surfel stands on the
+surface: on the smooth surface over its cell's sub-centroid nearest the
+cell's mean, from where it gathers and the sun map tests it (the mean
+itself sits under a bump or a convex crease,
+[notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
+One over half of whose rays still meet back faces takes the mean of its
+cell neighbours' links (`transport::mend_buried`), so it is no dark
+sender.
+
 
 **The units.** In page units (stored / 255), a surfel's direct light is
 `D = k · scale · max(0, n·l) · vis`, its radiance `R = rho · (D + I)`,

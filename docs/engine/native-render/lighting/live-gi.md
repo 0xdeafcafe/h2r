@@ -112,19 +112,19 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 12),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 15),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
-its version is older than `cache::TRACE_SINCE`, 9) and runs the solve and fit,
+its version is older than `cache::TRACE_SINCE`, 15) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
 layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets, so `TRACE_SINCE` is 13).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface, so `TRACE_SINCE` is 15).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -159,7 +159,7 @@ takes its surfel; a ray that leaves the level is sky.
 
 | Product | What it is | Size (**Design** caps; G0 counts the levels) |
 |---|---|---|
-| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid (coarser where a BSP would be over 150,000; the transport keeps the size, `transport.rs` `surfels`), per facing and cluster, over all static surfaces. Position, normal, area, albedo, emission group, cluster | at most 150,000 a BSP; 03a BSP 0 needs a 0.42 unit grid |
+| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid (coarser where a BSP would be over 150,000; the transport keeps the size, `transport.rs` `surfels`), per facing of the smoothed shading normal and cluster, over all static surfaces. Position (on the smooth surface over the cell's sub-centroid nearest its mean), normal, area, albedo, emission group, cluster | at most 150,000 a BSP; 03a BSP 0 needs a 0.42 unit grid |
 | **Receivers** | Where the result is read: the retail lightmap pages' covered texels (level 1 of a page when the BSP is over the cap), and the vertices lit per vertex (streams `2e`, `2f`). Position and normal from rasterising each lit triangle in lightmap space, as the split's step 1 does | at most 500,000 |
 | **Probes** | For objects: a 1 world unit grid inside each cluster's bounds, less those in solid ([collision.md](../../../formats/tags/collision.md)) or seeing mostly back faces. Nine SH coefficients per channel, the basis the retail probes use ([lighting.md](../../../formats/tags/lighting.md)), and a small map of mean hit distance | at most 8,000 |
 | **Links** | For each surfel, receiver and probe: 256 cosine-weighted rays, their hits merged by the surfel hit, the weakest dropped. A link is a sender index, a weight and a gate in 32 bits; probe links add a direction | 32 to 48 a receiver; 64 MB a BSP resident |
@@ -180,7 +180,7 @@ does not do yet:
 
 | Part | Choice | Not done |
 |---|---|---|
-| Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes | |
+| Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes. A surfel's and a receiver's rays leave the smooth surface over their facet; a texel receiver's spread over 16 footprint points; a direction below the facet is dropped and the next candidate drawn ("Normals") | |
 | Links | merged by sender, the strongest 48 kept; the dropped rays' weight is shared over the kept links by largest remainder, so a point's weights still sum to the rays that found a sender | |
 | Bounce colour | each material's base map mean, from its smallest 2D level, luminance held in 0.05 to 0.85 | the mean over each surfel's footprint, and the tint of a pass that multiplies one |
 | Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `scalar_1c` when set | |
@@ -355,10 +355,10 @@ The fit is in stored units, 0 to 255; the bundle takes its scales over
 - **Normals.** A receiver's shading normal is the structure's vertex
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the
-  cosine lobe and the sun's and lights' facing. The BVH, the surfels'
-  facing and the side a receiver's rays leave from keep the triangle's
-  winding normal: a ray starts a hair off the surface along it, and one
-  that the lobe aims below its plane is mirrored above it. Instances'
+  cosine lobe and the sun's and lights' facing. A surfel's normal and its cell's facing are the smoothed normal of its facets (`transport::smooth_normals`), as is a hit's.
+  Rays leave the smooth surface over the facet (`transport::phong_point`; Hanika, RTG II ch. 4), lifted by `crate::offset`: a receiver finds its facet with one short ray down its winding normal (`receiver_anchors`, on the device), and a texel receiver's 256 rays leave its 16 footprint points in turn (`footprints_of`).
+  A direction below the facet under its origin is dropped and the next of up to 1,024 candidates drawn (`Tracer::shoot`): never mirrored, so a facet's rays have no bias that steps at its edges.
+  A surfel over half of whose rays meet back faces takes its cell neighbours' mean links (`mend_buried`). Instances'
   normals are rotated by their placement. A triangle whose part has no
   normals, or whose interpolated normal faces away from its winding,
   shades with the winding normal, and the bake's report counts those in

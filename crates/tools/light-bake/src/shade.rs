@@ -8,12 +8,16 @@
 //! 1. **Hard rays**: one ray from the texel's centre on its triangle,
 //!    lifted along the triangle's normal by [`SunParams::lift`], to the
 //!    disc's centre: lit, or blocked with the blocker's distance `t`. A
-//!    first hit that is a back face nearer than one page texel (at most
-//!    [`MAX_VOID_DISTANCE`]) is void, and the texel takes its chart
-//!    neighbours' answer, spreading [`VOID_PASSES`] rings at most (the rest
-//!    is blocked at contact). A back
+//!    ray that faces the sun by the smooth normal but not by the
+//!    triangle's plane leaves from the smooth surface above the triangle
+//!    (`receivers::smooth_point`, the terminator fix `sun.rs` uses); on a
+//!    concave facet, which has no smooth surface above it, the texel is
+//!    soft at its `V`. A first hit that is a back face nearer than one
+//!    page texel (at most [`MAX_VOID_DISTANCE`]) is void, and the texel
+//!    takes its chart neighbours' answer, spreading [`VOID_PASSES`] rings
+//!    at most (the rest is soft at its `V`, never contact shade). A back
 //!    face farther off means the ray started inside a solid, which is
-//!    contact: `t` is 0.
+//!    contact: `t` is 0. A soft texel makes no edge with its neighbours.
 //! 2. **Bisect**: where two neighbours of a chart differ, [`BISECT_RAYS`]
 //!    rays halve the segment between their centres, so the edge is known
 //!    to 1/32 of a shade texel; the edge point keeps the blocked side's `t`.
@@ -495,14 +499,18 @@ const EMPTY: Cell = Cell {
     w: [0.0; 3],
 };
 
-/// A point on a triangle a ray leaves from.
-struct Point {
+/// A point on a triangle a ray leaves from: the triangle and the
+/// barycentrics, so the smooth surface above it
+/// (`receivers::smooth_point`) is found only for the rays that need it.
+struct Point<'m> {
     position: V3,
     flat: V3,
     normal: V3,
+    tri: &'m MeshTri,
+    w: [f32; 3],
 }
 
-fn point(t: &MeshTri, w: [f32; 3]) -> Option<Point> {
+fn point(t: &MeshTri, w: [f32; 3]) -> Option<Point<'_>> {
     let flat = t.flat_normal()?;
     let p = t.v.map(|v| v.position);
     let position = add(add(scale(p[0], w[0]), scale(p[1], w[1])), scale(p[2], w[2]));
@@ -510,6 +518,8 @@ fn point(t: &MeshTri, w: [f32; 3]) -> Option<Point> {
         position,
         flat,
         normal: receivers::smooth_normal(t, flat, w),
+        tri: t,
+        w,
     })
 }
 
@@ -582,6 +592,10 @@ enum Hard {
     /// Blocked, the blocker this far along the ray.
     Blocked(f32),
     Void,
+    /// No hard answer: the texel takes its `V` as a soft texel. A ray
+    /// facing the sun by the smooth normal but not the facet with no
+    /// smooth surface above it, or a void the neighbours didn't fill.
+    Soft,
 }
 
 impl Hard {
@@ -602,14 +616,20 @@ fn outcome(rec: &Record, near: f32) -> Hard {
 }
 
 /// The ray from `p` to the sun, or its answer without one: facing away by
-/// the smooth normal is blocked, facing the sun by it but not by the
-/// triangle's plane void (as `sun::texel_rays`).
-fn ray(p: &Point, d: V3, lift: f32) -> Result<Ray, Hard> {
+/// the smooth normal is blocked. Facing the sun by it but not by the
+/// triangle's plane, the ray leaves from the smooth surface above the
+/// triangle (as `sun::texel_rays` does from a lifted footprint point);
+/// with no smooth surface there (a concave facet) the texel is soft at
+/// its `V`, never contact shade.
+fn ray(p: &Point<'_>, d: V3, lift: f32) -> Result<Ray, Hard> {
     if dot(d, p.normal) <= 0.0 {
         return Err(Hard::Blocked(0.0));
     }
     if dot(d, p.flat) <= 0.0 {
-        return Err(Hard::Void);
+        return match receivers::smooth_point(p.tri, p.w) {
+            Some(q) => Ok(Ray::new(crate::offset(q, p.flat, lift), d, flat::FAR)),
+            None => Err(Hard::Soft),
+        };
     }
     Ok(Ray::new(add(p.position, scale(p.flat, lift)), d, flat::FAR))
 }
@@ -678,7 +698,7 @@ struct Edge {
 }
 
 /// The point at UV `q` on whichever of `tris` holds it best.
-fn point_at(mesh: &Mesh, tris: [u32; 2], q: [f32; 2]) -> Option<(Point, u32)> {
+fn point_at(mesh: &Mesh, tris: [u32; 2], q: [f32; 2]) -> Option<(Point<'_>, u32)> {
     let mut best: Option<(f32, u32, [f32; 3])> = None;
     for k in tris {
         if let Some(b) = receivers::bary(&mesh.tris[k as usize], q) {
@@ -774,6 +794,10 @@ fn sun_strip(
                 if !covered(j) || chart(j) != chart(i) || hard[i].lit() == hard[j].lit() {
                     continue;
                 }
+                // A soft texel has no edge of its own: it reads `V`.
+                if hard[i] == Hard::Soft || hard[j] == Hard::Soft {
+                    continue;
+                }
                 let (l, k) = if hard[i].lit() { (i, j) } else { (j, i) };
                 let t = match hard[k] {
                     Hard::Blocked(t) => t,
@@ -840,7 +864,7 @@ fn sun_strip(
                 }
                 _ => (SPREAD, 0.0),
             };
-            *out = if p > SPREAD {
+            *out = if p > SPREAD || hard[i] == Hard::Soft {
                 let base = base_coords(f, c);
                 soft_texel(v_at(page, v, tri.chart, base))
             } else {
@@ -973,7 +997,7 @@ fn bisect(
                 // Void inside a bisect is a point inside a solid: shade
                 // at contact.
                 Hard::Blocked(t) => (e.dark, e.t) = (m, t),
-                Hard::Void | Hard::Empty => (e.dark, e.t) = (m, 0.0),
+                Hard::Void | Hard::Soft | Hard::Empty => (e.dark, e.t) = (m, 0.0),
             }
         }
     }
@@ -991,8 +1015,9 @@ pub const RECHECK_DISC: usize = 16;
 /// a stratified trace: [`RECHECK_DISC`] rays over the disc from each of
 /// its 16 footprint points, on a Fibonacci spiral turned a sixteenth of a
 /// turn a point, lifted and answered as `sun::visibility` answers (below
-/// the smooth normal's plane blocked, below the triangle's void, a back
-/// face nearer than one texel void). `None` where every ray is void.
+/// the smooth normal's plane blocked, below the triangle's void unless
+/// the point sits on the smooth surface, a back face nearer than one
+/// texel void). `None` where every ray is void.
 fn recheck(
     trace: Trace<'_>,
     mesh: &Mesh,
@@ -1037,10 +1062,11 @@ fn recheck(
                             count.1 += 1;
                             continue;
                         }
-                        if dot(dir, texel.flat) <= 0.0 {
+                        let lifted = page.footprints.as_ref().is_some_and(|f| f.lifted(b, k));
+                        if dot(dir, texel.flat) <= 0.0 && !lifted {
                             continue;
                         }
-                        rays.push(Ray::new(add(p, scale(texel.flat, sun.lift)), dir, flat::FAR));
+                        rays.push(Ray::new(crate::offset(p, texel.flat, sun.lift), dir, flat::FAR));
                         who.push(c);
                     }
                 }
@@ -1137,7 +1163,7 @@ fn sample(rg: &[[f32; 2]], have: &[bool], size: [usize; 2], r0: usize, s: [f32; 
 /// Gives each void texel of the rows `hard` holds (`w` wide) the answer
 /// most of its chart neighbours give (blocked on a tie, at their mean
 /// `t`), spreading inwards [`VOID_PASSES`] rings at most; what is left is
-/// blocked at contact.
+/// soft at its `V` ([`Hard::Soft`]), not contact shade.
 fn fill_void(hard: &mut [Hard], cells: &[Cell], mesh: &Mesh, w: usize) {
     let h = hard.len() / w.max(1);
     let chart = |i: usize| mesh.tris[cells[i].tri as usize].chart;
@@ -1182,7 +1208,7 @@ fn fill_void(hard: &mut [Hard], cells: &[Cell], mesh: &Mesh, w: usize) {
         }
     }
     for x in hard.iter_mut().filter(|x| **x == Hard::Void) {
-        *x = Hard::Blocked(0.0);
+        *x = Hard::Soft;
     }
 }
 

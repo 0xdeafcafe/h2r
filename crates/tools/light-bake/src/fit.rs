@@ -636,7 +636,7 @@ pub fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
     let owner: Vec<Option<u32>> = t
         .receivers
         .iter()
-        .map(|r| t.surfel_at(&index, r.cluster, r.geometric, r.position))
+        .map(|r| t.surfel_at(&index, r.cluster, r.normal, r.position))
         .collect();
     let none = vec![[0.0f32; 3]; t.surfels.len()];
     let sky = vec![0.0f32; t.skies as usize * super::transport::SKY_BINS];
