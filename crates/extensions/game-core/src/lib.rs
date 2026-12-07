@@ -90,7 +90,7 @@ pub mod render_counters;
 pub mod render_rng;
 // The main loop's items as frame ledger rows (docs/extensions/agent/agent-api-sim.md, "Frame rows").
 pub mod frame_items;
-// The simulation mounted or not: no ticks, every frame drawn (docs/apps/studio/game-view.md, "Sim unmounted").
+// The simulation mounted or not: no ticks, every frame drawn (docs/apps/studio/game-view.md, "The game at rest").
 pub mod sim_mount;
 #[cfg(feature = "gpu")]
 pub mod render_aspect;
