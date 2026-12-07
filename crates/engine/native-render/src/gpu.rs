@@ -487,8 +487,8 @@ impl SunFrame {
         if let Some((bounce, planned)) = &p.bounce {
             bounce.record(encoder, planned, &p.geometry);
         }
-        if let Some((atmosphere, planned, device)) = &p.atmosphere {
-            atmosphere.record(device, encoder, planned);
+        if let Some((atmosphere, planned, _)) = &p.atmosphere {
+            atmosphere.record(encoder, planned);
         }
         if p.cascades_drawn {
             return;

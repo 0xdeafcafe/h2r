@@ -1217,6 +1217,21 @@ impl LiveBounce {
             writes.push((self.attached.clone(), 0, a.words.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()));
             faces = a.faces;
         }
+        // The maps' face rows go into their kept slots as writes ahead of
+        // the record, in the order it names the faces, so a moved sun or
+        // light makes no buffer or group (`SunDepth::face_writes`,
+        // docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+        if work.sun_map.is_some() {
+            self.depth.face_writes(&self.device, &[rows], &mut writes);
+        }
+        if !faces.is_empty() {
+            let rows: Vec<[[f32; 4]; 4]> = faces
+                .iter()
+                .filter(|(layer, _)| (*layer as usize) < self.cube_layers.len())
+                .map(|(_, rows)| *rows)
+                .collect();
+            self.cube_depth.face_writes(&self.device, &rows, &mut writes);
+        }
         // Under the live light, every few working frames that receive pages,
         // their words go to the CPU for the objects.
         let readback = mode == Mode::Live && work.receive.is_some() && matches!(state.readback, Readback::Idle) && {
