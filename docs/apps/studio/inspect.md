@@ -431,8 +431,7 @@ render for `wireframe`, `normals`, `lightmap`, `lightmap_density` and
 `Full` draws the Draft as it is. Those five modes have Draft, Game and Diff
 on the stage, through `bench.stage`.
 
-A switch that needs the game (a game-only mode, **Run mission**, **Start
-round**, the Player or fly camera, scripts on or off) shows no Halo 2
+A switch that needs the game (a game-only mode, **Walk here**, **Launch**, the Player or fly camera, scripts on or off) shows no Halo 2
 menu, movie or loading screen: the World keeps Studio's own frame with a
 `Preparing the live view of <level>…` pill until the game's first frame in the level, then
 cuts to it ([game-view.md](game-view.md#no-loading-screens)).

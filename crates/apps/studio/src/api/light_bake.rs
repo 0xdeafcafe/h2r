@@ -19,7 +19,7 @@ use crate::app::light_queue::{self, DEFAULT_MEMORY, MEMORIES, Plan};
 
 pub struct LightBakeApi;
 
-const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,live_bounce,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}"}"#;
+const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","progress":"string","percent":"integer (BSPs finished of those asked, when known)","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,live_bounce,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}"}"#;
 
 const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"boolean","tier":"string","memory":"string","skip_up_to_date":"boolean","percent":"integer 0-100","counts":"{queued,running,done,kept,failed,cancelled}","estimate_seconds":"number","summary":"string|null","items":"[{map,bsp:integer|null,all,state:queued|running|done|kept|failed|cancelled,percent,job:integer|null,bsps_done,bsps_kept,bsps_expected,seconds,error:string|null}]"}"#;
 
@@ -45,7 +45,7 @@ const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_BAKE,
         "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found",
-        r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","memory?":"low|balanced|high","skip_up_to_date?":"boolean"}"#,
+        r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","quality?":"draft|standard|final (tier, by its other name)","memory?":"low|balanced|high","skip_up_to_date?":"boolean"}"#,
         r#"{"id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
         r#"{"bsp":0,"tier":"standard"}"#,
     ),
@@ -62,6 +62,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"id?":"integer","wait_ms?":"integer"}"#,
         RESULT_SHAPE,
         r#"{"id":1,"wait_ms":20000}"#,
+    ),
+    def(
+        m::LIGHTING_STATUS,
+        "Where the \"Bake lightmaps\" job stands: `progress` (the line the Environment tool shows), `percent`, `done`, `failed` with `error`, and the result when it ends: the BSPs' outcomes, `outputs` and the paired game's `reload`. The same answer as lighting.bake.result; `id` defaults to the last bake. `wait_ms` (at most 60000) holds the call until the bake ends",
+        r#"{"id?":"integer","wait_ms?":"integer"}"#,
+        RESULT_SHAPE,
+        "{}",
     ),
     def(
         m::LIGHTING_BAKE_CANCEL,
@@ -102,7 +109,7 @@ impl Provider for LightBakeApi {
         let p = P(params);
         Some(match method {
             m::LIGHTING_BAKE => bake(app, &p),
-            m::LIGHTING_BAKE_RESULT => result(app, &p),
+            m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS => result(app, &p),
             m::LIGHTING_BAKE_CANCEL => cancel(app, &p),
             m::LIGHTING_BAKE_QUEUE => queue(app, &p),
             m::LIGHTING_BAKE_RELOAD => reload(app),
@@ -124,6 +131,11 @@ fn auto(app: &mut App, p: &P) -> Reply {
     use level_light::bake_sched::Mode;
     if p.0.get("enabled").is_some() {
         app.light_bake.auto.enabled = p.bool("enabled")?;
+        if app.light_bake.auto.enabled {
+            if let Some(s) = app.light_bake.auto.scheduler_mut() {
+                s.resume();
+            }
+        }
     }
     if let Some(mode) = p.opt_str("mode")? {
         let mode = match mode {
@@ -167,7 +179,10 @@ fn bake(app: &mut App, p: &P) -> Reply {
         }
         (None, false) => Bsps::One(0),
     };
-    let tier = p.opt_str("tier")?.unwrap_or(DEFAULT_TIER).to_owned();
+    if p.has("tier") && p.has("quality") {
+        return Err(err(code::INVALID_PARAMS, "give tier or quality, not both"));
+    }
+    let tier = p.opt_str("quality")?.or(p.opt_str("tier")?).unwrap_or(DEFAULT_TIER).to_owned();
     let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false, memory: None, resume: false };
     let id = app.light_bake_start(ask).map_err(refused)?;
     let bsp = match bsps {

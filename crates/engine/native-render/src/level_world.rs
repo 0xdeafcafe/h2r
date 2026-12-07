@@ -645,6 +645,11 @@ pub struct GameWorldDraw<'a> {
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,
+    /// The view's object shadow casters under Dynamic, as the game's world
+    /// stage takes its scene's (`Stage::set_casters`), and the map epoch
+    /// their caster models are offered for (`sun_casters::set_models`):
+    /// the cascades skin them (`sun_world::caster_meshes`).
+    pub casters: (u64, &'a [frame_scene::NearbyCaster]),
 }
 
 /// A [`GameWorldDraw`]'s commands and the materials left out of them.
@@ -698,11 +703,24 @@ impl GameWorldDraw<'_> {
             return Err(why);
         }
         let view = ViewInputs { size: on.size, ..*request };
-        let draws = gpu
+        let mut draws = gpu
             .selection_draws_bound(color_format, depth_format, on.size, &selection, &view, lighting,
                 accumulation.map(|(v, _)| (on.device, v)))
             .map_err(str::to_owned)?;
-        let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, |_| Vec::new(), &[]);
+        let (epoch, casters) = self.casters;
+        let meshes = |writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>| {
+            crate::sun_world::caster_meshes(on.device, epoch, 0, casters, writes)
+        };
+        let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, meshes, &[]);
+        // The sun frame's writes (the block the programs read: the
+        // cascades, the sun's colour and strength, the no-bake sky gain; the
+        // cascades' depth rows, the sky term, the cloud shadow, the
+        // atmosphere) run ahead of the packets, as the game's world stage
+        // puts them (`native_world_glue::WorldPass::record`). Without them
+        // the block stays as made and Dynamic draws no sun.
+        if let Some(sun) = &sun {
+            draws.writes.extend(sun.writes.iter().cloned());
+        }
         let scissor = gfx::ScissorRect { x: 0, y: 0, width: on.size.0, height: on.size.1 };
         Ok(GameWorldEncoded { encoded: world_commands(on, draws, Vec::new(), None, scissor, sun, None), dropped })
     }

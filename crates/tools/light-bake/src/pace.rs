@@ -25,8 +25,9 @@
 //! names ([`Pressure`]; `agent_proto::rebake::pressure_line` writes it),
 //! and [`Gate`] holds the bake while the game is over budget.
 //!
-//! Progress ([`span`], [`progress`]) is printed under `Low` as
-//! `lightmaps: progress P%, about S s left`, which the game's rebake reads.
+//! Progress ([`span`], [`progress`]) is printed at either share once
+//! [`configure`] ran, as `lightmaps: progress P%, about S s left`, which the
+//! game's rebake and Studio's `lighting.status` read.
 //! Every piece is the same work the whole submission did, so a paced bake
 //! writes the same bundle; only [`prefer_cpu`]'s traces take the CPU walk,
 //! which agrees with the device's to float ties (`flat::Scene::closest`).
@@ -335,12 +336,6 @@ struct Pacer {
     gate: Gate,
     /// The share now ([`adapt_duty`]).
     duty: f32,
-    /// The progress spans, outermost first, the bake's fraction so far,
-    /// when this BSP began and when the line was last printed.
-    spans: Vec<(f32, f32)>,
-    frac: f32,
-    begun: Instant,
-    said: Option<Instant>,
     /// Pieces, device time, rest and time held for the game, this BSP.
     pieces: u64,
     busy: Duration,
@@ -349,6 +344,22 @@ struct Pacer {
 }
 
 static PACER: Mutex<Option<Pacer>> = Mutex::new(None);
+
+/// A bake's progress, kept at either share once [`configure`] ran.
+struct Progress {
+    /// The spans, outermost first, the bake's fraction so far, when this
+    /// BSP began and when the line was last printed.
+    spans: Vec<(f32, f32)>,
+    frac: f32,
+    begun: Instant,
+    said: Option<Instant>,
+}
+
+static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
+
+fn progress_state<T>(f: impl FnOnce(&mut Option<Progress>) -> T) -> T {
+    f(&mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()))
+}
 /// One paced submission at a time in the process, so the duty cycle is the
 /// whole bake's, whichever thread submits.
 static TURN: Mutex<()> = Mutex::new(());
@@ -359,7 +370,9 @@ fn pacer<T>(f: impl FnOnce(&mut Option<Pacer>) -> T) -> T {
 
 /// Sets the process's share: `Low` paces every submission after it, with
 /// the game's pressure read from `pressure`; `Full` stops the pacing.
+/// Either share prints the progress line.
 pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
+    progress_state(|p| *p = Some(Progress { spans: Vec::new(), frac: 0.0, begun: Instant::now(), said: None }));
     pacer(|p| {
         *p = match share {
             GpuShare::Full => None,
@@ -369,10 +382,6 @@ pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
                 sizers: [Sizer::default(); 4],
                 gate: Gate::default(),
                 duty: Budget::LOW.duty,
-                spans: Vec::new(),
-                frac: 0.0,
-                begun: Instant::now(),
-                said: None,
                 pieces: 0,
                 busy: Duration::ZERO,
                 rested: Duration::ZERO,
@@ -478,12 +487,16 @@ pub fn submit(
 
 /// Starts a BSP's progress at 0 and its clock.
 pub fn begin() {
-    pacer(|p| {
+    progress_state(|p| {
         if let Some(p) = p.as_mut() {
             p.spans.clear();
             p.frac = 0.0;
             p.begun = Instant::now();
             p.said = None;
+        }
+    });
+    pacer(|p| {
+        if let Some(p) = p.as_mut() {
             p.pieces = 0;
             p.busy = Duration::ZERO;
             p.rested = Duration::ZERO;
@@ -500,7 +513,7 @@ pub struct Span(bool);
 /// [`progress`] inside the guard counts within `lo..hi` of the span
 /// around it (the whole BSP at the top).
 pub fn span(lo: f32, hi: f32) -> Span {
-    Span(pacer(|p| {
+    Span(progress_state(|p| {
         let lo = if lo.is_nan() { 0.0 } else { lo.clamp(0.0, 1.0) };
         let hi = if hi.is_nan() { lo } else { hi.clamp(lo, 1.0) };
         p.as_mut().map(|p| p.spans.push((lo, hi))).is_some()
@@ -512,7 +525,7 @@ impl Drop for Span {
         if self.0 {
             // The span's end is reached however its counts went.
             progress(1, 1);
-            pacer(|p| {
+            progress_state(|p| {
                 if let Some(p) = p.as_mut() {
                     p.spans.pop();
                 }
@@ -524,7 +537,7 @@ impl Drop for Span {
 /// `done` of `total` of the innermost span: the progress line is printed
 /// when it moved and the last is [`SAY_EVERY`] old.
 pub fn progress(done: usize, total: usize) {
-    let line = pacer(|p| {
+    let line = progress_state(|p| {
         let p = p.as_mut()?;
         let f = if total == 0 { 1.0 } else { done as f32 / total as f32 };
         p.frac = p.frac.max(within(&p.spans, f));
@@ -718,6 +731,20 @@ mod tests {
         assert_eq!(left(Duration::from_secs(10), 1.0), Some(Duration::ZERO));
         assert_eq!(progress_line(0.426, Some(Duration::from_secs(310))), "lightmaps: progress 42%, about 310 s left");
         assert_eq!(progress_line(0.01, None), "lightmaps: progress 1%");
+    }
+
+    /// The full share keeps progress too, so its bake prints the line.
+    #[test]
+    fn the_full_share_counts_progress() {
+        configure(GpuShare::Full, None);
+        begin();
+        assert!(!paced());
+        {
+            let _s = span(0.5, 1.0);
+            progress(1, 2);
+        }
+        let frac = progress_state(|p| p.as_ref().map(|p| p.frac));
+        assert_eq!(frac, Some(1.0));
     }
 
     #[test]

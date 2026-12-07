@@ -314,6 +314,10 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views, in either view.
     SetLighting(scenario_edit::native_view::Lighting),
+    /// "Bake lightmaps": every BSP of the open level, as a console job whose
+    /// result Edit and the paired game take when it ends
+    /// (`App::light_bake_open_level`).
+    BakeLightmaps,
     /// The World's view: Render (the game's frame alone) or Edit (the same
     /// frame with the editor's overlays; docs/apps/studio/frame.md, "One
     /// World").
@@ -883,8 +887,13 @@ pub struct App {
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer in both views.
     pub lighting: scenario_edit::native_view::Lighting,
+    /// What the viewport's last level frame could not draw, each as `part:
+    /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'
+    /// `native.gaps` lists them with the BSPs'.
+    pub level_gaps: Vec<String>,
     /// The World's view: Render (the game's frame alone, the default) or
     /// Edit (the same frame with the editor's overlays; `app::world_view`).
+    /// Set through [`Self::set_world_view`] only.
     pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
@@ -1123,6 +1132,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             lighting: Default::default(),
+            level_gaps: Vec::new(),
             world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
@@ -1140,13 +1150,10 @@ impl App {
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
-            // Studio's game starts under Dynamic lighting (the live sun, the
-            // day cycle, the clouds); the World's Lighting menu changes it.
-            pairing: {
-                let mut p = crate::play::pair::Bridge::default();
-                p.engine.lighting = Some(crate::play::engine::Lighting::Dynamic);
-                p
-            },
+            // Studio's game starts under the game's own lighting
+            // (`Engine::lighting` is `None` until one is chosen); an
+            // Environment change that needs Dynamic (the live sun) chooses it.
+            pairing: crate::play::pair::Bridge::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -1391,6 +1398,10 @@ impl App {
     /// Puts the lens setting on the World camera (once a frame, so a pose
     /// an agent or a framing gave keeps the editor's lens).
     pub(crate) fn apply_camera_lens(&mut self) {
+        // The flight out of the Spartan's head blends its own lens.
+        if self.pairing.flight.is_some() {
+            return;
+        }
         let fov = self.camera_fov;
         crate::camera::apply_lens(self.session.camera_mut(), fov);
     }
@@ -1510,6 +1521,7 @@ impl App {
             return;
         }
         self.run(action);
+        self.world_mode_sync();
     }
 
     /// Answer the unsaved-changes prompt. With the edits saved or
@@ -1681,14 +1693,14 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::SetWorldView(view) => {
-                self.world_view = view;
-                // Render is the running game's picture, Edit Studio's
-                // own: the switch is instant, the game stays booted.
-                if !self.pairing.input.captured() {
-                    self.frame.world.asked = world::Source::of_view(view, self.pairing.live_world);
+            Action::BakeLightmaps => {
+                if let Err(why) = self.light_bake_open_level() {
+                    self.error(why);
                 }
             }
+            // Render is the running game's picture, Edit Studio's own: the
+            // switch is instant, the game stays booted.
+            Action::SetWorldView(view) => self.set_world_view(view),
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
@@ -2504,6 +2516,9 @@ impl App {
                         // (docs/engine/native-render/objects/native-objects-sky-host.md).
                         self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
                         self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
+                        // What the placed objects' lit programs fall back on
+                        // (docs/engine/native-render/objects/native-objects-host.md).
+                        self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
                         scenario_edit::native_view::ScenePalette::read(&xbe)
                     })
                     .map_err(|why| eprintln!("studio: no scene palette: {why}"))

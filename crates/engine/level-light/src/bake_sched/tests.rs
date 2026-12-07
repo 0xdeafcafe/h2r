@@ -201,3 +201,26 @@ fn the_status_json_carries_the_queue_and_the_running_piece() {
     assert_eq!(j["queue"].as_array().unwrap().len(), 2);
     assert_eq!(j["dirty"]["bsps"], serde_json::json!([0, 1]));
 }
+
+#[test]
+fn a_cancelled_bake_is_not_started_again_by_ticks_or_edits() {
+    let (mut s, mut r) = (sched(2), Fake::default());
+    s.edited(&[sun()], 0);
+    s.tick(5_000, &mut r, &NoAreas, None);
+    assert_eq!(r.started.len(), 1);
+    // The user stops the running bake from outside.
+    r.state.insert(1, RunState::Stopped);
+    for t in 1..50 {
+        s.tick(5_000 + t * 100, &mut r, &NoAreas, None);
+    }
+    s.edited(&[geometry(1)], 20_000);
+    for t in 0..50 {
+        s.tick(30_000 + t * 100, &mut r, &NoAreas, None);
+    }
+    assert_eq!(r.started.len(), 1, "nothing restarted");
+    assert!(s.held());
+    // Asking for a bake again lets it go on.
+    s.resume();
+    s.tick(40_000, &mut r, &NoAreas, None);
+    assert_eq!(r.started.len(), 2);
+}

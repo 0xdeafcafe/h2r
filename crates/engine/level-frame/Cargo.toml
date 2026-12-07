@@ -23,6 +23,8 @@ shaders = { path = "../../formats/shaders" }
 # The parity test's invented bake (tests/studio_game_parity.rs).
 level-packs.workspace = true
 content-hash.workspace = true
+# The 3D sky's bodies in the parity test (tests/studio_game_parity.rs).
+sky-light = { path = "../../platform/sky-light" }
 
 [lints]
 workspace = true

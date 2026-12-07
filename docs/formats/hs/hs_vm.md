@@ -663,7 +663,11 @@ leaves scripts off as `dispose` does (`scripts_off`: the thread pool flag and
 `hs_update::ENABLED` cleared, no VM held); the map loads without scripts.
 The error shape is tested in `hs::tests`
 (`a_node_table_shorter_than_the_graph_reads_as_out_of_bounds`) and the
-off state in `hs_runtime/tests.rs`.
+off state in `hs_runtime/tests.rs`. The ignored disc test
+`crates/formats/hs/tests/memory_disc.rs` reads every disc map's tables by
+guest address (as `read_memory` does) and checks them equal to the file
+reader's, every reached node of each (`03a_oldmombasa` among them) reads, and
+a node past the table is an error.
 
 The synthetic guest differential in
 `crates/engine/sim-bridge/src/sim_native/hs_differential.rs` runs the

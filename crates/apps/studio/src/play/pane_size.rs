@@ -78,6 +78,42 @@ pub fn letterbox(avail: [f32; 2], frame: [u32; 2]) -> [f32; 2] {
     [snap(wide, avail[0]), snap(high, avail[1])]
 }
 
+/// The World's picture as last drawn, in pixels: the pane's size, the
+/// frame's (Studio's target in Edit, the game's in Render) and the
+/// rectangle the frame was shown in. `view.stats`' `picture`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drawn {
+    pub pane: [u32; 2],
+    pub frame: [u32; 2],
+    pub shown: [u32; 2],
+}
+
+impl Drawn {
+    /// A `frame` shown in a `pane`: letterboxed to the frame's own shape.
+    pub fn of(pane: [u32; 2], frame: [u32; 2]) -> Self {
+        let fit = letterbox([pane[0] as f32, pane[1] as f32], frame);
+        Self { pane, frame, shown: fit.map(|v| v.round() as u32) }
+    }
+
+    /// Whether the frame has the pane's shape (within a pixel's rounding).
+    pub fn fits(&self) -> bool {
+        self.shown == self.pane
+    }
+
+    pub fn json(&self) -> Value {
+        let aspect = |s: [u32; 2]| f64::from(s[0]) / f64::from(s[1].max(1));
+        json!({
+            "pane": self.pane,
+            "frame": self.frame,
+            "shown": self.shown,
+            "pane_aspect": aspect(self.pane),
+            "frame_aspect": aspect(self.frame),
+            // A frame of another shape is letterboxed, never stretched.
+            "letterboxed": !self.fits(),
+        })
+    }
+}
+
 /// The real game's link: the call goes to the link's thread and its answer
 /// is not held up for.
 struct Queued<'a>(&'a Play);

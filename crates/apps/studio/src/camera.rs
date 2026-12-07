@@ -268,7 +268,7 @@ pub fn ease(t: f32) -> f32 {
 }
 
 /// The angle `b` taken the short way round from `a`.
-fn near_angle(a: f32, b: f32) -> f32 {
+pub(crate) fn near_angle(a: f32, b: f32) -> f32 {
     let tau = std::f32::consts::TAU;
     a + (b - a + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI
 }

@@ -318,19 +318,182 @@ fn distance(p: [f32; 4], c: [f32; 3]) -> f32 {
 }
 
 /// A candidate: its row, and what its shadow draws with once ranked.
-struct Candidate<'a> {
+/// `T` gives its nodes: the game's pool view, a host's own nodes.
+struct Candidate<T> {
     row: VisibleLight,
     fade: f32,
-    draw: Option<Draw<'a>>,
+    draw: Option<Draw<T>>,
 }
 
 /// A candidate's lighting sample and where its shadow falls.
-struct Draw<'a> {
-    view: sim_state::ObjectView<'a, dyn guest_layout::Mem + 'a>,
+struct Draw<T> {
+    nodes: T,
     definition: u32,
     sphere: ([f32; 3], f32),
     towards_light: [f32; 3],
     sample: f32,
+}
+
+/// Where a root's sphere `(c, r)` stands against a view's `planes`: how
+/// far it lies past each, and whether it is inside them all; `None` past
+/// any plane by more than a shadow reaches (`REACH`), or not a sphere.
+fn standing(planes: &[[f32; 4]; 6], (c, r): ([f32; 3], f32)) -> Option<(bool, [f32; 6])> {
+    if !r.is_finite() || r <= 0.0 || !c.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let gaps = planes.map(|p| -distance(p, c) - r);
+    // In the frustum: no half space has the whole sphere outside it.
+    let inside = !gaps.iter().any(|&g| g > 0.0);
+    if gaps.iter().any(|&g| g > REACH) {
+        return None;
+    }
+    Some((inside, gaps))
+}
+
+/// Whether a root outside the frustum (`gaps` past its planes) casts into
+/// it: its sphere swept towards the light meets all six half spaces over
+/// one common interval within `REACH`.
+fn sweeps_in(planes: &[[f32; 4]; 6], gaps: [f32; 6], towards_light: [f32; 3]) -> bool {
+    let (mut enter, mut exit) = (0f32, REACH);
+    for (p, gap) in planes.iter().zip(gaps) {
+        let speed = -distance([p[0], p[1], p[2], 0.0], towards_light);
+        if speed > 0.0 {
+            enter = enter.max(gap / speed);
+        } else if speed < 0.0 {
+            exit = exit.min(gap / speed);
+        } else if gap > 0.0 {
+            return false;
+        }
+    }
+    enter <= exit
+}
+
+/// A root weighed for a view's list once its facts are known: its row
+/// (fade the eligibility's, priority its projected size), and its draw
+/// when its lighting `sample` (towards the light, strength) has one and
+/// its shadow reaches the view. `None` for a root not in the list.
+#[allow(clippy::too_many_arguments)]
+fn weighed<T>(
+    handle: u32, definition: u32, sphere: ([f32; 3], f32), (inside, gaps): (bool, [f32; 6]), planes: &[[f32; 4]; 6],
+    facts: &Facts, local_owner: bool, (depth_row, pixel_scale): ([f32; 4], f32),
+    sample: impl FnOnce() -> Option<([f32; 3], f32)>, nodes: T,
+) -> Option<Candidate<T>> {
+    let verdict = eligibility(facts);
+    if !verdict.eligible {
+        return None;
+    }
+    let (c, r) = sphere;
+    let row = VisibleLight {
+        local_owner: u8::from(local_owner),
+        light: handle,
+        root_owner: handle,
+        weight: verdict.fade.to_bits(),
+        priority: projected_size(c, r, depth_row, pixel_scale).to_bits(),
+        ..VisibleLight::default()
+    };
+    let draw = sample()
+        .filter(|&(towards_light, _)| inside || sweeps_in(planes, gaps, towards_light))
+        .map(|(towards_light, strength)| Draw { nodes, definition, sphere, towards_light, sample: strength });
+    // An offscreen root whose shadow does not reach the view is not in
+    // the view's list at all.
+    if !inside && draw.is_none() {
+        return None;
+    }
+    Some(Candidate { row, fade: verdict.fade, draw })
+}
+
+/// The view's list from its candidates `found` (pool order, at most
+/// `LIMIT`): merged into `ranking`'s history of view `view` and ranked
+/// there unless `frozen`, then each ranked row with a draw at its
+/// sample's strength times its fade and faded weight (`0x0003239c`,
+/// `0x00032438`) above the draw threshold, posed by `nodes`.
+fn ranked<T>(
+    found: Vec<Candidate<T>>, ranking: &mut Ranking, view: usize, frozen: bool,
+    nodes: impl Fn(&T) -> Option<Vec<frame_scene::NodeMatrix>>,
+) -> Vec<NearbyCaster> {
+    let rows: Vec<VisibleLight> = found.iter().map(|c| c.row).collect();
+    ranking.frame = ranking.frame.wrapping_add(1);
+    let frame = ranking.frame;
+    let history = &mut ranking.views[view.min(3)];
+    history::merge(history, &rows, frame);
+    if !(history.count == 0 || frozen) {
+        history::rank_and_fade(history.rows_mut(), frame, RANK_LIMIT, f32::from_bits(RANK_STEP));
+    }
+    let mut out = vec![];
+    for row in history.rows() {
+        let Some(c) = found.iter().find(|c| c.row.light == row.visible.light) else { continue };
+        let Some(d) = &c.draw else { continue };
+        let strength = d.sample * (c.fade * f32::from_bits(row.weight));
+        if !(d.sample > 0.0 && strength > frame_scene::ObjectShadow::DRAW_THRESHOLD) {
+            continue;
+        }
+        let Some(nodes) = nodes(&d.nodes) else { continue };
+        out.push(NearbyCaster {
+            handle: row.visible.light,
+            definition: d.definition,
+            sphere: d.sphere,
+            nodes,
+            towards_light: d.towards_light,
+            strength,
+        });
+    }
+    out
+}
+
+/// One root a host with no game offers a view's list (Studio's placed
+/// objects): what [`extract`] reads of a pool object, fed from its tags.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostRoot {
+    /// Its handle: the row's light and owner, the caster's handle.
+    pub handle: u32,
+    /// Its object definition (the caster model's key).
+    pub definition: u32,
+    /// Its world bounding sphere.
+    pub sphere: ([f32; 3], f32),
+    /// What `0x0003d7f0` weighs ([`eligibility`]): the definition's
+    /// policy (`obje +0x18`) and its type as body and header kind; its
+    /// detail is made here.
+    pub facts: Facts,
+    /// Its model's last LOD distance (`hlmt +0x28`, the count at `+0x24`),
+    /// `f32::MAX` with every LOD drawn: the detail fade's.
+    pub last_lod: f32,
+    /// Its lighting sample: the direction towards its light and the
+    /// strength (the light's `+0xc` negated and `+0x1c`); `None` casts no
+    /// shadow.
+    pub sample: Option<([f32; 3], f32)>,
+    /// Its world node matrices.
+    pub nodes: Vec<frame_scene::NodeMatrix>,
+}
+
+/// The ranked casters of `camera`'s view `view` from a host's `roots` (in
+/// its order), as [`extract`] ranks the pool's: the same admission,
+/// eligibility, ranking and draw threshold. The camera's own depth row
+/// and vertical pixels per projection unit stand for the view globals;
+/// no root is the view's own player.
+pub fn host_casters(roots: &[HostRoot], camera: &Camera, ranking: &mut Ranking, view: usize) -> Vec<NearbyCaster> {
+    let planes = planes(camera);
+    let (f, p) = (camera.forward, camera.position);
+    let depth_row = [f[0], f[1], f[2], -(f[0] * p[0] + f[1] * p[1] + f[2] * p[2])];
+    let height = f32::from(camera.viewport[2].saturating_sub(camera.viewport[0])).max(1.0);
+    let pixel_scale = height * 0.5 / (camera.fov * 0.5).tan();
+    let mut found = vec![];
+    for (i, root) in roots.iter().enumerate() {
+        if root.facts.header_kind == objects::CREATURE {
+            continue;
+        }
+        let Some(standing) = standing(&planes, root.sphere) else { continue };
+        // The detail byte at the camera's distance (no distance scale).
+        let (c, r) = root.sphere;
+        let distance = (0..3).map(|k| (c[k] - p[k]).powi(2)).sum::<f32>().sqrt();
+        let Some(detail) = fade_byte(detail_fade(distance, r, root.last_lod)) else { continue };
+        let facts = Facts { detail, ..root.facts };
+        let weigh = (depth_row, pixel_scale);
+        found.extend(weighed(root.handle, root.definition, root.sphere, standing, &planes, &facts, false, weigh, || root.sample, i));
+        if found.len() == LIMIT {
+            break;
+        }
+    }
+    ranked(found, ranking, view, false, |&i| Some(roots[i].nodes.clone()))
 }
 
 /// The lighting sample's direction towards the light and its strength;
@@ -366,7 +529,7 @@ fn candidate<'a>(
     view: sim_state::ObjectView<'a, dyn guest_layout::Mem + 'a>,
     planes: &[[f32; 4]; 6],
     g: &Globals,
-) -> Option<Candidate<'a>> {
+) -> Option<Candidate<sim_state::ObjectView<'a, dyn guest_layout::Mem + 'a>>> {
     let header_kind = view.kind_byte().ok()?;
     if header_kind == objects::CREATURE {
         return None;
@@ -379,15 +542,7 @@ fn candidate<'a>(
     }
     let sphere = view.bounding_sphere().ok()?;
     let (c, r) = (sphere.center, sphere.radius);
-    if !r.is_finite() || r <= 0.0 || !c.iter().all(|x| x.is_finite()) {
-        return None;
-    }
-    let gaps = planes.map(|p| -distance(p, c) - r);
-    // In the frustum: no half space has the whole sphere outside it.
-    let inside = !gaps.iter().any(|&g| g > 0.0);
-    if gaps.iter().any(|&g| g > REACH) {
-        return None;
-    }
+    let standing = standing(planes, (c, r))?;
     let flags = body.body_flags(pool).ok()?;
     if body.parent(pool).ok()?.raw() != u32::MAX {
         return None;
@@ -424,44 +579,11 @@ fn candidate<'a>(
     if body_kind == 0 || matches!(header_kind & 31, 0 | 1) {
         facts.camouflage = f32::from_bits(pool_word(pool, b + 0x2b0)?);
     }
-    let verdict = eligibility(&facts);
-    if !verdict.eligible {
-        return None;
-    }
-    let row = VisibleLight {
-        local_owner: u8::from(local_owner(m, pool, g, header_kind, b)),
-        light: handle,
-        root_owner: handle,
-        weight: verdict.fade.to_bits(),
-        priority: projected_size(c, r, g.depth_row, g.pixel_scale).to_bits(),
-        ..VisibleLight::default()
-    };
-    let draw = sample(m, pool, handle, body, flags).and_then(|(towards_light, strength)| {
-        if !inside {
-            // Outside it: clip the swept sphere to all six half spaces over one common interval.
-            let (mut enter, mut exit) = (0f32, REACH);
-            for (p, gap) in planes.iter().zip(gaps) {
-                let speed = -distance([p[0], p[1], p[2], 0.0], towards_light);
-                if speed > 0.0 {
-                    enter = enter.max(gap / speed);
-                } else if speed < 0.0 {
-                    exit = exit.min(gap / speed);
-                } else if gap > 0.0 {
-                    return None;
-                }
-            }
-            if enter > exit {
-                return None;
-            }
-        }
-        Some(Draw { view, definition, sphere: (c, r), towards_light, sample: strength })
-    });
-    // An offscreen root whose shadow does not reach the view is not in
-    // the view's list at all.
-    if !inside && draw.is_none() {
-        return None;
-    }
-    Some(Candidate { row, fade: verdict.fade, draw })
+    let owner = local_owner(m, pool, g, header_kind, b);
+    weighed(
+        handle, definition, (c, r), standing, planes, &facts, owner, (g.depth_row, g.pixel_scale),
+        || sample(m, pool, handle, body, flags), view,
+    )
 }
 
 /// The ranked casters of game view `view` (a scene view index; histories
@@ -487,35 +609,7 @@ pub fn extract(m: &dyn GuestRead, camera: &Camera, ranking: &mut Ranking, view: 
                 break;
             }
         }
-        let rows: Vec<VisibleLight> = found.iter().map(|c| c.row).collect();
-        ranking.frame = ranking.frame.wrapping_add(1);
-        let frame = ranking.frame;
-        let history = &mut ranking.views[view.min(3)];
-        history::merge(history, &rows, frame);
-        if !(history.count == 0 || frozen) {
-            history::rank_and_fade(history.rows_mut(), frame, RANK_LIMIT, f32::from_bits(RANK_STEP));
-        }
-        let mut out = vec![];
-        for row in history.rows() {
-            let Some(c) = found.iter().find(|c| c.row.light == row.visible.light) else { continue };
-            let Some(d) = &c.draw else { continue };
-            // 0x0003239c: the fade times the row's weight; 0x00032438: the
-            // sample's strength times that.
-            let strength = d.sample * (c.fade * f32::from_bits(row.weight));
-            if !(d.sample > 0.0 && strength > frame_scene::ObjectShadow::DRAW_THRESHOLD) {
-                continue;
-            }
-            let Some(nodes) = objects::read_nodes(pool, d.view.body()) else { continue };
-            out.push(NearbyCaster {
-                handle: row.visible.light,
-                definition: d.definition,
-                sphere: d.sphere,
-                nodes,
-                towards_light: d.towards_light,
-                strength,
-            });
-        }
-        out
+        ranked(found, ranking, view, frozen, |v| objects::read_nodes(pool, v.body()))
     })
 }
 
@@ -797,5 +891,37 @@ mod tests {
         assert_eq!(big.strength, 0.75);
         assert_eq!(ranking.history(0).count, 5);
         assert_eq!(ranking.history(7).count, 0, "another view's history is its own");
+    }
+
+    /// A host's roots go through the pool's own list: a scenery root of
+    /// policy 2 in view casts at its sample's strength, one of policy 0
+    /// (bipeds and vehicles only) or with no sample does not, one past
+    /// the reach is not in the list, and of six the ranking fades out
+    /// all but four (the limit), the smallest first.
+    #[test]
+    fn a_hosts_roots_are_ranked_as_the_pools() {
+        let cam = Camera {
+            position: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,
+            viewport: [0, 0, 480, 640], near: 0.1, far: 500.0,
+        };
+        let scenery = Facts { policy: 2, body_kind: 6, header_kind: 6, ..Facts::default() };
+        let root = |handle: u32, centre: [f32; 3], radius: f32| HostRoot {
+            handle, definition: 0xe000_0000 | handle, sphere: (centre, radius), facts: scenery,
+            last_lod: f32::MAX, sample: Some(([0.0, 0.0, 1.0], 1.0)), nodes: vec![frame_scene::NodeMatrix::from_words(&[0.0; 13])],
+        };
+        let one = host_casters(&[root(1, [6.0, 0.0, 0.0], 0.5)], &cam, &mut Ranking::default(), 0);
+        assert_eq!((one.len(), one[0].handle, one[0].strength), (1, 1, 1.0));
+        assert_eq!(one[0].towards_light, [0.0, 0.0, 1.0]);
+        let biped_only = HostRoot { facts: Facts { policy: 0, ..scenery }, ..root(2, [6.0, 0.0, 0.0], 0.5) };
+        let unlit = HostRoot { sample: None, ..root(3, [6.0, 0.0, 0.0], 0.5) };
+        let behind = root(4, [-40.0, 0.0, 0.0], 0.5);
+        assert!(host_casters(&[biped_only, unlit, behind], &cam, &mut Ranking::default(), 0).is_empty());
+        let six: Vec<HostRoot> = (0..6).map(|i| root(10 + i, [6.0, i as f32 - 2.5, 0.0], 0.5 - 0.05 * i as f32)).collect();
+        let mut ranking = Ranking::default();
+        let first = host_casters(&six, &cam, &mut ranking, 0);
+        assert_eq!(first.len(), 6);
+        let mut fading: Vec<u32> = first.iter().filter(|c| c.strength < 1.0).map(|c| c.handle).collect();
+        fading.sort_unstable();
+        assert_eq!(fading, vec![14, 15], "the two smallest fade out");
     }
 }

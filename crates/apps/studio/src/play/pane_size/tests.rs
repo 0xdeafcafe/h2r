@@ -55,3 +55,23 @@ fn a_frame_of_another_shape_is_letterboxed_never_stretched() {
     // Exactly the pane's shape: it fills.
     assert_eq!(letterbox([1280.0, 624.0], [1280, 624]), [1280.0, 624.0]);
 }
+
+/// A pane that is not 4:3 is asked of the game at its own size, so the
+/// frame that comes back has the pane's aspect and fills it; the 4:3 frame
+/// still on screen until then is letterboxed at 4:3.
+#[test]
+fn a_wide_pane_gets_a_frame_of_its_own_aspect() {
+    let t0 = Instant::now();
+    let mut fit = Fit::default();
+    let mut game = Calls::default();
+    fit.want(Some([1600, 600]), t0);
+    assert_eq!(fit.step(&mut game, 1, t0 + SETTLE), Ok(true));
+    assert_eq!(game.0[0].1, json!({"width": 1600, "height": 600}));
+    let new = Drawn::of([1600, 600], [1600, 600]);
+    assert!(new.fits(), "{new:?}");
+    assert_eq!(new.json()["letterboxed"], false);
+    let old = Drawn::of([1600, 600], [640, 480]);
+    assert_eq!(old.shown, [800, 600], "the old frame keeps 4:3");
+    assert_eq!(old.json()["letterboxed"], true);
+    assert!((old.json()["frame_aspect"].as_f64().unwrap() - 4.0 / 3.0).abs() < 1e-9);
+}

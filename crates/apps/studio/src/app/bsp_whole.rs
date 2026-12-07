@@ -350,6 +350,7 @@ impl App {
         let opened = self.modeling.session.open_structure(&mut map, &mut raw, tag, instances).map_err(|e| e.to_string())?;
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;
+        self.world_mode_sync();
         let materials = read_materials(&mut map, tag);
         self.bsp.whole = Some(WholeBsp { tag, instances, materials, drag: None, painting: None, last_painted: None });
         let faces: usize = self.whole_meshes().iter().map(|(_, m)| m.face_count()).sum();
