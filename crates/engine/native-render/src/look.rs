@@ -762,15 +762,15 @@ mod tests {
         imp.animated = vec![target];
         let m = material(3, vec![vec![imp]]);
         assert_eq!(layer3_pass(&m), Err(Refusal::Animated));
-        assert_eq!(layer3_pass_sampled(&m, &[]).unwrap_err(), Refusal::AnimationSample("property"));
-        let (pass, animation) = layer3_pass_sampled(&m, &props).unwrap();
+        assert_eq!(layer3_pass_sampled(&m, &[], None, None).unwrap_err(), Refusal::AnimationSample("property"));
+        let (pass, animation) = layer3_pass_sampled(&m, &props, None, None).unwrap();
         let animation = animation.expect("kept for the frame's clock");
         let c18 = pass.look.vertex_constants.iter().find(|r| r.index == 18).unwrap();
         assert_eq!(c18.value[2], 0.0, "clock 0");
         let v = animation.sample(Some(11.0)).unwrap().vertex(&shaders::vsh::VertexUniforms::default());
         assert_eq!(v.constants[18][2], 1.5);
         let still = material(3, vec![vec![opaque(implementation(0, true), &[])]]);
-        let (pass, none) = layer3_pass_sampled(&still, &props).unwrap();
+        let (pass, none) = layer3_pass_sampled(&still, &props, None, None).unwrap();
         assert!(none.is_none());
         assert_eq!(pass, layer3_pass(&still).unwrap());
     }

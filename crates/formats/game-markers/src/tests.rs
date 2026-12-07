@@ -561,12 +561,12 @@ fn a_hills_corners_make_the_area_the_host_makes_of_them() {
 #[test]
 fn a_wall_is_the_boundary_alone() {
     // For the default hill, k the outline's points: the foot and the top,
-    // k lines each, and a post every fourth point; two faces an edge. No
-    // pip, no post and no plate.
+    // k lines each, and a post every ROUND_POST_STEP-th point; two faces an
+    // edge. No pip, no post and no plate.
     let area = Area::default();
     let k = area.outline().len();
     let wall = Kind::wall(&area, [1.0; 3]);
-    assert_eq!(wall.lines.len(), 2 * k + k / 4);
+    assert_eq!(wall.lines.len(), 2 * k + k / crate::look::ROUND_POST_STEP);
     assert_eq!(wall.tris.len(), 2 * k);
     // The same box as the hill's edit form: the pip and the post stay
     // inside the wall.

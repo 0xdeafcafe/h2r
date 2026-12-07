@@ -28,6 +28,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, edge: f32) {
     // It is the level picker (docs/apps/studio/frame.md, "Chain"); the links
     // opened after it follow.
     let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
+    // A long name is cut to the row's room (the chip shares the bar's row
+    // with the game pill).
+    let room = edge - ui.cursor_pos()[0] - ui.clone_style().frame_padding()[0] * 2.0 - ui.frame_height();
+    let label = controls::fit_text(ui, &label, room.max(60.0));
     size_picker(ui);
     if let Some(_p) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
         here_menu(ui, app, here.as_deref());

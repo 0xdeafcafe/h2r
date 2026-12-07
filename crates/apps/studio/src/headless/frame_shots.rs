@@ -511,7 +511,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 
     // A click outside closes the menu; the chip (the open level's name) is the
     // picker, and no second chip or tab repeats the level's name.
-    for _ in 0..2 {
+    for _ in 0..3 {
         if !row_ids(&h).is_empty() {
             break;
         }
