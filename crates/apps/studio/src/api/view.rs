@@ -202,6 +202,22 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
             next.set(layer, on);
         }
     }
+    if let Some(value) = p.get("solo") {
+        let row = if value.is_null() {
+            None
+        } else {
+            let name = value.as_str().ok_or_else(|| {
+                err(code::INVALID_PARAMS, "solo must be a placement or volume layer name, or null")
+            })?;
+            let id = LayerId::all().find(|id| id.id() == name && id.solo_kind().is_some())
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("invalid solo layer {name:?}")))?;
+            Some(id)
+        };
+        next.set_solo(row);
+    }
+    if p.has("transparent_geometry") {
+        next.transparent_geometry = p.bool("transparent_geometry")?;
+    }
     if p.has("xray") {
         next.xray = p.bool("xray")?;
     }
@@ -249,7 +265,11 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
         })
         .collect();
     let diff = app.playtest.diff().map(|c| json!({"a": c.a, "b": c.b, "game_type": c.game_type}));
-    Ok(json!({ "layers": rows, "xray": app.layers.xray, "all_labels": app.layers.all_labels, "diff": diff }))
+    Ok(json!({
+        "layers": rows, "solo": app.layers.solo().map(LayerId::id), "function": app.layers.function,
+        "transparent_geometry": app.layers.transparent_geometry, "xray": app.layers.xray,
+        "all_labels": app.layers.all_labels, "diff": diff,
+    }))
 }
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {

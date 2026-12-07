@@ -2249,11 +2249,22 @@ fn view_layers_applies_overrides_atomically_and_shares_the_halo1_menu_switch() {
         json!({"preset": "art", "set": {"fog": true, "unknown": false}}),
         json!({"set": {"fog": "on"}}),
         json!({"set": {"fog": true}, "xray": 1}),
+        json!({"preset": "function", "solo": "fog"}),
+        json!({"solo": "flags", "transparent_geometry": "false"}),
     ] {
         let reply = api.call(&mut app, m::VIEW_LAYERS, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
         assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null), result);
     }
+
+    let function = call(&mut api, &mut app, m::VIEW_LAYERS, json!({
+        "preset": "function", "solo": "flags", "transparent_geometry": false
+    }));
+    assert_eq!(function["function"], true);
+    assert_eq!(function["solo"], "flags");
+    assert_eq!(function["transparent_geometry"], false);
+    assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null), function);
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "everything"}));
 
     assert!(app.overlay_shown());
     app.dispatch(Action::SetOverlay(false));
@@ -2816,8 +2827,22 @@ fn view_layers_changes_snapshot_pixels_on_the_fixture() {
     call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
     assert!(png_pixels(&out) != shown, "hiding scenery must remove its glyph from the snapshot");
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"scenery": true}}));
-    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
     assert!(png_pixels(&out) == shown, "showing scenery must restore the original pixels");
+    let ray = scenario_edit::geometry::Ray { origin: [5.0, 5.0, 7.0], dir: [0.0, 0.0, -1.0] };
+    let pick = |app: &App| app.session.pick_visible(&ray, &app.layers);
+    assert_eq!(pick(&app), Some((BlockKind::Scenery, 0)));
+    let solo = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"solo": "flags"}));
+    let scenery = solo["layers"].as_array().unwrap().iter().find(|r| r["name"] == "scenery").unwrap();
+    assert_eq!(scenery["on"], false);
+    assert_eq!(scenery["count"], 1);
+    assert_eq!(pick(&app), None);
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
+    assert!(png_pixels(&out) != shown);
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"solo": null}));
+    assert_eq!(pick(&app), Some((BlockKind::Scenery, 0)));
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
+    assert!(png_pixels(&out) == shown);
 }
 
 #[test]
@@ -2827,6 +2852,7 @@ fn view_layers_gameplay_legend_counts_survive_changes_of_preset() {
     let mut api = Api::new();
     for (preset, enabled) in [
         ("gameplay", [true, true, true]),
+        ("function", [true, true, true]),
         ("art", [false, false, true]),
         ("collision", [false, false, false]),
     ] {

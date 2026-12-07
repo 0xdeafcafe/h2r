@@ -739,6 +739,13 @@ mod tests {
             "a hidden volume is not picked"
         );
 
+        layers.set_solo(Some(LayerId::Volume(VolumeKind::Kill)));
+        assert_eq!(ed.pick_volume(&ray, &layers), Some(1));
+        layers.set_solo(Some(LayerId::SpawnPoints));
+        assert_eq!(ed.pick_volume(&ray, &layers), None);
+        layers.set_solo(None);
+        assert_eq!(ed.pick_volume(&ray, &layers), None);
+
         ed.select(Some((crate::BlockKind::Weapons, 0)));
         ed.select_volume(Some(1));
         assert_eq!(ed.selected(), None, "a volume replaces the placements");

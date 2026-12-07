@@ -1153,8 +1153,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::VIEW_LAYERS,
         "Read the viewport legend, or apply a preset, layer switches, X-ray and All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|collision|navigation|playtest|everything","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
+        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(
