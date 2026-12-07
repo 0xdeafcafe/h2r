@@ -854,10 +854,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, n);
     }
 
-    // Chips stack up from the foot of the picture, over the readout line
-    // (`tool_options::footer_plate`) when it is on; each is cut to the picture's
-    // width with its whole text in a tooltip, so none runs off an edge or
-    // over another line.
+    // Chips stack up from the foot of the picture above the status strip.
     let room = (size[0] - 30.0).max(40.0);
     let chip = |at: [f32; 2], text: &str| {
         let shown = controls::fit_text(ui, text, room);
@@ -872,9 +869,6 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         }
     };
     let mut y = origin[1] + size[1] - 26.0;
-    if app.tool_options.readout {
-        y -= 24.0;
-    }
     if b.show_gauges && let Some(e) = &b.gauges_error {
         let short: String = e.chars().take(110).collect();
         chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));

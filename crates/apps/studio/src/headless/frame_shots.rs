@@ -121,6 +121,21 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
+    let jobs = crate::app::level_tab::LevelTab::ALL;
+    let labels: Vec<_> = h.controls.iter()
+        .filter(|control| control.window == "##level-tabs" && control.kind == crate::ui::controls::Kind::Tab)
+        .map(|control| control.shown.as_str()).collect();
+    assert_eq!(labels, jobs.map(|job| job.label()));
+    for job in jobs.into_iter().skip(1).chain([jobs[0]]) {
+        let name = job.label();
+        h.step(&mut app, &Step::Click(format!("###level-tab-{name}"), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.level_tab(), Some(job));
+        let body = if job == jobs[0] { "bench-scenario".to_owned() } else { format!("level-editor-{name}") };
+        let pane = rect(&h, &body).unwrap_or_else(|| panic!("missing editor body for {name}"));
+        let viewport = rect(&h, "viewport").expect("the level stays visible while switching jobs");
+        assert!(viewport[2] <= pane[0] && pane[2] > pane[0], "{name} sits beside the map");
+    }
     // Opened, the World is framed on the level (`Session::frame_play`: low
     // and three-quarter), not left on the default camera.
     assert_eq!(
@@ -332,7 +347,7 @@ fn the_frame_screens_render_with_one_shape() {
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", "bench-head");
+    let share = here_share(&h, "viewport", "level-tabs");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
     // Tag data is a Form: Here and the Bench share the window 50 / 50.
@@ -464,7 +479,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert_eq!(names.len(), 1, "level name in {names:?}");
     assert_eq!(names[0].window, "##document-tabs");
     assert!(names[0].label.ends_with("###document-Map"));
-    assert!(h.controls.iter().any(|d| d.window == "##bench-head" && d.shown == "Scenario"));
+    assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Scenario"));
 
     let opener = "##document-tabs>Open level###chain-here-menu";
     let (tab, _) = h.scene.find("##document-tabs>###document-Map").unwrap();

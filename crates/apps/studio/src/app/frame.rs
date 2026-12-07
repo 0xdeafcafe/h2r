@@ -132,7 +132,7 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
                 "snd!" | "udlg" => &["mouth"],
                 "hlmt" | "mode" | "jmad" => &["rig"],
                 "weap" => &["vr"],
-                "scnr" => &["light", "scripts", "cinematics"],
+                "scnr" => &["light", "scripts", "cinematics", "playtest"],
                 "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
                 _ => &[],
             }
@@ -331,6 +331,9 @@ pub struct Frame {
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,
+    /// An auxiliary view at Here when the level has no scenario tag link.
+    pub level_lens: usize,
+    pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
     /// The node a click would open, shown as a card (Space on a chip);
     /// the chain does not move.
     pub peek: Option<Address>,

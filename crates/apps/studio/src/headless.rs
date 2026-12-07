@@ -1105,9 +1105,11 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 17] = [
+        const ALLOWED: &[&str] = &[
             "viewport-placement-picker",
             "##outliner-body",
+            "##placement-hierarchy",
+            "##instances",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
             "##h1-outliner-body",
@@ -2155,13 +2157,32 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("inspector") && i.label.ends_with(" Frame")),
+                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with(" Frame")),
             "the inspector shows the volume"
         );
         let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] - 12.0);
         h.step(&mut app, &Step::Click(corner, Button::Left))
             .unwrap();
         assert_eq!(app.session.selected_volume(), None);
+    }
+
+    #[test]
+    fn a_hierarchy_click_selects_and_frames_the_instance_beside_its_properties() {
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let dir = crate::play::testing::Temp::new("hierarchy-selection");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        app.dispatch(Action::Select(None));
+        h.frames(&mut app, 4).unwrap();
+        assert!(h.scene.find("bench-scenario>##position-0").is_err());
+        let row = "placement-hierarchy>###Scenery-0";
+        h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
+        assert_eq!(app.session.camera().target, app.session.selection_sphere().unwrap().0);
+        assert!(h.scene.find("bench-scenario>##position-0").is_ok());
+        assert!(h.scene.find("win:viewport").is_ok());
     }
 
     /// The global bar begins with the command picker. Opening a level adds

@@ -1066,6 +1066,11 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
         .build(ui, body);
 }
 
+/// A short list fits its contents, up to the caller's next-window size constraints.
+pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
+    ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
+}
+
 /// [`panel_body`] that leaves `reserve` points of the panel under it (a
 /// chat's input box), never less than four lines for the body itself.
 pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
@@ -1610,6 +1615,14 @@ fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f
 
 /// A selected document has blue paper and dark ink. Other tabs keep a neutral underline.
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
+    tab_with_underline(ui, label, selected, document, glyph, DIM)
+}
+
+pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool) -> bool {
+    tab_with_underline(ui, label, selected, false, None, ACCENT)
+}
+
+fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>, underline: [f32; 4]) -> bool {
     let text = shown(label);
     let tw = ui.calc_text_size(text)[0];
     let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
@@ -1634,7 +1647,7 @@ pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, g
     }
     dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
     if selected && !document {
-        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(DIM))
+        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(underline))
             .filled(true)
             .build();
     }
