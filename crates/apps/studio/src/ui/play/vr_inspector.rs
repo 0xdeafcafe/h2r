@@ -307,7 +307,7 @@ impl super::PlayUi {
         if controls::action_off(ui, "Pause menu", "vr-pause-menu", off) {
             self.play.request(R::VrEditor(EditorOp::PauseMenu));
         }
-        ui.set_item_tooltip("Open the game's own pause menu on the headset's picture: the headset has no debug menu, and Start does not reach a game Studio holds");
+        ui.set_item_tooltip("Open the game's own pause menu in the headset");
         for group in SettingGroup::ALL {
             let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
             let preview = group == SettingGroup::Picture && self.play.is_paired();
