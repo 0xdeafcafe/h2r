@@ -226,7 +226,7 @@ A converted level (from the store) has its own layer: the Halo 1 import writes a
 | `shadow_tone`, `mid_tone`, `lit_tone` | blue-greys | display colours, 0 to 1: the painted mask's darkest, middle and brightest thirds |
 | `blend_low_deg`, `blend_high_deg` | 15, 30 | degrees of elevation: the painted layers alone below the first, the volume alone above the second (low below high); read only where a painted layer fades |
 | `paint_shape` | 0 | the shape from the painted cloud layers (1) or the procedural weather (0), a blend between ([The painted shape](#the-painted-shape)) |
-| `paint_mean` | 0.3 | a typical painted cloud's opacity, 0.02 to 0.95 |
+| `paint_mean` | 0.35 | a typical painted cloud's opacity, 0.02 to 0.95 |
 | `paint_spread` | 1 | the opacity's spread from the mean, 0 to 1: at 1 the plateau runs 0.6 to 1.5 times the mean with the clear and opaque shares at its ends, at 0 the mean wherever there is cloud |
 | `paint_gain` | 1 | the painted value's gain before the opacity, 0.1 to 4 |
 | `paint_detail` | 0.5 | how much the painting's fine texture carves the cloud, 0 to 2 |
@@ -307,7 +307,7 @@ The paint grade, the sky's tint, the crossfade, the haze and the horizon fade ap
 
 ### Halo veils
 
-Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The items over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.3, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.5, `paint_height` 0.6) in a slab 1000 to 1600 units deep, with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
+Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The items over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.35, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.5, `paint_height` 0.6) in a slab 1000 to 1600 units deep, with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
 
 | Preset | Maps | Layer | Shape | Opacity |
 |---|---|---|---|---|

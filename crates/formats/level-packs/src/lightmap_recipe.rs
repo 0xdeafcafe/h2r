@@ -38,22 +38,26 @@ pub const RECIPE_DIR: &str = "lightmaps";
 pub const RECIPE_SUFFIX: &str = ".lightmap.yaml";
 
 /// How good a bake is and how long it takes ("Tiers and times").
+/// `preview` is the first look, about a second a BSP, which a `standard`
+/// bake of the same state then replaces ("Progressive bakes").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
     Draft,
+    Preview,
     Standard,
     #[default]
     Final,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 3] = [Tier::Draft, Tier::Standard, Tier::Final];
+    pub const ALL: [Tier; 4] = [Tier::Draft, Tier::Preview, Tier::Standard, Tier::Final];
 
     /// The recipe's word for it, and the bundle manifest's.
     pub fn name(self) -> &'static str {
         match self {
             Tier::Draft => "draft",
+            Tier::Preview => "preview",
             Tier::Standard => "standard",
             Tier::Final => "final",
         }
@@ -69,17 +73,18 @@ impl Tier {
     pub fn rank(name: &str) -> u8 {
         match Tier::parse(name) {
             Some(Tier::Draft) => 1,
-            Some(Tier::Standard) => 2,
-            Some(Tier::Final) => 3,
+            Some(Tier::Preview) => 2,
+            Some(Tier::Standard) => 3,
+            Some(Tier::Final) => 4,
             None => 0,
         }
     }
 
-    /// Texels a retail texel gives on each axis: Draft and Standard 1x,
-    /// Final the recipe's density.
+    /// Texels a retail texel gives on each axis: Draft, Preview and
+    /// Standard 1x, Final the recipe's density.
     pub fn density(self, recipe: &Recipe) -> u8 {
         match self {
-            Tier::Draft | Tier::Standard => 1,
+            Tier::Draft | Tier::Preview | Tier::Standard => 1,
             Tier::Final => recipe.density,
         }
     }

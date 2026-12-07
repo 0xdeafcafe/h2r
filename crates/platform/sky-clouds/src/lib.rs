@@ -266,7 +266,7 @@ impl Default for SkyClouds {
             blend_low_deg: 15.0,
             blend_high_deg: 30.0,
             paint_shape: 0.0,
-            paint_mean: 0.3,
+            paint_mean: 0.35,
             paint_spread: 1.0,
             paint_gain: 1.0,
             paint_detail: 0.5,
@@ -928,7 +928,7 @@ mod tests {
     #[test]
     fn the_painted_shape_fields_are_checked() {
         let d = SkyClouds::default();
-        assert_eq!((d.paint_shape, d.paint_mean, d.paint_spread), (0.0, 0.3, 1.0), "off by default; a veil 70% clear");
+        assert_eq!((d.paint_shape, d.paint_mean, d.paint_spread), (0.0, 0.35, 1.0), "off by default; a veil 65% clear");
         assert_eq!((d.paint_slant, d.paint_clear_share, d.paint_opaque_share, d.paint_grain), (1.0, 0.1, 0.05, 0.0), "opacity held at every angle; grain off");
         for bad in [
             "paint_shape: 1.2",

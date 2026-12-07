@@ -244,6 +244,7 @@ pub(super) fn bake(
             texel_sky: &texel_sky,
         }),
         fill: Some(&fill),
+        receivers_cache: Some(&dir),
     };
     let baked = light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;

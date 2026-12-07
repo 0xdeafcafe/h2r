@@ -64,7 +64,7 @@ cirrus: 0.0
 # The shape from the painted layer (clouds.md, "The painted shape"): the
 # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
 # resolution with their scrolling tile, stood up as columns through the
-# slab: most of the cloud about 70% see-through (`paint_mean` 0.3), the
+# slab: most of the cloud about 65% see-through (`paint_mean` 0.35), the
 # brightest twentieth of the painted cloud opaque and the faintest tenth
 # clear whatever the painting's own histogram (`paint_spread`; the shares
 # `paint_opaque_share` and `paint_clear_share` by default), carved by the
@@ -73,7 +73,7 @@ cirrus: 0.0
 # its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
 # whose painted layers draw nothing (the crossfade off).
 paint_shape: 1.0
-paint_mean: 0.3
+paint_mean: 0.35
 paint_spread: 1.0
 paint_gain: 1.0
 paint_detail: 0.5
