@@ -44,6 +44,8 @@ mod navigation;
 pub mod level_catalog;
 pub mod store_levels;
 pub mod map_cards;
+mod map_facts;
+pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
 pub mod blockout;
