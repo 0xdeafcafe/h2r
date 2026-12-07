@@ -1122,38 +1122,18 @@ impl App {
                     ));
                 }
                 let file = std::path::PathBuf::from(dir).join(source);
-                match item.kind {
-                    ItemKind::Rules => {
-                        if let Err(e) = self.rules.open_path(&file) {
-                            return self.error(format!("{asset}: {e}"));
-                        }
-                        // `focus_doc` syncs the tabs (the script's tab
-                        // opens, the Variants tool comes forward), then
-                        // the tab takes the item's id, which `doc_id`
-                        // answers.
-                        self.focus_doc(Doc::Rules);
-                        self.set_tab_item(
-                            Doc::Rules,
-                            Some(item_id),
-                            Some(file.display().to_string()),
-                        );
-                    }
-                    _ => {
-                        let text = entry
-                            .loaded
-                            .files
-                            .get(source)
-                            .map(|b| String::from_utf8_lossy(b).into_owned());
-                        let Some(text) = text else {
-                            return self.error(format!("{asset}: {source} is not in the package"));
-                        };
-                        if !self.run_variant(super::Action::NewVariantFromScript(text)) {
-                            return;
-                        }
-                        self.focus_doc(Doc::Variant);
-                        self.set_tab_item(Doc::Variant, Some(item_id), None);
-                    }
+                if let Err(e) = self.rules.open_path(&file) {
+                    return self.error(format!("{asset}: {e}"));
                 }
+                // `focus_doc` syncs the tabs (the script's tab opens),
+                // then the tab takes the item's id, which `doc_id`
+                // answers.
+                self.focus_doc(Doc::Rules);
+                self.set_tab_item(
+                    Doc::Rules,
+                    Some(item_id),
+                    Some(file.display().to_string()),
+                );
             }
             ItemKind::MapVariant => {
                 let Some(source) = item.source.as_deref() else {

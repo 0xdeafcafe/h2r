@@ -1,6 +1,6 @@
 [package]
 name = "studio"
-description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists"
+description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -201,8 +201,7 @@ plan-gen = { path = "../../tools/plan-gen", optional = true }
 # its orientation applied (app/plan_draft.rs; docs/apps/studio/concepts.md).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 dev-texture = { path = "../../formats/dev-texture", optional = true }
-# The map variants on this machine a game variant may suggest
-# (`forge::files::variants::suggestable`; src/api/variants.rs).
+# Forge map variants (src/app/forge_variants.rs).
 forge = { workspace = true, optional = true }
 # AI ground built over the open map (src/app/ground.rs): GM1's build.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }

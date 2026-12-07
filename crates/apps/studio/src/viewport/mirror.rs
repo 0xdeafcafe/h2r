@@ -425,9 +425,10 @@ fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
     }
 }
 
-/// The game type the open variant is, if one is being edited.
-pub(crate) fn edited_game_type(app: &App) -> Option<variants::GameType> {
-    app.variants.as_ref()?.current().map(|v| v.game_type())
+/// The game type being edited. Game types are scripts, which name no fixed
+/// type, so none is: every marker kind draws on hover only.
+pub(crate) fn edited_game_type(_app: &App) -> Option<variants::GameType> {
+    None
 }
 
 /// Build the captions from the same logical objects as the batches. A hull

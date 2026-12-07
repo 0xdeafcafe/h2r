@@ -10,7 +10,7 @@
 use serde_json::{Value, json};
 
 use super::shell::Scope;
-use super::{App, Surface};
+use super::{App, Doc, Surface};
 
 /// The kind of a state, as `shell.state` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,9 +293,6 @@ pub enum Panel {
     Cinematics,
     GameScript,
     Package,
-    VariantList,
-    VariantSettings,
-    VariantInspector,
     PlaylistList,
     PlaylistEntries,
     PlaylistInspector,
@@ -311,7 +308,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 31] = [
+    pub const ALL: [Panel; 28] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
@@ -328,9 +325,6 @@ impl Panel {
         Panel::Cinematics,
         Panel::GameScript,
         Panel::Package,
-        Panel::VariantList,
-        Panel::VariantSettings,
-        Panel::VariantInspector,
         Panel::PlaylistList,
         Panel::PlaylistEntries,
         Panel::PlaylistInspector,
@@ -365,9 +359,6 @@ impl Panel {
             Panel::Cinematics => "cinematics",
             Panel::GameScript => "rules-script",
             Panel::Package => "package",
-            Panel::VariantList => "variants-list",
-            Panel::VariantSettings => "variants-settings",
-            Panel::VariantInspector => "variants-inspector",
             Panel::PlaylistList => "playlists-list",
             Panel::PlaylistEntries => "playlists-entries",
             Panel::PlaylistInspector => "playlists-inspector",
@@ -392,7 +383,6 @@ impl Panel {
             Panel::Scripts => "Scripts",
             Panel::Viewport => "Viewport",
             Panel::Inspector
-            | Panel::VariantInspector
             | Panel::PlaylistInspector
             | Panel::ScreenInspector
             | Panel::HudInspector
@@ -407,8 +397,6 @@ impl Panel {
             Panel::Cinematics => "Cinematics",
             Panel::GameScript => "Game type script",
             Panel::Package => "Package",
-            Panel::VariantList => "Variants",
-            Panel::VariantSettings => "Settings",
             Panel::PlaylistList => "Playlists",
             Panel::PlaylistEntries => "Entries",
             Panel::ScreenList => "Screens",
@@ -456,10 +444,7 @@ impl Panel {
     pub fn blocked_by(self, kind: Kind) -> bool {
         match kind {
             Kind::Empty => self != Panel::Patches,
-            Kind::Loading => matches!(
-                self,
-                Panel::VariantList | Panel::VariantSettings | Panel::VariantInspector
-            ),
+            Kind::Loading => false,
             Kind::Ready | Kind::Error | Kind::Stale => false,
         }
     }
@@ -500,12 +485,7 @@ impl App {
             }
             Scope::Engine => {
                 let mut v = match surface {
-                    Surface::Variants => vec![
-                        P::VariantList,
-                        P::VariantSettings,
-                        P::VariantInspector,
-                        P::GameScript,
-                    ],
+                    _ if self.front_doc() == Some(Doc::Rules) => vec![P::GameScript],
                     Surface::Playlists => {
                         vec![P::PlaylistList, P::PlaylistEntries, P::PlaylistInspector]
                     }
@@ -682,17 +662,6 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
-            P::VariantList | P::VariantInspector => match &self.variants {
-                Some(_) => State::Ready,
-                None => State::Loading(Loading::step("Reading the variant settings")),
-            },
-            P::VariantSettings => match &self.variants {
-                None => State::Loading(Loading::step("Reading the variant settings")),
-                Some(e) if e.current().is_none() => {
-                    State::empty("Pick a variant in the list, or make a new one")
-                }
-                Some(_) => State::Ready,
-            },
             P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
                 if self.hoppers.is_open() {
                     State::Ready
@@ -885,9 +854,6 @@ mod tests {
             Panel::GameScript,
             Panel::ScreenList,
             Panel::HudList,
-            Panel::VariantList,
-            Panel::VariantSettings,
-            Panel::VariantInspector,
             Panel::Log,
         ];
         for scope in Scope::ALL {

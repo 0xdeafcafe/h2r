@@ -93,7 +93,6 @@ mod ui_screens;
 mod hud;
 mod image_gen;
 mod textures;
-mod variants;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 mod content_home;
@@ -212,7 +211,6 @@ pub struct Studio {
     held: Option<Held>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
@@ -407,7 +405,6 @@ impl Studio {
             defer_slow: true,
             held: None,
             states: Vec::new(),
-            variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
@@ -1187,7 +1184,6 @@ impl Studio {
         let items: &[WindowItem] = match app.surface() {
             Surface::Hud => &[],
             Surface::Textures => &[ImportPng, ExportPng],
-            Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
                 menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
                 menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
@@ -1200,31 +1196,15 @@ impl Studio {
         }
     }
 
-    fn variant_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.variants;
-        let keys = &self.keys.variants;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| variants::list(ui, app, st, fonts, actions));
-        // The game type script takes the centre while it is in front. One
-        // window holds the centre: two pinned there stack by focus, not by
-        // draw order, so the settings would cover the script.
-        if app.rules.show || app.front_doc() == Some(crate::app::Doc::Rules) {
-            let flags = if app.rules_view.enabled {
-                WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
-            } else {
-                WindowFlags::empty()
-            };
-            frame::pinned(ui.window(&self.keys.rules), r[1], flags)
-                .build(|| game_script::window(ui, app, fonts, self.dialogs));
+    /// The game type script editor over the whole bench.
+    fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
+        let flags = if app.rules_view.enabled {
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
-            frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-                .build(|| {
-                    variants::settings(ui, app, st, fonts, actions);
-                });
-        }
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| variants::inspector(ui, app, st, fonts, self.dialogs, actions));
+            WindowFlags::empty()
+        };
+        frame::pinned(ui.window(&self.keys.rules), r, flags)
+            .build(|| game_script::window(ui, app, &self.fonts, self.dialogs));
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1827,13 +1807,11 @@ impl Studio {
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     "starting a new playlist file"
                 }
-                Some(Action::EditEntryVariant(..)) => "opening the entry's variant",
                 _ => "opening another variant",
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
             let who = match tool {
                 Surface::Scene => app.loaded_map().unwrap_or("The map").to_owned(),
-                Surface::Variants => "The open game variant".to_owned(),
                 Surface::Playlists => "The playlist file".to_owned(),
                 Surface::UiScreens => "The UI screen".to_owned(),
                 Surface::Hud => "The HUD map".to_owned(),
@@ -1866,15 +1844,6 @@ impl Studio {
                     {
                         answer = Some(Answer::SaveAs(p));
                     }
-                }
-                Surface::Variants => {
-                    ui.same_line();
-                    let can = app.variants.as_ref().is_some_and(|e| !e.is_read_only());
-                    let d = ui.begin_disabled_with_cond(!can);
-                    if ui.button(format!("{} Save", icon::SAVE)) {
-                        answer = Some(Answer::Save);
-                    }
-                    d.end();
                 }
                 Surface::Playlists => {
                     ui.same_line();

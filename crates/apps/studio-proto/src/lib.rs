@@ -483,18 +483,6 @@ pub mod method {
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
 
-    pub const VARIANT_LIST: &str = "variant.list";
-    pub const VARIANT_OPEN: &str = "variant.open";
-    pub const VARIANT_NEW: &str = "variant.new";
-    pub const VARIANT_GET: &str = "variant.get";
-    pub const VARIANT_SET: &str = "variant.set";
-    pub const VARIANT_RENAME: &str = "variant.rename";
-    pub const VARIANT_COPY: &str = "variant.copy";
-    pub const VARIANT_EXPORT: &str = "variant.export";
-    pub const VARIANT_MAPS: &str = "variant.maps";
-    pub const VARIANT_IMPORT: &str = "variant.import";
-    pub const VARIANT_DELETE: &str = "variant.delete";
-
     pub const PLAYLIST_OPEN: &str = "playlist.open";
     pub const PLAYLIST_LIST: &str = "playlist.list";
     pub const PLAYLIST_GET: &str = "playlist.get";

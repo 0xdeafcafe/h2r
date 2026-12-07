@@ -74,10 +74,9 @@ pub(super) struct Keys {
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    /// The game type script editor, beside the Variants tool's settings.
+    /// The game type script editor.
     pub rules: WindowKey,
     pub package: WindowKey,
-    pub variants: ToolWindows,
     pub playlists: ToolWindows,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
@@ -101,11 +100,6 @@ impl Keys {
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("bench-bytes", icon::INFO, "Bytes"),
             rules: key("rules-script", icon::FILE, "Game type script"),
-            variants: ToolWindows::new(
-                ("variants-list", "Variants"),
-                ("variants-settings", "Settings"),
-                "variants-inspector",
-            ),
             playlists: ToolWindows::new(
                 ("playlists-list", "Playlists"),
                 ("playlists-entries", "Entries"),
@@ -158,7 +152,7 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.variants, &keys.playlists, &keys.screens, &keys.hud, &keys.textures];
+        let tools = [&keys.playlists, &keys.screens, &keys.hud, &keys.textures];
         let own = [
             &keys.scripts,
             &keys.playtest,

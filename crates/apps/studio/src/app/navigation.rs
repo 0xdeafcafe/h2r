@@ -440,11 +440,11 @@ mod trail_tests {
     #[test]
     fn the_trail_keeps_documents_of_every_kind_in_order_and_cuts_ahead_on_a_new_visit() {
         let mut t = DocTrail::default();
-        for d in [Doc::Variant, tag(1), Doc::Playlists] {
+        for d in [Doc::Map, tag(1), Doc::Playlists] {
             t.visit(d);
         }
         t.visit(Doc::Playlists);
-        assert_eq!(t.visited(), (&[Doc::Variant, tag(1), Doc::Playlists][..], 2));
+        assert_eq!(t.visited(), (&[Doc::Map, tag(1), Doc::Playlists][..], 2));
         let open = |_: Doc| true;
         assert_eq!(t.target(false, Some(Doc::Playlists), open), Some(1));
         assert_eq!(t.target(true, Some(Doc::Playlists), open), None);
@@ -453,18 +453,18 @@ mod trail_tests {
         assert_eq!(t.target(false, Some(Doc::Playlists), no_tag), Some(0));
         t.cursor = 0;
         t.visit(Doc::Rules);
-        assert_eq!(t.visited(), (&[Doc::Variant, Doc::Rules][..], 1));
+        assert_eq!(t.visited(), (&[Doc::Map, Doc::Rules][..], 1));
     }
 
     #[test]
     fn a_replayed_visit_moves_the_cursor_and_never_the_entries() {
         let mut t = DocTrail::default();
-        for d in [Doc::Variant, tag(1), Doc::Hud] {
+        for d in [Doc::Map, tag(1), Doc::Hud] {
             t.visit(d);
         }
         t.replay = true;
         t.visit(tag(1));
-        assert_eq!(t.visited(), (&[Doc::Variant, tag(1), Doc::Hud][..], 1));
+        assert_eq!(t.visited(), (&[Doc::Map, tag(1), Doc::Hud][..], 1));
         t.visit(tag(9));
         assert_eq!(t.visited().0.len(), 3);
         assert_eq!(t.target(true, Some(tag(1)), |_| true), Some(2));

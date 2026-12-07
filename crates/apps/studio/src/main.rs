@@ -30,11 +30,11 @@ static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
 
 const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...]
        h2-editor [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
-[--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|variants|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
+[--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
-[--variant <built-in index>] [--copy-variant <name>] [--playlist <1..16>] [--preset <n>] \
+[--playlist <1..16>] [--preset <n>] \
 [--focus] [--camera <yaw>,<pitch>,<distance>] [--dialog unsaved|edit-target] \
-[--no-disc] [--nudge <x>,<y>,<z>] [--page <variant settings page>] [--screenshot <out.png> [--size <w>x<h>] [--scale <s>] [--do <steps>] \
+[--no-disc] [--nudge <x>,<y>,<z>] [--screenshot <out.png> [--size <w>x<h>] [--scale <s>] [--do <steps>] \
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
@@ -73,10 +73,8 @@ struct Args {
     /// from (the user's own copy, read at run time).
     hs_doc: Option<PathBuf>,
     hopper: Option<String>,
-    variant: Option<usize>,
     playlist: Option<usize>,
     select: Option<String>,
-    copy_variant: Option<String>,
     preset: Option<usize>,
     focus: bool,
     /// Yaw and pitch in degrees, distance in world units.
@@ -86,8 +84,6 @@ struct Args {
     no_disc: bool,
     /// Move the selection by this much, as an edit.
     nudge: Option<[f32; 3]>,
-    /// The variant settings page to show alone.
-    page: Option<String>,
     steps: Vec<studio::script::Step>,
     crop: Vec<String>,
     pad: f32,
@@ -127,17 +123,14 @@ fn args() -> Result<Args> {
         tags_map: None,
         hs_doc: None,
         hopper: None,
-        variant: None,
         playlist: None,
         select: None,
-        copy_variant: None,
         preset: None,
         focus: false,
         camera: None,
         dialog: None,
         no_disc: false,
         nudge: None,
-        page: None,
         steps: Vec::new(),
         crop: Vec::new(),
         pad: 8.0,
@@ -183,7 +176,6 @@ fn args() -> Result<Args> {
             "--tool" => {
                 a.tool = Some(match value()?.as_str() {
                     "scenario" => ToolKind::Scenario,
-                    "variants" => ToolKind::Variants,
                     "playlists" => ToolKind::Playlists,
                     "ui-screens" => ToolKind::UiScreens,
                     "hud" => ToolKind::Hud,
@@ -194,10 +186,8 @@ fn args() -> Result<Args> {
                 })
             }
             "--hopper" => a.hopper = Some(value()?),
-            "--variant" => a.variant = Some(value()?.parse()?),
             "--playlist" => a.playlist = Some(value()?.parse::<usize>()?.clamp(1, 16) - 1),
             "--select" => a.select = Some(value()?),
-            "--copy-variant" => a.copy_variant = Some(value()?),
             "--preset" => a.preset = Some(value()?.parse()?),
             "--focus" => a.focus = true,
             "--camera" => {
@@ -214,7 +204,6 @@ fn args() -> Result<Args> {
             }
             "--dialog" => a.dialog = Some(value()?),
             "--no-disc" => a.no_disc = true,
-            "--page" => a.page = Some(value()?),
             "--nudge" => {
                 let v = value()?;
                 let n: Vec<f32> = v
@@ -361,7 +350,6 @@ fn main() -> Result<()> {
         || args.ui_screen.is_some()
         || args.tag.is_some()
         || args.tags_map.is_some()
-        || args.variant.is_some()
         || args.hopper.is_some()
         || args.tool.is_some();
     let explicit_document = args.source.is_some() || args.halo1.is_some() || names_document;
@@ -369,7 +357,6 @@ fn main() -> Result<()> {
         || args.focus
         || args.camera.is_some()
         || args.nudge.is_some()
-        || args.copy_variant.is_some()
         || args.dialog.is_some();
     // A plain start shows the window first, then opens the sources and the
     // last level from it, the level on its worker (docs/apps/studio/loading.md,
@@ -481,17 +468,11 @@ fn main() -> Result<()> {
             None => bail!("--tag: no tag {t:?} in the map shown"),
         }
     }
-    if let Some(i) = args.variant {
-        app.dispatch(Action::OpenVariant(variants::panel::Origin::Builtin(i)));
-    }
     if let Some(i) = args.playlist {
         app.hopper_selected = i;
     }
     if let Some(sel) = &args.select {
         app.dispatch(Action::Select(Some(parse_selection(sel)?)));
-    }
-    if let Some(name) = &args.copy_variant {
-        app.dispatch(Action::CopyBuiltin(name.clone()));
     }
     if let Some(i) = args.preset {
         app.hopper_preset = Some(i);
@@ -531,7 +512,6 @@ fn main() -> Result<()> {
                 .chain(args.callouts.iter().map(|(t, _)| t.as_str())),
         ));
         h.callouts = args.callouts.clone();
-        h.studio.variants.only_page = args.page.clone();
         h.scripted(
             &mut app,
             6,
@@ -1375,7 +1355,7 @@ impl ApplicationHandler for Runner {
             WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
             WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
             // A source file (a WAV, a PNG, a model YAML) goes into the
-            // package the Packages bench shows, else the edit target; a variant file opens as a variant; a map, a disc
+            // package the Packages bench shows, else the edit target; a map, a disc
             // image or a folder opens as the source; any other file is
             // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {

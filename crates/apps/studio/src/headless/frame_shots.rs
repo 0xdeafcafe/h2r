@@ -466,9 +466,10 @@ fn the_frame_screens_render_with_one_shape() {
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
     app.frame.chain.restore(None);
-    app.dispatch(Action::SetTool(crate::app::ToolKind::Variants));
+    app.rules.open_starter("slayer").unwrap();
+    app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
     shot(&mut h, &mut app, &dir, "7b-game-types-workspace");
-    assert_eq!(app.surface(), crate::app::Surface::Variants);
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Rules));
     app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
     // The game: a paired game, the Engine bench.

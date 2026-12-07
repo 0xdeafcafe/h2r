@@ -205,7 +205,6 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         // searchable without showing a second destination for the same panel.
         let detail = match panel.id {
             "outliner" => "Open editor: Map",
-            "variants-list" => "Open editor: Game variants",
             "playlists-list" => "Open editor: Playlists",
             "textures-list" => "Open editor: Textures",
             _ => "Focus panel",

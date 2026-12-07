@@ -25,7 +25,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::{Action, App, Surface, ToolKind, tag_api, tag_browse, tag_tree};
+use super::{Action, App, ToolKind, tag_api, tag_browse, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -344,8 +344,6 @@ pub enum Target {
 pub enum FileDrop {
     /// A source file that becomes a package item.
     Item(DropKind),
-    /// A portable game variant.
-    Variant,
     /// A map, a disc image or a folder: it opens as the source.
     Source,
     /// Not imported: why.
@@ -362,7 +360,10 @@ impl FileDrop {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
         match ext.as_deref() {
-            Some("h2variant") => FileDrop::Variant,
+            Some("h2variant") => FileDrop::Refused(
+                "game types are .rules scripts: drop the .rules file, or port the variant with `h2 variants port`"
+                    .into(),
+            ),
             Some("map" | "iso") | None => FileDrop::Source,
             Some("obj") => FileDrop::Refused(
                 "Studio has no .obj importer: a model item is a YAML description beside its atlas \
@@ -376,7 +377,7 @@ impl FileDrop {
             ),
             Some(other) => FileDrop::Refused(format!(
                 "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
-                 .h2variant, a .map, a disc image or a folder of maps"
+                 .map, a disc image or a folder of maps"
             )),
         }
     }
@@ -386,7 +387,6 @@ impl FileDrop {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
         match self {
             FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
-            FileDrop::Variant => Ok(format!("open {name} as a new game variant")),
             FileDrop::Source => Ok(format!("open {name} as the source")),
             FileDrop::Refused(why) => Err(why.clone()),
         }
@@ -1655,10 +1655,6 @@ impl App {
                             file: file.clone(),
                             package: package.clone(),
                         }),
-                        FileDrop::Variant => {
-                            self.run(Action::ImportVariantFile(file.clone()));
-                            self.run(Action::Show(Surface::Variants));
-                        }
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }
@@ -1769,9 +1765,6 @@ impl App {
             FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
                 .into_iter()
                 .find(|t| self.tool_dirty(*t)),
-            FileDrop::Variant => {
-                self.tool_dirty(ToolKind::Variants).then_some(ToolKind::Variants)
-            }
             FileDrop::Item(_) | FileDrop::Refused(_) => None,
         })
     }
@@ -1984,7 +1977,7 @@ mod tests {
         assert_eq!(of("boing.wav"), FileDrop::Item(DropKind::Sound));
         assert_eq!(of("icon.PNG"), FileDrop::Item(DropKind::Bitmap));
         assert_eq!(of("pogo.yaml"), FileDrop::Item(DropKind::Model));
-        assert_eq!(of("slayer pro.h2variant"), FileDrop::Variant);
+        assert!(matches!(of("slayer pro.h2variant"), FileDrop::Refused(_)));
         assert_eq!(of("lockout.map"), FileDrop::Source);
         assert_eq!(of("halo2.iso"), FileDrop::Source);
         assert_eq!(of("/games/maps"), FileDrop::Source);

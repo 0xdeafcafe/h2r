@@ -340,7 +340,7 @@ fn bench_of(app: &App) -> Bench {
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
             app.surface(),
-            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
+            Surface::Textures | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
         ) && app.front_doc() != Some(Doc::Map);
     if tool {
         Bench::Tool
@@ -566,7 +566,7 @@ impl Studio {
                 }
                 Some(HomeExit::GameTypes) => {
                     self.workspace.home();
-                    super::bar::open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
+                    super::bar::open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
                 }
                 Some(HomeExit::Editor) => {
                     app.frame.home = false;
@@ -1469,7 +1469,7 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (_, Surface::Variants) | (Some(Doc::Rules), _) => self.variant_windows(ui, app, three, actions),
+            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1631,7 +1631,7 @@ fn bring_width(ui: &Ui) -> f32 {
 
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists | Surface::Textures),
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
         Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
         _ => false,
     }

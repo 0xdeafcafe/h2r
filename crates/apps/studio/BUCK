@@ -36,7 +36,7 @@ workspace_library(
     name = "studio",
     crate = "studio",
     crate_root = "crates/apps/studio/src/lib.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists",
+    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -159,7 +159,7 @@ workspace_test(
     name = "unit-tests",
     crate = "studio",
     crate_root = "crates/apps/studio/src/lib.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists",
+    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -286,7 +286,7 @@ workspace_binary(
     name = "h2-editor",
     crate = "h2_editor",
     crate_root = "crates/apps/studio/src/main.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists",
+    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -410,7 +410,7 @@ workspace_test(
     name = "h2-editor-unit-tests",
     crate = "h2_editor",
     crate_root = "crates/apps/studio/src/main.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists",
+    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",

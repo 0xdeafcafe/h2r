@@ -4,8 +4,8 @@ Status: Built.
 Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/update.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
-Studio is the native Rust editor for maps, tags, voices, scripts, game
-variants, playlists, screens and HUDs. Dear ImGui supplies the docked
+Studio is the native Rust editor for maps, tags, voices, scripts,
+playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
 Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
 game type walkthroughs.
@@ -24,7 +24,7 @@ by the open window (the user sees the edits land) or by `h2-editor
 |---|---|
 | This page | The tools, running it, the window, the document header, UI Screens, HUD, modeling, the code map and headless screenshots. |
 | [editor-scenario.md](editor-scenario.md) | Scenario: the Maps list, packages, Halo 1, the Map Pack, what the viewport shows. |
-| [editor-play.md](editor-play.md) | Play and pair, embedded play, game variants, playlists. |
+| [editor-play.md](editor-play.md) | Play and pair, embedded play, playlists. |
 | [editor-tags.md](editor-tags.md) | Tags: field names, registry, document, bundles, windows and panel. |
 
 ## Running it
@@ -68,7 +68,7 @@ the Halo 2 disc too for their textures and geometry.
 
 `--data` is the runtime's data root, as `h2 play --data`; the default is
 the runtime's, `~/Library/Application Support/h2recomp/data` (`content::store::default_data_root`).
-Saved game variants (`U:`) and map packages (`maps/`) go there, so a run
+Map packages (`maps/`) go there, so a run
 with the same `--data` finds them. The dock layout persists in
 `<default data root>/h2-editor.ini`, whatever `--data` says (View > Reset
 layout restores the default). The file's `[Studio][Tags]` section, after
@@ -90,7 +90,7 @@ no menu bar of its own: the menus are the system's
   **Export map...**, open a package, the front editor's file
   commands, quit), Edit (**Command bar...**, **Quick open...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
-  selection, **Editors** (start the map, variant, playlist, UI screen,
+  selection, **Editors** (start the map, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
@@ -134,7 +134,7 @@ no menu bar of its own: the menus are the system's
 - **Panels on short windows.** A panel scrolls as a whole: its lists
   and trees draw into the one body, and two lists in a panel are two
   folding headers. Only a panel with rows pinned above its list (the
-  filter and command row of the Scene, Variants and Playlists lists, the
+  filter and command row of the Scene and Playlists lists, the
   Halo 1 outliner's banner) puts the list in a child, and
   `theme::panel_body` gives it the height left under them, never less
   than four lines. A list inside a dialog or popup, the command palette's
@@ -196,9 +196,8 @@ no menu bar of its own: the menus are the system's
 - **Status bar**: the latest message, a hint for the viewport or toolbar
   control under the pointer, and the frame rate.
 - **Unsaved changes**: anything that would drop a tool's unsaved edits
-  asks first, naming the tool: another source or map (scenario), another,
-  new or imported variant, or an entry's variant opened from a playlist
-  (variants), another or new playlist file (playlists). Save (Save as...
+  asks first, naming the tool: another source or map (scenario), another
+  or new playlist file (playlists). Save (Save as...
   for an untitled playlist file), Discard or Cancel.
   Quitting asks about each tool with unsaved edits in turn.
 
@@ -219,7 +218,7 @@ opens it.
 The Bench's header (`ui/frame.rs`, `bench_head`; [frame.md](frame.md))
 is the one strip over every editor: the type mark and name, reach and
 origin, the edit strip (which package and maps an edit goes to) and the
-lenses. An editor with no address yet (a variant, a playlist, a screen)
+lenses. An editor with no address yet (a playlist, a screen)
 keeps its own row at its head. Alt+Left and Alt+Right walk the document
 trail (`app/navigation.rs`, `app/shell.rs`); Cmd+[ and Cmd+] (and mouse
 buttons 4 and 5) go Back and Forward through what the Bench showed.
@@ -239,13 +238,12 @@ the links, editor choices and read problems over the socket.
 
 | Pattern | Window and API behaviour | Code under `crates/apps/studio/src/` |
 |---|---|---|
-| **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, variants launch Studio's game with the current record, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
+| **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
-| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, variants, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
+| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
-Edit's **Revert** is disabled. The variant Inspector offers its
-own revert action. **Copy into package...** writes a tag recipe and
+Edit's **Revert** is disabled. **Copy into package...** writes a tag recipe and
 leaves the source tab in front. Opening the copy requires a map that
 contains it. The **Packages** root lists packages and their items.
 Package check, build and play are socket methods. See
@@ -288,10 +286,6 @@ Moved to [editor-play.md](editor-play.md#play-and-pair).
 ### Embedded play (not built)
 
 Moved to [editor-play.md](editor-play.md#embedded-play-not-built).
-
-## Game variants
-
-Moved to [editor-play.md](editor-play.md#game-variants).
 
 ## Playlists
 
@@ -467,7 +461,8 @@ studio crate only draws them and turns input into actions.
   ImGuizmo; `geometry::decompose` turns a gizmo matrix back into position
   and yaw/pitch/roll).
 - `crates/formats/variants`: the variant record, schema, saves and
-  `VariantEditor` (state and commands).
+  `VariantEditor` (state and commands; Studio reads the record for
+  playlist entries and `h2 variants port`).
 - `crates/tools/hud-edit`: the HUD tool's logic (the `nhdt` layout and field
   tables, placement, the preview, checks, `HudSession`;
   [hud-editor.md](../../tools/hud-edit/hud-editor.md)).
@@ -477,7 +472,7 @@ studio crate only draws them and turns input into actions.
 - `crates/apps/studio`:
   - `app.rs`: `App`, the state (each tool's session) and `Action`s
     (open, select map, save, packages, undo/redo, select, delete,
-    duplicate, add; variants; playlist files and entries; quit), with the
+    duplicate, add; playlist files and entries; quit), with the
     unsaved-changes guard (`dispatch` holds an action that would drop a
     tool's edits; `resolve` answers and re-dispatches it). `app/library.rs`
     holds the packages, the Halo 1 source and the overlay. Tested without
@@ -485,8 +480,7 @@ studio crate only draws them and turns input into actions.
   - `ui.rs`: the ImGui shell and the scenario tool's windows; it only
     turns input into `Action`s and draws `App`. `ui/inspector.rs` and
     `ui/outliner.rs` hold the inspector's typed fields and the
-    outliner's filter and click rules; `ui/variants.rs`,
-    `ui/playlists.rs`, `ui/ui_screens.rs` and `ui/tags.rs` draw the
+    outliner's filter and click rules; `ui/playlists.rs`, `ui/ui_screens.rs` and `ui/tags.rs` draw the
     other tools.
   - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;
@@ -543,20 +537,17 @@ The flags that set the scene up:
 | `--select <block>:<index>` | select a placement (`vehicles:0`, `netgameequipment:3`) |
 | `--focus` | frame the camera on the selection (F) |
 | `--camera <yaw>,<pitch>,<distance>` | orbit the camera (degrees, world units), after `--focus` |
-| `--tool scenario\|scripts\|variants\|playlists\|ui-screens\|hud` | show that tool (`scenario` selects Map; `scripts` its Scripts tab) |
+| `--tool scenario\|scripts\|playlists\|ui-screens\|hud` | show that tool (`scenario` selects Map; `scripts` its Scripts tab) |
 | `--hs-doc <file>` | name builtins in the Scripts tab from this script documentation listing ([rich-editors.md](rich-editors.md#scripts)) |
 | `--hud-map <map>`, `--hud-package <key>` | open a map of the source (or a package) in the HUD tool |
 | `--hud <nhdt>` | show that HUD (its full name, or its last part: `masterchief`) |
 | `--hud-widget <name>` | select that widget |
 | `--ui-screen <screen>/<state>` | show a screen of ours in the UI Screens tool |
 | `--ui-press <inputs>` | then press these on it (`up,right,a`) |
-| `--variant <n>` | open built-in variant `n` |
-| `--copy-variant <name>` | copy it to an editable variant named `<name>` |
 | `--hopper <file>\|default --playlist <1..16>` | open a playlist file (or the default lineup) at a playlist |
 | `--preset <n>` | pick historical preset `n` for that playlist |
 | `--dialog edit-target\|unsaved` | open the first-edit picker (the edit target), or nudge the selection and ask to quit (the unsaved-changes window) |
 | `--nudge <x>,<y>,<z>` | move the selection by that much, as an edit |
-| `--page <title>` | in the variant tool, open only the settings pages whose title contains it |
 | `--no-disc` | open no disc and no Halo 1 source (the first run) |
 
 Then, to show a state the flags can't set up, scripted input runs over

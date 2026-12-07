@@ -156,12 +156,11 @@ pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 pub use ui_screens::{Pick, UiScreens};
 
 use editor_core::map_groups::MapGroup;
-use editor_core::{MapPack, MapSource, Status, variant_sources};
+use editor_core::{MapPack, MapSource, Status};
 use hopper_edit::HopperSession;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::{BlockKind, MapSource as EditSource, Session};
-use variants::panel::Origin;
-use variants::{GameType, GameVariant, SettingId, VariantEditor};
+use variants::GameVariant;
 
 /// The log keeps at most this many lines.
 pub const LOG_LIMIT: usize = 500;
@@ -170,7 +169,6 @@ pub const LOG_LIMIT: usize = 500;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ToolKind {
     Scenario,
-    Variants,
     Playlists,
     /// Our native game screens, drawn and stepped offline
     /// (docs/extensions/game/ui-builder.md).
@@ -190,11 +188,10 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 8] = [
+    pub const ALL: [ToolKind; 7] = [
         ToolKind::Scenario,
         ToolKind::Tags,
         ToolKind::Scripts,
-        ToolKind::Variants,
         ToolKind::Playlists,
         ToolKind::UiScreens,
         ToolKind::Hud,
@@ -203,7 +200,6 @@ impl ToolKind {
     pub fn title(self) -> &'static str {
         match self {
             ToolKind::Scenario => "Scenario",
-            ToolKind::Variants => "Game variants",
             ToolKind::Playlists => "Playlists",
             ToolKind::UiScreens => "UI Screens",
             ToolKind::Hud => "HUD",
@@ -559,47 +555,6 @@ pub enum Action {
     UndoDoc(Doc),
     RedoDoc(Doc),
 
-    // Game variants.
-    /// Open a list entry (a built-in or a save).
-    OpenVariant(Origin),
-    /// Start a new, unsaved variant of a game type with its defaults.
-    NewVariant(GameType),
-    /// Start a new, unsaved variant of the script with this source: the
-    /// record `variants::portable::record_for` builds.
-    NewVariantFromScript(String),
-    /// Set option `.0` (its index in the IR) of the script the open
-    /// variant names to `.1`: one undo step.
-    SetScriptOption(usize, i32),
-    /// Copy the open built-in under a name (built-ins are read-only).
-    CopyBuiltin(String),
-    SetVariantName(String),
-    SetSetting(SettingId, i32),
-    /// Set one row of the script settings table on the open variant
-    /// (`variants::panel::VariantEditor::set_row`): the `hx` extras are
-    /// edited as these rows.
-    SetVariantRow(String, i32),
-    /// Set the weapon of ours the open variant gives as its starting
-    /// (false) or secondary (true) weapon: an id of
-    /// `variants::ext_weapons::TABLE`, 0 for the record's own
-    /// (`VariantEditor::set_other_weapon`).
-    SetVariantWeapon(bool, u16),
-    /// Write the open variant to the save storage.
-    SaveVariant,
-    /// Back to the variant as last loaded or saved.
-    RevertVariant,
-    /// Delete the open saved variant.
-    DeleteVariant,
-    /// Write the open variant as a portable `.h2variant` file.
-    ExportVariant(PathBuf),
-    /// The same, suggesting these map variants
-    /// (`VariantEditor::export_current_with`): a version-2 file with
-    /// `maps`. None suggested is `ExportVariant`.
-    ExportVariantWith(PathBuf, Vec<variants::portable::MapSuggestion>),
-    /// Open a portable `.h2variant` file as a new, unsaved variant.
-    ImportVariantFile(PathBuf),
-    /// The same, from pasted text.
-    ImportVariantText(String),
-
     // UI Screens.
     /// Show a screen of ours in a state, or a retail screen.
     UiPick(Pick),
@@ -690,8 +645,6 @@ pub enum Action {
     ExportPlaylist(PathBuf),
     /// Give a playlist entry a game variant (one undo step).
     SetEntryVariant(usize, usize, Box<GameVariant>),
-    /// Open a playlist entry's variant in the variant tool, as a new copy.
-    EditEntryVariant(usize, usize),
     /// Add a `.h2variant` file to the entries' variant picker.
     LoadVariantFile(PathBuf),
     /// Re-read the saved variants for the picker.
@@ -745,12 +698,6 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::OpenVariant(o) if app.variant_origin() != Some(o) => dirty(ToolKind::Variants),
-            Action::NewVariant(_)
-            | Action::NewVariantFromScript(_)
-            | Action::ImportVariantFile(_)
-            | Action::ImportVariantText(_)
-            | Action::EditEntryVariant(..) => dirty(ToolKind::Variants),
             Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
                 dirty(ToolKind::Playlists)
             }
@@ -814,10 +761,6 @@ pub struct App {
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, ToolKind)>,
-    /// The game variant editor, built from the source when first shown.
-    pub variants: Option<VariantEditor>,
-    /// The source path the variant editor was built for.
-    variants_for: Option<Option<PathBuf>>,
     /// The runtime data root (`--data`); `None` is the default one.
     data_root: Option<PathBuf>,
     /// The bots' nav mesh and spots loading for the open map
@@ -1071,8 +1014,6 @@ impl App {
             session: Session::new(),
             loads: Default::default(),
             pending: None,
-            variants: None,
-            variants_for: None,
             data_root: None,
             bot_nav: Default::default(),
             ground: Default::default(),
@@ -1190,7 +1131,6 @@ impl App {
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
-        self.variants_for = None;
         self.refresh_packages();
     }
 
@@ -1263,7 +1203,6 @@ impl App {
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
             ToolKind::Scenario => self.session.is_dirty(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.is_dirty()),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -1286,10 +1225,6 @@ impl App {
     pub fn pending_tool(&self) -> Option<ToolKind> {
         self.pending.as_ref().map(|(_, t)| *t)
     }
-    /// Where the open variant came from.
-    pub fn variant_origin(&self) -> Option<&Origin> {
-        self.variants.as_ref().and_then(|e| e.origin())
-    }
     /// The active tool can undo or redo: the document `Self::undo_target`
     /// names (a tag tab in front, the bitmap on the Textures canvas), else
     /// the tool's own stack.
@@ -1308,7 +1243,6 @@ impl App {
                 self.modeling.session.can_undo()
             }
             ToolKind::Scenario => self.session.can_undo(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.can_undo()),
             ToolKind::Playlists => self.hoppers.can_undo(),
             ToolKind::UiScreens => self.ui_can_undo_redo(false),
             ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_undo()),
@@ -1331,7 +1265,6 @@ impl App {
                 self.modeling.session.can_redo()
             }
             ToolKind::Scenario => self.session.can_redo(),
-            ToolKind::Variants => self.variants.as_ref().is_some_and(|e| e.can_redo()),
             ToolKind::Playlists => self.hoppers.can_redo(),
             ToolKind::UiScreens => self.ui_can_undo_redo(true),
             ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_redo()),
@@ -1374,11 +1307,6 @@ impl App {
     pub(crate) fn document_caption(&self) -> Option<String> {
         let what = match self.tool {
             ToolKind::Scenario => self.loaded.clone(),
-            ToolKind::Variants => self
-                .variants
-                .as_ref()
-                .and_then(|e| e.current())
-                .map(|v| variants::panel::strip_icon(&v.name())),
             ToolKind::Playlists => self.hoppers.is_open().then(|| {
                 self.hoppers
                     .path()
@@ -1480,7 +1408,7 @@ impl App {
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
-            && matches!(tool, ToolKind::Variants | ToolKind::Playlists)
+            && tool == ToolKind::Playlists
             && self.edit_target().is_none()
         {
             self.pending = Some((action, tool));
@@ -1492,7 +1420,6 @@ impl App {
             Answer::Discard => self.close_tool(tool),
             Answer::Save => match tool {
                 ToolKind::Scenario => self.run(Action::Save),
-                ToolKind::Variants => self.run(Action::SaveVariant),
                 ToolKind::Playlists => self.run(Action::SaveHopper),
                 ToolKind::Hud => self.error("save the HUD edits with Save as..."),
                 ToolKind::UiScreens => {
@@ -1506,7 +1433,6 @@ impl App {
             Answer::SaveAs(path) => match tool {
                 ToolKind::Scenario => self.run(Action::SaveMapAs(path)),
                 ToolKind::Playlists => self.run(Action::SaveHopperAs(path)),
-                ToolKind::Variants => self.run(Action::SaveVariant),
                 ToolKind::Hud => self.run(Action::HudSaveAs(path)),
                 ToolKind::Textures => self.run(Action::SaveMapAs(path)),
                 ToolKind::UiScreens | ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
@@ -1528,11 +1454,6 @@ impl App {
                 self.loaded = None;
                 self.saved_path = None;
                 self.forget_library_state();
-            }
-            ToolKind::Variants => {
-                if let Some(e) = &mut self.variants {
-                    e.close();
-                }
             }
             ToolKind::Playlists => self.hoppers.close(),
             ToolKind::Hud => self.hud = HudTool::default(),
@@ -1612,7 +1533,7 @@ impl App {
                     self.saved_path = Some(path);
                 }
             }
-            Action::SaveVariant | Action::SaveHopper if self.edits.uses_target() => {
+            Action::SaveHopper if self.edits.uses_target() => {
                 self.save_to_target(action);
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
@@ -2080,24 +2001,6 @@ impl App {
                     Err(e) => self.error(format!("import: {e}")),
                 }
             }
-            a @ (Action::OpenVariant(_)
-            | Action::NewVariant(_)
-            | Action::NewVariantFromScript(_)
-            | Action::SetScriptOption(..)
-            | Action::CopyBuiltin(_)
-            | Action::SetVariantName(_)
-            | Action::SetSetting(..)
-            | Action::SetVariantRow(..)
-            | Action::SetVariantWeapon(..)
-            | Action::SaveVariant
-            | Action::RevertVariant
-            | Action::DeleteVariant
-            | Action::ExportVariant(_)
-            | Action::ExportVariantWith(..)
-            | Action::ImportVariantFile(_)
-            | Action::ImportVariantText(_)) => {
-                self.run_variant(a);
-            }
             a => self.run_playlist(a),
         }
     }
@@ -2132,10 +2035,6 @@ impl App {
                 }
                 done
             }
-            ToolKind::Variants => self
-                .variants
-                .as_mut()
-                .is_some_and(|e| if undo { e.undo() } else { e.redo() }),
             ToolKind::Playlists => {
                 if undo {
                     self.hoppers.undo()
@@ -2188,7 +2087,6 @@ impl App {
         self.tool = tool;
         match tool {
             ToolKind::Scenario | ToolKind::Package => {}
-            ToolKind::Variants => self.ensure_variants(),
             ToolKind::Playlists => self.refresh_playlist_sources(),
             ToolKind::UiScreens => self.sync_ui_disc(),
             ToolKind::Hud => {}
@@ -2336,142 +2234,6 @@ impl App {
         self.ui_screens.set_disc(disc.as_deref());
     }
 
-    /// Build the variant editor for the source when there is none, or the
-    /// source changed and the open variant has no unsaved edits.
-    pub fn ensure_variants(&mut self) {
-        let now = self.source.as_ref().map(|s| s.path().to_owned());
-        let stale = self.variants_for.as_ref() != Some(&now);
-        let dirty = self.tool_dirty(ToolKind::Variants);
-        if self.variants.is_some() && !(stale && !dirty) {
-            return;
-        }
-        let (editor, note) =
-            variant_sources::editor(self.source.as_ref(), self.data_root.as_deref());
-        self.variants = Some(editor);
-        self.variants_for = Some(now);
-        if let Some(note) = note {
-            self.info(note);
-        }
-        self.variant_status();
-    }
-
-    /// Log the variant editor's last message.
-    fn variant_status(&mut self) {
-        if let Some((err, msg)) = self.variants.as_mut().and_then(|e| e.take_status()) {
-            if err { self.error(msg) } else { self.info(msg) }
-        }
-    }
-
-    fn run_variant(&mut self, action: Action) -> bool {
-        // The actions that replace the document: its tab loses the
-        // `item:` id it answered (`app::assets::open_item` sets it again
-        // when the item opened it).
-        let replaces = matches!(
-            action,
-            Action::OpenVariant(_)
-                | Action::NewVariant(_)
-                | Action::NewVariantFromScript(_)
-                | Action::CopyBuiltin(_)
-                | Action::ImportVariantFile(_)
-                | Action::ImportVariantText(_)
-                | Action::DeleteVariant
-        );
-        self.ensure_variants();
-        let e = self.variants.as_mut().expect("built");
-        let r: Result<Option<String>, String> = match action {
-            Action::OpenVariant(o) => {
-                e.open_origin(o);
-                Ok(e.current()
-                    .map(|v| format!("opened {}", variants::panel::strip_icon(&v.name()))))
-            }
-            Action::NewVariant(ty) => {
-                e.new_variant(ty);
-                Ok(Some(format!("new {} variant", ty.label())))
-            }
-            Action::NewVariantFromScript(source) => match rules::compile(&source) {
-                Err(err) => Err(format!("the script does not build: {err}")),
-                Ok(ir) => e
-                    .new_from_script(&ir, &[])
-                    .map(|()| Some(format!("new variant of {:?}", ir.header.name)))
-                    .map_err(|err| err.to_string()),
-            },
-            Action::SetScriptOption(index, value) => match e.script_prefix() {
-                None => Err("the open variant names no script".into()),
-                Some(prefix) => match rules_edit::find_script(prefix, &self.rules) {
-                    None => Err(format!(
-                        "this editor does not have the script {} (open it in the script editor)",
-                        rules_edit::hex_prefix(prefix)
-                    )),
-                    Some(ir) => e
-                        .set_script_option(&ir, index, value)
-                        .map(|()| None)
-                        .map_err(|err| err.to_string()),
-                },
-            },
-            Action::CopyBuiltin(name) => e
-                .copy_builtin(&name)
-                .map(|()| Some(format!("copied as {name:?}: save it to keep it")))
-                .map_err(|e| e.to_string()),
-            Action::SetVariantName(name) => {
-                e.set_name(&name).map(|()| None).map_err(|e| e.to_string())
-            }
-            Action::SetSetting(id, v) => e
-                .set_setting(id, v)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SetVariantRow(name, value) => e
-                .set_row(&name, value)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SetVariantWeapon(secondary, id) => e
-                .set_other_weapon(secondary, id)
-                .map(|()| None)
-                .map_err(|e| e.to_string()),
-            Action::SaveVariant => e.save().map(|()| None).map_err(|e| e.to_string()),
-            Action::RevertVariant => {
-                e.revert();
-                Ok(Some("reverted".into()))
-            }
-            Action::DeleteVariant => e
-                .delete()
-                .map(|()| Some("deleted the saved variant".into()))
-                .map_err(|e| e.to_string()),
-            Action::ExportVariant(path) => match e.export_current() {
-                None => Err("no variant is open".into()),
-                Some(text) => std::fs::write(&path, text)
-                    .map(|()| Some(format!("exported {}", path.display())))
-                    .map_err(|err| format!("{}: {err}", path.display())),
-            },
-            Action::ExportVariantWith(path, maps) => match e.export_current_with(maps) {
-                None => Err("no variant is open".into()),
-                Some(Err(why)) => Err(why.to_string()),
-                Some(Ok(text)) => std::fs::write(&path, text)
-                    .map(|()| Some(format!("exported {}", path.display())))
-                    .map_err(|err| format!("{}: {err}", path.display())),
-            },
-            Action::ImportVariantFile(path) => std::fs::read_to_string(&path)
-                .map_err(|err| format!("{}: {err}", path.display()))
-                .and_then(|text| e.import(&text).map_err(|err| err.to_string()))
-                .map(|()| Some(format!("imported {}", path.display()))),
-            Action::ImportVariantText(text) => e
-                .import(&text)
-                .map(|()| Some("imported the pasted variant".into()))
-                .map_err(|e| e.to_string()),
-            _ => unreachable!("not a variant action"),
-        };
-        let opened = r.is_ok();
-        if opened && replaces {
-            self.set_tab_item(Doc::Variant, None, None);
-        }
-        match r {
-            Ok(Some(msg)) => self.info(msg),
-            Ok(None) => {}
-            Err(msg) => self.error(msg),
-        }
-        self.variant_status();
-        opened
-    }
-
     /// Read the playlist tool's map list and variant choices for the
     /// source (each only when the source changed).
     pub fn refresh_playlist_sources(&mut self) {
@@ -2543,23 +2305,6 @@ impl App {
                 )),
                 Err(err) => self.error(format!("entry {}: {err}", e + 1)),
             },
-            Action::EditEntryVariant(h, e) => {
-                let Some(v) = self.hoppers.entry_variant(h, e) else {
-                    self.error("this entry's game variant cannot be read");
-                    return;
-                };
-                self.ensure_variants();
-                let editor = self.variants.as_mut().expect("built");
-                match editor.import(&variants::portable::export(&v)) {
-                    Ok(()) => {
-                        self.tool = ToolKind::Variants;
-                        self.set_tab_item(Doc::Variant, None, None);
-                        self.info(format!("editing a copy of {:?}", v.name()));
-                    }
-                    Err(err) => self.error(format!("cannot open the variant: {err}")),
-                }
-                self.variant_status();
-            }
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
                 match self.hoppers.load_variant_file(&path) {
@@ -2626,8 +2371,7 @@ impl App {
                 }
                 // The other tools read the new source when shown.
                 match self.tool {
-                    ToolKind::Variants => self.ensure_variants(),
-                    ToolKind::Playlists => self.refresh_playlist_sources(),
+                            ToolKind::Playlists => self.refresh_playlist_sources(),
                     ToolKind::UiScreens => self.sync_ui_disc(),
                     ToolKind::Scenario | ToolKind::Hud | ToolKind::Package => {}
                     ToolKind::Tags => self.sync_tags(),

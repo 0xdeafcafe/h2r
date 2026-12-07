@@ -34,7 +34,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::SCENARIO_BLOCKS | m::SCENARIO_LIST | m::SCENARIO_GET | m::VOLUME_LIST
             | m::COLLISION_SURFACES | m::COLLISION_OBJECTS | m::NAV_STATUS | m::NAV_PATHFINDING
             | m::GROUND_STATUS | m::PLAYTEST_STATUS | m::PLAYTEST_RESULT
-            | m::VARIANT_LIST | m::VARIANT_GET | m::VARIANT_MAPS | m::PLAYLIST_LIST | m::PLAYLIST_GET
+            | m::PLAYLIST_LIST | m::PLAYLIST_GET
             | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS | m::MENU_READ
             | m::GAME_LIST | m::GAME_STATUS | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS

@@ -630,7 +630,7 @@ Every row above is a method. The shell's own, in
 | `package.*` | below, "Studio's side" |
 
 `doc.open` loses its per-tool forms and takes an asset. `tag.*`,
-`scenario.*`, `variant.*`, `playlist.*`, `ui.*`, `hud.*`, `game.*` and
+`scenario.*`, `playlist.*`, `ui.*`, `hud.*`, `game.*` and
 `mirror.*` keep their params; where they took `doc: "map"` they take a
 document id.
 

@@ -27,7 +27,7 @@ pub const GATED: &[Gated] = &[
         instead: "the HUD's tags open in the tag fields",
     },
     Gated {
-        name: "Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
+        name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
         why: "their documents live in editor-core, scenario-edit, workspace and the format crates around them, which do not build for wasm32 yet",
         instead: "their tags open in the tag fields",
     },

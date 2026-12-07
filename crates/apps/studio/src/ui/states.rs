@@ -205,7 +205,7 @@ fn panel_glyph(window: &str) -> &'static str {
         Some(Panel::Scene) => icon::TREE,
         Some(Panel::Scripts | Panel::GameScript) => icon::FILE,
         Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview | Panel::TextureCanvas) => icon::EYE,
-        Some(Panel::Inspector | Panel::VariantInspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
+        Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
         Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
         Some(Panel::Package) => icon::PACKAGE,
         Some(_) => icon::INFO,
