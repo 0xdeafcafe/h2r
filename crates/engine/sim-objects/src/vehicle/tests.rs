@@ -197,6 +197,8 @@ struct Fake {
     steps: Option<std::sync::Arc<crate::steps::MovementSteps>>,
     /// The velocities `step_velocity` was handed.
     handed: Option<([f32; 3], [f32; 3])>,
+    /// The markers `step_markers` answers.
+    markers: Vec<Marker>,
 }
 
 impl Fake {
@@ -354,6 +356,31 @@ impl VehicleHost for Fake {
     async fn step_velocity(&mut self, _: &mut ObjectRecord, _: u32, linear: [f32; 3], angular: [f32; 3]) {
         self.log("step_velocity");
         self.handed = Some((linear, angular));
+    }
+    async fn step_sound(&mut self, _: &mut ObjectRecord, _: u32, sound: StepSound, scale: f32) {
+        self.log(format!("step_sound {sound:?} {scale}"));
+    }
+    async fn step_collision_damage(&mut self, _: &mut ObjectRecord, _: u32, scale: f32) {
+        self.log(format!("step_collision_damage {scale}"));
+    }
+    async fn step_material_effect(
+        &mut self,
+        _: &mut ObjectRecord,
+        _: u32,
+        material: Option<&'static str>,
+        position: [f32; 3],
+        direction: [f32; 3],
+        scale: f32,
+        metal: bool,
+    ) {
+        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal}"));
+    }
+    async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], scale: f32) {
+        self.log(format!("step_effect {position:?} {forward:?} {scale}"));
+    }
+    fn step_markers(&mut self, _: &mut ObjectRecord, _: u32, name: &str) -> Option<Vec<Marker>> {
+        self.log(format!("step_markers {name}"));
+        Some(self.markers.clone())
     }
 }
 
@@ -621,4 +648,160 @@ fn a_registered_step_reads_the_body_and_control_and_its_body_is_placed() {
     assert_eq!(host.calls, ["step_velocity"], "nothing of Halo 2's update runs");
     assert_eq!(body.field(ObjectCore::POSITION), [1.0, 2.0, 4.0]);
     assert_eq!(host.handed, Some(([0.5, -0.25, 0.0], [0.0, 0.0, 0.5])));
+}
+
+/// A registered step that emits `events` (and, with `thrusters`, an effect
+/// at each marker the host answers for them) and leaves the body as it is.
+struct Emit {
+    events: Vec<StepEvent>,
+    thrusters: bool,
+}
+
+impl crate::steps::MovementStep for Emit {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo1
+    }
+    fn serves(&self, _: crate::movement::Kind) -> bool {
+        true
+    }
+    fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+        true
+    }
+    fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        for e in &self.events {
+            host.event(object, e);
+        }
+        if self.thrusters {
+            for m in host.markers(object, "hover thrusters").unwrap_or_default() {
+                host.event(object, &StepEvent::Effect { position: m.position, forward: m.forward, scale: 0.5 });
+            }
+        }
+        crate::steps::Step::Ran
+    }
+}
+
+/// `body` stepped once by [`Emit`] on `host`; the update's `eax`.
+fn emit(host: &mut Fake, body: &mut ObjectRecord, events: Vec<StepEvent>, thrusters: bool) -> u32 {
+    let mut steps = crate::steps::MovementSteps::default();
+    steps.register(std::sync::Arc::new(Emit { events, thrusters }));
+    host.model = crate::movement::MovementModel::Halo1;
+    host.steps = Some(std::sync::Arc::new(steps));
+    run(host, body)
+}
+
+#[test]
+fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
+    let mut body = vehicle();
+    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    let events = vec![
+        StepEvent::Sound { sound: StepSound::Suspension, scale: 0.25 },
+        StepEvent::Sound { sound: StepSound::Crash, scale: 1.0 },
+        StepEvent::CollisionDamage { scale: 0.5 },
+        StepEvent::MaterialEffect {
+            material: Some("dirt"),
+            position: [1.0, 2.0, 3.0],
+            direction: [0.0, 0.0, 1.0],
+            scale: 0.75,
+            metal: false,
+        },
+        StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], scale: 0.125 },
+    ];
+    assert_eq!(emit(&mut host, &mut body, events, false), 1, "a step that ran answers 1");
+    assert_eq!(
+        host.calls,
+        [
+            "step_sound Suspension 0.25",
+            "step_sound Crash 1",
+            "step_collision_damage 0.5",
+            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false",
+            "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] 0.125",
+        ],
+        "in the order emitted, and nothing of Halo 2's update"
+    );
+}
+
+#[test]
+fn a_registered_steps_markers_are_the_hosts() {
+    let mut body = vehicle();
+    let marker = Marker { position: [1.0, 0.0, 0.5], forward: [0.0, 0.0, -1.0] };
+    let mut host = Fake { definition: definition(4, 0), markers: vec![marker; 2], ..Default::default() };
+    emit(&mut host, &mut body, Vec::new(), true);
+    assert_eq!(
+        host.calls,
+        [
+            "step_markers hover thrusters",
+            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] 0.5",
+            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] 0.5",
+        ]
+    );
+}
+
+#[test]
+fn a_registered_steps_riders_take_the_globals_falling_damage() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::FIRST_CHILD, Datum(0x8004_0004));
+    let mut host = Fake {
+        definition: definition(2, 0),
+        matg: Matg { link: 0x55, floor: 1.0 },
+        child: Some(Child { kind: 0, damage: 0, next: Datum::NONE }),
+        ..Default::default()
+    };
+    emit(&mut host, &mut body, vec![StepEvent::RiderDamage], false);
+    // The step made the fall test: no velocity is read.
+    assert_eq!(host.calls, ["child_record 0x55", "child_apply 0x80040004"]);
+    // A child that is no biped, or one flagged at `+10a` bit 7, is left.
+    for child in [Child { kind: 1, damage: 0, next: Datum::NONE }, Child { kind: 0, damage: 0x80, next: Datum::NONE }] {
+        host.calls.clear();
+        host.child = Some(child);
+        emit(&mut host, &mut body, vec![StepEvent::RiderDamage], false);
+        assert!(host.calls.is_empty(), "{:?}", host.calls);
+    }
+}
+
+#[test]
+fn a_registered_steps_blur_goes_through_the_state_bits() {
+    let mut body = vehicle();
+    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    emit(&mut host, &mut body, vec![StepEvent::Blur { on: true }], false);
+    assert_eq!(host.calls, ["ba7f0 0xffffffff"]);
+    assert_eq!(body.part_field(VehiclePart::STATE) & 3, 1);
+    // On again: the bit is set already, so nothing is called.
+    host.calls.clear();
+    emit(&mut host, &mut body, vec![StepEvent::Blur { on: true }], false);
+    assert!(host.calls.is_empty(), "{:?}", host.calls);
+    emit(&mut host, &mut body, vec![StepEvent::Blur { on: false }], false);
+    assert_eq!(host.calls, ["ba7f0 0x0"]);
+    assert_eq!(body.part_field(VehiclePart::STATE) & 3, 0);
+}
+
+#[test]
+fn a_registered_steps_animation_runs_the_updates_tail_last() {
+    let mut body = vehicle();
+    // Not its own root and an idle manager: no wake.
+    body.set_field(ObjectCore::PHYSICS, 1);
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), post: true, b9ef0: 0x1234_5600, ..Default::default() };
+    let eax = emit(&mut host, &mut body, vec![StepEvent::Animate, StepEvent::Blur { on: true }], false);
+    assert_eq!(
+        host.calls,
+        ["ba7f0 0xffffffff", "post_state", "unit_actions", "unit_animation [9, 9, 0]", "b9ef0"],
+        "the blur first, then the tail once"
+    );
+    assert_eq!(body.part_field(VehiclePart::LINK_A), u32::MAX);
+    assert_eq!(eax, 0x1234_5601, "b9ef0's high bytes, and al 1 as the step ran");
+}
+
+#[test]
+fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
+    let mut body = vehicle();
+    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    let pose =
+        StepEvent::Pose { steering: 0.25, speed: 2.0, thrust: 0.5, brake: 0.125, suspension: vec![0, 0x80, 0xff] };
+    emit(&mut host, &mut body, vec![pose], false);
+    assert!(host.calls.is_empty(), "{:?}", host.calls);
+    assert_eq!(body.part_field(VehiclePart::STEER), 0.25);
+    assert_eq!(body.part_field(VehiclePart::SPEED), 2.0);
+    assert_eq!(body.part_field(VehiclePart::THRUST), 0.5);
+    assert_eq!(body.part_field(VehiclePart::BRAKE), 0.125);
+    assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
 }

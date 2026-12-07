@@ -1,4 +1,5 @@
-//! The vehicle step's head, ramps, turret and end on invented words.
+//! The vehicle step's head, ramps, turret, common tail and end on
+//! invented words.
 //! Bit-for-bit agreement with Halo 1 is the oracle's
 //! (`tests/h1_oracle_vehicle.rs`); these pin the shapes.
 
@@ -33,6 +34,11 @@ fn words(kind: Type) -> Vehicle {
         fixed_gun_yaw: 0.0,
         fixed_gun_pitch: 0.0,
     }
+}
+
+/// A definition whose tail names nothing.
+fn bare() -> TailWords {
+    TailWords::default()
 }
 
 fn upright(z: f32) -> Pose {
@@ -275,8 +281,8 @@ fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
     ] {
         let mut o = object(0, 1.0);
         let before = o.clone();
-        let input = Input { control: Control { jump: true, ..Control::default() }, attached: false };
-        assert_eq!(step(&mut o, &words(kind), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
+        let input = Input { control: Control { jump: true, ..Control::default() }, ..Input::default() };
+        assert_eq!(step(&mut o, &words(kind), &bare(), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
         assert_eq!(o, before);
     }
 }
@@ -288,8 +294,10 @@ fn an_attached_vehicle_stops_and_wakes() {
     o.pose.as_mut().unwrap().velocity = [1.0, 2.0, 3.0];
     o.pose.as_mut().unwrap().angular = [0.5, 0.0, 0.0];
     let input = Input { attached: true, ..Input::default() };
-    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
-    assert_eq!(tail, Tail { gaps: vec![gap::ANIMATION], physics: false });
+    let graph = TailWords { graph: true, ..bare() };
+    let tail = ran(step(&mut o, &words(Type::Turret), &graph, Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
+    // `0x39c64`: the animation, as the end of every path.
+    assert_eq!(tail, Tail { events: vec![StepEvent::Animate], physics: false });
     let pose = o.pose.unwrap();
     assert_eq!((pose.velocity, pose.angular, o.flags), ([0.0; 3], [0.0; 3], 0));
 }
@@ -298,9 +306,11 @@ fn an_attached_vehicle_stops_and_wakes() {
 fn a_turret_in_the_air_falls_through_the_physics_entry() {
     let mut o = object(1, 5.0);
     o.force = [0.5, 0.0, 0.0];
-    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
+    let tail = ran(step(&mut o, &words(Type::Turret), &bare(), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
     assert!(tail.physics);
-    assert_eq!(tail.gaps, vec![gap::SUSPENSION, gap::FLIPPED, gap::FUNCTIONS, gap::ANIMATION]);
+    assert_eq!(tail.events, vec![]);
+    // `0x35630`: in the air, the air ticks count and the ground ticks are 0.
+    assert_eq!((state(&o).air_ticks, state(&o).ground_ticks), (1, 0));
     let pose = o.pose.unwrap();
     assert!(pose.velocity[2] < 0.0 && pose.position[2] < 5.0, "it falls: {pose:?}");
     // The entry took the queued force.
@@ -314,16 +324,21 @@ fn a_turret_at_rest_or_without_phys_skips_the_physics() {
     let mut o = object(0, 1.0);
     o.flags = object_flag::REST;
     let before = o.pose;
-    let tail = ran(step(&mut o, &words(Type::Turret), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
-    assert_eq!(tail, Tail { gaps: vec![gap::ANIMATION], physics: false });
+    let tail = ran(step(&mut o, &words(Type::Turret), &bare(), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail, Tail { events: vec![], physics: false });
     assert_eq!(o.pose, before);
 
-    // The rest timer runs the flipped checks (`0x39b9c`).
+    // The rest timer runs the coast (`0x39b9c`): a tick of it, moved by
+    // the damped velocity.
     if let Body::Vehicle(v) = &mut o.body {
         v.rest_ticks = 3;
     }
-    let tail = ran(step(&mut o, &words(Type::Turret), None, &[], &Input::default(), &mut Plane::ground(0.0)));
-    assert_eq!(tail.gaps, vec![gap::FLIPPED, gap::ANIMATION]);
+    o.pose.as_mut().unwrap().velocity = [1.0, 0.0, 0.0];
+    let tail = ran(step(&mut o, &words(Type::Turret), &bare(), None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail, Tail { events: vec![], physics: false });
+    assert_eq!(state(&o).rest_ticks, 2);
+    let k = f32::from_bits(0x3f55_c28f);
+    assert_eq!((o.pose.unwrap().velocity[0], o.pose.unwrap().position[0]), (k, k));
 }
 
 #[test]
@@ -337,11 +352,33 @@ fn the_end_follows_the_blur_speed_and_names_the_rider_damage() {
     w.speed_acceleration = 0.0;
     w.speed_deceleration = 0.0;
     w.flags = def_flag::KILLS_RIDERS;
-    let tail = ran(step(&mut o, &w, None, &[], &Input::default(), &mut Plane::ground(0.0)));
-    assert_eq!(tail.gaps, vec![gap::RIDERS, gap::ANIMATION, gap::BLUR]);
+    // Falling at 1 past a terminal velocity of 0.5: `-0.5 > -1`.
+    o.pose.as_mut().unwrap().velocity = [0.0, 0.0, -1.0];
+    let t = TailWords { graph: true, rider_damage: true, terminal_velocity: 0.5, ..bare() };
+    let tail = ran(step(&mut o, &w, &t, None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.events, vec![StepEvent::RiderDamage, StepEvent::Animate, StepEvent::Blur { on: true }]);
     assert_eq!(state(&o).flags & vehicle_flag::BLUR, vehicle_flag::BLUR);
-    let tail = ran(step(&mut o, &w, None, &[], &Input::default(), &mut Plane::ground(0.0)));
-    assert_eq!(tail.gaps, vec![gap::RIDERS, gap::ANIMATION], "no change, no call");
+    let tail = ran(step(&mut o, &w, &t, None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.events, vec![StepEvent::RiderDamage, StepEvent::Animate], "no change, no call");
+
+    // Falling at exactly the terminal velocity is not past it; the
+    // globals naming no rider damage, or the definition's bit clear, is
+    // none either.
+    o.pose.as_mut().unwrap().velocity = [0.0, 0.0, -0.5];
+    let tail = ran(step(&mut o, &w, &t, None, &[], &Input::default(), &mut Plane::ground(0.0)));
+    assert_eq!(tail.events, vec![StepEvent::Animate]);
+    o.pose.as_mut().unwrap().velocity = [0.0, 0.0, -1.0];
+    let none = TailWords { rider_damage: false, ..t.clone() };
+    assert_eq!(ran(step(&mut o, &w, &none, None, &[], &Input::default(), &mut Plane::ground(0.0))).events, vec![StepEvent::Animate]);
+    let off = Vehicle { flags: 0, ..w.clone() };
+    assert_eq!(ran(step(&mut o, &off, &t, None, &[], &Input::default(), &mut Plane::ground(0.0))).events, vec![StepEvent::Animate]);
+
+    // Slowing under the blur speed turns it off.
+    if let Body::Vehicle(v) = &mut o.body {
+        v.speed = 0.5;
+    }
+    assert_eq!(ran(step(&mut o, &off, &bare(), None, &[], &Input::default(), &mut Plane::ground(0.0))).events, vec![StepEvent::Blur { on: false }]);
+    assert_eq!(state(&o).flags & vehicle_flag::BLUR, 0);
 }
 
 #[test]
@@ -431,6 +468,9 @@ fn the_wheeled_control_runs_the_entry_with_its_inputs() {
             control: &Control::default(),
             records: &mut records,
             world: &mut Plane::ground(0.0),
+            markers: &[],
+            tail: &bare(),
+            events: &mut Vec::new(),
         })
         .unwrap();
         assert_eq!(state.travel, [0.25, 0.0, 0.0]);
@@ -449,9 +489,9 @@ fn a_wheeled_vehicle_under_throttle_drives_forward() {
     let p = wheeled_phys();
     let mut o = object(p.points.len(), 0.2);
     let w = Vehicle { flags: def_flag::SPEED_WAKES, ..words(Type::Wheeled) };
-    let input = Input { control: Control { throttle: [1.0, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() }, attached: false };
+    let input = Input { control: Control { throttle: [1.0, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() }, ..Input::default() };
     for _ in 0..30 {
-        let tail = ran(step(&mut o, &w, Some(&p), &[], &input, &mut Plane::ground(0.0)));
+        let tail = ran(step(&mut o, &w, &bare(), Some(&p), &[], &input, &mut Plane::ground(0.0)));
         assert!(tail.physics);
     }
     let pose = o.pose.unwrap();

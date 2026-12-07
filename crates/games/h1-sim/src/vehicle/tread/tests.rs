@@ -10,7 +10,8 @@ use crate::physics::Pose;
 use crate::physics::entry::Queued;
 use crate::physics::record::Record;
 use crate::state::{Body, H1Object, VehicleState};
-use crate::vehicle::{self, Control, Input, Outcome, Tail, def_flag, gap};
+use crate::vehicle::{self, Control, Input, Outcome, Tail, def_flag};
+use h1_contract::physics::tail::TailWords;
 use crate::world::Plane;
 
 fn words() -> Vehicle {
@@ -115,11 +116,11 @@ fn state(o: &H1Object) -> &VehicleState {
 /// The driver facing `degrees` left of +x.
 fn driving(throttle: f32, degrees: f32, jump: bool) -> Input {
     let r = degrees.to_radians();
-    Input { control: Control { throttle: [throttle, 0.0], facing: [r.cos(), r.sin(), 0.0], jump, ..Control::default() }, attached: false }
+    Input { control: Control { throttle: [throttle, 0.0], facing: [r.cos(), r.sin(), 0.0], jump, ..Control::default() }, ..Input::default() }
 }
 
 fn tick(o: &mut H1Object, input: &Input) -> Tail {
-    match vehicle::step(o, &words(), Some(&phys()), &[], input, &mut Plane::ground(0.0)) {
+    match vehicle::step(o, &words(), &TailWords::default(), Some(&phys()), &[], input, &mut Plane::ground(0.0)) {
         Outcome::Ran(t) => t,
         Outcome::Unported(why) => panic!("the step ran: {why}"),
     }
@@ -173,6 +174,9 @@ fn the_tread_control_runs_the_entry_with_its_inputs() {
             control: &Control::default(),
             records: &mut records,
             world: &mut Plane::ground(0.0),
+            markers: &[],
+            tail: &TailWords::default(),
+            events: &mut Vec::new(),
         })
         .unwrap();
         // Left -0.25 from 0.5, right 0.75 from 0.75 (wrapped at 1).
@@ -187,15 +191,15 @@ fn the_tread_control_runs_the_entry_with_its_inputs() {
     }
 }
 
-/// The step picks the tread control for type 0 and names only the common
-/// tail's gaps.
+/// The step picks the tread control for type 0 and runs it with the
+/// common tail: a tank whose definition names nothing hands no events.
 #[test]
 fn the_step_runs_a_tank() {
     assert!(vehicle::control(Type::Tread).is_ok());
     let mut o = tank();
     let tail = tick(&mut o, &driving(0.0, 0.0, false));
     assert!(tail.physics);
-    assert_eq!(tail.gaps, vec![gap::SUSPENSION, gap::FLIPPED, gap::FUNCTIONS, gap::ANIMATION]);
+    assert_eq!(tail.events, vec![]);
 }
 
 /// Full throttle straight ahead: the speed reaches the top speed, both

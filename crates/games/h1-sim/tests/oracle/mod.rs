@@ -82,8 +82,9 @@ impl Control {
         }
     }
 }
-/// Zeroed blocks the globals cells point at: the update's rider damage and
-/// floor and ceiling read 0 from them.
+/// Blocks the globals cells point at, zeroed unless a case writes them:
+/// the falling damage element (the rider and crash damage ids 0, named;
+/// the terminal velocity 0) and the floor and ceiling (0, none).
 pub const GLOBALS: u32 = 0x0200_9000;
 pub const GLOBALS_INNER: u32 = 0x0200_9400;
 pub const STRUCTURE_BLOCK: u32 = 0x0200_9800;
@@ -91,23 +92,35 @@ pub const STRUCTURE_BLOCK: u32 = 0x0200_9800;
 /// Halo 1's vehicle update (`ecx` the handle).
 pub const UPDATE: u32 = 0x0003_9450;
 
-/// The routines the vehicle update calls that the port leaves as named
-/// gaps (`h1_sim::vehicle::gap`), answered here as (entry, `eax`, the bytes
-/// their `ret` pops): the common tail `0x37330` (`ret 8`), `0x369f0`
-/// (`ret 4`, answering 1 so `0x37520` is not reached), `0x37520`,
-/// `0x35630`, the at-rest `0x36870` (each `ret 4`), the animation
-/// `0x41b40` (`ret 4`), the blur `0x8af00` (`ret 0xc`)
-/// and the rider damage `0x95680` (`ret 0x10`).
-pub const TAIL: [(u32, u32, u32); 8] = [
-    (0x0003_7330, 0, 8),
-    (0x0003_69f0, 1, 4),
-    (0x0003_7520, 0, 4),
-    (0x0003_5630, 0, 4),
-    (0x0003_6870, 0, 4),
-    (0x0004_1b40, 0, 4),
-    (0x0008_af00, 0, 0xc),
-    (0x0009_5680, 0, 0x10),
+/// The game's services the vehicle update and its tail call, which the
+/// port hands the host as events (`sim_objects::steps::StepEvent`),
+/// answered here as (entry, `eax`, the bytes their `ret` pops): the
+/// animation `0x41b40` (`ret 4`), the blur permutation `0x8af00`
+/// (`ret 0xc`), the damage `0x95680` (`ret 0x10`), the sound `0x2b660`
+/// (`ret 0xc`), the material effect `0x1746f0` (`ret 0xc`), the effect
+/// `0x112070` (`ret 0x24`) and the marker lookup `0x8d650` (`ret 8`,
+/// answering no markers). The common tail itself (`0x37330`, `0x369f0`,
+/// `0x37520`, `0x35630`, `0x36870`) and the thrusters (`0x36d20`) run.
+pub const TAIL: [(u32, u32, u32); 7] = [
+    (ANIMATE, 0, 4),
+    (BLUR, 0, 0xc),
+    (DAMAGE, 0, 0x10),
+    (SOUND, 0, 0xc),
+    (MATERIAL_EFFECT, 0, 0xc),
+    (EFFECT, 0, 0x24),
+    (MARKERS, 0, 8),
 ];
+/// The services of [`TAIL`], by name.
+pub const ANIMATE: u32 = 0x0004_1b40;
+pub const BLUR: u32 = 0x0008_af00;
+pub const DAMAGE: u32 = 0x0009_5680;
+pub const SOUND: u32 = 0x0002_b660;
+pub const MATERIAL_EFFECT: u32 = 0x0017_46f0;
+pub const EFFECT: u32 = 0x0011_2070;
+pub const MARKERS: u32 = 0x0008_d650;
+/// Bytes of the globals' falling damage element the update and its tail
+/// read at [`GLOBALS_INNER`] (through `+0x8c`).
+pub const FALLING_LEN: usize = 0x90;
 
 /// The object table slot the vehicle sits in.
 pub const SLOT: u32 = 1;
@@ -427,8 +440,9 @@ impl Scene {
         res
     }
 
-    /// One call of the vehicle update `0x39450` for the object, its tail's
-    /// callees answered ([`TAIL`]) and the globals it reads zeroed.
+    /// One call of the vehicle update `0x39450` for the object, the game's
+    /// services answered ([`TAIL`]) and the globals cells pointed at
+    /// [`GLOBALS`] and [`STRUCTURE_BLOCK`].
     pub fn update(&mut self) -> Result<(), String> {
         self.machine.mem.put_u32(cell::GAME_GLOBALS, GLOBALS);
         self.machine.mem.put_u32(GLOBALS + 0x18c, GLOBALS_INNER);

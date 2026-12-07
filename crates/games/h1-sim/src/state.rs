@@ -14,8 +14,8 @@ use crate::physics::record::{Record, flag};
 
 /// One mass point's state: what `0x83970` left in its `0x130`-byte record
 /// on the last tick the physics ran (the record is the vehicle update's
-/// own stack, refilled every tick; these are kept for the common tail and
-/// the agent API).
+/// own stack, refilled every tick, which the common tail reads; these
+/// are kept for the agent API).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointState {
     /// The contact flags (record `+0x00`).
@@ -25,16 +25,13 @@ pub struct PointState {
     pub depth: f32,
     /// The surface's Halo 1 material type (record `+0x70`), -1 for none.
     pub material: i16,
-    /// The wheel or tread spin the common tail keeps (`0x37330`).
-    pub spin: f32,
 }
 
 impl PointState {
     /// A point touching nothing.
-    pub const REST: PointState = PointState { flags: 0, depth: 0.0, material: -1, spin: 0.0 };
+    pub const REST: PointState = PointState { flags: 0, depth: 0.0, material: -1 };
 
-    /// What a tick's record leaves: its flags, depth and material; the spin
-    /// is the tail's and stays.
+    /// What a tick's record leaves: its flags, depth and material.
     pub fn take(&mut self, r: &Record) {
         self.flags = r.flags;
         self.depth = r.depth;
@@ -76,17 +73,20 @@ pub struct VehicleState {
     /// rest (`0x39a50`); while positive the at-rest path calls `0x36870`
     /// and `0x369f0` (`0x39b9c`).
     pub rest_ticks: i16,
-    /// Object `+0x428`: a count `0x35630` raises to 255 (**S**).
-    pub tail_ticks: u8,
+    /// Object `+0x428`: ticks since a mass point was on the ground or held
+    /// up by its antigravity, to 255 (`0x35630`). The hover control's
+    /// braking push fades over it.
+    pub air_ticks: u8,
     /// Object `+0x429` and `+0x42a`: how the vehicle is being righted
     /// (0 not, 1 to 4 the axis and sign, `0x395bb` to `0x3967f`) and the
     /// ticks it has been (at most 30).
     pub flip_kind: u8,
     pub flip_ticks: u8,
-    /// Object `+0x42b`: no reader in `0x39450`; the hover control
-    /// (`0x38160`) cuts its acceleration by 0.05 a count, to 0.98, while
-    /// the driver faces more than 45 degrees off its forward (**S**).
-    pub spare: u8,
+    /// Object `+0x42b`: ticks a mass point has been on the ground, to 255;
+    /// 0 on a tick none is (`0x35630`). The hover control (`0x38160`) cuts
+    /// its acceleration by 0.05 a count, to 0.98, while the driver faces
+    /// more than 45 degrees off its forward.
+    pub ground_ticks: u8,
     /// Object `+0x438`, `+0x43c`, `+0x440`: how far the wheels or treads
     /// have turned, within the wheel circumference: the wheeled control
     /// `0x391c0` moves the first by the speed, the tread control `0x392e0`
@@ -97,6 +97,17 @@ pub struct VehicleState {
     /// hit, times its up's z (at least 0.4), moved toward by at most 0.1 a
     /// tick (`0x389a3..0x38aa3`). Only the hover type writes it.
     pub hover: f32,
+    /// Object `+0x448`: the flying types' thrust, which the function
+    /// export reads (sources 34 and 36, `0x35a70`); the flying controls
+    /// write it.
+    pub thrust: f32,
+    /// Object `+0x44c..+0x453`: each suspension animation's compression,
+    /// 0 to 255 for 0 to 1 (`0x369f0`), in the graph's order.
+    pub suspension: [u8; 8],
+    /// The seed of the hover thrusters' random directions (Halo 1's is the
+    /// global `0x2e364c`, seeded from the clock at start; here each vehicle
+    /// keeps its own, from its handle: [`crate::vehicle::thrusters`]).
+    pub seed: u32,
     /// One per `phys` mass point, in the tag's order.
     pub points: Vec<PointState>,
 }
@@ -111,12 +122,15 @@ impl VehicleState {
             turn: 0.0,
             flags: 0,
             rest_ticks: 0,
-            tail_ticks: 0,
+            air_ticks: 0,
             flip_kind: 0,
             flip_ticks: 0,
-            spare: 0,
+            ground_ticks: 0,
             travel: [0.0; 3],
             hover: 0.0,
+            thrust: 0.0,
+            suspension: [0; 8],
+            seed: 0,
             points: vec![PointState::REST; points],
         }
     }
@@ -204,7 +218,10 @@ impl H1Object {
     /// touching nothing, its pose the host's on its first tick.
     pub fn at_rest(handle: u32, entry: u32, read: &Read) -> Self {
         let body = match (&read.vehicle, &read.phys) {
-            (Some(_), phys) => Body::Vehicle(VehicleState::at_rest(phys.as_ref().map_or(0, |p| p.points.len()))),
+            (Some(_), phys) => Body::Vehicle(VehicleState {
+                seed: handle,
+                ..VehicleState::at_rest(phys.as_ref().map_or(0, |p| p.points.len()))
+            }),
             (None, _) => Body::Biped(BipedState::default()),
         };
         H1Object { handle, entry, force: [0.0; 3], torque: [0.0; 3], flags: 0, pose: None, body }
@@ -234,17 +251,19 @@ impl H1Object {
                 }
                 w.u16(v.flags);
                 w.u16(v.rest_ticks as u16);
-                w.bytes(&[v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+                w.bytes(&[v.air_ticks, v.flip_kind, v.flip_ticks, v.ground_ticks]);
                 for f in v.travel {
                     w.u32(f.to_bits());
                 }
                 w.u32(v.hover.to_bits());
+                w.u32(v.thrust.to_bits());
+                w.bytes(&v.suspension);
+                w.u32(v.seed);
                 w.u16(v.points.len() as u16);
                 for p in &v.points {
                     w.u32(p.flags);
                     w.u32(p.depth.to_bits());
                     w.u16(p.material as u16);
-                    w.u32(p.spin.to_bits());
                 }
             }
             Body::Biped(b) => {
@@ -290,9 +309,13 @@ impl H1Object {
                 let vflags = r.u16()?;
                 let rest_ticks = r.u16()? as i16;
                 let b = r.take(4)?;
-                let (tail_ticks, flip_kind, flip_ticks, spare) = (b[0], b[1], b[2], b[3]);
+                let (air_ticks, flip_kind, flip_ticks, ground_ticks) = (b[0], b[1], b[2], b[3]);
                 let travel = [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
                 let hover = f32::from_bits(r.u32()?);
+                let thrust = f32::from_bits(r.u32()?);
+                let mut suspension = [0u8; 8];
+                suspension.copy_from_slice(r.take(8)?);
+                let seed = r.u32()?;
                 let n = r.u16()?;
                 let points = (0..n)
                     .map(|_| {
@@ -300,7 +323,6 @@ impl H1Object {
                             flags: r.u32()?,
                             depth: f32::from_bits(r.u32()?),
                             material: r.u16()? as i16,
-                            spin: f32::from_bits(r.u32()?),
                         })
                     })
                     .collect::<Result<_, RestoreError>>()?;
@@ -310,12 +332,15 @@ impl H1Object {
                     turn,
                     flags: vflags,
                     rest_ticks,
-                    tail_ticks,
+                    air_ticks,
                     flip_kind,
                     flip_ticks,
-                    spare,
+                    ground_ticks,
                     travel,
                     hover,
+                    thrust,
+                    suspension,
+                    seed,
                     points,
                 })
             }

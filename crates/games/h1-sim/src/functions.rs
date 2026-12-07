@@ -37,7 +37,7 @@
 use std::cmp::Ordering;
 use std::sync::{Arc, OnceLock};
 
-use h1_contract::functions::{FUNCTIONS, Program, Record, Source};
+use h1_contract::functions::{FUNCTIONS, Input, Program, Record, Source};
 use sim_core::det::{St, X87};
 use sim_objects::functions::evaluator::Decline;
 use sim_objects::functions::native::{self, Host, NativeFunction, NativeFunctions, Output, State};
@@ -411,6 +411,9 @@ pub fn evaluate(t: &Tables, r: &Record, time: f32, previous: f32, slots: &mut im
 pub struct Carried {
     index: usize,
     inputs: [Option<u16>; FUNCTIONS],
+    /// Bit `k`: input `k` is a vehicle input export ([`VehicleInput`]),
+    /// read as the export's own value.
+    native_inputs: u8,
     functions: Vec<Source>,
     /// A carried function accumulates (flags bit 1, `0x0008c06d`): Halo 1
     /// steps it every tick, read or not.
@@ -423,6 +426,7 @@ impl From<Program> for Carried {
         Carried {
             index: usize::from(p.index),
             inputs: p.inputs,
+            native_inputs: p.native_inputs,
             functions: p.functions,
             accumulates,
         }
@@ -442,10 +446,16 @@ struct Reads<'a> {
 impl Slots for Reads<'_> {
     fn slot(&mut self, slot: u16) -> Result<f32, Decline> {
         match slot {
-            1..=4 => match self.carried.inputs[usize::from(slot - 1)] {
-                Some(i) => self.host.import(i),
-                None => Ok(0.0),
-            },
+            1..=4 => {
+                let k = usize::from(slot - 1);
+                match self.carried.inputs[k] {
+                    // A vehicle input: the export's own value (Halo 1's
+                    // `0x35a70`), not its import's.
+                    Some(i) if self.carried.native_inputs >> k & 1 != 0 => Ok(self.host.export(i)?.value),
+                    Some(i) => self.host.import(i),
+                    None => Ok(0.0),
+                }
+            }
             5..=8 => {
                 let j = usize::from(slot - 5);
                 match self.carried.functions.get(j) {
@@ -521,6 +531,22 @@ impl NativeFunction for Carried {
     }
 }
 
+/// A vehicle input export (`h1_contract::functions::Input`): Halo 1's
+/// vehicle function export `0x35a70` for input `slot`, the value it writes
+/// at object `+0xd4 + 4 * slot`, as the vehicle's registered step publishes
+/// it ([`crate::outputs::read`]). Active when above 0, as Halo 2's handlers
+/// answer their names. An object the step has not published reads 0.
+pub struct VehicleInput {
+    slot: usize,
+}
+
+impl NativeFunction for VehicleInput {
+    fn value(&self, host: &mut dyn Host) -> Result<Output, Decline> {
+        let value = crate::outputs::read(host.handle()).map_or(0.0, |o| o.inputs[self.slot]);
+        Ok(Output { value, active: value > 0.0 })
+    }
+}
+
 /// The decoder `sim-objects` asks for each marked export.
 pub struct Halo1Functions;
 
@@ -530,6 +556,9 @@ impl NativeFunctions for Halo1Functions {
     }
 
     fn decode(&self, data: &[u8]) -> Option<Arc<dyn NativeFunction>> {
+        if let Some(input) = Input::decode(data) {
+            return Some(Arc::new(VehicleInput { slot: usize::from(input.slot) }));
+        }
         let p = Program::decode(data)?;
         // Built at the map's first decode, not inside a frame's first ask.
         tables();

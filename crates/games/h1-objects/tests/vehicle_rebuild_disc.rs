@@ -17,20 +17,12 @@
 //!   and `phmo` read back through the definitions, write the same again,
 //!   pin nothing and hold no template bytes; the known fields are Halo 1's
 //!   (type, flags, camera, bounds, seats and weapons).
-//! - `powered_mass_points_become_friction_and_hover_points`: the
-//!   warthog's four tires become friction points and the ghost's three
-//!   powered points hover points, each naming a marker of the converted
-//!   model (on a node in range) and a region of Halo 1's collision; Halo
-//!   1's mass point positions are in object space; the warthog has gears;
-//!   the ghost's phantom has its box (bit 0, no spheres) holding each
-//!   hover point's longest ray (`rebuild::hover_reach`).
-//! - `control_follows_vehicle_type`: on the three bases
-//!   (05a_deltaapproach, coagulation, beavercreek) `vehi +0x1f2`
-//!   ([`VEHI_CONTROL`]) is 2 on every type 0 vehicle (the scorpion, the
-//!   one tank) and 0 on every vehicle of types 1 to 5; of the turrets
-//!   (type 6) only the scorpion's two cannons hold 2 (8 to 11 hold 0 on
-//!   each base). Converted tanks select mode 2, checked by
-//!   `every_vehicle_rebuilds_from_its_definition`.
+//! - `powered_mass_points_become_markers_and_no_points`: the warthog's
+//!   four tires and the ghost's three powered points become markers of
+//!   the converted model on node 0 at their Halo 1 positions (Halo 1's
+//!   mass point positions are in object space), and the converted `vehi`
+//!   holds no friction or hover points; the warthog holds two coasting
+//!   gears.
 //! - `seat_flags_match_halo_2s_counterparts`: on 05a the boarding bit is
 //!   set on exactly the retail `_b_` seats; Halo 1's seat bits stay below
 //!   bit 11 and equal the counterpart seat's on most of the eight pairs'
@@ -40,20 +32,22 @@
 //!   search for the converted Halo 1 player and, on the sandboxes, Halo
 //!   2's `masterchief_mp`: flags, markers, entry distances and angles, and
 //!   the label's enter animation.
-//! - `wheels_and_treads_are_solid_above_the_hull`: the retail scorpion's
-//!   `phmo` reaches past 1.0 either side (its treads) and stays 0.2 above
-//!   the origin; the base's scorpion has wheel shapes and its warthog
-//!   none (`member_wheel_shapes`). The converted Blood Gulch scorpion's body reaches as far
-//!   as its Halo 1 tread collision does, the warthog's no further than
-//!   its hull, and nothing of either is under the hull's lowest point;
-//!   the ghost has no wheel nodes.
-//! - `every_powered_point_rides_the_root_node`: every friction and hover
-//!   marker of every vehicle on the three bases is on node 0, and the
-//!   converted Blood Gulch ghost's three hover markers are too, each at
-//!   its Halo 1 mass point's position in the object's space.
+//! - `the_body_holds_every_collision_node`: the converted Blood Gulch
+//!   scorpion's, warthog's and ghost's bodies hold one enclosing piece per
+//!   collision node, wheels and treads included, and reach as wide and as
+//!   low as their Halo 1 collision.
+//! - `every_powered_point_rides_the_root_node`: the converted Blood Gulch
+//!   ghost's three powered point markers are on node 0, each at its Halo
+//!   1 mass point's position in the object's space.
+//! - `blood_gulch_vehicles_take_no_drive_on_both_bases`: each Blood Gulch
+//!   vehicle converts on both bases with no drive field of its Halo 2
+//!   counterpart, no friction or hover points and Halo 1's seats.
 //! - `the_store_model_gets_each_vehicles_point_markers`: on Blood Gulch,
 //!   `vehicle_model_markers` gives each vehicle's model a marker per
 //!   powered mass point, on node 0, with no error.
+//!
+//! The converted vehicle moves by Halo 1's physics (its `h1mv` entry,
+//! docs/games/h1/physics.md); its `vehi` holds no drive.
 
 use tags::bytes::{f32_at, u32_at};
 use std::collections::{BTreeMap, HashSet};
@@ -65,7 +59,7 @@ use h1_objects::base::Base;
 use h1_objects::convert::{Converter, Tree, template_candidates};
 use h1_objects::rebuild::{
     H1_SEAT_FLAGS, H1_VEHICLE_FLAGS, H1_VEHICLE_TYPE, SEAT_BOARDING, SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER,
-    FRICTION_REGION_INDEX, PHANTOM_BOX, PHANTOM_FLAGS, PHANTOM_HAS_BOX, PHANTOM_MAX_SPHERES, PHANTOM_SPHERE_COUNT, PHANTOM_SPHERES, hover_reach, SEAT_NEEDS_DRIVER, SEAT_NOT_NON_PLAYER, SEAT_NOT_PLAYER, VEHI_CONTROL, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_PHYSICS, VEHI_SEATS,
+    SEAT_NEEDS_DRIVER, SEAT_NOT_NON_PLAYER, SEAT_NOT_PLAYER, VEHI_GEARS, VEHI_PHYSICS, VEHI_SEATS,
 };
 use h1_objects::{Converted, h1};
 use map::{FourCC, Map, TagId};
@@ -172,38 +166,6 @@ fn vehicle_type_and_flags_match_halo_2s_counterparts() {
     }
     println!("flags low halves agree on {flags_agree} of {}", PAIRS.len());
     assert!(flags_agree >= 5, "flags: {flags_agree} pairs");
-}
-
-#[test]
-#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
-fn control_follows_vehicle_type() {
-    let d = def(b"vehi");
-    let (ty, ctl) = (offset(d, "vehicle_type", 0) as usize, offset(d, VEHI_CONTROL, 0) as usize);
-    for base_name in ["05a_deltaapproach", "coagulation", "beavercreek"] {
-        let mut base_map = h2_map(base_name);
-        let base = Base::read(&mut base_map).unwrap();
-        let mut types = BTreeMap::<u16, Vec<(String, u16)>>::new();
-        for t in base.tags.iter().filter(|t| t.1 == FourCC(*b"vehi")) {
-            let r = base.root(t.0).unwrap();
-            let (k, c) = (
-                u16::from_le_bytes([r[ty], r[ty + 1]]),
-                u16::from_le_bytes([r[ctl], r[ctl + 1]]),
-            );
-            println!("{base_name} type {k} control {c}: {}", t.2);
-            types.entry(k).or_default().push((t.2.clone(), c));
-        }
-        assert!(types.contains_key(&0), "{base_name}: no tank");
-        for (k, members) in &types {
-            for (name, c) in members {
-                let want = match *k {
-                    0 => 2,
-                    6 if name.starts_with("objects\\vehicles\\scorpion\\") => 2,
-                    _ => 0,
-                };
-                assert_eq!(*c, want, "{base_name} {name} (type {k})");
-            }
-        }
-    }
 }
 
 /// The tree's tag a local datum names.
@@ -402,10 +364,16 @@ fn every_vehicle_rebuilds_from_its_definition() {
                 assert_eq!(phys.len(), 1, "{name}: every retail vehicle has one");
 
                 assert_eq!(flags & 0xffff_0000, 0, "{name}");
-                assert_eq!(
-                    r.bytes(VEHI_CONTROL, 2),
-                    Some(vec![if h1_type == 0 { 2 } else { 0 }, 0])
-                );
+                // No drive: the control word is the definition's, and no
+                // friction or hover points.
+                assert_eq!(r.bytes("control", 2), Some(vec![0, 0]), "{name}");
+                for block in ["friction_points", "anti_gravity_points"] {
+                    assert!(
+                        matches!(r.at(block), Some(Val::Block(b)) if b.is_empty())
+                            || matches!(r.at(block), Some(Val::Unresolved { count: 0, .. })),
+                        "{name}: {block}"
+                    );
+                }
                 assert_eq!(word(&r, "unknown_25c"), 30f32.to_bits());
                 for field in [
                     "vehicle_size",
@@ -470,21 +438,20 @@ fn every_vehicle_rebuilds_from_its_definition() {
     }
 }
 
-/// Halo 1 vehicles whose powered mass points become Halo 2 points: level,
-/// name, the point block, and how many Halo 2's counterpart holds there.
-const POINTED: &[(&str, &str, &str, usize)] = &[
-    ("b30", "vehicles\\warthog\\warthog", VEHI_FRICTION, 4),
-    ("b30", "vehicles\\ghost\\ghost", VEHI_HOVER, 3),
+/// Halo 1 vehicles whose powered mass points become markers: level, name,
+/// how many it has, and whether they grip (friction) or lift (hover).
+const POINTED: &[(&str, &str, usize, bool)] = &[
+    ("b30", "vehicles\\warthog\\warthog", 4, true),
+    ("b30", "vehicles\\ghost\\ghost", 3, false),
 ];
 
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn powered_mass_points_become_friction_and_hover_points() {
+fn powered_mass_points_become_markers_and_no_points() {
     let mut base_map = h2_map("05a_deltaapproach");
     let base = Base::read(&mut base_map).unwrap();
     let h1 = h1_level("b30").unwrap();
-    let d = def(b"vehi");
-    for (_, name, block, want) in POINTED {
+    for (_, name, want, grips) in POINTED {
         let t = h1
             .tags()
             .iter()
@@ -496,7 +463,7 @@ fn powered_mass_points_become_friction_and_hover_points() {
             .unwrap()
             .0;
         // Halo 1's mass point positions are in the object's space: each
-        // powered point lies within its radius (plus a tenth of a unit)
+        // gripping point lies within its radius (plus a tenth of a unit)
         // of its node's default position.
         let world = h1_assets::models::mode::world_transforms(
             &model
@@ -507,7 +474,7 @@ fn powered_mass_points_become_friction_and_hover_points() {
         );
         let powered: Vec<_> = phys.mass_points.iter().filter(|m| m.powered_mass_point >= 0).collect();
         assert_eq!(powered.len(), *want, "{name}: Halo 1 powered points");
-        if *block == VEHI_FRICTION {
+        if *grips {
             for m in &powered {
                 let t = world[m.model_node as usize].1;
                 let dist = (0..3).map(|a| (m.position[a] - t[a]).powi(2)).sum::<f32>().sqrt();
@@ -516,14 +483,16 @@ fn powered_mass_points_become_friction_and_hover_points() {
         }
 
         let mut c = Converter::new(&h1, &base);
-                let id = c.object(t).unwrap();
+        let id = c.object(t).unwrap();
         let r = read_back(local(&c.tree, id).unwrap(), name);
-        let Some(Val::Block(points)) = r.at(block) else { panic!() };
-        assert_eq!(points.len(), *want, "{name}: {block}");
-        let other = if *block == VEHI_FRICTION { VEHI_HOVER } else { VEHI_FRICTION };
-        assert!(matches!(r.at(other), Some(Val::Block(b)) if b.is_empty()), "{name}");
-        // Each point's marker is a marker of the converted model, on a
-        // node in range; each region a region of Halo 1's collision.
+        for block in ["friction_points", "anti_gravity_points"] {
+            assert!(
+                matches!(r.at(block), Some(Val::Block(b)) if b.is_empty())
+                    || matches!(r.at(block), Some(Val::Unresolved { count: 0, .. })),
+                "{name}: {block}"
+            );
+        }
+        // Each powered point is a marker of the converted model, on node 0.
         let h = defs::from_built(
             def(b"hlmt"),
             &reference(&r, "unit.obje.model").and_then(|x| local(&c.tree, x)).unwrap().root,
@@ -532,18 +501,8 @@ fn powered_mass_points_become_friction_and_hover_points() {
         let mode = reference(&h, "render_model").and_then(|x| local(&c.tree, x)).unwrap();
         let m = defs::from_built(def(b"mode"), &mode.root).unwrap();
         let Some(Val::Block(groups)) = m.at("marker_groups") else { panic!() };
-        let coll = h1::Collision::read(&h1, h1.tag(u.object.collision.unwrap()).unwrap()).unwrap();
-        let regions: Vec<String> = coll.regions.iter().map(|r| h1_objects::coll::sid_name(&r.name)).collect();
-        let (mk, rg) = if *block == VEHI_FRICTION {
-            ("marker_name", "region_name")
-        } else {
-            ("marker_name", "damage_source_region_name")
-        };
-        for (k, p) in points.iter().enumerate() {
-            let marker = match p.get(mk) {
-                Some(Val::String(Str::Text(x))) => x.clone(),
-                x => panic!("{name}: point {k} marker {x:?}"),
-            };
+        for p in &powered {
+            let marker = h1_objects::coll::sid_name(&p.name);
             let g = groups
                 .iter()
                 .find(|g| g.get("name") == Some(&Val::String(Str::Text(marker.clone()))))
@@ -551,88 +510,16 @@ fn powered_mass_points_become_friction_and_hover_points() {
             let Some(Val::Block(ms)) = g.get("markers") else { panic!() };
             assert!(!ms.is_empty(), "{name}: {marker} has instances");
             for x in ms {
-                let Some(Val::Int(n)) = x.get("node") else { panic!() };
-                assert!((*n as usize) < model.nodes.len(), "{name}: {marker} node");
+                assert_eq!(x.get("node"), Some(&Val::Int(0)), "{name}: {marker} node");
             }
-            let region = match p.get(rg) {
-                Some(Val::String(Str::Text(x))) => x.clone(),
-                x => panic!("{name}: point {k} region {x:?}"),
-            };
-            assert!(regions.contains(&region), "{name}: {marker} region {region} of {regions:?}");
-            if *block == VEHI_FRICTION {
-                // +0x48 is the region's own index among the hlmt's
-                // regions, never a word borrowed from the role.
-                let Some(Val::Block(hr)) = h.at("regions") else { panic!() };
-                let names: Vec<String> = hr.iter().map(|r| text(r, "name")).collect();
-                let want = names
-                    .iter()
-                    .position(|n| h1_objects::coll::sid_name(n) == region)
-                    .map_or(u32::MAX, |i| i as u32);
-                assert_eq!(word(p, FRICTION_REGION_INDEX), want, "{name}: {marker} region index of {names:?}");
-            }
-            println!("{name}: {block}[{k}] marker {marker}, region {region}, {} instances", ms.len());
+            println!("{name}: {marker}, {} instances", ms.len());
         }
-        if *block == VEHI_FRICTION {
-            // The phantom and friction markers use the same source order.
-            let Some(Val::Block(ph)) = r.at(VEHI_PHYSICS) else { panic!() };
-            let n = word(&ph[0], &format!("@{PHANTOM_SPHERE_COUNT:#x}")).min(PHANTOM_MAX_SPHERES) as usize;
-            let spheres: Vec<[f32; 3]> = (0..n)
-                .map(|i| {
-                    std::array::from_fn(|a| {
-                        let at = PHANTOM_SPHERES as usize + i * 0x10 + 4 * a;
-                        f32::from_bits(word(&ph[0], &format!("@{at:#x}")))
-                    })
-                })
-                .collect();
-            assert_eq!(spheres.len(), points.len(), "{name}: a sphere per point");
-            for (k, p) in points.iter().enumerate() {
-                let Some(Val::String(Str::Text(marker))) = p.get("marker_name") else { panic!() };
-                let at = powered
-                    .iter()
-                    .find(|m| h1_objects::coll::sid_name(&m.name) == *marker)
-                    .unwrap_or_else(|| panic!("{name}: no mass point for {marker}"))
-                    .position;
-                let d = |s: &[f32; 3]| (0..3).map(|a| (at[a] - s[a]).powi(2)).sum::<f32>();
-                let nearest = (0..n).min_by(|x, y| d(&spheres[*x]).total_cmp(&d(&spheres[*y]))).unwrap();
-                assert_eq!(at, spheres[k], "{name}: source mass point");
-                assert_eq!(nearest, k, "{name}: {marker} at {at:?} rides sphere {k} of {spheres:?}");
-            }
-        }
-        if *block == VEHI_HOVER {
-            // The hover points lift through the phantom: bit 0 set, no
-            // spheres, and a box holding each point (its Halo 1 mass point)
-            // and the end of its longest ray.
-            let Some(Val::Block(ph)) = r.at(VEHI_PHYSICS) else { panic!() };
-            assert_eq!(word(&ph[0], &format!("@{PHANTOM_FLAGS:#x}")) & PHANTOM_HAS_BOX, 1, "{name}: phantom");
-            assert_eq!(word(&ph[0], &format!("@{PHANTOM_SPHERE_COUNT:#x}")), 0, "{name}: no spheres");
-            let bound = |at: u32| f32::from_bits(word(&ph[0], &format!("@{at:#x}")));
-            let Some(Val::Float(bank)) = r.at("anti_gravity_bank_lift") else { panic!() };
-            for p in points {
-                let Some(Val::String(Str::Text(marker))) = p.get("marker_name") else { panic!() };
-                let at = powered
-                    .iter()
-                    .find(|m| h1_objects::coll::sid_name(&m.name) == *marker)
-                    .unwrap_or_else(|| panic!("{name}: no mass point for {marker}"))
-                    .position;
-                let (Some(Val::Float(height)), Some(Val::Float(radius))) = (p.get("antigrav_height"), p.get("radius")) else {
-                    panic!()
-                };
-                let reach = hover_reach(*bank, *height, *radius);
-                assert!(reach > 0.0, "{name}: {marker} reach");
-                for a in 0..3u32 {
-                    let (lo, hi) = (bound(PHANTOM_BOX + 8 * a), bound(PHANTOM_BOX + 4 + 8 * a));
-                    let c = at[a as usize];
-                    assert!(lo <= c - reach + 1e-4 && hi >= c + reach - 1e-4, "{name}: {marker} axis {a} in {lo}..{hi}");
-                }
-                println!("{name}: {marker} at {at:?} reaches {reach}");
-            }
-        }
-        let Some(Val::Block(gears)) = r.at(VEHI_GEARS) else { panic!() };
-        println!("{name}: {} gears", gears.len());
-        if *block == VEHI_FRICTION {
-            assert!(!gears.is_empty(), "{name}: a jeep has gears");
-        }
-        let _ = d;
+        let gears = match r.at(VEHI_GEARS) {
+            Some(Val::Block(g)) => g.len(),
+            _ => 0,
+        };
+        println!("{name}: {gears} gears");
+        assert_eq!(gears, if *grips { 2 } else { 0 }, "{name}: coasting gears");
     }
 }
 
@@ -918,66 +805,6 @@ fn every_seat_passes_the_engines_boarding_rule() {
     assert!(failures.is_empty(), "{} seats fail the boarding rule", failures.len());
 }
 
-/// Halo 1's powered mass points as the converter counts them
-/// (`Converter::powered_points`): one per distinct name; none without a
-/// model or physics.
-fn h1_powered(h1: &H1Map, u: &h1::Unit) -> usize {
-    let (Some(_), Some(p)) = (u.object.model, u.object.physics) else {
-        return 0;
-    };
-    let phys = h1::Physics::read(h1, h1.tag(p).unwrap()).unwrap();
-    phys.mass_points
-        .iter()
-        .filter(|m| m.powered_mass_point >= 0)
-        .map(|m| h1_objects::coll::sid_name(&m.name))
-        .collect::<HashSet<_>>()
-        .len()
-}
-
-/// The ghost's hover points are Halo 1's three, each on its own marker and
-/// radius, with the Halo 2 ghost's lift tuning.
-#[test]
-#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn ghost_keeps_its_source_hover_points() {
-    let mut base_map = h2_map("coagulation");
-    let base = Base::read(&mut base_map).unwrap();
-    let h1 = h1_level("bloodgulch").unwrap();
-    let t = h1
-        .tags()
-        .iter()
-        .find(|t| t.name == "vehicles\\ghost\\ghost_mp" && t.group.0.to_be_bytes() == *b"vehi")
-        .unwrap();
-    let u = h1::Unit::read(&h1, t).unwrap();
-    assert_eq!(h1_powered(&h1, &u), 3, "Halo 1 ghost's powered points");
-    let mut c = Converter::new(&h1, &base);
-    let id = c.object(t).unwrap();
-    let r = read_back(local(&c.tree, id).unwrap(), "ghost_mp");
-    let counterpart = h1_objects::rebuild::drive_counterpart(&t.name)
-        .unwrap()
-        .iter()
-        .find_map(|n| base.find(b"vehi", n))
-        .unwrap();
-    let theirs = base.record(def(b"vehi"), counterpart).unwrap();
-    assert_eq!(r.at("maximum_forward_speed"), theirs.at("maximum_forward_speed"));
-
-    let Some(Val::Block(points)) = r.at(VEHI_HOVER) else {
-        panic!()
-    };
-    let Some(Val::Block(want)) = theirs.at(VEHI_HOVER) else {
-        panic!()
-    };
-    assert_eq!(points.len(), 3, "hover points");
-    let phys = h1::Physics::read(&h1, h1.tag(u.object.physics.unwrap()).unwrap()).unwrap();
-    for (point, tuning) in points.iter().zip(want) {
-        let Some(Val::String(Str::Text(marker))) = point.get("marker_name") else { panic!("no marker") };
-        let source = phys.mass_points.iter().find(|p| h1_objects::coll::sid_name(&p.name) == *marker).unwrap();
-        assert_eq!(point.bytes("radius", 4), Some(source.radius.to_le_bytes().to_vec()), "{marker} radius");
-        for field in ["antigrav_strength", "antigrav_offset", "antigrav_height", "antigrav_damp_factor"] {
-            assert_eq!(point.get(field), tuning.get(field), "{marker} {field}");
-        }
-    }
-}
-
 /// Lays a built tag out at `base` (blocks after their parents, aligned) so
 /// the decoder can read it.
 fn lay_out(b: &map::build::Block, base: u32) -> Vec<u8> {
@@ -1019,75 +846,24 @@ fn reach(points: impl Iterator<Item = [f32; 3]>) -> (f32, f32) {
     })
 }
 
-/// The scorpion's treads are in its body, above its hull's lowest point,
-/// as retail's are; the warthog's tires stay out, as retail's do; the
-/// ghost has no wheel nodes. Each body holds at most one piece per
-/// collision node. Which by the base: the retail scorpion's
-/// physics model has tread shapes, the warthog's no wheel shape
-/// ([`h1_objects::rebuild::member_wheel_shapes`]).
-///
-/// The user walked through the converted scorpion's treads on Blood Gulch
-/// (2026-11-19): its `coll` carried them, its `phmo` (versions 77 to 85)
-/// left every wheel and tread node out. V, the retail scorpion's `phmo`
-/// (coagulation): its widest point 1.13 either side, its lowest 0.22
-/// above the origin (printed).
+/// A converted vehicle's body is the body Havok needs for object
+/// contacts (docs/games/h1/physics.md, "Havok interplay"): one enclosing
+/// piece per collision node, the wheels and treads included, so it reaches
+/// as wide and as low as Halo 1's collision.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn wheels_and_treads_are_solid_above_the_hull() {
+fn the_body_holds_every_collision_node() {
     use h1_objects::physics::Transform;
     let mut base_map = h2_map("coagulation");
     let base = Base::read(&mut base_map).unwrap();
-
-    // Retail: the tank's tread shapes reach well past its hull's sides,
-    // and nothing of it comes within 0.2 of the ground.
-    let id = base
-        .tags
-        .iter()
-        .find(|t| t.1 == FourCC(*b"phmo") && t.2 == "objects\\vehicles\\scorpion\\scorpion")
-        .unwrap()
-        .0;
-    let retail = tags::collision::PhysicsModel::read(&mut base_map, id).unwrap();
-    let (y, z) = reach(
-        retail
-            .polyhedra
-            .iter()
-            .flat_map(|p| p.vertices.iter().copied()),
-    );
-    println!("retail scorpion phmo: widest {y}, lowest {z}, {} polyhedra", retail.polyhedra.len());
-    assert!(y > 1.0 && z > 0.2, "retail scorpion: {y} {z}");
-    // The base's vehicles with wheel shapes: the scorpion, not the warthog.
-    let d = def(b"vehi");
-    let fat = offset(d, VEHI_FRICTION, 0) as usize;
-    let fdef = d.child(VEHI_FRICTION).unwrap();
-    for (retail_name, want) in [
-        ("objects\\vehicles\\scorpion\\scorpion", true),
-        ("objects\\vehicles\\warthog\\warthog", false),
-    ] {
-        let t = base
-            .tags
-            .iter()
-            .find(|t| t.1 == FourCC(*b"vehi") && t.2 == retail_name)
-            .unwrap();
-        let root = base.root(t.0).unwrap();
-        let got = h1_objects::rebuild::member_wheel_shapes(&base, &root, d, fat, fdef).unwrap();
-        println!("retail {retail_name}: wheel shapes {got:?}");
-        assert_eq!(got, Some(want), "{retail_name}");
-    }
-
     let h1 = h1_level("bloodgulch").unwrap();
-    // (name, has wheel nodes, holds them)
-    for (name, wheels_expected, held) in [
-        ("vehicles\\scorpion\\scorpion_mp", true, true),
-        ("vehicles\\warthog\\warthog", true, false),
-        ("vehicles\\ghost\\ghost_mp", false, false),
-    ] {
+    for name in ["vehicles\\scorpion\\scorpion_mp", "vehicles\\warthog\\warthog", "vehicles\\ghost\\ghost_mp"] {
         let t = h1
             .tags()
             .iter()
             .find(|t| t.name == name && t.group.0.to_be_bytes() == *b"vehi")
             .unwrap();
         let u = h1::Unit::read(&h1, t).unwrap();
-        let phys = h1::Physics::read(&h1, h1.tag(u.object.physics.unwrap()).unwrap()).unwrap();
         let model = h1_assets::models::model_from_map(
             &h1,
             h1.tag(u.object.model.unwrap()).unwrap(),
@@ -1102,17 +878,9 @@ fn wheels_and_treads_are_solid_above_the_hull() {
                 .map(|n| (n.parent, n.rotation, n.translation))
                 .collect::<Vec<_>>(),
         );
-        let wheels = h1_objects::convert::wheel_nodes(&phys, &model.nodes);
-        assert_eq!(
-            !wheels.is_empty(),
-            wheels_expected,
-            "{name}: wheel nodes {wheels:?}"
-        );
-
-        // Halo 1's collision in object space: the wheels' reach and the
-        // hull's lowest point.
+        // Halo 1's collision in object space.
         let coll = h1::Collision::read(&h1, h1.tag(u.object.collision.unwrap()).unwrap()).unwrap();
-        let (mut wheel_pts, mut hull_pts) = (Vec::new(), Vec::new());
+        let mut pts = Vec::new();
         for (i, n) in coll.nodes.iter().enumerate() {
             let Some(src) = n.bsps.first() else { continue };
             let node = model
@@ -1124,15 +892,9 @@ fn wheels_and_treads_are_solid_above_the_hull() {
             let (r, t) = world[node];
             let m = Transform { r, t };
             let bsp = h1_convert::collision::convert(src).unwrap();
-            let pts = bsp.vertices.iter().map(|v| m.point(v.point));
-            if wheels.contains(&(node as i16)) {
-                wheel_pts.extend(pts);
-            } else {
-                hull_pts.extend(pts);
-            }
+            pts.extend(bsp.vertices.iter().map(|v| m.point(v.point)));
         }
-        let (hull_y, floor) = reach(hull_pts.into_iter());
-        let (wheel_y, _) = reach(wheel_pts.into_iter());
+        let (coll_y, floor) = reach(pts.into_iter());
 
         let mut c = Converter::new(&h1, &base);
         let vid = c.object(t).unwrap();
@@ -1153,90 +915,22 @@ fn wheels_and_treads_are_solid_above_the_hull() {
         assert!(p.validate().is_empty(), "{name}: {:?}", p.validate());
         let (y, z) = reach(p.polyhedra.iter().flat_map(|q| q.vertices.iter().copied()));
         let rep = c.tree.reports.iter().find(|x| x.source == name).unwrap();
-        println!(
-            "{name}: Halo 1 hull widest {hull_y} lowest {floor}, wheels widest {wheel_y}; built widest {y} lowest {z}; {:?}",
-            rep.physics
-        );
-        // One piece per collision node at most: a node's cells are one
-        // enclosing piece, so the body meets the level as few convex
-        // agents as a retail vehicle's handful of shapes.
+        println!("{name}: Halo 1 widest {coll_y} lowest {floor}; built widest {y} lowest {z}; {:?}", rep.physics);
         let nodes = coll.nodes.iter().filter(|n| !n.bsps.is_empty()).count();
-        assert!(
-            p.polyhedra.len() <= nodes,
-            "{name}: {} pieces for {nodes} collision nodes",
-            p.polyhedra.len()
-        );
-        // Nothing of the body below the hull's lowest point...
-        assert!(
-            z >= floor - 0.01,
-            "{name}: built lowest {z} under the hull's {floor}"
-        );
-        // ...and the wheels' sides in it where held, out of it where not.
-        if held && wheel_y > hull_y {
-            assert!(
-                y >= wheel_y - 0.01,
-                "{name}: built widest {y}, the wheels reach {wheel_y}"
-            );
-        }
-        if wheels_expected && !held {
-            assert!(
-                y <= hull_y + 0.01,
-                "{name}: built widest {y}, past the hull's {hull_y}"
-            );
-        }
+        assert!(p.polyhedra.len() <= nodes, "{name}: {} pieces for {nodes} collision nodes", p.polyhedra.len());
+        assert!((y - coll_y).abs() < 0.01, "{name}: built widest {y}, Halo 1's {coll_y}");
+        assert!((z - floor).abs() < 0.01, "{name}: built lowest {z}, Halo 1's {floor}");
     }
 }
 
-/// Every friction and hover point rides the root node. Retail: on the
-/// three bases every marker of every vehicle's friction (`+0x2f0`) and
-/// hover (`+0x2e8`) points is on node 0. Converted: each of the Blood
-/// Gulch ghost's three hover points has its markers on node 0, at Halo
-/// 1's mass point position in the object's space. Through converter
-/// version 92 its back point ("hull back seat") rode its own node, the
-/// seat (4), and gave no lift at any strength: with a driver the ghost
-/// rode nose up on its tail (game run, 2026-11-19; the same point moved
-/// live to node 0 at the same place held it level, as the retail ghost).
+/// Every powered point's marker rides the root node, at Halo 1's mass
+/// point position in the object's space: the converted Blood Gulch
+/// ghost's three. A marker on a point's own node (the ghost's back point
+/// "hull back seat" is on its seat, node 4) would move with the
+/// animations that place that node.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn every_powered_point_rides_the_root_node() {
-    let d = def(b"vehi");
-    let mut points = 0;
-    for map in ["coagulation", "beavercreek", "05a_deltaapproach"] {
-        let mut base_map = h2_map(map);
-        let base = Base::read(&mut base_map).unwrap();
-        for x in base.tags.iter().filter(|x| x.1 == FourCC(*b"vehi")) {
-            let r = base.root(x.0).unwrap();
-            for block in [VEHI_FRICTION, VEHI_HOVER] {
-                let e = d.child(block).unwrap();
-                let (at, marker) = (
-                    offset(d, block, 0) as usize,
-                    offset(e, "marker_name", 0) as usize,
-                );
-                let mut names = Vec::new();
-                while let Some(p) = base.element(&r, at, e.size as usize, names.len()).unwrap() {
-                    names.push(u32_at(&p, marker));
-                }
-                if names.is_empty() {
-                    continue;
-                }
-                let Some(nodes) = h1_objects::rebuild::marker_nodes(&base, &r, d, &names).unwrap()
-                else {
-                    continue;
-                };
-                for (k, n) in nodes.iter().enumerate() {
-                    assert!(
-                        n.iter().all(|n| *n == 0),
-                        "{map} {}: {block}[{k}] markers on nodes {n:?}",
-                        x.2
-                    );
-                    points += usize::from(!n.is_empty());
-                }
-            }
-        }
-    }
-    println!("{points} retail friction and hover points, every marker on node 0");
-    assert!(points > 20, "{points}");
-
     let mut base_map = h2_map("coagulation");
     let base = Base::read(&mut base_map).unwrap();
     let h1 = h1_level("bloodgulch").unwrap();
@@ -1264,9 +958,6 @@ fn every_powered_point_rides_the_root_node() {
     let mut c = Converter::new(&h1, &base);
     let id = c.object(t).unwrap();
     let r = read_back(local(&c.tree, id).unwrap(), "ghost_mp");
-    let src = h1.tag_data(t).unwrap();
-    let speed = f32::from_le_bytes(src[0x2f8..0x2fc].try_into().unwrap()) * 30.0;
-    assert_eq!(r.bytes("maximum_forward_speed", 4), Some(speed.to_le_bytes().to_vec()));
 
     let h = defs::from_built(
         def(b"hlmt"),
@@ -1283,19 +974,10 @@ fn every_powered_point_rides_the_root_node() {
     let Some(Val::Block(groups)) = m.at("marker_groups") else {
         panic!()
     };
-    let Some(Val::Block(hover)) = r.at(VEHI_HOVER) else {
-        panic!()
-    };
-    assert_eq!(hover.len(), 3, "the ghost's hover points");
-    for (k, p) in hover.iter().enumerate() {
-        let Some(Val::String(Str::Text(marker))) = p.get("marker_name") else {
-            panic!("point {k}")
-        };
-        let mass = phys
-            .mass_points
-            .iter()
-            .find(|x| x.powered_mass_point >= 0 && h1_objects::coll::sid_name(&x.name) == *marker)
-            .unwrap_or_else(|| panic!("no mass point {marker}"));
+    let powered: Vec<_> = phys.mass_points.iter().filter(|x| x.powered_mass_point >= 0).collect();
+    assert_eq!(powered.len(), 3, "the ghost's powered points");
+    for (k, mass) in powered.iter().enumerate() {
+        let marker = h1_objects::coll::sid_name(&mass.name);
         let g = groups
             .iter()
             .find(|g| g.get("name") == Some(&Val::String(Str::Text(marker.clone()))))
@@ -1328,7 +1010,7 @@ fn every_powered_point_rides_the_root_node() {
                 "{marker}: at {at:?}, Halo 1 {:?}",
                 mass.position
             );
-            println!("ghost_mp hover[{k}] {marker}: node 0, at {at:?}");
+            println!("ghost_mp powered[{k}] {marker}: node 0, at {at:?}");
         }
     }
 }
@@ -1453,13 +1135,14 @@ fn retail_jeep_gear_decodes_as_inline_torque_and_shift_parameters() {
     assert!(again.fixups.is_empty());
 }
 
-/// Each Halo 1 vehicle of Blood Gulch is converted on both bases and takes
-/// its Halo 2 counterpart's drive, word for word, and keeps Halo 1's seats.
+/// Each Halo 1 vehicle of Blood Gulch is converted on both bases with no
+/// drive of its Halo 2 counterpart: the drive fields are the definition's
+/// defaults, no friction or hover points, and Halo 1's seats.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn blood_gulch_vehicles_take_their_counterparts_drive_on_both_bases() {
-    use h1_objects::rebuild::{DRIVE_SPANS, drive_counterpart};
+fn blood_gulch_vehicles_take_no_drive_on_both_bases() {
     let level = h1_level("bloodgulch").unwrap();
+    let fresh = defs::default_record(def(b"vehi"));
     for base_name in ["coagulation", "05a_deltaapproach"] {
         let mut map = h2_map(base_name);
         let base = Base::read(&mut map).unwrap();
@@ -1480,19 +1163,25 @@ fn blood_gulch_vehicles_take_their_counterparts_drive_on_both_bases() {
             let unit = h1::Unit::read(&level, source).unwrap();
             let id = converter.object(source).unwrap();
             let r = read_back(local(&converter.tree, id).unwrap(), name);
-            let counterpart = drive_counterpart(name)
-                .unwrap()
-                .iter()
-                .find_map(|n| base.find(b"vehi", n))
-                .unwrap_or_else(|| panic!("{base_name}: no counterpart of {name}"));
-            let theirs = base.record(def(b"vehi"), counterpart).unwrap();
-            let at = |x: &Record, field: &str| x.fields.iter().position(|f| f.0 == field).unwrap();
-            for (first, last) in DRIVE_SPANS {
-                for i in at(&r, first)..=at(&r, last) {
-                    assert_eq!(r.fields[i], theirs.fields[i], "{base_name} {name}: {}", r.fields[i].0);
-                }
+            for field in [
+                "control",
+                "maximum_forward_speed",
+                "steering_scale",
+                "engine_moment",
+                "ground_friction",
+                "ground_depth",
+                "anti_gravity_bank_lift",
+                "vehicle_physics_radius",
+            ] {
+                assert_eq!(r.at(field), fresh.at(field), "{base_name} {name}: {field}");
             }
-            assert_eq!(r.at(VEHI_GEARS), theirs.at(VEHI_GEARS), "{base_name} {name}: gears");
+            for block in ["friction_points", "anti_gravity_points", "unit.powered_seats"] {
+                assert!(
+                    matches!(r.at(block), Some(Val::Block(b)) if b.is_empty())
+                        || matches!(r.at(block), Some(Val::Unresolved { count: 0, .. })),
+                    "{base_name} {name}: {block}"
+                );
+            }
             let Some(Val::Block(seats)) = r.at(VEHI_SEATS) else { panic!("{name}: seats") };
             assert_eq!(seats.len(), unit.seats.len(), "{base_name} {name}: Halo 1's seats");
         }
@@ -1502,8 +1191,8 @@ fn blood_gulch_vehicles_take_their_counterparts_drive_on_both_bases() {
 /// The tag store converts a vehicle's `mode` as an asset, apart from the
 /// vehicle; `vehicle_model_markers` gives the asset stage the markers the
 /// object converter adds to it. On Blood Gulch every vehicle's model gets
-/// one per powered mass point, named as the vehicle's friction and hover
-/// points name it, on node 0 at the point's Halo 1 position (the root
+/// one per powered mass point, named as its graph's suspension names it,
+/// on node 0 at the point's Halo 1 position (the root
 /// node's default rotation is the identity on all three).
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO)"]

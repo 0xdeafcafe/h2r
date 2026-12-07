@@ -8,7 +8,9 @@ use h1_contract::physics::vehicle::{Type, Vehicle};
 use super::*;
 use crate::physics::Pose;
 use crate::state::{Body, H1Object, VehicleState};
-use crate::vehicle::{self, Control, Input, Outcome, Tail, gap};
+use crate::vehicle::{self, Control, Input, Outcome, Tail};
+use h1_contract::physics::tail::TailWords;
+use sim_objects::steps::{Marker, StepEvent};
 use crate::world::Plane;
 
 fn words() -> Vehicle {
@@ -101,12 +103,16 @@ fn driving(throttle: [f32; 2], degrees: f32, jump: bool) -> Input {
     let r = degrees.to_radians();
     Input {
         control: Control { throttle, facing: [r.cos(), r.sin(), 0.0], power: [1.0, 0.0], jump, crouch: false },
-        attached: false,
+        ..Input::default()
     }
 }
 
 fn tick(o: &mut H1Object, phys: &Phys, input: &Input, world: &mut Plane) -> Tail {
-    match vehicle::step(o, &words(), Some(phys), &[], input, world) {
+    tick_with(o, phys, &TailWords::default(), input, world)
+}
+
+fn tick_with(o: &mut H1Object, phys: &Phys, tail: &TailWords, input: &Input, world: &mut Plane) -> Tail {
+    match vehicle::step(o, &words(), tail, Some(phys), &[], input, world) {
         Outcome::Ran(t) => t,
         Outcome::Unported(why) => panic!("the hover ran: {why}"),
     }
@@ -156,8 +162,7 @@ fn the_hover_word_rises_a_tenth_a_tick_while_the_rays_hold() {
     let mut world = Plane::ground(0.0);
     let t = tick(&mut o, &phys, &driving([0.0; 2], 0.0, false), &mut world);
     assert!(t.physics);
-    assert_eq!(t.gaps[0], THRUSTERS, "the thrusters come before the tail");
-    assert_eq!(&t.gaps[1..4], &[gap::SUSPENSION, gap::FLIPPED, gap::FUNCTIONS]);
+    assert_eq!(t.events, vec![], "a definition that names no effect plays none");
     assert_eq!(hover_word(&o), STEP_UP);
     // The body bobs on its springs, so a ray may miss on a later tick and
     // the word step down again; it stays within 0..1 and moves at most a
@@ -277,7 +282,7 @@ fn no_power_no_hover() {
     let phys = phys(0.5);
     let mut world = Plane::ground(0.0);
     let mut o = ghost(0.4, 1.0);
-    let off = Input { control: Control { throttle: [1.0, 0.0], ..Control::default() }, attached: false };
+    let off = Input { control: Control { throttle: [1.0, 0.0], ..Control::default() }, ..Input::default() };
     tick(&mut o, &phys, &off, &mut world);
     // Nothing holds it: it falls as a turret would.
     assert!(pose(&o).velocity[2] < 0.0 && pose(&o).velocity[0] == 0.0);

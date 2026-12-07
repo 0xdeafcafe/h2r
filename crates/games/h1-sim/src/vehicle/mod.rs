@@ -8,14 +8,23 @@
 //! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
 //! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 1 is [`wheeled`] (`0x391c0`), type 4 is [`hover`] (`0x37ff0`), type 0 is [`tread`] (`0x392e0`); the others are named gaps (slice 12) |
 //! | physics entry | `0x84d40` | [`crate::physics::entry`] |
-//! | common tail | `0x37330`, `0x369f0`, `0x37520`, `0x35630` | named gaps ([`Tail`]) |
+//! | common tail | `0x39a01..0x39a44`: `0x37330`, `0x369f0`, then `0x37520` when it answers 0, `0x35630` | [`tail`] |
 //! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
-//! | end | `0x39b9c..0x39cf4`: the at-rest timers, the rider damage, the animation, the blur bit | [`step`]; the callees are named gaps |
+//! | at rest | `0x39b9c..0x39bb1`: while the rest timer runs, `0x36870` and `0x369f0` | [`tail::coast`], [`tail::suspension`] |
+//! | end | `0x39bb6..0x39cf4`: the rider damage past the terminal velocity (`0x95680`), the animation (`0x41b40`), the blur (`0x8af00`) | [`step`]: events for the host |
+//! | thrusters | `0x36d20`, from the hover and flying controls | [`thrusters`] |
+//! | function export | `0x35a70`, the type definition's export slot | [`export`] |
 //!
+//! What Halo 1 hands its own services (sounds, damage, effects, the blur
+//! permutation, the animation update) the step hands the host as
+//! [`StepEvent`]s in [`Tail::events`], in the order Halo 1 calls them.
 //! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
 
+pub mod export;
 pub mod hover;
 pub mod ramp;
+pub mod tail;
+pub mod thrusters;
 pub mod tread;
 pub mod wheeled;
 
@@ -24,8 +33,10 @@ mod tests;
 
 use h1_contract::physics::materials::Terrain;
 use h1_contract::physics::phys::Phys;
+use h1_contract::physics::tail::TailWords;
 use h1_contract::physics::vehicle::{Type, Vehicle};
 use sim_core::det::X87;
+use sim_objects::steps::{Marker, StepEvent};
 
 use crate::physics::entry::{self, Inputs, Queued};
 use crate::physics::integrate::object_flag;
@@ -45,23 +56,6 @@ pub const ENTRY_REFUSED: &str = "the Halo 1 physics entry (0x84d40) refused the 
 pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
 pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
 pub const FLYING: &str = "the Halo 1 flying control (0x37f80) is not ported (docs/games/h1/physics.md, slice 12)";
-
-/// The common tail and end callees not ported yet: the step runs without
-/// them and names each (docs/games/h1/physics.md, "What's left").
-pub mod gap {
-    pub const SUSPENSION: &str =
-        "the Halo 1 vehicle tail's suspension and wheel state (0x37330) is not ported (docs/games/h1/physics.md, slice 17)";
-    pub const FLIPPED: &str =
-        "the Halo 1 vehicle tail's flipped and stuck checks (0x369f0, 0x37520, 0x36870) are not ported (docs/games/h1/physics.md, slice 17)";
-    pub const FUNCTIONS: &str =
-        "the Halo 1 vehicle tail's function export (0x35630) is not ported (docs/games/h1/physics.md, slice 17)";
-    pub const RIDERS: &str =
-        "the Halo 1 rider damage at terminal velocity (0x95680, vehi flag bit 6) is not ported (docs/games/h1/physics.md, \"What's left\")";
-    pub const ANIMATION: &str =
-        "the Halo 1 vehicle animation update (0x41b40) is not ported (docs/games/h1/physics.md, slice 17)";
-    pub const BLUR: &str =
-        "the Halo 1 vehicle blur change (0x8af00) is not ported (docs/games/h1/physics.md, slice 17)";
-}
 
 /// `0x1f0b40`: degrees to radians.
 const DEGREES: f32 = f32::from_bits(0x3c8e_fa35);
@@ -124,26 +118,31 @@ pub struct Control {
 }
 
 /// One tick's input beyond the object's own state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Input {
     pub control: Control,
     /// The object rides a parent (object `+0xcc` set).
     pub attached: bool,
+    /// The world frames of the model's `hover thrusters` markers, which
+    /// the thrusters read (`0x8d650`, [`thrusters`]); none when the host
+    /// has none.
+    pub markers: Vec<Marker>,
 }
 
 /// What the step did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
-    /// The step ran; the callees it skipped are named.
+    /// The step ran.
     Ran(Tail),
     /// The step does not run for this vehicle: a named gap.
     Unported(&'static str),
 }
 
-/// The callees the tick reached that the port skips, in the order reached.
+/// What a tick that ran leaves beyond the state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tail {
-    pub gaps: Vec<&'static str>,
+    /// What the host does for the vehicle, in the order Halo 1 calls it.
+    pub events: Vec<StepEvent>,
     /// Whether the physics entry ran this tick (the vehicle was awake and
     /// has a `phys`).
     pub physics: bool,
@@ -353,7 +352,9 @@ pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
 /// vehicle's handle and state, its definition's words, the turn angle the
 /// head worked out, the driver's control (the hover control reads the
 /// throttle and power words itself), and the tick's mass point records,
-/// which the routine passes to the physics entry.
+/// which the routine passes to the physics entry; the thrusters'
+/// markers, the definition's tail words and the tick's events, for the
+/// controls that call [`thrusters::run`].
 pub struct Pieces<'a> {
     pub handle: u32,
     pub pose: &'a mut Pose,
@@ -366,6 +367,9 @@ pub struct Pieces<'a> {
     pub control: &'a Control,
     pub records: &'a mut [Record],
     pub world: &'a mut dyn World,
+    pub markers: &'a [Marker],
+    pub tail: &'a TailWords,
+    pub events: &'a mut Vec<StepEvent>,
 }
 
 /// A type control routine: the physics entry's flags, or its refusal.
@@ -388,13 +392,15 @@ fn turret(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
 }
 
 /// One tick of `object`'s vehicle update over `world`: `words` its
-/// definition's, `phys` its `phys` (`None` for one that names none),
+/// definition's, `tail_words` what its common tail and end read
+/// ([`TailWords`]), `phys` its `phys` (`None` for one that names none),
 /// `materials` the terrain rows. The object's pose must be set
 /// ([`H1Object::pose`]); a type whose control is not ported is a named gap
 /// before anything changes.
 pub fn step(
     object: &mut H1Object,
     words: &Vehicle,
+    tail_words: &TailWords,
     phys: Option<&Phys>,
     materials: &[Terrain],
     input: &Input,
@@ -411,22 +417,25 @@ pub fn step(
     let Some(pose) = pose.as_mut() else {
         return Outcome::Unported(NOT_A_VEHICLE);
     };
-    let mut tail = Tail::default();
+    let mut out = Tail::default();
 
     if input.attached {
-        // `0x394a1`: a vehicle on a parent stops and wakes, then the end.
+        // `0x394a1`: a vehicle on a parent stops and wakes, then the
+        // animation and the blur (`0x39c64`).
         pose.angular = [0.0; 3];
         pose.velocity = [0.0; 3];
         *flags &= !object_flag::REST;
-        end(state, words, &mut tail);
-        return Outcome::Ran(tail);
+        end(state, words, tail_words, &mut out);
+        return Outcome::Ran(out);
     }
 
     let angle = head(state, words, pose, flags, &input.control);
 
     match phys {
         Some(phys) if *flags & object_flag::REST == 0 => {
-            // `0x39980`: the type control, then the common tail.
+            // `0x39980`: the velocity kept for the crash, the type
+            // control, then the common tail.
+            let saved = pose.velocity;
             let mut records = vec![Record::default(); phys.points.len()];
             let mut queued = Queued { force: *force, torque: *torque };
             let mut pieces = Pieces {
@@ -441,6 +450,9 @@ pub fn step(
                 control: &input.control,
                 records: &mut records,
                 world: &mut *world,
+                markers: &input.markers,
+                tail: tail_words,
+                events: &mut out.events,
             };
             let owned = match control_routine(&mut pieces) {
                 Ok(f) => f,
@@ -449,17 +461,16 @@ pub fn step(
             *force = queued.force;
             *torque = queued.torque;
             *flags = (*flags & !object_flag::MASK) | owned;
-            tail.physics = true;
-            if words.kind == Type::Hover {
-                tail.gaps.push(hover::THRUSTERS);
-            }
+            out.physics = true;
             for (p, r) in state.points.iter_mut().zip(&records) {
                 p.take(r);
             }
             // `0x39a01`: the common tail.
-            tail.gaps.push(gap::SUSPENSION);
-            tail.gaps.push(gap::FLIPPED);
-            tail.gaps.push(gap::FUNCTIONS);
+            tail::material_effects(&records, phys, tail_words, &mut out.events);
+            if !tail::suspension(state, pose, Some(phys), tail_words, &*world, &mut out.events) {
+                tail::crash(pose, saved, &records, tail_words, &mut out.events);
+            }
+            tail::counters(state, &records);
             // `0x39a49`.
             if *flags & object_flag::REST != 0 {
                 state.rest_ticks = REST_TICKS;
@@ -471,15 +482,22 @@ pub fn step(
         _ => {
             // `0x39b9c`: no `phys`, or at rest.
             if state.rest_ticks > 0 {
-                tail.gaps.push(gap::FLIPPED);
+                tail::coast(state, pose);
+                tail::suspension(state, pose, phys, tail_words, &*world, &mut out.events);
             }
         }
     }
-    if words.flags & def_flag::KILLS_RIDERS != 0 {
-        tail.gaps.push(gap::RIDERS);
+    // `0x39bb6`: the riders take the globals' falling damage when the
+    // vehicle falls faster than the terminal velocity (`fchs; fcomp`,
+    // ordered); the host gives it to each child.
+    if words.flags & def_flag::KILLS_RIDERS != 0
+        && tail_words.rider_damage
+        && -ld(tail_words.terminal_velocity) > ld(pose.velocity[2])
+    {
+        out.events.push(StepEvent::RiderDamage);
     }
-    end(state, words, &mut tail);
-    Outcome::Ran(tail)
+    end(state, words, tail_words, &mut out);
+    Outcome::Ran(out)
 }
 
 /// `0x39a7a..0x39b1b` (**E**): the structure's vehicle floor and ceiling
@@ -499,13 +517,17 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
     }
 }
 
-/// `0x39c64..0x39cf4` (**E**): the animation update and the blur bit,
-/// which follows whether the speed is at least the blur speed.
-fn end(state: &mut VehicleState, words: &Vehicle, tail: &mut Tail) {
-    tail.gaps.push(gap::ANIMATION);
+/// `0x39c64..0x39cf4` (**E**): the animation update (`0x41b40`, when the
+/// definition names a graph) and the blur bit, which follows whether the
+/// speed is at least the blur speed; a change turns the `~blur`
+/// permutation on or off (`0x8af00`).
+fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, out: &mut Tail) {
+    if tail_words.graph {
+        out.events.push(StepEvent::Animate);
+    }
     let blur = ld(state.speed).abs() >= ld(words.blur_speed);
     if blur != (state.flags & vehicle_flag::BLUR != 0) {
-        tail.gaps.push(gap::BLUR);
+        out.events.push(StepEvent::Blur { on: blur });
         if blur {
             state.flags |= vehicle_flag::BLUR;
         } else {

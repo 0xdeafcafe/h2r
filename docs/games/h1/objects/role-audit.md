@@ -27,8 +27,9 @@ per-area field list: [reference](notes/2026-12-05-role-audit-reference.md#what-e
 Some fields have no Halo 1 source and come from the Halo 2 engine's own
 model:
 
-- A vehicle's drive is the matching Halo 2 vehicle's: `rebuild::DRIVE_COUNTERPARTS`
-  names the counterpart and `rebuild::copy_drive` copies its drive fields.
+- A vehicle's seat prompts, HUD, AI role, built-in gunner and entry speed are
+  the matching Halo 2 vehicle's seats': `rebuild::SEAT_COUNTERPARTS` names the
+  counterpart. Its drive is none: Halo 1's step moves it ([physics.md](../physics.md)).
 - The banshee flies on H2's flier controller; a scripted flier keeps H1's
   speeds and turn limits.
 - Every vehicle gets equal AI ram rank.

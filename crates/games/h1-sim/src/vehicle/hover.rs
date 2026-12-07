@@ -10,11 +10,11 @@
 //! | drive | `0x38130..0x3823e` | the local velocity pushed toward the throttle times the top speed, by at most the acceleration, as a force times the mass and the hover word |
 //! | yaw | `0x38242..0x38357` | a torque about up toward the turn angle (`sqrt(|a| * 0.00698)`, or half the angle), damped by the spin about up, clamped to 0.2 degrees a tick |
 //! | air | `0x3835b..0x38707` | below a full hover word: pitch and roll by the throttle and the strafe, levelling toward flat, scaled by one minus the hover word |
-//! | brake | `0x3870b..0x38930` | the brake bit: the nose up and a lift, by the speed along forward over the top speed; while the tail's count (`+0x428`) runs, a push along the level forward and up |
+//! | brake | `0x3870b..0x38930` | the brake bit: the nose up and a lift, by the speed along forward over the top speed; while the ticks off the ground (`+0x428`) run, a push along the level forward and up |
 //! | power | `0x38932..0x3897f` | the force and torque times the driver's power |
 //! | physics | `0x3899e` | `0x84d40` with the inputs, the force and the torque |
 //! | hover word | `0x389a3..0x38aa3` | object `+0x444` toward the share of powered points whose antigravity ray hit, by at most 0.1 |
-//! | thrusters | `0x38aaa`, `0x36d20` | the effects at the `hover thrusters` markers: a named gap ([`THRUSTERS`]) |
+//! | thrusters | `0x38aaa`, `0x36d20` | the effects at the `hover thrusters` markers ([`super::thrusters`]) |
 //!
 //! Chains run at the executable's 53-bit precision: `f64` between a load
 //! and a store, [`st`] where the routine stores a dword (`crate::physics`,
@@ -30,11 +30,6 @@ use crate::physics::{Powered, ld, st};
 use crate::state::vehicle_flag;
 
 use super::Pieces;
-
-/// `0x36d20`: the hover thrusters' effects, which the update reaches after
-/// the hover control's physics; they change no physics word.
-pub const THRUSTERS: &str =
-    "the Halo 1 hover thrusters' effects (0x36d20, the `hover thrusters` markers) are not ported (docs/games/h1/physics.md, slice 17)";
 
 /// `0x206f60`, `0x206f9c`: the world's up; `0x206f90`: the zero vector the
 /// force and torque start from.
@@ -77,10 +72,10 @@ const LEVEL: f32 = f32::from_bits(0x3b7e_2e97);
 const BRAKE_PITCH: f32 = f32::from_bits(0xbbbe_a2f1);
 /// `0x1f11c4`: the brake's lift along the world's up.
 const BRAKE_LIFT: f32 = f32::from_bits(0x3b83_126f);
-/// `0x1f0aac`: a thirtieth, the tail count's fall a tick.
+/// `0x1f0aac`: a thirtieth, the braking push's fade a tick off the ground.
 const PER_TICK: f32 = f32::from_bits(0x3d08_8889);
 /// `0x1f11c0`, `0x1f0b10`: the braking push along the level forward and
-/// up while the tail's count runs.
+/// up while the ticks off the ground run.
 const PUSH_AHEAD: f32 = f32::from_bits(0x3b03_126f);
 const PUSH_UP: f32 = f32::from_bits(0x3a83_126f);
 /// `0x1f0bdc`: the least up's z the hover word's target takes.
@@ -173,8 +168,8 @@ pub fn hover(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
             let mut acceleration = p.words.speed_acceleration;
             let strafe = st(top * ld(tl));
             let mut d = [st(top * ld(tf) - ld(local[0])), st(ld(strafe) - ld(local[1])), 0.0];
-            if p.state.spare != 0 && ld(p.angle).abs() > SHARP_TURN {
-                let mut k = f64::from(p.state.spare) * ld(CUT);
+            if p.state.ground_ticks != 0 && ld(p.angle).abs() > SHARP_TURN {
+                let mut k = f64::from(p.state.ground_ticks) * ld(CUT);
                 if k > ld(MOST_CUT) {
                     k = ld(MOST_CUT);
                 }
@@ -266,15 +261,15 @@ pub fn hover(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
                     force[k] = st(lift * ld(WORLD_UP[k]) + ld(force[k]));
                 }
             }
-            // `0x38820`: while the tail's count (`+0x428`) runs, a push
+            // `0x38820`: while the ticks off the ground (`+0x428`) run, a push
             // along `left x up` (the level forward) and up, by the mass
             // off the hover, fading over 30 ticks.
-            if p.state.tail_ticks != 0 {
+            if p.state.air_ticks != 0 {
                 let z = WORLD_UP.map(ld);
                 let (lx, ly, lz) = (ld(l[0]), ld(l[1]), ld(l[2]));
                 let mut n = [st(ly * z[2] - lz * z[1]), st(lz * z[0] - lx * z[2]), st(lx * z[1] - ly * z[0])];
                 if normalize(&mut n) > 0.0 {
-                    let k = clamp(1.0 - f64::from(p.state.tail_ticks) * ld(PER_TICK), 0.0, 1.0);
+                    let k = clamp(1.0 - f64::from(p.state.air_ticks) * ld(PER_TICK), 0.0, 1.0);
                     let push = k * ((1.0 - ld(h)) * ld(p.phys.mass));
                     let ahead = ld(PUSH_AHEAD) * push;
                     force[0] = st(ld(n[0]) * ahead + ld(force[0]));
@@ -328,6 +323,8 @@ pub fn hover(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
     } else {
         st(target)
     };
+    // `0x38aaa`: the thrusters' effects.
+    super::thrusters::run(p);
     Ok(motion.flags)
 }
 

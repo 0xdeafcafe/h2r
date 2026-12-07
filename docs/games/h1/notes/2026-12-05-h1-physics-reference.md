@@ -41,7 +41,7 @@ the vehicle type definition at `0x001fc2d0`.
 | 3c | Add the queued external force and torque (object `+0x460` to `+0x474`), then clear them | `0x84d40` |
 | 3d | Integrate velocities through the inertia matrices, sweep each mass point's move against the structure (a ray, `0x1721b0` flags `0xc0a1`, up to four passes), place the object (`0x8eb90`) | `0x81b90` |
 | 3e | Object against object: nearby objects (`0x8d320`); another vehicle's mass points (`0x81160`), a biped (`0x846e0`) | `0x84c00` |
-| 4 | Common tail: suspension and wheel state, engine and blur values, flipped and stuck timers | `0x37330`, `0x369f0`, `0x37520`, `0x35630` |
+| 4 | Common tail: the material effects of sliding points, the suspension, the crash, the air and ground counters | `0x37330`, `0x369f0`, `0x37520`, `0x35630` |
 | 5 | Flight ceiling for the two flying types | tail of `0x39450` |
 
 The head and tail of `0x39450` (**E**; port `h1_sim::vehicle`). The object is
@@ -59,11 +59,30 @@ update's own stack (`esp+0xc90`, `0x130` each) and the powered inputs
 | Turn | tread: `0x80e10` by the speed words toward `clamp(angle * 2/pi, -1, 1) * vehi +0x2f8` at rate 2, toward 0 while the speed is 0; others: the angle (negated backing up) clamped to `vehi +0x30c`, `+0x308` degrees, `0x80e80` (no wrap) at `vehi +0x314` degrees a second over 30 | `0x397d4..0x398ee`; `0x1f1198`, `0x1f0b40`, `0x1f0aac` |
 | Wake | vehi flag bits 0, 1, 2, 3, 5 with a nonzero speed, turn, `+0x2e8`, `+0x2ec`, slide clear `+0x04` bit 5 | `0x398f0..0x39966` |
 | Type control | the jump table at `0x39cf8`; no `phys` (`def +0x8c` -1) or at rest goes to `0x39b9c` | `0x39976..0x39b97` |
-| Common tail | `0x37330 (eax object; inputs, records)`, `0x369f0 (object) -> al`, `0x37520` when it answers 0, `0x35630 (eax object, edi records; inputs)` | `0x39a01..0x39a44` |
+| Common tail | `0x37330 (eax object; inputs, records)` the material effects, `0x369f0 (object) -> al` the suspension, `0x37520 (eax records, ecx the velocity saved at 0x39980; object)` the crash when it answers 0, `0x35630 (eax object, edi records; inputs)` the counters (table below) | `0x39a01..0x39a44` |
 | Rest, ceiling | at rest `+0x426` = 15; unless `+0x04` bit 24, types 3 and 5 spring the vertical velocity toward `[0x39be58] +0x10` (floor) and `+0x14` (ceiling) by 1/64 of the overshoot and 1/16 of the vertical velocity, scaled by `+0x2e8` | `0x39a49..0x39b1b`; `0x1f1138`, `0x1f0f38` |
-| At rest | `+0x426` positive: `0x36870`, `0x369f0` | `0x39b9c..0x39bb1` |
-| Riders | vehi flag bit 6 and a fall past `[[0x39be4c] + 0x18c] + 0x8c`: `0x95680` on each child (`+0xc8`, `+0xc4`) | `0x39bb6..0x39c62` |
+| At rest | `+0x426` positive: `0x36870` the coast, `0x369f0` | `0x39b9c..0x39bb1` |
+| Riders | vehi flag bit 6 and `-(terminal velocity) > velocity z` (`fchs; fcomp`, ordered), the terminal velocity `[[0x39be4c] + 0x18c] + 0x8c`: `0x95680` on each child (`+0xc8`, `+0xc4`) with the damage `+0x38` at scale 1 | `0x39bb6..0x39c62` |
 | End | `0x41b40` when `def +0x44` names a graph; the blur bit `+0x424` bit 0 follows `abs(speed) >= vehi +0x318`, `0x8af00 (0x1f7560, -1, bit)` on a change; `al` 1 | `0x39c64..0x39cf4` |
+
+The tail's routines (**E**; port `h1_sim::vehicle::tail`). `R` is a
+mass point's record (`0x130` bytes), `mp` its `phys` mass point (`0x80`
+bytes: `+0x24` flags, `+0x38` position, `+0x50` up, `+0x68` radius), the
+falling damage element `[[0x39be4c] + 0x18c]`; clamps are `0` below 0, 1
+above 1, NaN kept.
+
+| Routine | What | Cells |
+|---|---|---|
+| `0x37330` material effects | with `vehi +0x3dc`: each point with `R` flag bit 1 (ground) and `s = |R +0x54|` (stored) over 0.03: `0x1746f0(effects, kind, R +0x70, position, direction, object +0x48, scale)`; position `R +0x04 + R +0x60 ((R +0x74 - mp +0x68) + 0.003)`, direction `R +0x60 * 0.5 + R +0x54 * (0.866 / s)`, scale `clamp((s - 0.03) * 4.545)`, kind 10 with `mp +0x24` bit 0 (metallic), else 9 | `0x1f0be8`, `0x1f1090`, `0x1f0ea4`, `0x1f0d20`, `0x1f0aa0` |
+| `0x369f0` suspension | with a graph (`def +0x44`) whose vehicles block (`antr +0x24`) has an element: each of its suspension animations (`+0x68` block, `0x14` each: `i16` mass point, `i16` animation, `f32` extension, `f32` compression) with a point under `phys +0x74` and an animation not -1: the frame `0xb68b0`, the point `0xb5ea0` and its up `0xb5df0`; a ray `0x1721b0` (flags `0xc0a0`) from `P + U (c - com.z - (e - c))` along `U * 2 (e - c)`; `x = clamp(2 (1 - t))` (`t` 1 on a miss); byte `i` of `+0x44c` becomes `0xb0700(0, 1, (x + last) / 2)`, `last` its fraction (255 is 1); then with `vehi +0x3bc` and the largest rise over the last over 0.3: `0x2b660(sound, -1, clamp((rise - 0.3) * 1.667))`, answering 1; else 0. Nothing bounds `i` by the eight bytes | `0x1f0a98`, `0x1f0a78`, `0x1f0a68`, `0x1f0aa0`, `0x1f0bc0`, `0x1f103c` |
+| `0xb0700` | `(lo, hi, v)` to a byte: `trunc((v - lo) / (hi - lo) * 255)` (`0x1d150`, the low byte), then down while `v` is under the byte's value (`hi` at 255) | `0x1f0aec`, `0x1f0a98` |
+| `0x37520` crash | unless the element's `+0x48` and `vehi +0x3cc` are both -1: `d = |v - saved|` (`z * stored z` first, `fsqrt`, `fst`); over 0.02 with a grounded record: `s = (d - 0.02) * 45.45`; the damage `0x95680` on the vehicle at `clamp(s)` when `+0x48` is set, the crash sound `0x2b660` at `clamp(s)` when `vehi +0x3cc` is | `0x1f0ccc`, `0x1f11a4` |
+| `0x35630` counters | `+0x428` up by one to 255; the first record with bit 1 zeroes it, counts `+0x42b` up to 255 and ends; a record with bit 4 (antigravity) zeroes `+0x428`; no grounded record zeroes `+0x42b` | |
+| `0x36870` coast | `+0x426` down by one; velocity and angular velocity times 0.835 each, stored; position plus the velocity; the angular velocity normalised (`0x11120`), and for a length not 0 the rotation `0xb6090` by its `fsin`, `fcos` turns forward and up (`0xb5e40`, not renormalised); at 0 ticks the velocities zeroed; placed (`0x8eb90`) | `0x1f0fcc` |
+| `0x36d20` thrusters | with `vehi +0x3ec` and `+0x2e8` over 0: at most 15 `hover thrusters` markers (`0x8d650`, `0x6c` each: forward `+0x3c`, position `+0x60`); per marker `d = 0xb5350(forward, 0, 15)` (the seed `0x2e364c`), a ray `0x1721b0` (flags `0x61`) along `d`; on a hit with `x = -forward.z (1 - t) * power` over 0: `0x112070(vehi +0x3ec, ..., min(x, 1))` with the locations `incident`, `normal`, `reflected` and `midpoint` (`0x1f75b8`, `0x1f75c4`, `0x1f75cc`, `0x1f75d8`) | `0x1f75a8` |
+| `0xb5350` | `seed = seed * 0x19660d + 0x3c6ef35f`; `v` the table entry `(seed >> 16) * count >> 16`; the axis `forward x v` normalised; when positive, a second draw `u = (seed >> 16) / 65535` and the forward turned (`0xb11a0`) by the angle `u (hi - lo) + lo`, unconverted (radians) | `0x277698`, `0x27769c`, `0x1f0adc` |
+| `0xb5460` | at start: the seed from the clock; the table the vertices of `0xb8840(16)`, the octahedron (`0x1eaf48`, faces `0x1eaf90`) split 16 ways (`0xb8680`, `0xb8580`, `0xb84b0`, `0xb8410`): 1026 unit vectors | |
+| `0x35a70` export | not called by the update (the type definition's export slot): each of `vehi +0x31c`'s four sources writes object `+0xd4 + 4i`; source 0 keeps it; the jump table `0x35f20` (source - 1, 36 entries) | `0x1f0d40`, `0x1f0a9c`, `0x1f0b0c`, `0x1f0d64` |
 
 The ramps (**E**; port `h1_sim::vehicle::ramp`): `0x80c10` one tick of signed acceleration by the words' acceleration and deceleration, limited to `|a| * max` or `-(|a| * min)`; `0x80e10` that toward a target, set to it when reached or passed; `0x80bb0` the direction (wrapping past half the range), `0x80d00` a clamped or wrapped step, `0x80e80` a fixed step toward a target.
 
@@ -100,8 +119,8 @@ them. The second input turns the other way: the warthog steers both axles.
 The hover control `0x37ff0` (**E**; port `h1_sim::vehicle::hover`), called
 as (handle, the head's turn angle, the powered inputs, the records), `ret
 0x10`. Object words: `+0x228`, `+0x22c` the throttle, `+0x2e8` the
-driver's power, `+0x424` bit 3 the brake, `+0x428` the tail's count,
-`+0x42b` a count (**S**), `+0x444` the hover word; `F`, `L`, `U` forward,
+driver's power, `+0x424` bit 3 the brake, `+0x428` the air ticks,
+`+0x42b` the ground ticks (`0x35630`), `+0x444` the hover word; `F`, `L`, `U` forward,
 `up x forward`, up; `h` the hover word.
 
 | Step | What | Where, cells |
@@ -288,7 +307,7 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Vehicle update; type switch and table | `0x39450`; `0x399a3`, `0x39cf8` | **E** |
 | Type control routines | `0x392e0`, `0x391c0`, `0x38e90`, `0x38ac0`, `0x37ff0`, `0x37f80` | **E** (table targets), names **S** |
 | Fighter helpers | `0x37760`, `0x37ab0`, `0x36d20` | **E** (callees of `0x37f80`) |
-| Vehicle common tail; function export | `0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`; `0x35a70` | **E** (call order), roles **S** |
+| Vehicle common tail; function export | `0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`; `0x35a70` | **E** (call order and roles, from their bodies); the tag fields' names **S** |
 | Physics entry and its branch on `phys +0x00`; single-routine path | `0x84d40`; `0x824b0` | **E** |
 | Staged path | `0x81900`, `0x83970`, `0x81b90`, `0x84c00`, `0x81160`, `0x846e0` | **E** (call order), roles **S** |
 | Mass point ground probe | `0x82380` | **E** (calls `0x171f10` then `0x86720`) |

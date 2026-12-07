@@ -179,7 +179,10 @@ pub async fn update<H: ItemHost>(host: &mut H, body: &mut ObjectRecord, object: 
         body.body.len()
     );
     let def = host.definition(body.field(ObjectCore::DEFINITION));
-    let k = host.constants();
+    let mut k = host.constants();
+    // A game's factor on the world's gravity for its definition (the
+    // gravity seam; 1 for Halo 2's tags, which leaves the scale as it is).
+    k.fall_scale = crate::gravity::scaled(k.fall_scale, body.field(ObjectCore::DEFINITION).raw());
     let mut result = false;
     let in_world = body.field(ObjectCore::BODY_FLAGS) >> 8 & 1 != 0;
 

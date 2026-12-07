@@ -114,7 +114,8 @@ fn check_map(h1: &H1Map, census: &mut Census) {
         let phys_tag = (kind == Kind::Vehicle || word(d, 0x80 + 12) != NULL_ID).then(|| target(h1, d, 0x80)).flatten();
         let model = target(h1, d, 0x28);
         let phys_data = phys_tag.map(|t| h1.tag_data(t).unwrap());
-        let s = Sources { object: d, phys: phys_data, model: model.map(|m| h1.tag_data(m).unwrap()), matg };
+        let graph = (kind == Kind::Vehicle).then(|| target(h1, d, 0x38)).flatten().map(|g| h1.tag_data(g).unwrap());
+        let s = Sources { object: d, phys: phys_data, model: model.map(|m| h1.tag_data(m).unwrap()), matg, graph };
         // The spans hold nothing the layout does not name.
         let (span, refs, blocks): (std::ops::Range<usize>, Vec<usize>, Vec<usize>) = match kind {
             Kind::Vehicle => (vehicle::START..vehicle::END, vec![], vec![]),

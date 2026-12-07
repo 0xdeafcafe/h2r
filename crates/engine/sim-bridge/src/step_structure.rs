@@ -27,6 +27,7 @@
 //! revision, which a step's memory view does not carry, and asking it with
 //! another revision would flush its BSPs on every call.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -292,6 +293,37 @@ fn map_name(m: &dyn GuestMemory) -> Option<String> {
         .ok()?;
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     (end > 0).then(|| String::from_utf8_lossy(&b[..end]).into_owned())
+}
+
+/// The loaded map's string IDs by their text, kept for the map epoch and
+/// map name they were read under; `None` for a map whose strings do not
+/// read.
+type StringIds = Option<Arc<HashMap<String, u32>>>;
+static STRING_IDS: Mutex<Option<(u64, String, StringIds)>> = Mutex::new(None);
+
+/// The string ID whose text is `text` in the loaded map (a marker's name,
+/// as a registered step asks for it): `None` when the map's strings cannot
+/// be read (no map, or no reader registered: `steps::register_map_strings`),
+/// `Some(None)` when the map holds no such string. An ID is its index with
+/// the text's length in the high byte (`steps::string_text`). The strings
+/// are read once per map.
+pub fn string_id(m: &dyn GuestMemory, text: &str) -> Option<Option<u32>> {
+    let name = map_name(m)?;
+    let epoch = sim_world::map_epoch();
+    let mut kept = STRING_IDS.lock().unwrap_or_else(|e| e.into_inner());
+    if !matches!(&*kept, Some((e, n, _)) if *e == epoch && *n == name) {
+        let ids = steps::map_strings(&name).map(|strings| {
+            let ids = strings.iter().enumerate().filter_map(|(i, s)| {
+                let s = s.as_ref()?;
+                let len = u8::try_from(s.len()).ok()?;
+                (i < 1 << 24).then(|| (s.clone(), (u32::from(len) << 24) | i as u32))
+            });
+            Arc::new(ids.collect::<HashMap<_, _>>())
+        });
+        *kept = Some((epoch, name, ids));
+    }
+    let ids = kept.as_ref()?.2.as_ref()?;
+    Some(ids.get(text).copied())
 }
 
 #[cfg(test)]

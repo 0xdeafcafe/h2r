@@ -25,7 +25,7 @@ use crate::{Step, biped};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 
 /// What an object lacks to step ([`H1Store::missing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,7 +269,9 @@ impl Store for H1Store {
 pub fn run(object: &mut H1Object, read: &Read, input: &Input, world: &mut dyn World) -> Outcome {
     let is_vehicle = matches!(object.body, Body::Vehicle(_));
     match (is_vehicle, &read.vehicle) {
-        (true, Some(words)) => vehicle::step(object, words, read.phys.as_ref(), &read.materials, input, world),
+        (true, Some(words)) => {
+            vehicle::step(object, words, &read.tail, read.phys.as_ref(), &read.materials, input, world)
+        },
         // The biped step reads the unit's words the host holds: it runs
         // through [`H1Store::step_biped`].
         (false, _) => Outcome::Unported(biped::NO_FRAME),

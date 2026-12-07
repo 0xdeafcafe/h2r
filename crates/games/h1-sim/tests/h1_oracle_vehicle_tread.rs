@@ -5,8 +5,9 @@
 //!
 //! `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle_scorpion)'`
 //!
-//! The interpreter runs the update with the callees the port leaves as
-//! named gaps answered ([`oracle::TAIL`]) and the globals it reads zeroed.
+//! The interpreter runs the update, its common tail included, with the
+//! game's services answered ([`oracle::TAIL`]) and the globals it reads
+//! zeroed; the port reads the same globals ([`oracle::tags::tail`]).
 //! Each tick compares the pose (`+0x0c..+0x48`), the flag bits `0x81b90`
 //! owns (`+0x04`) and the vehicle words `+0x424..+0x444`, the two treads'
 //! travel (`+0x43c`, `+0x440`) among them.
@@ -59,7 +60,7 @@ fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     let mut b = Vec::with_capacity(VEHICLE_LEN);
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
-    b.extend([v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+    b.extend([v.air_ticks, v.flip_kind, v.flip_ticks, v.ground_ticks]);
     for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1], v.travel[2]] {
         b.extend(f.to_bits().to_le_bytes());
     }
@@ -103,6 +104,8 @@ fn scorpion(start: Pose, normal: [f32; 3], ticks: usize, control: impl Fn(usize)
     let phys = tags::phys(&m, SCORPION);
     let words = tags::vehicle(&m, SCORPION);
     let materials = tags::materials(&m);
+    let falling = [0u8; oracle::FALLING_LEN];
+    let tail_words = tags::tail(&m, SCORPION, &falling);
     let mut scene = Scene::new(image, &m, SCORPION, start, Plane { n: normal, d: 0.0 }, TICK_CONTROL);
     let mut world = h1_sim::world::Plane::ground(0.0);
     world.normal = normal;
@@ -125,8 +128,8 @@ fn scorpion(start: Pose, normal: [f32; 3], ticks: usize, control: impl Fn(usize)
         if let Err(e) = scene.update() {
             panic!("scorpion: tick {tick}: 0x39450 on the interpreter: {e}");
         }
-        let input = Input { control: c, attached: false };
-        let tail = match vehicle::step(&mut object, &words, Some(&phys), &materials, &input, &mut world) {
+        let input = Input { control: c, ..Input::default() };
+        let tail = match vehicle::step(&mut object, &words, &tail_words, Some(&phys), &materials, &input, &mut world) {
             Outcome::Ran(t) => t,
             Outcome::Unported(why) => panic!("scorpion: tick {tick}: the port: {why}"),
         };
@@ -146,7 +149,7 @@ fn scorpion(start: Pose, normal: [f32; 3], ticks: usize, control: impl Fn(usize)
         if tick % 20 == 0 || tick + 1 == ticks {
             let p = object.pose.unwrap();
             say(format!(
-                "scorpion tick {tick:3}: pos {:?} vel {:?} fwd {:?} ang {:?} speed {} turn {} travel {:?} flags {flags:#x} gaps {}",
+                "scorpion tick {tick:3}: pos {:?} vel {:?} fwd {:?} ang {:?} speed {} turn {} travel {:?} flags {flags:#x} events {}",
                 p.position,
                 p.velocity,
                 p.forward,
@@ -154,7 +157,7 @@ fn scorpion(start: Pose, normal: [f32; 3], ticks: usize, control: impl Fn(usize)
                 v.speed,
                 v.turn,
                 v.travel,
-                tail.gaps.len()
+                tail.events.len()
             ));
         }
     }

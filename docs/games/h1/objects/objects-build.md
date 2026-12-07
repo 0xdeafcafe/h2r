@@ -39,24 +39,26 @@ base map.
 
 ### Vehicles
 
-**Drive.** Each vehicle takes the drive tuning of a Halo 2 counterpart
-(`rebuild::DRIVE_COUNTERPARTS`): warthog and rocket warthog on the warthog,
+**Movement.** A vehicle moves by Halo 1's step from its `h1mv` entry
+([physics.md](../physics.md)), and its `vehi` holds no drive
+([rebuild-vehicles.md](rebuild-vehicles.md#movement)).
+
+**Counterpart.** Each vehicle's seats take their prompts, HUD, AI role,
+built-in gunner and entry speed from a Halo 2 counterpart's seats
+(`rebuild::SEAT_COUNTERPARTS`): warthog and rocket warthog on the warthog,
 ghost on the ghost, scorpion on the scorpion, banshee on the banshee, wraith
 on the wraith, matched by words in its path. A vehicle no path row names
 (a protected map's made-up path, a custom vehicle) is matched by what it is
-(`rebuild::drive_counterpart_by_data`): its type and flags against Halo 1's
-retail vehicles (`rebuild::RETAIL_DRIVES`: scorpion type 0 `0x8d1`, warthog
+(`rebuild::seat_counterpart_by_data`): its type and flags against Halo 1's
+retail vehicles (`rebuild::RETAIL_VEHICLES`: scorpion type 0 `0x8d1`, warthog
 type 1 `0xcd1`, ghost type 4 `0x29c5`, wraith type 4 `0x28c5`, banshee type
 5 `0x1984`). Other flags fit by type when one retail vehicle has it (jeep,
 tank, fighter); a type 4 with other flags names the ghost and the wraith in
-its error. The report says which match it took.
+its error.
 
-Gears, engine, steering,
-ground and hover laws and point tuning are copied from the base map; the
-powered mass points name and place the points. A vehicle with no
-counterpart is a named error, except a prop a cutscene or recording
-moves, a scripted set piece, a dropship and a turret, which keep Halo 1's
-speeds and turn limits ([role-audit.md](role-audit.md#native-engine-fields)).
+The report says which match it took. A vehicle with no counterpart is a
+named error, except a prop a cutscene or recording moves, a scripted set
+piece, a dropship and a turret ([role-audit.md](role-audit.md#native-engine-fields)).
 
 **Seats.** A Halo 1 seat pairs with a counterpart seat by kind (driver,
 gunner, passenger, from the seat flags), then order within the kind; extra
@@ -149,10 +151,9 @@ converted model's region and permutation names, `obje default_variant` is 0.
 - A vehicle left with none gets one built from its H1 collision and `phys`
   mass (`h1_objects::physics`; [tag-definitions.md](../../../formats/tags/tag-definitions.md),
   "Every vehicle from definitions"), since `vehicle_new` refuses a model
-  without one. A vehicle's wheels and treads sit above the hull's lowest
-  point where its retail role's physics models have wheel shapes (scorpion
-  treads, not the warthog's tires; `convert::held_wheels`), so a walking
-  biped cannot enter the treads ([notes/objects.md](../notes/objects.md)).
+  without one. The body holds every collision node, wheels and treads
+  included: Halo 1's step holds the vehicle on the ground, and the body is
+  only for object contacts ([physics.md](../physics.md#havok-interplay)).
 
 Node arrays (`hlmt +0x78`) and region bytes (`convert::region_map`) with their evidence: [reference](notes/2026-12-05-objects-build-reference.md#model-chain).
 
