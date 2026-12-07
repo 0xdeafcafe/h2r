@@ -258,15 +258,12 @@ controls above the active editor.
 
 The window is made of panels that dock together:
 
-- **The bar** (under the menu) holds a tab for each open document: the
-  map, the variant, the playlist file, the script, the screen, the HUD
-  map, and each tag you open. There are no tool tabs: a document opens
-  in the editor its kind gets. Click a tab to show it, or its **x** to
-  close it; tabs that do not fit are under **More**. A `*` marks unsaved
-  changes. Open a document from the Browser, command bar, a link or a
-  Problems row. The command bar also offers commands such as
-  `Open editor: Game variants`. The **game link** is at the right
-  end: click the pill to pair, manage the link or choose a running game.
+- **The document strip** sits below the global bar. Click a tab to show the
+  open level, tag or tool document. A `*` marks unsaved changes. Right-click
+  a tab for **Close document**, or middle-click it. **Documents ▾** lists
+  every open document when the strip overflows. Open a document from the
+  Browser, command bar, a link or a Problems row. The **game session** menu
+  is at the right of the global bar.
   Play, Stop, Pause, Step, Resume and the Edit switch appear beside it
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the

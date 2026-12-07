@@ -2,8 +2,8 @@
 //! holding the global bar (Go to, where edits go) and, on a workspace, the
 //! chain row (the level picker and its links), with the one game at the
 //! right edge.
-//! There are no destinations and no document tabs: a document is a link of
-//! the chain. Every control is one of `controls`' kinds
+//! Open document tabs sit in the strip below this bar.
+//! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};

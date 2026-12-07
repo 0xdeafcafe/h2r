@@ -231,8 +231,11 @@ header opens the element's bytes there with the selected field lit.
 
 ### Lists (blocks)
 
-A list row reads `Parts    2 items`. Expanded, it shows its elements as
-rows, each `index  title`:
+In Tags and the inspector a thin outlined block shows the count, element
+picker and Add, Insert, Duplicate and Delete commands. The picker accepts a
+filter past 12 elements.
+
+Embedded tool panels show elements in rows labelled `index  title`.
 
 - The title is the value of the block's `title=` field. Without one it is
   the first named `Name` or `Tag reference` field's value. Without either
@@ -244,9 +247,8 @@ rows, each `index  title`:
 - **Open alone** on an element shows that element as the whole panel and
   adds it to the breadcrumbs. This is `fields::panel`'s existing `path`
   argument, which the Tags tool passes as empty.
-- The Tags tool draws lists as the one-page form's bars instead
-  ([editor-tags.md](editor-tags.md), "The form"); the rows here are the
-  inspector's.
+- The Tags form also offers reorder and clipboard commands.
+  [The form](editor-tags.md#the-form)
 - **Add**, **Duplicate** and **Remove** stay, on the list's header row and
   on each element's row. A disabled one says why in its tooltip
   (`TagDoc::block_refusal`).
@@ -270,8 +272,9 @@ Cancel. There are no arrow rows and no combos in the panel.
   is in details.
 - **Tag reference.** The row shows the kind and the tag's last path
   segment (`Model  blaster`), the whole path in the tooltip, and its
-  buttons: **...** (the picker), **Open** (the built `reference_action`,
-  with Back), **Import...** on the form and **Clear**
+  actions. Click the value for the picker, **Open** to follow the reference
+  with Back, or **Clear** to remove the reference. **More** offers
+  **Import...** on the Tags form
   ([editor-tags.md](editor-tags.md), "The windows and the panel"). The picker lists the map's tags of the allowed groups
   with no cap (clipped), searched by words as the tag tree is
   (`tag_tree::search`), with **No tag** first. When several kinds are
@@ -383,13 +386,13 @@ Weapon blaster
 ----------------------------------------------------------------
   Kind             [ Rifle                ]
 * Flags            2 of 2 on: Loud, Quiet  [v]      Sent · Next use
-  Range            [   0.4500 ] world units
-  Model            Model  blaster    [Open] [Change...]
-v Parts            2 items   [+ Add]                  After reload
-    0  barrel      [Open alone] [Duplicate] [Remove]
-    v 1  scope     [Open alone] [Duplicate] [Remove]
-        Shape      [ Box                  ]
-        Owner      No tag            [Open] [Change...]
+  Range          ? [   0.4500 ] wu
+  Model          ? [ blaster · Model ] [Open] [Clear] […]
+v Parts            2 items   [<] [2 of 2] [>]         After reload
+    [Add] [Insert] [Duplicate] [Delete] [Move up] [Move down]
+    [Copy / Paste] [Open alone] [More]
+        Shape    ? [ Box                  ]
+        Owner    ? [ None ] [Open] [Clear]
       > Unnamed fields (2)    2 values
 > Unnamed fields (3)    3 values
 ```

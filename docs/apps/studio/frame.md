@@ -19,6 +19,7 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Documents | open editors | level, tag and tool documents below the global bar. A filled blue tab marks the active document |
 | Chain | your path | one chip, the open scenario's name (**Scenarios** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
 | Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
@@ -30,9 +31,9 @@ The words, one each across the window and the guide:
 +---------------------------------------------------------------+
 | Go to…  Content ▾  Engine ▾  Writes to scratch ▾       Preview |
 | Courtyard ▾                                                   |
+| Courtyard        battle_rifle                                  |
 +-----------------------------------------+---------------------+
-| Start round  Find placements…  BSPs ▾  | Inspector           |
-| Select  Move  Rotate  Add placement…  | Courtyard           |
+| World       More ▾  Camera ▾  View ▾    | Inspector           |
 |                                         |                     |
 |              Scenario viewport          | Spawns and settings |
 |                                         |                     |
@@ -120,7 +121,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
 | Chain row | shares the global bar's row, after a hairline: the open scenario's name or **Scenarios**, followed by breadcrumbs. The current breadcrumb is underlined |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
-| Drawer row | its tabs, then the status read-out at the right |
+| Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
 
@@ -147,8 +148,10 @@ scrolls. The level's scenario is the chip itself, so the row does not repeat it 
 ## Opening a level
 
 The scenario viewport frames the open map and takes the full height of its pane.
-The initial split gives it 75 percent of the editing width. Select, Move,
-Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tools.
+The initial split gives it 75 percent of the editing width.
+
+Select, Move, Rotate and Add placement share its toolbar. Camera opens the camera controls and View opens the layer list. More holds secondary tools and overflow.
+
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
@@ -170,7 +173,7 @@ structure arrives after the placements and when the picture changes
 shape, until the camera is moved. Around the level the backdrop is the
 map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 "The map's sun and fog"). The
-picture runs flush to the pane's left, right and bottom edges under a 32 pt
+picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
 **Find placements** or Cmd/Ctrl+F opens the searchable list of placements and
@@ -206,7 +209,7 @@ The global bar shares the canvas colour. The viewport toolbar shares the pane co
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the one bar row (global bar and chain row) 32 (`BAR`), viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
-| Radius | controls and tabs 4, check box 5, child wells 8, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
+| Radius | square controls, tabs, checkboxes, wells, popups, list highlights, scrollbars and panes |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
 | Other spacing | popup [6, 6], compact table cells [5, 2] |
@@ -230,10 +233,10 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` accent text, `Secondary` raised, `Ghost` a toolbar verb, `Danger` red text |
-| `icon_button` | `control_h` square, dim glyph at rest, blue glyph on a grey fill when selected |
+| `button` | `Primary` uses Medium text, `Secondary` is raised, `Ghost` is a toolbar verb, `Danger` names a destructive action |
+| `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
 | `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
-| `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
+| `checkbox` | a 16 pt box, a dark tick on a bright fill when on, the label 8 after |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
 | `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
@@ -259,8 +262,12 @@ The Repository's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
 tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 14 maps hold is one tag. A path splits on `\` and `/` into folders
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
-tags under it, each tag with its type as a dim suffix (not when a Type is
-chosen: every row is of it).
+tags under it.
+
+A leaf has a coloured type glyph and a dim type suffix. A filter that already
+names its type takes the place of the suffix. Writable tags in the open level
+have brighter names. **Edited** marks changes to tag bytes. The Repository
+also marks tags edited or supplied by enabled packages.
 
 Only the open folders' rows are listed, and a list
 clipper draws the ones on view, so 24 000 tags cost a screenful. A click opens
@@ -350,7 +357,7 @@ of the game's host sources (`ui.reload`, `hud.kit.reload`).
 
 ## The chip
 
-One line for any reference: `[B] crate_diffuse > Pixels  23 maps  disc  changed by: none`.
+A reference in the window shows its type glyph and name. The API describes the same link as `[B] crate_diffuse > Pixels  23 maps  disc  changed by: none`.
 Type and name, destination, reach (maps holding it, from the Index), origin
 (`disc`, `map pack`, or both) and the packages that patch it. Reach is
 `reach not read yet` while the Index builds and `not in the tree` for a
@@ -380,7 +387,7 @@ and the edit strip. A hover on a chain link shows the same card
 
 The edit strip's scope is unmistakable (`Scope`): a tag reached from an open
 level edits that level only (`This level: lockout  1 of 23`), and the row
-draws it in the warning colour; a tag reached from the repository edits
+marks it with a leading dot; a tag reached from the repository edits
 every map that has it. A hop from a level-scoped bench stays level-scoped;
 The row draws the chip, then at most three crumbs (`app::crumbs::shown`):
 past three, the oldest collapse into one `…` menu, then the parent and the
@@ -439,8 +446,7 @@ Back and Forward only until the next hop.
 The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `N changes  a live, b needs reload`; the chip's `changed by` reads
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
-every map that has the tag; one made from a level, to that level, drawn in
-the warning colour. The Patches window (`ui/patches.rs`) lists the write
+every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches window (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
 chosen, and Revert. The patch model is in

@@ -81,7 +81,7 @@ pub(super) fn edits_of(loaded: &Loaded, item: &Item) -> Result<Vec<TagEdit>, Str
 
 /// The tag a `tag-delta` item patches: its `tag`, in the group its source
 /// names.
-fn delta_key(item: &Item) -> Option<TagKey> {
+pub(super) fn delta_key(item: &Item) -> Option<TagKey> {
     let path = item.tag.as_deref()?.replace('/', "\\");
     let group = group_of_source(item.source.as_deref()?).ok()?;
     Some(TagKey::new(group, path))

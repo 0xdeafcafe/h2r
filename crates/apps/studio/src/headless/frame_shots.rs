@@ -200,11 +200,22 @@ fn the_frame_screens_render_with_one_shape() {
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
         assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
         let run = h.scene.find("###run-scenario").unwrap().0;
-        let overlays = h.scene.find("###viewport-overlays").unwrap().0;
-        assert!((run[1] - overlays[1]).abs() < 4.0, "the wide viewport uses one tool rail");
+        let more = h.scene.find("###toolbar-more").unwrap().0;
+        let camera = h.scene.find("Camera###Camera mode").unwrap().0;
+        let view = h.scene.find("View###viewport-overlays").unwrap().0;
+        assert!(run[2] <= more[0] && more[2] <= camera[0] && camera[2] <= view[0]);
+        assert!((run[1] - view[1]).abs() < 4.0, "the wide viewport uses one tool rail");
+        for (id, name) in [("Camera mode", "Camera"), ("viewport-overlays", "View")] {
+            assert!(h.controls.iter().any(|c| c.kind == crate::ui::controls::Kind::Menu
+                && c.label == format!("{name}###{id}")), "{name} uses the dropdown control");
+        }
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
+        h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Follow player").is_ok());
+        assert!(h.scene.find("Frame selection (F)").is_ok());
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
         assert!(app.layers.blockout_edges);
         for enabled in [false, true] {

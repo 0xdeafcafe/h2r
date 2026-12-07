@@ -38,12 +38,8 @@ enum Tool {
     Volume,
     Delete,
     Duplicate,
-    Show,
-    FrameMap,
-    FrameSelection,
-    Speed,
+    View,
     Camera,
-    Shading,
     Ground,
     /// A click on the World's picture picks what is under it
     /// (docs/apps/studio/inspect.md, "Pick anything") and hops to it.
@@ -61,7 +57,7 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 24] = [
+    const ALL: [Tool; 20] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
@@ -78,12 +74,8 @@ impl Tool {
         Tool::Volume,
         Tool::Delete,
         Tool::Duplicate,
-        Tool::Show,
-        Tool::FrameMap,
-        Tool::FrameSelection,
-        Tool::Speed,
+        Tool::View,
         Tool::Camera,
-        Tool::Shading,
         Tool::Ground,
         Tool::Inspect,
     ];
@@ -95,12 +87,8 @@ impl Tool {
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
-            Tool::Show
-            | Tool::FrameMap
-            | Tool::FrameSelection
-            | Tool::Speed
+            Tool::View
             | Tool::Camera
-            | Tool::Shading
             | Tool::Ground
             | Tool::Inspect => Group::View,
         }
@@ -125,12 +113,8 @@ impl Tool {
             Tool::Volume => "Trigger volume",
             Tool::Delete => "Delete",
             Tool::Duplicate => "Duplicate",
-            Tool::Show => "Show",
-            Tool::FrameMap => "Frame map",
-            Tool::FrameSelection => "Frame selection",
-            Tool::Speed => "Camera speed",
-            Tool::Camera => "Camera mode",
-            Tool::Shading => "Shading",
+            Tool::View => "View",
+            Tool::Camera => "Camera",
             Tool::Ground => "Build AI ground",
             Tool::Inspect => "Inspect: a click picks what is under it",
         }
@@ -142,6 +126,17 @@ impl Tool {
 pub(super) struct Asked {
     pub find: bool,
     pub bsps: bool,
+}
+
+/// The right edge keeps the layer menu visible for as long as it fits.
+fn header_menus(room: f32, view: f32, camera: f32) -> &'static [Tool] {
+    if room >= view + camera {
+        &[Tool::Camera, Tool::View]
+    } else if room >= view {
+        &[Tool::View]
+    } else {
+        &[]
+    }
 }
 
 /// The viewport's row: every tool, from the cursor to `right` (a screen x).
@@ -157,11 +152,18 @@ pub(super) fn draw(
     narrow: bool,
 ) -> Asked {
     let mut asked = Asked::default();
-    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place, Tool::Show];
+    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place];
     const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
     let spacing = ui.clone_style().item_spacing()[0];
     let more = controls::menu_width(ui, "More") - spacing;
-    let available = (right - ui.cursor_screen_pos()[0] - more).max(0.0);
+    let left = ui.cursor_screen_pos()[0];
+    let menus = header_menus(
+        right - left - more,
+        controls::menu_width(ui, "View"),
+        controls::menu_width(ui, "Camera"),
+    );
+    let right_width = more + menus.iter().map(|tool| controls::menu_width(ui, tool.title())).sum::<f32>();
+    let available = (right - left - right_width).max(0.0);
     // Width helpers include the normal item gap. A group boundary replaces
     // that gap with the rule and both of its margins.
     let rule_extra = controls::strip_rule_width() - spacing;
@@ -181,7 +183,7 @@ pub(super) fn draw(
     let shown = if narrow {
         ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
-        ["Select", "Move", "Rotate", "Add placement…", "Overlays…"].into_iter()
+        ["Select", "Move", "Rotate", "Add placement…"].into_iter()
             .enumerate()
             .take_while(|(i, label)| {
                 room -= controls::button_width(ui, label);
@@ -193,8 +195,7 @@ pub(super) fn draw(
             .count()
     };
     let common = &COMMON[..shown];
-    // The groups of the strip: Select | Move Rotate | Add placement…, then
-    // Overlays… and More at the right edge, a rule between the groups.
+    // The editing tools run left to right with a rule between groups.
     let group_of = |tool: Tool| match tool {
         Tool::Objects => 0,
         Tool::Move | Tool::Rotate => 1,
@@ -202,7 +203,7 @@ pub(super) fn draw(
     };
     let mut drawn = false;
     let mut last_group = 0;
-    for &tool in common.iter().filter(|&&tool| tool != Tool::Show) {
+    for &tool in common {
         if drawn {
             if narrow || group_of(tool) == last_group {
                 ui.same_line();
@@ -244,20 +245,16 @@ pub(super) fn draw(
         drawn = true;
         draw_tool(ui, app, viewport, actions, hint, tool);
     }
-    // Overlays… and More sit at the right edge when there is room for both.
-    let overlays = common.contains(&Tool::Show);
-    let right_width = more + if overlays { controls::button_width(ui, "Overlays…") } else { 0.0 };
-    let at = right - right_width;
-    if drawn && at >= ui.item_rect_max()[0] + spacing {
+    // Anchor the menus even if none of the editing tools fit.
+    let at = (right - right_width).max(left);
+    if drawn {
         ui.same_line_with_pos(at - ui.window_pos()[0] + ui.scroll_x());
-    } else if drawn {
-        ui.same_line();
+    } else {
+        ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if overlays {
-        draw_tool(ui, app, viewport, actions, hint, Tool::Show);
-        ui.same_line();
-    }
-    if let Some(_popup) = controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "Additional viewport tools", || {
+        !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
+    }) {
         if narrow {
             if (app.session.is_open() || app.loaded_halo1().is_some()) && ui.menu_item("Find placements…###more-find") {
                 asked.find = true;
@@ -281,13 +278,17 @@ pub(super) fn draw(
         {
             super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
         }
-        for tool in Tool::ALL.into_iter().filter(|tool| !common.contains(tool) && !extra.contains(tool)) {
+        for tool in Tool::ALL.into_iter().filter(|t| !common.contains(t) && !extra.contains(t) && !menus.contains(t)) {
             draw_tool(ui, app, viewport, actions, hint, tool);
-            if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) {
+            if !matches!(tool, Tool::Place | Tool::View | Tool::Camera | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) {
                 ui.same_line();
                 ui.text(tool.title());
             }
         }
+    }
+    for &tool in menus {
+        ui.same_line();
+        draw_tool(ui, app, viewport, actions, hint, tool);
     }
     asked
 }
@@ -413,26 +414,18 @@ fn draw_tool(
             }
             drop(off);
         }
-        Tool::Show => {
-            if layers::show_button(ui, app, actions) {
-                *hint = Some("Choose what the viewport shows".to_owned());
+        Tool::View => {
+            layers::view_menu(ui, app, actions);
+            if ui.is_item_hovered() {
+                *hint = Some("Choose what the viewport draws".into());
             }
         }
-        Tool::FrameMap => {
-            let name = "Frame map (Home)";
-            if button(ui, hint, icon::MAXIMIZE, name, name, false) {
-                actions.push(Action::FrameAll);
+        Tool::Camera => {
+            camera_menu(ui, app, actions);
+            if ui.is_item_hovered() {
+                *hint = Some(format!("Camera mode: {}", app.pairing.camera.mode.label()));
             }
         }
-        Tool::FrameSelection => {
-            let name = "Frame selection (F)";
-            if button(ui, hint, icon::FOCUS, name, name, false) {
-                actions.push(Action::FocusSelected);
-            }
-        }
-        Tool::Speed => speed(ui, app, actions, hint),
-        Tool::Camera => camera(ui, app, hint),
-        Tool::Shading => shading(ui, app, actions, hint),
         Tool::Ground => {
             let building = app.ground_state() == crate::app::ground::GroundState::Building;
             let name = "Build AI ground";
@@ -524,16 +517,20 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
     }
 }
 
-fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
-    let mut speed = app.fly_speed();
-    let tip = format!("Camera speed: {speed:.1} u/s (wheel while flying)");
-    if list_button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
-        ui.open_popup("##toolbar-speed");
-    }
-    if let Some(_popup) = ui.begin_popup("##toolbar-speed") {
+fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let mode = app.pairing.camera.mode;
+    let tip = format!("Camera mode: {}", mode.label());
+    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", &tip) {
+        if ui.menu_item("Frame map (Home)") {
+            actions.push(Action::FrameAll);
+        }
+        if ui.menu_item("Frame selection (F)") {
+            actions.push(Action::FocusSelected);
+        }
+        let mut speed = app.fly_speed();
         ui.set_next_item_width(theme::TOOL_POPOVER_SLIDER);
         if ui
-            .slider_config("##Fly speed", MIN_SPEED, MAX_SPEED)
+            .slider_config("Fly speed", MIN_SPEED, MAX_SPEED)
             .display_format(
                 dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"),
             )
@@ -542,16 +539,7 @@ fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String
         {
             actions.push(Action::SetFlySpeed(speed));
         }
-    }
-}
-
-fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
-    let mode = app.pairing.camera.mode;
-    let tip = format!("Camera: {}", mode.label());
-    if list_button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
-        ui.open_popup("##toolbar-camera");
-    }
-    if let Some(_popup) = ui.begin_popup("##toolbar-camera") {
+        ui.separator();
         for choice in CameraMode::ALL {
             if ui
                 .selectable_config(choice.label())
@@ -560,24 +548,6 @@ fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
                 && let Err(why) = Play::set_camera_mode(app, choice)
             {
                 app.error(why);
-            }
-        }
-    }
-}
-
-fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
-    let tip = format!("Shading: {}", app.lighting.name());
-    if list_button(ui, hint, icon::ZAP, "Shading", &tip, false) {
-        ui.open_popup("##toolbar-shading");
-    }
-    if let Some(_popup) = ui.begin_popup("##toolbar-shading") {
-        for choice in scenario_edit::native_view::Lighting::ALL {
-            if ui
-                .selectable_config(choice.name())
-                .selected(choice == app.lighting)
-                .build()
-            {
-                actions.push(Action::SetLighting(choice));
             }
         }
     }
@@ -651,6 +621,15 @@ mod tests {
         let mut groups: Vec<Group> = Tool::ALL.iter().map(|t| t.group()).collect();
         groups.dedup();
         assert_eq!(groups, [Group::Mode, Group::Transform, Group::Snap, Group::Place, Group::View]);
+    }
+
+    #[test]
+    fn viewport_menus_fit_at_their_exact_width_and_overflow_below_it() {
+        let (view, camera) = (48.0, 70.0);
+        assert_eq!(header_menus(118.0, view, camera), [Tool::Camera, Tool::View].as_slice());
+        assert_eq!(header_menus(117.0, view, camera), [Tool::View].as_slice());
+        assert_eq!(header_menus(48.0, view, camera), [Tool::View].as_slice());
+        assert!(header_menus(47.0, view, camera).is_empty());
     }
 
     #[test]

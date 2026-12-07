@@ -244,14 +244,29 @@ pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
 }
 
 /// A navigation tab or segment. The current item has a neutral selected
-/// surface and a 2 pt accent underline. `id` is its stable ID.
+/// surface and a 2 pt neutral underline. `id` is its stable ID.
 pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
+}
+
+/// A document in the open-documents strip. Its selected fill identifies the active editor.
+pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::tab_button(ui, &label, selected, true, None);
+    record(Kind::Tab, &label);
+    clicked
 }
 
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)
+}
+
+pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
+    record(Kind::Breadcrumb, &label);
+    clicked
 }
 
 fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
@@ -406,22 +421,30 @@ pub(super) fn ghost_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> boo
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None)
+    dropdown(ui, text, id, tip, None, || false)
+}
+
+/// A menu that can also open when a drag crosses its button. The caller
+/// checks the last item's bounds after the button is drawn.
+pub(super) fn drop_menu<'ui>(
+    ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
+) -> Option<PopupToken<'ui>> {
+    dropdown(ui, text, id, tip, None, drag_over)
 }
 
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]))
+    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false)
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
-    if clicked {
+    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -474,10 +497,10 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
     }
 }
 
-/// The game status opens a list. Only the leading dot carries its tone.
+/// The game status opens a list. An idle session has a hollow dot.
 pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, open: bool) -> bool {
     let label = format!("{text}###{id}");
-    let clicked = theme::menu_button_with_dot(ui, &label, open, Some(theme::link_colour(tone)));
+    let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }
@@ -550,7 +573,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
         .rounding(SWITCH_H * 0.5)
         .build();
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
-    dl.add_circle(knob, 5.0, ink(if on { theme::ACCENT } else { theme::DIM })).filled(true).build();
+    dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
     drop(dl);
@@ -575,8 +598,7 @@ pub fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     clicked
 }
 
-/// A tool with a visible name: dim text, a neutral selected fill and the
-/// accent text when on.
+/// A named tool uses bright text on a neutral fill when selected.
 pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let clicked = theme::tool_label(ui, &label, on);
@@ -586,7 +608,7 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 
 /// The windows whose every labelled widget must be one of the kinds: the
 /// global bar (with the chain row), the Bench's header and the drawer's row.
-pub const CHROME: [&str; 3] = ["##studio-bar", "##bench-head", "##drawer-row"];
+pub const CHROME: [&str; 4] = ["##studio-bar", "##document-tabs", "##bench-head", "##drawer-row"];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -638,9 +660,10 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     let mut seen: Vec<(String, &Drawn)> = Vec::new();
-    // Breadcrumbs name assets from the project. Their position distinguishes
-    // them from fixed controls, even when an asset is named after a view.
-    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)) {
+    // Breadcrumbs and document tabs name assets. Two open tags can share a
+    // leaf name, and a document may be named after a fixed control.
+    for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
+        && !(d.window == "##document-tabs" && d.kind == Kind::Tab)) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;

@@ -550,14 +550,14 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                         let row_id = format!("{edge}-{target}");
                         let _id = ui.push_id(row_id.as_str());
                         let glyph = match target {
-                            Address::Tag { key, .. } => icon::for_group(key.group),
-                            _ => icon::FILE,
+                            Address::Tag { key, .. } => theme::type_glyph::tag(key.group),
+                            _ => (icon::FILE, theme::DIM),
                         };
                         let row = theme::TreeRow {
                             depth: 0,
                             open: None,
                             selected: false,
-                            icon: Some((glyph, theme::DIM)),
+                            icon: Some(glyph),
                             label: if unnamed { "Unnamed" } else { &name },
                             note: unnamed.then_some(name.as_str()),
                             trailing: None,
@@ -846,6 +846,9 @@ fn crumbs(
 ) {
     let all = fields::row::breadcrumbs(doc, id, steps);
     let last = all.len() - 1;
+    if let Some(t) = doc.tag(id) {
+        theme::type_glyph::lead(ui, theme::type_glyph::tag(t.group));
+    }
     for (k, (text, element)) in all.into_iter().enumerate() {
         if k > 0 {
             crate::ui::controls::crumb_separator(ui);

@@ -306,7 +306,7 @@ impl PlayUi {
         (starting || here).then(|| format!("Loading {map}\u{2026}"))
     }
 
-    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App) {
+    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
         let asked = app.frame.world.asked;
         if asked != self.world_seen {
             self.world_seen = asked;
@@ -323,7 +323,7 @@ impl PlayUi {
                 .map_or(map::CacheType::Unknown(u32::MAX), |source| source.header().cache_type);
             self.preview_kind = Some((revision, kind));
         }
-        let [w, h] = ui.content_region_avail();
+        let [w, h] = world_size;
         self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
         if self.level_game && self.auto_start && crate::play::pair::isolated().is_none() {
             app.world_live_wanted();
@@ -923,7 +923,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
 fn views_switch(ui: &Ui, app: &mut App) {
     use crate::play::engine::{Ask, PROJECTIONS};
     let mode = app.pairing.engine.mode.as_deref().unwrap_or("lit");
-    let label = if mode == "lit" { "View".to_owned() } else { format!("View · {}", mode.replace('_', " ")) };
+    let label = if mode == "lit" { "Render mode".to_owned() } else { format!("Render mode · {}", mode.replace('_', " ")) };
     let Some(_list) = super::controls::menu(ui, &label, "world-mode", "Choose how the scenario is drawn") else { return };
     let mut pick = ui.selectable_config("Lit").selected(mode == "lit").build().then_some("lit");
     for (heading, (_, modes)) in ["Geometry", "Lighting"].into_iter().zip(PROJECTIONS) {

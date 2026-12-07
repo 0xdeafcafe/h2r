@@ -139,6 +139,48 @@ impl App {
         });
     }
 
+    /// Bring the bench to the selected document. A chain link remembers its
+    /// lens and selection even when the document was visited via another tab.
+    pub(crate) fn focus_document_bench(&mut self, doc: Doc) {
+        if matches!(doc, Doc::Tag(_) | Doc::Map) {
+            self.open_level();
+        }
+        let key = match doc {
+            Doc::Map => self.scenario_key(),
+            Doc::Tag(id) => self.tags.tag(id).map(|t| TagKey::new(t.group, &t.name)),
+            _ => None,
+        };
+        let Some(key) = key else {
+            self.frame.chain.restore(None);
+            return;
+        };
+        let map_name = self.loaded_map();
+        let same_tag = |link: &Link| {
+            matches!(&link.address, Address::Tag { key: held, map, part: None }
+                if *held == key && map.as_deref().is_none_or(|m| Some(m) == map_name))
+                && match &link.scope {
+                    Scope::Level(level) => Some(level.as_str()) == map_name,
+                    Scope::Everywhere => true,
+                }
+        };
+        if let Some(i) = self.frame.chain.links.iter().rposition(same_tag) {
+            self.frame.chain.restore(Some(i));
+        } else if let Some(link) = self.tab_bench(doc).filter(|link| same_tag(link)).cloned() {
+            self.frame.chain.open(link);
+        } else {
+            let lens = match doc {
+                Doc::Tag(id) if self.as_fields(id) => "fields",
+                _ => "primary",
+            };
+            self.frame.chain.open(Link {
+                address: Address::tag(&key),
+                lens: lens.into(),
+                selection: None,
+                scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
+            });
+        }
+    }
+
     /// Run once a frame before the frame draws.
     pub fn sync_bench(&mut self) {
         self.open_level();

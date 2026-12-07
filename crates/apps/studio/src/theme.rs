@@ -285,7 +285,7 @@ pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
 pub const TEXT: [f32; 4] = grey(236);
 /// Placeholders, disabled text, counts, units. Never a sentence.
 pub const FAINT: [f32; 4] = grey(144);
-/// Opaque grey lift beneath a selection. The label or underline carries the accent.
+/// Opaque grey background for selected tools, rows and views.
 pub const SELECT: [f32; 4] = grey(55);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
@@ -303,8 +303,8 @@ pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
 /// The colour of a floating thing's shadow rings (each ring sets its own
 /// alpha).
 pub const SHADOW: [f32; 4] = grey(11);
-/// The status bar's surface: the canvas.
-pub const STATUS_BG: [f32; 4] = CHROME;
+/// The rule along the bottom of the drawer and status row.
+pub const STATUS_STRIP: [f32; 4] = ACCENT;
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
 /// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
@@ -413,7 +413,7 @@ pub(crate) const LABEL_DISTANCE: f32 = 40.0;
 pub(crate) const LABEL_OFFSET: [f32; 2] = [7.0, -18.0];
 
 #[cfg(feature = "native")]
-/// Colours shared by the viewport's layers and the Show legend.
+/// Colours shared by the viewport's layers and the View legend.
 pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     use scenario_edit::layers::LayerId;
     match id {
@@ -531,7 +531,7 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 /// The edges of the selected volume.
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// Interaction accent for primary labels, selection marks and keyboard focus.
+/// Interaction accent for documents, selected tree rows, focus and the status strip.
 pub const ACCENT: [f32; 4] = rgb(150, 188, 242);
 /// A pressed raised control.
 pub const ACTIVE_CONTROL: [f32; 4] = RAISED_PRESS;
@@ -588,19 +588,19 @@ pub const SEGMENT_GAP: f32 = 2.0;
 
 /// A control's radius: buttons of every kind, icon buttons, field
 /// buttons, inputs, combos, number fields, a tab's hover fill.
-pub const CONTROL_R: f32 = 4.0;
+pub const CONTROL_R: f32 = 0.0;
 /// A check box's radius.
-pub const CHECK_R: f32 = 5.0;
+pub const CHECK_R: f32 = 0.0;
 /// A child well's radius (`panel_body`, a well inside a pane).
-pub const CHILD_R: f32 = 8.0;
+pub const CHILD_R: f32 = 0.0;
 /// A popup's and a menu's radius; a tooltip's.
-pub const POPUP_R: f32 = 10.0;
-pub const TOOLTIP_R: f32 = 7.0;
+pub const POPUP_R: f32 = 0.0;
+pub const TOOLTIP_R: f32 = 0.0;
 /// A menu or list row's highlight radius.
-pub const ROW_R: f32 = 6.0;
-/// The scrollbar and its grab (a full pill at size 10); a slider's grab.
-pub const SCROLLBAR_R: f32 = 5.0;
-pub const GRAB_R: f32 = 6.0;
+pub const ROW_R: f32 = 0.0;
+/// The scrollbar, its grab and a slider's grab.
+pub const SCROLLBAR_R: f32 = 0.0;
+pub const GRAB_R: f32 = 0.0;
 /// Keyboard focus is a thin accent outline inside the hit area.
 pub const FOCUS_RING_W: f32 = 1.0;
 
@@ -806,10 +806,6 @@ pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     }
 }
 
-fn pill_fill(colour: [f32; 4], tint: f32) -> [f32; 4] {
-    std::array::from_fn(|i| CHROME[i] + (colour[i] - CHROME[i]) * tint)
-}
-
 /// A badge's height and its text's inset.
 const BADGE_H: f32 = 18.0;
 pub(crate) const BADGE_PAD: f32 = 7.0;
@@ -831,38 +827,37 @@ fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str)
     dl.add_text(at, colour, text);
 }
 
-/// A document's state chip: a rounded button with a coloured dot before
-/// its text, h 18 in the caption font. `id` is its stable id.
-pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
-    let width = caption_width(ui, text) + 2.0 * BADGE_PAD + 10.0;
+/// A document link, 18 pt high with its type glyph and caption.
+pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
+    let glyph_width = ui.calc_text_size(shape)[0] + 4.0;
+    let width = caption_width(ui, text) + 2.0 * BADGE_PAD + glyph_width;
     let (clicked, hovered, held) = press_box(ui, &format!("   {text}###{id}"), [width, BADGE_H]);
     let [x, y] = ui.item_rect_min();
-    let tint = if held { 0.26 } else if hovered { 0.20 } else { 0.14 };
+    let fill = if held { PRESS } else if hovered { HOVER } else { INPUT };
     let dl = paint();
-    dl.add_rect([x, y], [x + width, y + BADGE_H], ink(pill_fill(colour, tint)))
-        .rounding(BADGE_H * 0.5)
+    dl.add_rect([x, y], [x + width, y + BADGE_H], ink(fill))
         .filled(true)
         .build();
-    dl.add_circle([x + BADGE_PAD + 2.0, y + BADGE_H * 0.5], 2.5, ink(colour))
-        .filled(true)
-        .build();
-    caption_text(ui, &dl, [x + BADGE_PAD + 10.0, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
+    caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), text);
     clicked
 }
 
 #[cfg(feature = "native")]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
-    badge(ui, link_colour(tone), text);
+    let ink = match tone {
+        LinkTone::Idle | LinkTone::View => DIM,
+        _ => TEXT,
+    };
+    badge(ui, ink, text);
 }
 
-/// A badge at the cursor: h 18, the tone at 14 % with its text in the
-/// tone, caption font. It takes its place in the layout as a dummy.
+/// A square badge at the cursor: h 18, caption text on the neutral well. It takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(pill_fill(colour, 0.14)))
-        .rounding(BADGE_H * 0.5)
+    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(INPUT))
         .filled(true)
         .build();
     caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
@@ -947,8 +942,8 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::ScrollbarGrab, grab),
         (C::ScrollbarGrabHovered, grab_hover),
         (C::ScrollbarGrabActive, grab_active),
-        (C::CheckMark, ACCENT),
-        (C::SliderGrab, ACCENT),
+        (C::CheckMark, TEXT),
+        (C::SliderGrab, DIM),
         (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
         (C::ButtonHovered, RAISED_HOVER),
@@ -958,14 +953,14 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::HeaderActive, PRESS),
         (C::Separator, RULE),
         (C::SeparatorHovered, BOX_HOVER),
-        (C::SeparatorActive, ACCENT),
+        (C::SeparatorActive, TEXT),
         (C::ResizeGrip, rgba(0, 0, 0, 0.0)),
         (C::ResizeGripHovered, BOX_HOVER),
-        (C::ResizeGripActive, ACCENT),
+        (C::ResizeGripActive, TEXT),
         (C::Tab, clear),
         (C::TabHovered, RAISED_HOVER),
         (C::TabSelected, SELECT),
-        (C::TabSelectedOverline, ACCENT),
+        (C::TabSelectedOverline, DIM),
         (C::TabDimmed, clear),
         (C::TabDimmedSelected, PANEL),
         (C::TabDimmedSelectedOverline, rgba(0, 0, 0, 0.0)),
@@ -1231,16 +1226,25 @@ pub(crate) struct PaintCircle<'a> {
     centre: [f32; 2],
     radius: f32,
     colour: [f32; 4],
+    filled: bool,
 }
 
 impl PaintCircle<'_> {
-    /// Always filled; the call keeps the crate builder's shape.
-    pub(crate) fn filled(self, _: bool) -> Self {
+    pub(crate) fn filled(mut self, filled: bool) -> Self {
+        self.filled = filled;
         self
     }
     pub(crate) fn build(self) {
+        let centre = v2(self.centre);
+        let col = u32_colour(self.colour);
         // SAFETY: draws on the frame's live draw list.
-        unsafe { dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, v2(self.centre), self.radius, u32_colour(self.colour), 0) };
+        unsafe {
+            if self.filled {
+                dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, centre, self.radius, col, 0);
+            } else {
+                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, 1.0, 0);
+            }
+        }
     }
 }
 
@@ -1255,7 +1259,7 @@ impl Paint {
         PaintLine { on: self, points, colour, thickness: 1.0 }
     }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
-        PaintCircle { on: self, centre, radius, colour }
+        PaintCircle { on: self, centre, radius, colour, filled: true }
     }
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
@@ -1424,13 +1428,13 @@ fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
 /// What a button says it does, which fixes its look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
-    /// The primary verb in accent text, one per pane.
+    /// The primary verb in Medium text, one per pane.
     Primary,
     /// A raised command in a form.
     Secondary,
     /// No fill until the pointer is on it.
     Ghost,
-    /// A ghost in the error colour.
+    /// A destructive command, identified by its verb.
     Danger,
 }
 
@@ -1465,8 +1469,6 @@ fn button_colours(kind: ButtonKind, hovered: bool, held: bool) -> ([f32; 4], [f3
         _ => control_fill(false, hovered, held),
     };
     let colour = match kind {
-        ButtonKind::Primary => ACCENT,
-        ButtonKind::Danger => ERROR,
         ButtonKind::Ghost if !hovered && !held => DIM,
         _ => TEXT,
     };
@@ -1486,13 +1488,13 @@ fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
 }
 
 /// An icon button, `control_h` square: the glyph dim at rest, a hover fill, and
-/// when `on` a neutral selected fill with the glyph in the accent. `tip` is
+/// when `on` a neutral selected fill with a bright glyph. `tip` is
 /// its tooltip ("" when the caller sets its own).
 pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool {
     let label = format!("{glyph}##{id}");
     let (clicked, hovered, held) = press_box(ui, &label, [control_h(), control_h()]);
     let fill = control_fill(on, hovered, held);
-    let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
+    let colour = if on || hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let h = control_h();
     let dl = paint();
@@ -1576,14 +1578,14 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
 }
 
 /// A text button with no fill at rest (a named tool): the hover fill,
-/// and when `on` a neutral selected fill with the text in the accent.
+/// and when `on` a neutral selected fill with a bright label.
 pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     let text = shown(label);
     let pad = space().bar_control_pad;
     let width = ui.calc_text_size(text)[0] + 2.0 * pad;
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let fill = control_fill(on, hovered, held);
-    let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
+    let colour = if on || hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     dl.add_rect([x, y], [x + width, y + control_h()], ink(fill)).rounding(CONTROL_R).filled(true).build();
@@ -1592,36 +1594,55 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     clicked
 }
 
-/// A tab or one part of a segmented control: dim text, a hover fill, and
-/// when `selected` the text in full with a 2 pt accent bar under it at the
-/// row's bottom edge.
+/// An ordinary navigation tab or one segment of a view selector.
 pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
+    tab_button(ui, label, selected, false, None)
+}
+
+fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f32; 4], [f32; 4]) {
+    if document && selected {
+        (ACCENT, BG)
+    } else {
+        let text = if selected || hovered || held { TEXT } else { DIM };
+        (control_fill(selected, hovered, held), text)
+    }
+}
+
+/// A selected document has blue paper and dark ink. Other tabs keep a neutral underline.
+pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
     let text = shown(label);
     let tw = ui.calc_text_size(text)[0];
-    let width = tw + 2.0 * space().bar_control_pad;
+    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let width = tw + glyph_width + 2.0 * space().bar_control_pad;
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
+    let (fill, colour) = tab_colours(document, selected, hovered, held);
     if selected || hovered || held {
-        dl.add_rect([x, y], [x + width, y + control_h()], ink(control_fill(selected, hovered, held)))
+        dl.add_rect([x, y], [x + width, y + control_h()], ink(fill))
             .rounding(CONTROL_R)
             .filled(true)
             .build();
     }
-    let colour = if selected || hovered || held { TEXT } else { DIM };
     // The selected tab's text is Medium, centred in the width the body
     // face measured, so a tab keeps its place when it is picked.
     let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
     let mw = ui.calc_text_size(text)[0];
-    let tx = x + ((width - mw) * 0.5).round();
-    dl.add_text([tx, text_top(ui, y, control_h())], ink(colour), text);
-    if selected {
-        dl.add_rect([tx, y + control_h() - 2.0], [tx + mw, y + control_h()], ink(ACCENT))
-            .rounding(1.0)
+    let tx = x + ((width - mw - glyph_width) * 0.5).round();
+    if let Some((shape, ink_colour)) = glyph {
+        dl.add_text([tx, text_top(ui, y, control_h())], ink(ink_colour), shape);
+    }
+    dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
+    if selected && !document {
+        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(DIM))
             .filled(true)
             .build();
     }
-    nav_ring(ui);
+    if document && selected && keyboard_focus(ui) {
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(BG)).build();
+    } else {
+        nav_ring(ui);
+    }
     clicked
 }
 
@@ -1647,7 +1668,7 @@ pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
 
 /// A session menu may prefix the label with a status dot. The popup,
 /// chevron and interaction states match every other toolbar menu.
-pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<[f32; 4]>) -> bool {
+pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<bool>) -> bool {
     let text = shown(label).trim_end();
     let width = menu_button_width(ui, text, dot.is_some());
     let h = menu_button_height(ui, text);
@@ -1658,8 +1679,8 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
     dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(CONTROL_R).filled(true).build();
     let pad = space().bar_control_pad;
     let mut tx = x + pad;
-    if let Some(colour) = dot {
-        dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(colour)).filled(true).build();
+    if let Some(filled) = dot {
+        dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(DIM)).filled(filled).build();
         tx += MENU_MARK;
     }
     let colour = if open || hovered || held { TEXT } else { DIM };
@@ -1742,7 +1763,7 @@ pub fn field_button_note(ui: &Ui, id: &str, text: &str, note: &str, width: f32, 
 
 /// [`field_button_note`] with `glyph` drawn on its own at x + 8 (16 wide)
 /// and `text` at x + 30.
-pub fn field_button_glyph(ui: &Ui, id: &str, glyph: &str, text: &str, note: &str, width: f32, reserve: f32) -> bool {
+pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
     field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
 }
 
@@ -1750,7 +1771,7 @@ pub fn field_button_glyph(ui: &Ui, id: &str, glyph: &str, text: &str, note: &str
 fn field_button_inked(
     ui: &Ui,
     id: &str,
-    glyph: Option<&str>,
+    glyph: Option<(&str, [f32; 4])>,
     text: &str,
     note: Option<&str>,
     trail: Trail,
@@ -1769,8 +1790,8 @@ fn field_button_inked(
     let fill = if held { RAISED_PRESS } else if hovered { RAISED_HOVER } else { RAISED };
     dl.add_rect([x, y], [x + w, y + control_h()], ink(fill)).rounding(CONTROL_R).filled(true).build();
     let ty = text_top(ui, y, control_h());
-    if let Some(glyph) = glyph {
-        dl.add_text([x + 8.0, ty], ink(DIM), glyph);
+    if let Some((glyph, colour)) = glyph {
+        dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }
     let tx = x + 8.0 + lead;
     dl.add_text([tx, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
@@ -1800,7 +1821,7 @@ pub fn inset_icon(ui: &Ui, glyph: &str, id: &str, tip: &str, size: f32) -> bool 
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     if held || hovered {
-        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(4.0).filled(true).build();
+        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(CONTROL_R).filled(true).build();
     }
     let gw = ui.calc_text_size(glyph)[0];
     let colour = if hovered || held { TEXT } else { DIM };
@@ -1819,7 +1840,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     if held || hovered {
-        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(4.0).filled(true).build();
+        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(CONTROL_R).filled(true).build();
     }
     let colour = if hovered || held { TEXT } else { DIM };
     let (cx, cy) = (x + size * 0.5, y + size * 0.5);
@@ -1833,7 +1854,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     clicked
 }
 
-/// A checkbox: a 16 pt box (the input well, a strong border; the accent
+/// A checkbox: a 16 pt box (the input well, a strong border; bright ink
 /// with a stroked check when on), the label 8 pt after it, the whole of
 /// both the hit area, `control_h` high. `label` may carry a `##` id. Whether it
 /// changed `on`.
@@ -1849,17 +1870,18 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     let top = y + (control_h() - 16.0) * 0.5;
     let dl = paint();
     if *on {
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(ACCENT)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(DIM)).rounding(CHECK_R).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
     } else {
         let border = if hovered { BOX_HOVER } else { CONTROL_BORDER };
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(INPUT)).rounding(CHECK_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R - 0.5).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
     }
     if !text.is_empty() {
         dl.add_text([x + 24.0, text_top(ui, y, control_h())], ink(TEXT), text);
     }
+    nav_ring(ui);
     clicked
 }
 
@@ -1877,11 +1899,15 @@ fn focus_ring(ui: &Ui) {
 
 /// Keyboard navigation shows the same stroke on the focused control.
 pub(crate) fn nav_ring(ui: &Ui) {
-    // SAFETY: reads the current context's IO on the UI thread.
-    let nav = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).NavVisible };
-    if nav && ui.is_item_focused() {
+    if keyboard_focus(ui) {
         focus_ring(ui);
     }
+}
+
+fn keyboard_focus(ui: &Ui) -> bool {
+    // SAFETY: reads the current context's IO on the UI thread.
+    let nav = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).NavVisible };
+    nav && ui.is_item_focused()
 }
 
 /// A search box: the input well with the search glyph at x 8, the text
@@ -1922,7 +1948,7 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     if had_text && !cleared {
         let gw = ui.calc_text_size(icon::CLOSE)[0];
         if clear_hot {
-            dl.add_rect(clear_at, [clear_at[0] + 16.0, clear_at[1] + 16.0], ink(HOVER)).rounding(4.0).filled(true).build();
+            dl.add_rect(clear_at, [clear_at[0] + 16.0, clear_at[1] + 16.0], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
         }
         dl.add_text(
             [clear_at[0] + ((16.0 - gw) * 0.5).round(), text_top(ui, clear_at[1], 16.0)],
@@ -2031,7 +2057,7 @@ pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> b
 }
 
 /// The stripe colours of a vector's X, Y, Z and W fields.
-const AXES: [[f32; 4]; 4] = [rgb(235, 96, 88), rgb(110, 200, 125), rgb(105, 175, 255), DIM];
+pub(crate) const AXES: [[f32; 4]; 4] = [rgb(235, 96, 88), rgb(110, 200, 125), rgb(105, 175, 255), DIM];
 
 /// A row of float fields (a vector, a pair of bounds): equal widths 4 pt
 /// apart that sum to `width`, each with a 2 pt stripe in its axis colour
@@ -2141,6 +2167,14 @@ impl Drop for Foldable {
 /// width, the selection fill when `flags` has SELECTED. The token pops
 /// the node's tree level, as Dear ImGui's does.
 pub fn tree_node<'ui>(ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags) -> Option<TreeNodeToken<'ui>> {
+    tree_node_with_glyph(ui, id, label, flags, None)
+}
+
+/// A typed node keeps its coloured glyph inside the same hit target as its
+/// chevron and neutral text.
+pub(crate) fn tree_node_with_glyph<'ui>(
+    ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags, glyph: Option<(&str, [f32; 4])>,
+) -> Option<TreeNodeToken<'ui>> {
     let x = ui.cursor_screen_pos()[0];
     let right = x + ui.content_region_avail()[0];
     // The stock arrow and label draw in the text colour: hidden here.
@@ -2154,13 +2188,22 @@ pub fn tree_node<'ui>(ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags) 
     let y1 = ui.item_rect_max()[1];
     let cy = (y0 + y1) * 0.5;
     let dl = paint();
+    if flags.contains(TreeNodeFlags::SELECTED) {
+        dl.add_rect([x, y0], [x + 2.0, y1], ink(ACCENT)).filled(true).build();
+    }
     if !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET) {
         let dir = if node.is_some() { Chevron::Down } else { Chevron::Right };
         chevron_on(&dl, [x + 8.0, cy], dir, 6.0, DIM);
     }
     let right = TREE_CLIP.with(Cell::get).unwrap_or(right).min(right);
-    let text = fit(ui, label, (right - x - 20.0 - 4.0).max(0.0));
-    dl.add_text([x + 20.0, text_top(ui, y0, y1 - y0)], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
+    let top = text_top(ui, y0, y1 - y0);
+    let mut left = x + 20.0;
+    if let Some((shape, colour)) = glyph {
+        dl.add_text([left, top], ink(colour), shape);
+        left += ui.calc_text_size(shape)[0] + 4.0;
+    }
+    let text = fit(ui, label, (right - left - 4.0).max(0.0));
+    dl.add_text([left, top], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
     drop(dl);
     node
 }
@@ -2173,7 +2216,7 @@ pub struct TreeRow<'a> {
     /// A folder's open state (a chevron); `None` for a leaf.
     pub open: Option<bool>,
     pub selected: bool,
-    /// A leaf's glyph and its type colour (drawn at 80 %).
+    /// A leaf’s glyph and its type colour.
     pub icon: Option<(&'a str, [f32; 4])>,
     pub label: &'a str,
     /// A faint caption after the label (a type word).
@@ -2224,7 +2267,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
         }
         (None, Some((glyph, colour))) => {
             let gw = ui.calc_text_size(glyph)[0];
-            dl.add_text([gutter + ((16.0 - gw) * 0.5).round(), ty], ink(faded(colour, 0.8)), glyph);
+            dl.add_text([gutter + ((16.0 - gw) * 0.5).round(), ty], ink(colour), glyph);
         }
         (None, None) => {}
     }
@@ -2236,7 +2279,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
         let label = fit(ui, row.label, label_room);
-        dl.add_text([left, ty], ink(TEXT), &label);
+        dl.add_text([left, ty], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), &label);
         ui.calc_text_size(&label)[0]
     };
     if let Some(note) = row.note
@@ -2328,13 +2371,12 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     }
 }
 
-/// A splitter between panes: a 1 pt rule at rest, a 2 pt accent line at
-/// 60 % when the pointer is on it, the full accent while dragged.
+/// A 1 pt pane rule that brightens and widens to 2 pt under the pointer.
 pub fn splitter_line(dl: &DrawListMut<'_>, a: [f32; 2], b: [f32; 2], hot: bool, active: bool) {
     let (colour, thickness) = if active {
-        (ACCENT, 2.0)
+        (DIM, 2.0)
     } else if hot {
-        (faded(ACCENT, 0.6), 2.0)
+        (BOX_HOVER, 2.0)
     } else {
         (RULE, 1.0)
     };
@@ -2466,7 +2508,7 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     };
     let dl = paint();
     if hovered {
-        dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(4.0).filled(true).build();
+        dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
     }
     let top = y + 2.5;
     dl.add_text([x, top], ink(DIM), fit(ui, label, col - 8.0));
@@ -2489,9 +2531,9 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     ui.dummy([kw + 4.0 + ww, control_h()]);
     let top = y + (control_h() - BADGE_H) * 0.5;
     let dl = paint();
-    dl.add_rect([x, top], [x + kw, top + BADGE_H], ink(RAISED)).rounding(4.0).filled(true).build();
+    dl.add_rect([x, top], [x + kw, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
     dl.add_rect([x + 0.5, top + 0.5], [x + kw - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
-        .rounding(4.0)
+        .rounding(CONTROL_R)
         .build();
     caption_text(ui, &dl, [x + 5.0, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
@@ -2562,7 +2604,7 @@ pub fn plate_text(dl: &DrawListMut<'_>, fonts: &Fonts, at: [f32; 2], text: &str)
     };
     let w = if size > 0.0 { w * CAPTION_SIZE / size } else { w };
     let [x, y] = at;
-    dl.add_rect([x, y], [x + w + 12.0, y + CAPTION_SIZE + 6.0], ink(SCRIM)).rounding(4.0).filled(true).build();
+    dl.add_rect([x, y], [x + w + 12.0, y + CAPTION_SIZE + 6.0], ink(SCRIM)).rounding(CONTROL_R).filled(true).build();
     dl.add_text_with_font(fonts.caption, CAPTION_SIZE, [x + 6.0, y + 3.0], ink(TEXT), text, 0.0, None);
 }
 
@@ -2607,6 +2649,9 @@ impl Drop for PopupStyle<'_> {
         pop_colours(2);
     }
 }
+
+#[cfg(feature = "native")]
+pub mod type_glyph;
 
 /// Icon glyphs from the bundled Lucide subset (private use area).
 pub mod icon {
@@ -2678,35 +2723,7 @@ pub mod icon {
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
 
-    /// The glyph of a tag group's family, for the Content tree and tab
-    /// strips (docs/apps/studio/studio-redesign.md, "The browser"). Every glyph
-    /// is in the bundled Lucide subset; a group with no family gets FILE.
-    pub fn for_group(group: map::FourCC) -> &'static str {
-        match &group.0 {
-            b"weap" => SWORDS,
-            b"vehi" | b"vehc" => CAR,
-            b"bipd" | b"char" | b"crea" => USERS,
-            b"scen" | b"ssce" | b"sky " | b"fog " | b"fpch" | b"weat" | b"DECR" => MOUNTAIN,
-            b"bloc" | b"itmc" | b"garb" => BOX,
-            b"mach" | b"ctrl" | b"devi" => COG,
-            b"eqip" | b"item" => SHIELD,
-            b"proj" => CROSSHAIR,
-            b"effe" | b"prt3" | b"PRTM" | b"cont" | b"MGS2" | b"deca" | b"jpt!" | b"ligh"
-            | b"lens" | b"egor" | b"<fx>" => ZAP,
-            b"snd!" | b"lsnd" | b"snde" | b"snmx" | b"sncl" | b"sfx+" | b"spk!" | b"ugh!" => SOUND,
-            b"bitm" | b"colo" => EYE,
-            b"shad" | b"stem" | b"spas" | b"vrtx" | b"pixl" | b"skin" => LAYERS,
-            b"mode" | b"hlmt" => PACKAGE,
-            b"coll" | b"phmo" | b"phys" | b"pmov" | b"pphy" | b"clwd" | b"bsdt" | b"foot" => FOCUS,
-            b"jmad" | b"ant!" | b"trak" => MOVE,
-            b"scnr" | b"sbsp" | b"ltmp" | b"gldf" | b"matg" | b"mulg" => MAP,
-            b"wgit" | b"wgtz" | b"wigl" | b"hudg" | b"nhdt" | b"goof" | b"sily" | b"styl"
-            | b"tdtl" => SLIDERS,
-            b"adlg" | b"mdlg" | b"udlg" => FLAG,
-            b"unic" | b"hmt " => FILE,
-            _ => FILE,
-        }
-    }
+
 }
 
 // ---- Origin badges (V3) ----
@@ -2719,7 +2736,7 @@ pub const BADGE_PROJECT: [f32; 4] = ACCENT;
 pub const BADGE_PACKAGE: [f32; 4] = rgb(176, 130, 230);
 
 /// A badge at the right edge of the row just drawn, centred on it: h 18,
-/// the tone at 14 % with its text in the tone, caption font. The row is
+/// caption text on the neutral well. The row is
 /// the last item, a selectable spanning the width. Returns the badge's
 /// width so a caller can keep its own text clear of it.
 pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
@@ -2729,8 +2746,7 @@ pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
     let right = x1 - 6.0;
     let top = y0 + ((y1 - y0) - size[1]) * 0.5;
     let dl = paint();
-    dl.add_rect([right - size[0], top], [right, top + size[1]], ink(pill_fill(colour, 0.14)))
-        .rounding(BADGE_H * 0.5)
+    dl.add_rect([right - size[0], top], [right, top + size[1]], ink(INPUT))
         .filled(true)
         .build();
     caption_text(ui, &dl, [right - size[0] + BADGE_PAD, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
@@ -2809,7 +2825,7 @@ mod tests {
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
         assert_eq!(CHROME, BG);
-        assert_eq!(STATUS_BG, BG);
+        assert_eq!(STATUS_STRIP, ACCENT);
         assert_eq!(BAR_BG, BG);
         let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER, RAISED_PRESS];
         for pair in order.windows(2) {
@@ -2872,13 +2888,17 @@ mod tests {
     }
 
     #[test]
-    fn toolbar_selection_and_primary_use_accent_only_as_ink() {
+    fn commands_stay_neutral_and_the_current_document_reads_on_blue() {
+        assert_eq!(bytes(ACCENT), [150, 188, 242]);
+        assert!(contrast(BG, ACCENT) >= 7.0);
         for (hovered, held, normal, selected) in [
             (false, false, FLAT_BUTTON, SELECT),
             (true, false, HOVER, SELECT_HOVER),
             (true, true, PRESS, RAISED_PRESS),
         ] {
-            assert_eq!(button_colours(ButtonKind::Primary, hovered, held), (normal, ACCENT));
+            assert_eq!(button_colours(ButtonKind::Primary, hovered, held), (normal, TEXT));
+            assert_eq!(tab_colours(true, true, hovered, held), (ACCENT, BG));
+            assert_eq!(tab_colours(false, true, hovered, held), (selected, TEXT));
             assert_eq!(control_fill(true, hovered, held), selected);
         }
     }
@@ -3178,7 +3198,7 @@ mod terminal_glyph_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod icon_tests {
     use super::*;
     use std::collections::BTreeSet;
@@ -3234,12 +3254,12 @@ mod icon_tests {
         assert!(loaded.contains(&0xE0C0), "the cmap reader finds FILE");
         let registry = Registry::builtin();
         for g in registry.groups.keys().copied().chain([map::FourCC(*b"zzzz")]) {
-            let glyph = icon::for_group(g);
+            let (glyph, _) = type_glyph::tag(g);
             let mut chars = glyph.chars();
             let c = chars.next().expect("a glyph") as u32;
             assert!(chars.next().is_none(), "{g}: one character");
             assert!(loaded.contains(&c), "{g}: U+{c:04X} is not in the Lucide subset");
         }
-        assert_eq!(icon::for_group(map::FourCC(*b"weap")), icon::SWORDS);
+        assert_eq!(type_glyph::tag(map::FourCC(*b"weap")).0, icon::SWORDS);
     }
 }

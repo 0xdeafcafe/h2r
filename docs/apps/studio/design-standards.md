@@ -1,38 +1,76 @@
 # Studio design standards
 
-| Colour role | sRGB | Use |
-|---|---|---|
-| Canvas / well / pane / popup / raised | `#191919` / `#1D1D1D` / `#232323` / `#2C2C2C` / `#323232` | Global bar and canvas / inputs / viewport strip and panels / menus / form buttons |
-| Text / dim / faint | `#ECECEC` / `#B8B8B8` / `#909090` | Values and active labels / ordinary toolbar labels and readouts / units, counts and placeholders |
-| Hover / press | `#2D2D2D` / `#3B3B3B` | Opaque fill over the control’s bounds |
-| Selected / selected hover / selected press | `#373737` / `#414141` / `#484848` | Persistent choice and its pointer states |
-| Accent and focus | `#96BCF2` | On bars, reserve blue for the primary verb, selected tool ink, a selected tab’s underline, the on-switch thumb and the 1 pt keyboard focus outline |
-| Danger and status | `ERROR` `#F28478`, `WARN`, `OK`, `INFO` | Red for failure or destructive action. A status dot takes its semantic colour and has a text label |
+## References
+
+| Reference image | Detail to carry into Studio |
+|---|---|
+| Assembly, `assembly-sheet.webp`, panels 2, 5 and 6 | Flat near-black frame, active document tab, status strip, dense label/value/type columns and thin outlines around nested blocks |
+| Baboon, `baboon-sheet.webp`, panels 2, 4 and 6 | A coloured shape beside each type name and path. Viewport title left, Camera and View menus right, layers in a checkbox list |
+| Foundation, `foundation-hr-foundation.jpg`, scenario inspector | Field help beside labels, units beside values, Open and Clear beside references, element commands on the block header, writable tags distinguished in the tree |
+| Reach Sapien, `hr-sapien.jpg`, Properties palette | Position and rotation each occupy one row, with the three labelled components side by side |
 
 ## Toolbar controls
 
-| Kind | Rest | Hover | Active (held) | Selected or open |
-|---|---|---|---|---|
-| Action | Bare dim verb. The pane’s primary verb uses blue Medium text | Hover fill, full text | Press fill, full text | Momentary. Primary text stays blue through hover and press |
-| Tab, breadcrumb, segmented choice | Bare dim label | Hover fill, full text | Press fill, full text | Selected grey, full Medium text, 2 pt blue underline under the label |
-| Tool | Bare dim label or icon | Hover fill, full ink | Press fill, full ink | Selected grey with blue label or glyph |
-| Menu | Bare dim label with trailing stroked ▾ | Hover fill, full ink | Press fill, full ink | Press fill while open. The game menu adds a leading status dot |
-| Picker | Bare dim label ending in … | Hover fill, full text | Press fill, full text | Momentary. Activation opens the picker |
-| Toggle | Switch with well track and dim thumb on the left | Hover track, brighter border | Pressed raised track | Selected track, blue thumb on the right |
-| Status | Dim text, optional semantic dot or passive badge | Same | Same | Read-only |
+| Element | Treatment |
+|---|---|
+| Frame | Square edges and solid fills. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
+| Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
+| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
+| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
+| Documents | One tab per open document below the global bar. Use dark text on the active blue tab. Keep the active document accessible when the strip overflows |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
+| Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
+| Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
 
-Selected tabs, tools and switches use the selected hover and press fills above. Disabled controls keep their position, take 45% opacity and ignore input. A disabled primary verb uses plain faint text. Unavailable commands with a reason show it on hover.
+## Type glyphs
+
+Use the same glyph in the tag tree, path and inspector header. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
+
+Placement glyphs use their marker family’s colour from `crates/formats/game-markers/src/look.rs`.
+
+| Kind | Glyph shape | sRGB |
+|---|---|---|
+| Biped, character | People | `#D55E00` |
+| Scenario, structure BSP | Folded map | `#009E73` |
+| Model, render model | Package | `#56B4E9` |
+| Weapon | Crossed swords | `#E69F00` |
+| Vehicle | Car | `#0072B2` |
+| Scenery | Mountain | `#DBDBDB` |
+| Sky, fog, weather | Stars | `#56B4E9` |
+| Shader | Stacked layers | `#009E73` |
+| Bitmap | Picture | `#F0E442` |
+| Sound, sound scenery, dialogue | Speaker | `#CC79A7` |
+| Crate | Box | `#DBDBDB` |
+| Equipment / item collection / projectile | Shield / tray / crosshair | `#E69F00` |
+| Device, machine, control | Cog | `#009E73` |
+| Collision, physics | Focus brackets | `#CC79A7` |
+| Animation | Four arrows | `#E69F00` |
+| Light, lightmap | Eye | `#F0E442` |
+| Effect / decal | Bolt / palette | `#D55E00` / `#CC79A7` |
+| HUD, UI, globals | Sliders | `#56B4E9` |
+| Strings / unclassified tag | Scroll / file | `#DBDBDB` / `#B8B8B8` |
+| Player start / objective flag | People / flag | `#56B4E9` |
+| Netgame equipment / starting equipment | Bolt / knife | `#E69F00` |
+
+## Inspector
+
+| Row | Layout |
+|---|---|
+| Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
+| Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
+| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
+| Block | Thin square outline around the disclosure header and expanded body. Keep element navigation and **Add**, **Insert**, **Duplicate**, **Delete** with the block they affect |
+| Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
+| Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
 
 ## Geometry
 
 | Element | Logical points |
 |---|---|
-| Type and icons | Inter 13, caption 12. Use a single 16 pt Lucide outline in a square control when space is tight. Give icon-only controls their name in a tooltip |
-| Controls | 26 high, 4 radius, 8 horizontal padding. Compact data controls are 22 high with 6 horizontal padding |
-| Rows | Global bar 32 high with 10 at each end. Viewport strip 34 high with 8 at each end and 4 above and below |
-| Spacing and rules | 6 between items, 2 between segments. Separate groups with a centred 1 × 16 rule in `#343434` and 6 on each side |
-| Marks | Menu chevron 6 wide, 6 after the label. Switch 28 × 16 with a 10 pt thumb and 8 to its label |
+| Type | Inter 13, captions 12. Bundled Lucide outlines for type glyphs and commands |
+| Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
+| Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
+| Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
+| Focus | 1 pt inset outline. The blue document uses dark focus ink against its fill |
 
-The global bar and viewport strip draw controls through `ui::controls`. Each control has one visible label. Put a group into **More** when it no longer fits. The theme owns colour, shape and state painting. [Frame controls](frame.md#controls)
-
-Code: `crates/apps/studio/src/theme.rs` and `crates/apps/studio/src/ui/controls.rs`. Tests: `palette_contrast`, `chrome_and_interaction_fills_are_grey` and `toolbar_selection_and_primary_use_accent_only_as_ink` in the theme.
+Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)

@@ -29,7 +29,7 @@ before its slice starts.
 |---|---|---|
 | The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
-| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, no strip in the window | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
+| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, with a strip below the global bar | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
 | The browser panel: the three roots, the Kind and Map pickers, the search box, rows with badges and variant lines, open by double-click, **New from this...**, **Open as fields**, the **Where used** and **Show edits** views, bitmap thumbnails, a dropped source file (SH2, FL11, FL13, FL15 to FL17) | built | `ui/browser.rs`, `Action::OpenAsset`, `Action::CreateAsset`, `Action::OpenFields`, `Action::WhereUsed`, `Action::ShowEdits`, `Action::DropFile` |
 | Forge map variants as documents saved as `map-variant` items, and the Forge palette as a Browser kind (FL14, FL18) | built | `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`, `api/forge_variants.rs` ([studio-flow.md](studio-flow.md), "Forge variants and items") |
@@ -141,8 +141,7 @@ have no right column and no Game):
   panels back. Help lists the shortcuts.
 - **The bar** (`ui/bar.rs`) is one row: **Go to…**
   and **Writes to ▾**, then the chain row (the level picker and its links), and at the right end the game session menu and its Play,
-  Pause and Step controls ([frame.md](frame.md#controls)). There is no strip of document tabs. The row is the whole
-  bar, so the docks under it never move.
+  Pause and Step controls ([frame.md](frame.md#controls)). A separate strip below the global bar switches among open documents.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):
@@ -161,7 +160,7 @@ have no right column and no Game):
   | Transform | Move, Rotate, Scale, local or world axes | W, E, R and X do the same |
   | Snap | one button, lit while grid or angle snapping is on, and the tool options | a popover with both switches and their steps |
   | Place | Place, trigger volume, Delete, Duplicate | Place lists what can be placed |
-  | View | Show, frame map, frame selection, camera speed, camera mode, shading, Build AI ground | Show, speed, mode and shading open a popover |
+  | View | Layers, frame map, frame selection, camera speed, camera mode, shading, Build AI ground | View lists layers and shading. Camera holds framing, fly speed and camera modes. |
   | In game | one button at the right end | runs Cmd+Enter |
 
   Every tool is an icon with a one-line tooltip. The row never wraps:
@@ -427,7 +426,7 @@ them and go when another document is in front; nothing else moves.
 ```
 +----------------+---------------------------------------------------+-----------------+
 | BROWSER | SCENE| lockout.scnr x                                    | INSPECTOR       |
-| [filter......] | [Move][Rotate][Scale] Snap 0.5  Show v  Lighting v| Weapon spawn #4 |
+| [filter......] | [Move][Rotate][Scale] Snap 0.5  View v  Lighting v| Weapon spawn #4 |
 | v Weapons (12) |                                                   | Transform       |
 |   #4 battle r. |                 3D viewport                       |  x 3.2 y 1 z 0.4|
 | v Vehicles (0) |           placements, layers, gizmo               | Object          |
@@ -1497,7 +1496,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | `.obj`: Studio has no mesh importer. `.glb`, `.gltf`: read for animation only (`anim.transfer`). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
 | A Scene list row | A row of the same block | The placement takes that slot (the block's tail is removed and added in the new order, one step) | Another block; netgame flags (areas and labels are by slot); a placement from the slot on has a scenario object name |
-| A Scene list row (the whole selection when the row is in it) | A layer of the viewport's Show list (holding the drag over **Show** opens it) | Shows the layer and selects the placements | Any layer but the placement's own |
+| A Scene list row (the whole selection when the row is in it) | A layer of the viewport’s View menu (holding the drag over **View** opens it) | Shows the layer and selects the placements | Any layer but the placement's own |
 
 A layer is a kind of placement, shown or hidden
 (`scenario_edit::layers`): a placement is on its block's layer and does
