@@ -1,5 +1,7 @@
 # VR frame budget at 72 Hz (2026-12-04)
 
+Correction (2026-12-07): the encoder does not run two frames in flight. That change was reverted in 9b7827c35e (flushing from a `vt-complete` thread stopped the encoder's output after about 3 s); `CompleteFrames` runs on the encoder thread, one frame inside, so the encode bound stays near 31 frames a second and the "2 in flight" rows below are not what runs. `stream.render_scale` is 1.4 again (2026-12-07); the "default 1" row is that day's history.
+
 Question: why did the headset get about 20 pictures a second against a 72 Hz display, and what does each stage cost once frames overlap.
 
 Measured in the player's session (`vr.stream.status` timing, p50, from the pose's arrival; VR Resolution 125, foveated at `RENDER_SCALE` 1.4, 3600x3750 drawn per eye): drawn 4 ms, gpu_done and mapped 35 ms, fed 36 ms, encoded 68 ms, sent 68 ms. Not reproduced here; the numbers below that are not that run are the model in `gfx::foveation` (`gpu_ms_at`), which is 2 ms fixed plus 1.07 ms per drawn megapixel, fitted to the one point.
