@@ -659,7 +659,7 @@ are refused with `tag`.
 
 `voice.characters`, `voice.dataset.build`, `voice.dataset.status`,
 `voice.clone.train`, `voice.clone.say` and the batch (`voice.say_batch`,
-`voice.batch.status`, `voice.batch.run`, `voice.batch.save`) (`api/voice_clone.rs`, over
+`voice.batch.status`, `voice.batch.run`, `voice.batch.save`) (`api/voice_clone.rs`; new lines, below, `api/voice_newline.rs`; over
 `app/voices.rs` and `app/announcer.rs`) clone a game character's voice from
 the user's own disc and say new lines with it, all on this machine. The
 design, the dataset, the sidecar and the models are in
@@ -746,6 +746,35 @@ fails with a reason. With neither a target nor a destination the call
 answers `NO_TARGET`. An explicit `repo` exports untagged rows to
 `content/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.
+
+### New lines
+
+`voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is the
+sound editor's **New line** as calls, so the Chat can do the whole flow
+(for example, "give Johnson a new line when the player enters zone X"): pick
+the voice, set it up once, write the line, make takes, audition, keep. It
+is one path with the pane ([voice-cloning.md](../voice-cloning.md), "New
+lines"); a draft started by a call shows in the sound's pane and the other
+way round.
+
+| Method | Step |
+|---|---|
+| `voice.newline.voices {tag?}` | Each character with its state: `not trained`, `training` (its setup runs; `detail` and `setup.line` read `Step 3 of 4: ...`) or `ready`; `suggested` is the voice a `tag` maps to. Read-only |
+| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends |
+| `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
+| `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
+| `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
+| `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
+| `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | Three takes, each from another dataset reference at its own pace, said one per frame (`wait` runs them). REFUSED when the voice has no dataset; a take that fails fails alone with `why` |
+| `voice.newline.status {draft?, waveform?}` | Drafts, takes (`state`, `file`, `levels`, `verdict`, and with `waveform` n the peak envelope as n `[low, high]` pairs) and the setup chains. Read-only |
+| `voice.newline.play {draft, take}` | Plays a done take (the audition) |
+| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), and the subtitle goes to the package's `dialogue/new-lines.json`. `NO_TARGET` with no package. The owner's Accept is not involved |
+| `voice.newline.batch {lines? \| csv? \| file?, character?, tag?, context?, takes?, wait?}` | One draft with takes for each row. CSV rows are `text`, `text,tag` or `character,text[,tag]`, with an optional header and quoted fields. Rows are read before anything is made; a row the voice cannot say is in `failed` |
+| `voice.newline.discard {draft}` | Drops a draft |
+
+```text
+voices -> setup (once) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+```
 
 ## Look
 

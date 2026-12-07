@@ -168,7 +168,7 @@ pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
 
 /// The `rush` executable: on PATH, else where Homebrew, Cargo or a user
 /// install put it (a Studio opened from Finder has a short PATH).
-fn find_rush() -> Result<PathBuf, String> {
+pub(crate) fn find_rush() -> Result<PathBuf, String> {
     let name = format!("rush{}", std::env::consts::EXE_SUFFIX);
     let mut dirs: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();

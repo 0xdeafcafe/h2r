@@ -148,6 +148,7 @@ mod variants;
 mod view;
 mod voice;
 mod voice_clone;
+mod voice_newline;
 mod nodes;
 mod chain;
 mod patches;

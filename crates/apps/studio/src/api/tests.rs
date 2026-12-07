@@ -557,6 +557,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The fake sidecar installed and Cortana's dataset built.
             super::voice_clone::test_setup(app, true, true);
         }
+        m::VOICE_NEWLINE_SETUP => {
+            // Nothing installed or built: the chain does it all.
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_NEWLINE_WRITE
+        | m::VOICE_NEWLINE_OFFER
+        | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_BATCH
+        | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
+        m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
+            // A draft of Cortana's with a take, and a package for it.
+            super::voice_newline::test_draft(app, true);
+        }
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
