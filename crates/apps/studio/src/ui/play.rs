@@ -10,7 +10,6 @@ use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
-use crate::app::game_window::Placement;
 use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
@@ -26,22 +25,6 @@ use super::game_view::GameViewUi;
 pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "level-game-controls";
-
-/// The Game view's **Pop out**: the picture moves into Studio's Game
-/// window (`app::game_window`, docs/apps/studio/game-view.md, "Pop out").
-/// Off with its reason in a Studio with no window to host it.
-fn pop_out_button(ui: &Ui, app: &mut App) {
-    let hosted = app.game_window.hosted();
-    let off = (!hosted).then_some(crate::app::game_window::NO_WINDOW);
-    if super::controls::action_off(ui, "Pop out", "game-pop-out", off)
-        && let Err(why) = app.game_window.request(Placement::Window)
-    {
-        app.error(why);
-    }
-    if hosted {
-        ui.set_item_tooltip("Show the game in a window of its own; closing it snaps it back here");
-    }
-}
 
 /// The panel's state around [`Play`].
 pub struct PlayUi {
@@ -456,13 +439,6 @@ impl PlayUi {
                 }
             }
         }
-        if app.game_window.popped() {
-            super::controls::same_line_if_fits(ui, "Snap game back");
-            if super::controls::ghost(ui, "Snap game back", "game-snap-back") {
-                let _ = app.game_window.request(Placement::Docked);
-            }
-            ui.set_item_tooltip("The game is in its own window: bring it back into this view");
-        }
     }
 
     pub(super) fn level_game(
@@ -488,8 +464,6 @@ impl PlayUi {
             super::controls::same_line_if_fits(ui, "Take control");
             capture_toggle(ui, app);
         }
-        super::controls::same_line_if_fits(ui, "Pop out");
-        pop_out_button(ui, app);
         super::controls::same_line_if_fits(ui, "Controls");
         if let Some(_popup) = super::controls::menu(ui, "Controls", LEVEL_CONTROLS, "Start, stop and the game's details") {
             let height = ui.main_viewport().work_size()[1] * 0.5;

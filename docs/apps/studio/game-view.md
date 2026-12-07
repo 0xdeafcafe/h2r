@@ -463,17 +463,34 @@ picture's presses through the viewport's own code.
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
 
+### In the viewport
+
+Run mission and Start round show the game in the World's own surface, where
+the map is: Studio owns the game process and embeds its picture, so there
+is no game window, Dock icon, menu bar, loading screen or Game panel to go
+to. Until the game's first frame in the level the World keeps Studio's frame
+and a quiet line (`Preparing the live view of <level>…`, "No loading screens").
+
+| Rule | Where |
+|---|---|
+| The game is Studio's: it ends when Studio is dropped, quits or crashes. A game that sees its editor gone closes itself, and is ended outright 5 s later if the close never comes | `launch::OwnedChild`, `play_cmd/editor.rs` (`watch_parent`, `PARENT_GRACE`) |
+| It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
+| No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
+| Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
+| **End test** and Stop return the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
+
+The World's bar has no **Pop out**. The Game window below is reached only
+by `game.placement`, for agents.
+
 ### Pop out
 
-**Pop out** on the Game view's row (or View > Game in its own window,
-or `game.placement {to: "window"}`) moves the picture into Studio's
-**Game window**, an OS window of its own. **Snap back** in its bar, Snap
-game back on the dock's run row, the menu item again,
-`game.placement {to: "docked"}` or the window's close button bring it
-back.
+`game.placement {to: "window"}` moves the picture into Studio's
+**Game window**, an OS window of its own, and `{to: "docked"}` or the window's
+close button bring it back. No Studio control opens it: the View menu has no entry for it.
 
 ```text
- Pop out / View menu / game.placement ─> app.game_window.request
+ game.placement ─> app.game_window.request
         │
         ▼  main.rs, about_to_wait: take_request
  GameWin::open (winit window + wgpu surface + own Dear ImGui context)
@@ -489,12 +506,12 @@ back.
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
 | The window | `ui::game_window::GameWindowUi`: a bar (Snap back; Player, Free, Editor; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
-| Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`), and its run row offers **Snap game back** |
+| Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`) |
 | Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |
 | Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
 | F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
 | Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
-| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and Pop out is greyed with the reason |
+| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
 
 ### Render passes
 

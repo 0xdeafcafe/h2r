@@ -45,8 +45,6 @@ impl Studio {
                 view.paused && view.controls.step.is_none()
             }
             Edit => self.play.play.displayed_link(app).state.can_edit(),
-            // Snapping back is always open; a pop-out needs the window.
-            GameWindow => app.game_window.hosted() || app.game_window.popped(),
             // The level's Environment tool: time of day, sun, sky, atmosphere,
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
@@ -66,7 +64,6 @@ impl Studio {
             PauseEditing => app.pairing.pause_while_editing,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            GameWindow => app.game_window.popped(),
             _ => false,
         }
     }
@@ -148,11 +145,6 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
-            GameWindow => {
-                if let Err(why) = app.game_window.toggle() {
-                    app.error(why);
-                }
-            }
         }
     }
 

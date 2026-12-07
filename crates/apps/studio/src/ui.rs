@@ -1121,7 +1121,6 @@ impl Studio {
                 self.window_menu_item(ui, app, item, actions);
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
-            self.window_menu_item(ui, app, GameWindow, actions);
             self.window_menu_item(ui, app, LightLens, actions);
             ui.separator();
             // The panels the drawer does not hold.

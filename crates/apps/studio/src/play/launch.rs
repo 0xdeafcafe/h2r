@@ -803,6 +803,34 @@ mod tests {
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the game outlived its owner");
     }
 
+    /// The game is embedded in the World: no window of its own, no menu
+    /// bar or Dock entry (`--window` is the only way to either), the level
+    /// straight away, and the editor's pid so it ends with Studio.
+    #[test]
+    fn an_embedded_launch_has_no_window_and_boots_the_level() {
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-4.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+            hold: false,
+            walkthrough: false,
+        };
+        let (_, args, env) = l.command();
+        assert!(!args.iter().any(|a| a == "--window"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--editor") && args.iter().any(|a| a == "--level"));
+        assert!(args.iter().all(|a| !a.starts_with("--movies") && !a.starts_with("--live")), "{args:?}");
+        assert!(env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV));
+    }
+
     #[test]
     fn an_editor_launch_is_light() {
         let l = Launch {

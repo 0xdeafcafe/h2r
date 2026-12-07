@@ -691,6 +691,57 @@ mod tests {
         assert!(status["picture"]["age_ms"].as_u64().is_some_and(|ms| ms >= 6000), "{status}");
     }
 
+    /// Run mission puts the game's picture where the map is, in the World;
+    /// there is no Pop out and no separate game window to open, and Stop
+    /// gives the World back to the map.
+    #[cfg(unix)]
+    #[test]
+    fn the_game_picture_fills_the_world_and_stop_returns_the_map() {
+        use crate::app::world::Source;
+        use crate::play::picture::Picture;
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+        use agent_proto::sim::SessionKind;
+        use std::time::Instant;
+
+        let Some((_turn, mut h)) = headless() else {
+            return;
+        };
+        let mut app = App::new();
+        let temp = Temp::new("embedded-world");
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("embedded-world", "example", SessionKind::Local);
+        fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+        let path = temp.0.join("picture.ring");
+        let writer = Ring::create(&path, (8, 8)).unwrap();
+        let opened = Opened {
+            id: 1,
+            transport: Transport::Ring,
+            path: Some(path.clone()),
+            size: [8, 8],
+            format: "rgba8".into(),
+            fps: 60,
+        };
+        writer.publish(
+            SlotMeta { frame: 1, tick: Some(5), present: 1, time_us: 0, width: 4, height: 2 },
+            &[120; 32],
+        );
+        app.pairing.picture =
+            Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, Instant::now()));
+        app.frame.world.asked = Source::Game;
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(h.studio.play.game_view.uploaded, Some((1, [4, 2])), "the picture is the World's");
+        assert!(
+            !h.scene.items.iter().any(|i| i.label.starts_with("Pop out") || i.label.starts_with("Snap game back")),
+            "the game has no window of its own to open"
+        );
+
+        h.studio.play.play.request(crate::play::pair::Request::Stop);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.frame.world.asked, Source::Draft, "Stop returns to the map");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_game_link_shows_in_every_tool() {
