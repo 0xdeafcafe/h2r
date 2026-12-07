@@ -582,12 +582,6 @@ def root_exports():
         visibility = ["PUBLIC"],
     )
     crate_files(
-        name = "editors",
-        srcs = [
-        ],
-        visibility = ["PUBLIC"],
-    )
-    crate_files(
         name = "scripts",
         srcs = [
             "scripts/clean-build-dir",

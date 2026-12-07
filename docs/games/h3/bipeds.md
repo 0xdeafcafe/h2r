@@ -37,9 +37,22 @@ shared with Halo 1 ([h1-physics.md](../h1/physics.md), "Which objects").
 | Movement model | the sandbox's `movement` field (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; a mix takes its gameplay axis's), carried in the image entry and read at each game start (`loaded_map::republish`, `tag_store::start_movement`) into the match's `MovementModel`; a rules capability may override it before the first tick (`movement::rules_override`; the first dispatch seals it) |
 | Dispatch | one, in `sim-objects`: a biped or vehicle resolves the model; with that game's data it runs that game's step every tick and Halo 2's update is skipped |
 | Halo 3's data | the `bipd·h3` format marker and the `bipd` extension |
-| Without the data | a named gap, logged once per definition and listed by `check.run`; Halo 2's update runs |
+| Without the data | a biped takes the match's numbers: the movement table the match's Halo 3 globals carry (`h3_biped_movement`, the Spartan's numbers), so Halo 2's Spartan moves by Halo 3's under `halo3` (below). With no table in the globals: a named gap, logged once per definition and listed by `check.run`; Halo 2's update runs |
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
+
+The step reads "the object's numbers, else the match's": a biped whose
+`bipd` lacks Halo 3's data runs the step on its own record with the match's
+movement table laid over it (`sim_objects::steps::MovementTable::applied_to`;
+the object keeps its shape, look and everything the step does not read), so
+`bipeds=halo2` with `gameplay=halo3` moves Halo 2's Spartan with Halo 3's
+movement. The engine seam knows only the table and the claim of the model's
+step (`BipedHost::step_match_movement`, `movement::Data::globals`); the host
+reads the table from the globals tag the step claims. Vehicles keep their
+own numbers: the table is a biped's, and a vehicle lacking the data stays the
+gap of the table above. A Halo 3 vehicle's behaviour is chosen by the
+vehicle's own format (`vehicle_behaviour`, [vehicles.md](vehicles.md)), not
+by the model.
 
 The marked bipeds are the multiplayer Spartan (`mp_masterchief`) and
 Elite (`mp_elite`); the converter sets the marker (another lane). Under
@@ -133,13 +146,18 @@ same flag. Halo 1's extension (`0xdc..0xe8`: `h1_damage_category`,
 reader never reads Halo 1's bytes
 ([source-formats.md](../../formats/tags/source-formats.md)).
 
-The `matg` Halo 3 extension (`0x284..0x2f4`, `defs/matg.txt`) holds what
+The `matg` Halo 3 extension (`0x284..0x304`, `defs/matg.txt`) holds what
 Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
 floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
 `block_158`) and the six falling damage effects (`h3_falling_damage`,
 `h3_jumping_damage`, `h3_soft_landing_damage`, `h3_hard_landing_damage`,
 `h3_script_damage`, `h3_distance_damage`, `0x2c4..0x2f4`, beside
-`block_140`), each a `jpt!` converted like a weapon's. It is the globals
+`block_140`), each a `jpt!` converted like a weapon's, and the Spartan's
+movement numbers (`h3_biped_movement`, one element of sixteen floats named as
+the `bipd` fields: jump velocity, the landing times and velocities, stun
+duration, crouch transition velocity, the slope scales and angles, ground
+adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `block_158`;
+`h3_convert::player_globals::movement`) for the match's table. It is the globals
 sheet (`h3_convert::player_globals`, key `halo3\globals\globals.matg`), a
 loose `matg` holding only the player numbers; the `matg` has no generated
 reader yet, the system reads the sheet through `defs` until slice 9 asks.

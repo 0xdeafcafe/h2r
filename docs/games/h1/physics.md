@@ -38,7 +38,7 @@ object creation each biped and vehicle looks for that model's data:
 |---|---|---|---|
 | `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a named gap, logged once per definition and listed by `check.run`; Halo 2's update |
 | `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
-| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)) | `h3_sim::biped::step` | as `halo1` |
+| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only) | `h3_sim::biped::step`, on the object's numbers or the match's | as `halo1` |
 
 A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
 with Halo 1 gravity under `halo1` (see "Gravity").
@@ -48,9 +48,15 @@ The dispatch is one place in `sim-objects` (`movement::route`, with
 with the match's model and the data the definition has. `halo1` for a definition
 `h1-sim`'s registered step claims (`Halo1Movement`, `h1_sim::seam`, by the
 `TagFormat::Halo1` marker) runs that step; `halo1` for one it does not, or
-`halo3` for a biped without Halo 3's data, is the named gap; `halo3` vehicles run Halo 2's update (Halo
+`halo3` for a biped with neither Halo 3's data nor a movement table in the globals, is the named gap; `halo3` vehicles run Halo 2's update (Halo
 3 vehicles are not that system); `halo2` never branches. The model is read
-from the sandbox at each game start and sealed by the first dispatch. An object
+from the sandbox at each game start and sealed by the first dispatch. A biped
+lacking the model's data takes the match's numbers where the globals carry
+them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
+Halo 1 has no such table: its vehicle step reads each vehicle's own `h1mv`
+entry, and its biped step is not run through the seam
+(`h1_sim::biped::NO_FRAME`), so there are no per-biped numbers to move into
+the globals. A vehicle keeps its own numbers under every model. An object
 never borrows another game's numbers by role: on a Halo 1 map the sandbox's
 role swaps already place Halo 1's own vehicles, so a gap appears only under
 a script override or a mixed sandbox. A converted tag's identity is the

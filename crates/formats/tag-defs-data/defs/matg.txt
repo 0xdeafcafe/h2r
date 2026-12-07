@@ -3,9 +3,10 @@
 # crates/formats/content/src/campaign_list.rs, crates/extensions/game-core/src/level_boot.rs, crates/apps/cmd-live/src/live_catalog.rs,
 # crates/formats/tags/src/localization.rs, crates/engine/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
 # docs/games/h1-runtime/campaign-picker.md, docs/extensions/game/aim-assist.md.
-# matg 0x284..0x2fc is an engine extension: Halo 3's player information
+# matg 0x284..0x304 is an engine extension: Halo 3's player information
 # (`matg +0x158`), its six falling damage references (`matg +0x170`) and
-# its four grenade slots (`matg +0x11c`, past Halo 2's two),
+# its four grenade slots (`matg +0x11c`, past Halo 2's two) and the Spartan's
+# movement numbers (`h3_biped_movement`, from `bipd`),
 # which Halo 2's matg has no named field for, written by h3-convert into the
 # Halo 3 globals sheet and read for a matg in Halo 3's format
 # (docs/games/h3/bipeds.md, "The extension bytes"). Halo 3's
@@ -573,3 +574,20 @@ group matg 0x2fc align 16 retail=0x284
     0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4
     0xc tagref equipment groups=eqip -- D Halo 3 grenades +0x24, the pickup
     0x14 tagref projectile groups=proj -- D Halo 3 grenades +0x34
+  0x2fc block h3_biped_movement 0x40 align 4 beside=block_158 -- D engine extension: the movement numbers of Halo 3's Spartan (`bipd`, the same fields its biped extension carries), which a biped without Halo 3's data moves by under the Halo 3 movement model (one element)
+    0x0 f32 jump_velocity -- D Halo 3 bipd `jump_velocity`
+    0x4 f32 maximum_soft_landing_time -- D Halo 3 bipd `maximum_soft_landing_time`
+    0x8 f32 maximum_hard_landing_time -- D Halo 3 bipd `maximum_hard_landing_time`
+    0xc f32 minimum_soft_landing_velocity -- D Halo 3 bipd `minimum_soft_landing_velocity`
+    0x10 f32 minimum_hard_landing_velocity -- D Halo 3 bipd `minimum_hard_landing_velocity`
+    0x14 f32 maximum_hard_landing_velocity -- D Halo 3 bipd `maximum_hard_landing_velocity`
+    0x18 f32 stun_duration -- D Halo 3 bipd `stun_duration`
+    0x1c f32 crouch_transition_velocity -- D Halo 3 bipd `crouch_transition_velocity`
+    0x20 f32 downhill_velocity_scale -- D Halo 3 bipd `downhill_velocity_scale`
+    0x24 f32 uphill_velocity_scale -- D Halo 3 bipd `uphill_velocity_scale`
+    0x28 f32 negative_sine_downhill_falloff_angle -- D Halo 3 bipd `negative_sine_downhill_falloff_angle`
+    0x2c f32 sine_uphill_falloff_angle -- D Halo 3 bipd `sine_uphill_falloff_angle`
+    0x30 f32 sine_uphill_cutoff_angle -- D Halo 3 bipd `sine_uphill_cutoff_angle`
+    0x34 f32 ground_adhesion_velocity_scale -- D Halo 3 bipd `ground_adhesion_velocity_scale`
+    0x38 f32 airborne_reaction_time_scale -- D Halo 3 bipd `airborne_reaction_time_scale`
+    0x3c f32 gravity_scale -- D Halo 3 bipd `gravity_scale`

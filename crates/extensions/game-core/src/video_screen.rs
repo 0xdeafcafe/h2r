@@ -1087,8 +1087,8 @@ mod tests {
     #[test]
     fn the_sandbox_is_not_on_the_video_screen() {
         let m = all();
-        use crate::setting_defs::{GAME_PHYSICS, GAME_SANDBOX, SANDBOX_AXES};
-        for key in std::iter::once(GAME_SANDBOX.key).chain(SANDBOX_AXES.iter().map(|d| d.key)).chain([GAME_PHYSICS.key]) {
+        use crate::setting_defs::{GAME_SANDBOX, SANDBOX_AXES};
+        for key in std::iter::once(GAME_SANDBOX.key).chain(SANDBOX_AXES.iter().map(|d| d.key)) {
             assert!(
                 !m.rows(DISPLAY_LIST).iter().any(|r| r.kind == RowKind::Setting(key)),
                 "{key}"

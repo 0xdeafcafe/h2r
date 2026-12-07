@@ -29,9 +29,9 @@ rows:
     kind: value
     text: "Gameplay"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Health model, from the next load."
+    help: "Movement, physics, damage and health rules, from the next load."
     setting: game.sandbox.gameplay
-    explain: "Which game's health model this level plays with. Halo 1's has no body regeneration, health packs and a health meter; Halo 2 and 3 have shields with recharging health. From the next load."
+    explain: "Whose movement, physics, damage and health rules this level plays with. Halo 1's health has no body regeneration, health packs and a health meter; Halo 2 and 3 have shields with recharging health. Movement follows it too, for every unit. From the next load."
   row.2:
     kind: value
     text: "HUD"
@@ -60,10 +60,3 @@ rows:
     help: "Player units, characters, health and falling damage, from the next load."
     setting: game.sandbox.bipeds
     explain: "Which game's player units, characters, health and falling damage this level plays with. Native keeps the level's own game's. From the next load."
-  row.6:
-    kind: value
-    text: "Physics"
-    values: ["Native", "Halo 2"]
-    help: "Each object's own physics, or everything on Halo 2's."
-    setting: game.physics
-    explain: "Whose physics moves the objects. Native lets each object run its own game's. Halo 2 puts everything on Halo 2's update. Nothing reads it yet."

@@ -13,11 +13,17 @@
 //! | Model | Has that game's data | Lacks it |
 //! |---|---|---|
 //! | `halo2` | Halo 2's update | Halo 2's update |
-//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a named gap, then Halo 2's update |
+//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else a named gap, then Halo 2's update; a vehicle: a named gap, then Halo 2's update |
 //! | any other, a kind its step does not serve | Halo 2's update | |
 //! | any other, no step registered | | a named gap, then Halo 2's update |
 //!
-//! Shields and damage follow the same model and the victim's data.
+//! A biped's step reads "the object's numbers, else the match's": a
+//! definition without the model's game's data runs the step on the
+//! movement table the match's globals carry for that game
+//! ([`crate::steps::MovementTable`]), so Halo 2's Spartan moves by the
+//! model's numbers. A vehicle keeps its own numbers (the match's table is
+//! a biped's). Shields and damage follow the same model and the victim's
+//! data.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -92,6 +98,10 @@ pub enum Claim {
 pub struct Data {
     /// The registered step's claim.
     pub claim: Claim,
+    /// The match's globals carry the model's movement table, for a biped
+    /// whose definition lacks the model's data
+    /// ([`crate::steps::MovementTable`]).
+    pub globals: bool,
 }
 
 /// What an object runs this tick.
@@ -116,6 +126,7 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
             // The step does not move this kind: Halo 2's update, no gap
             // (a game's vehicles may stay Halo 2's, docs/games/h3/vehicles.md).
             Claim::NotServed => Route::Halo2,
+            Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
             Claim::Lacks | Claim::NoStep => Route::Gap(model),
         },
     }
@@ -263,10 +274,11 @@ pub fn gaps() -> Vec<Gap> {
 mod tests {
     use super::*;
 
-    const NONE: Data = Data { claim: Claim::NoStep };
-    const HAS: Data = Data { claim: Claim::Has };
-    const LACKS: Data = Data { claim: Claim::Lacks };
-    const NOT_SERVED: Data = Data { claim: Claim::NotServed };
+    const NONE: Data = Data { claim: Claim::NoStep, globals: false };
+    const HAS: Data = Data { claim: Claim::Has, globals: false };
+    const LACKS: Data = Data { claim: Claim::Lacks, globals: false };
+    const LACKS_WITH_GLOBALS: Data = Data { claim: Claim::Lacks, globals: true };
+    const NOT_SERVED: Data = Data { claim: Claim::NotServed, globals: false };
 
     #[test]
     fn halo_2_runs_halo_2s_update_whatever_the_data() {
@@ -283,6 +295,14 @@ mod tests {
         assert_eq!(route(m, Kind::Biped, HAS), Route::Registered(m));
         assert_eq!(route(m, Kind::Biped, LACKS), Route::Gap(m));
         assert_eq!(route(m, Kind::Biped, NONE), Route::Gap(m), "no step registered");
+    }
+
+    #[test]
+    fn a_biped_lacking_the_data_runs_the_step_on_the_matchs_numbers_when_the_globals_carry_them() {
+        let m = MovementModel::Halo3;
+        assert_eq!(route(m, Kind::Biped, LACKS_WITH_GLOBALS), Route::Registered(m));
+        assert_eq!(route(m, Kind::Vehicle, LACKS_WITH_GLOBALS), Route::Gap(m), "a vehicle keeps its own numbers");
+        assert_eq!(route(MovementModel::Halo2, Kind::Biped, LACKS_WITH_GLOBALS), Route::Halo2);
     }
 
     #[test]
