@@ -53,6 +53,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod external;
 pub mod rules_edit;
+pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod recordings;
@@ -906,6 +907,8 @@ pub struct App {
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
+    /// Disposable editor observations served by `rules.view`.
+    pub rules_view: rules_view::RulesView,
     /// The Shader tab's WGSL drafts and pushed overrides (`shader_override`).
     pub shader_overrides: shader_override::Overrides,
     /// The document tabs and the one in front (`shell`).
@@ -1040,6 +1043,7 @@ impl App {
             package_document: Default::default(),
             history: Default::default(),
             rules: Default::default(),
+            rules_view: Default::default(),
             shader_overrides: Default::default(),
             tabs: Default::default(),
             command_panel: None,

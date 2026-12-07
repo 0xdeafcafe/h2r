@@ -76,6 +76,8 @@ mod vr_grip;
 mod workspace;
 /// The game type script window (`app::rules_edit`).
 mod game_script;
+#[cfg(all(target_os = "macos", feature = "rules-web"))]
+pub mod rules_slot;
 
 use std::path::PathBuf;
 
@@ -468,7 +470,7 @@ impl Studio {
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
         self.shortcuts(ui, app, &mut actions);
-        if !self.palette.is_open(ui) && !self.console.keyboard_active() {
+        if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
         {
@@ -688,7 +690,7 @@ impl Studio {
         use shortcuts::Command as C;
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
-        if app.pairing.input.captured() {
+        if app.pairing.input.captured() || app.rules_view.focus_owner == "editor" {
             return;
         }
         let context = self.key_context(app);
@@ -763,7 +765,15 @@ impl Studio {
                 C::CheatSheet => interact::toggle_sheet(),
                 C::OpenSource => self.open_source_dialog(actions),
                 C::Save => {
-                    actions.extend(app.front_doc().and_then(|doc| app.doc_save_action(doc)));
+                    let front = app.front_doc();
+                    // AppKit owns Cmd+S for the disposable model, including
+                    // while a native Inspector control has the keyboard.
+                    let rules_menu = app.rules_view.enabled
+                        && self.native_menu
+                        && front == Some(crate::app::Doc::Rules);
+                    if !rules_menu {
+                        actions.extend(front.and_then(|doc| app.doc_save_action(doc)));
+                    }
                 }
                 C::ExportMap => self.save_map_dialog(app, actions),
                 C::Quit => actions.push(Action::Quit),
@@ -1089,7 +1099,12 @@ impl Studio {
         // window holds the centre: two pinned there stack by focus, not by
         // draw order, so the settings would cover the script.
         if app.rules.show || app.front_doc() == Some(crate::app::Doc::Rules) {
-            frame::pinned(ui.window(&self.keys.rules), r[1], WindowFlags::empty())
+            let flags = if app.rules_view.enabled {
+                WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
+            } else {
+                WindowFlags::empty()
+            };
+            frame::pinned(ui.window(&self.keys.rules), r[1], flags)
                 .build(|| game_script::window(ui, app, fonts, self.dialogs));
         } else {
             frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())

@@ -41,6 +41,7 @@ and maps come from each visitor's own disc.
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
 | JetBrains Mono, the editor's code and terminal type | the JetBrains Mono Project Authors | SIL Open Font License 1.1; `crates/apps/studio/assets/fonts/JetBrainsMono-LICENSE.txt` |
 | Lucide, the Games screen's badge glyphs where the game's pictures are absent (the editor's own subset) | Lucide Icons and Contributors | ISC; `web/src/dash/fonts/Lucide-LICENSE.txt` |
+| Monaco Editor 0.58.0 and its Codicons font in the Studio Rules spike | Microsoft and contributors | Editor code under MIT and unmodified font under CC BY 4.0. [Bundled notices](crates/apps/studio/web/rules/monaco-0.58.0/NOTICE.txt) |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
 `web/src/halo2/roomCredits.json` mirrors the room's rows for the build

@@ -6252,6 +6252,51 @@ fn save_as_editor(path: &Path, text: &str, secs: u64) {
 }
 
 #[test]
+fn rules_view_reads_the_last_window_observations_without_opening_a_child() {
+    let mut app = App::default();
+    let mut api = Api::new();
+    let methods = call(&mut api, &mut app, m::METHODS, Value::Null);
+    assert!(methods.as_array().unwrap().iter().any(|m| m["name"] == m::RULES_VIEW));
+    let view = call(&mut api, &mut app, m::RULES_VIEW, json!({}));
+    assert_eq!(view["reason"], "no_window");
+    assert_eq!(view["visible"], false);
+    assert!(view["actual_bounds"].is_null());
+    assert_eq!(view["transitions"], json!([]));
+    assert_eq!(code_of(api.call(&mut app, m::RULES_VIEW, json!({"show": true}))), code::INVALID_PARAMS);
+
+    api.window = true;
+    assert_eq!(call(&mut api, &mut app, m::RULES_VIEW, json!({}))["reason"], "disabled");
+    let view = &mut app.rules_view;
+    view.enabled = true;
+    view.epoch = 1;
+    view.scale = 2.0;
+    view.visible = true;
+    view.reason = "visible";
+    view.focus_owner = "editor";
+    view.requested_bounds = Some([32.0, 100.0, 500.0, 240.0]);
+    view.actual_bounds = Some([32.5, 100.0, 500.0, 240.0]);
+    for revision in 1..=68 {
+        view.model_version = Some(revision);
+        view.mirror_version = Some(revision);
+        view.record();
+        view.record();
+    }
+    view.saved("rules-spike", 68);
+    view.saved("rules-spike", 68);
+
+    let view = call(&mut api, &mut app, m::RULES_VIEW, json!({}));
+    assert_eq!(view["requested_bounds"][0], 32.0);
+    assert_eq!(view["actual_bounds"][0], 32.5);
+    assert_eq!(view["last_save"], json!({"target":"rules-spike","epoch":1,"version":68,"count":2}));
+    let history = view["transitions"].as_array().unwrap();
+    assert_eq!(history.len(), 64);
+    assert_eq!(history[0]["seq"], 7);
+    assert_eq!(history[63]["seq"], 70);
+    assert!(view.get("text").is_none());
+    assert_eq!(call(&mut api, &mut app, m::RULES_VIEW, json!({})), view);
+}
+
+#[test]
 fn a_game_type_script_opens_in_vs_code_reloads_from_its_save_and_runs_a_scenario() {
     let t = Temp::new("rules-external");
     let mut app = app(&t);

@@ -35,6 +35,8 @@ native = [
     "dep:ureq", "dep:agent-proto", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
     "dep:studio-proto", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image",
 ]
+# The disposable Rules child is only constructed by a macOS window.
+rules-web = ["native", "dep:wry", "dep:serde"]
 decline = ["native", "dep:term-core", "dep:term-keys"]
 # The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
 # provider module; the font atlas feature lets the theme load its fonts
@@ -197,6 +199,8 @@ web-sys = { version = "0.3.107", optional = true, features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+wry = { version = "=0.58.2", default-features = false, optional = true }
+serde = { workspace = true, optional = true }
 # term-keys uses Carbon for ASCII keyboard layout lookup.
 term-keys = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
 # The system menu bar (src/ui/native_menu/appkit.rs): NSMenu reached by name
