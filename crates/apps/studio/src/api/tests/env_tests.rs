@@ -57,6 +57,8 @@ fn with_a_game_env_sets_the_sun_and_the_cycle() {
     let (mut app, mut api) = ready(&t);
     app.pairing.published = Some(json!({"map": "maps/Example.map"}));
     app.pairing.engine.params = Some(engine::params_of(&json!({"params": [row("sun.yaw", f64::NAN)]})));
+    // Studio starts under Dynamic; this game is not on it yet.
+    app.pairing.engine.lighting = None;
 
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"cycle": "cycle"}))), code::REFUSED, "no cycle param");
 

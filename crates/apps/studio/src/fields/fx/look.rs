@@ -26,7 +26,7 @@ use crate::ui::controls;
 /// The dome picture's size, in pixels.
 const DOME: [u32; 2] = [480, 240];
 
-fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {
+fn tinted(c: [f32; 3], a: f32) -> [f32; 4] {
     let k = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
     [k(c[0]), k(c[1]), k(c[2]), a]
 }
@@ -124,9 +124,9 @@ pub fn draw_decal(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
         let min = [centre[0] - half, centre[1] - half];
         let max = [centre[0] + half, centre[1] + half];
         match tex {
-            Some(t) => dl.add_image(t, min, max, [0.0, 0.0], [1.0, 1.0], rgba(tint, opacity)),
+            Some(t) => dl.add_image(t, min, max, [0.0, 0.0], [1.0, 1.0], tinted(tint, opacity)),
             None => {
-                dl.add_rect(min, max, rgba(tint, opacity * 0.6)).filled(true).build();
+                dl.add_rect(min, max, tinted(tint, opacity * 0.6)).filled(true).build();
             }
         }
         dl.add_rect(min, max, theme::ACCENT).build();
@@ -325,7 +325,7 @@ fn sun_chart(ui: &Ui, s: &fx::Sky) {
     let dl = ui.get_window_draw_list();
     let centre = c.at([0.5, 0.5]);
     let radius = c.size[1] * 0.45;
-    dl.add_circle(centre, radius, rgba(s.clear, 1.0)).filled(true).build();
+    dl.add_circle(centre, radius, tinted(s.clear, 1.0)).filled(true).build();
     dl.add_circle(centre, radius, theme::RULE).build();
     dl.add_circle(centre, radius * 0.5, theme::RULE).build();
     dl.add_text([centre[0] + radius + 4.0, centre[1] - 7.0], theme::DIM, "+x");
@@ -344,7 +344,7 @@ fn sun_chart(ui: &Ui, s: &fx::Sky) {
             centre[1] - d[1] / flat * out * radius,
         ];
         let size = 4.0 + l.power.unwrap_or(1.0).clamp(0.0, 8.0) * 1.5;
-        let colour = rgba(l.colour.unwrap_or([1.0, 1.0, 0.8]), 1.0);
+        let colour = tinted(l.colour.unwrap_or([1.0, 1.0, 0.8]), 1.0);
         dl.add_line(centre, p, theme::DIM).build();
         dl.add_circle(p, size, colour).filled(true).build();
         dl.add_text([p[0] + size + 3.0, p[1] - 7.0], theme::TEXT, format!("light {}", l.index));
@@ -366,7 +366,7 @@ fn fog_strip(ui: &Ui, clear: [f32; 3], f: &fx::Fog) {
         let col = lerp3(clear, f.colour, k);
         let x0 = c.origin[0] + c.size[0] * i as f32 / n as f32;
         let x1 = c.origin[0] + c.size[0] * (i + 1) as f32 / n as f32;
-        dl.add_rect([x0, c.origin[1]], [x1, c.origin[1] + c.size[1]], rgba(col, 1.0))
+        dl.add_rect([x0, c.origin[1]], [x1, c.origin[1] + c.size[1]], tinted(col, 1.0))
             .filled(true)
             .build();
     }
@@ -394,11 +394,11 @@ pub fn draw_lens(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, action
     {
         let dl = ui.get_window_draw_list();
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        dl.add_rect(c.origin, c.corner(), [0.03, 0.04, 0.07, 1.0]).filled(true).build();
+        dl.add_rect(c.origin, c.corner(), theme::DOME_SKY).filled(true).build();
         let source = c.at([0.22, 0.28]);
         let middle = c.at([0.5, 0.5]);
         let mirror = [2.0 * middle[0] - source[0], 2.0 * middle[1] - source[1]];
-        dl.add_line(source, mirror, [1.0, 1.0, 1.0, 0.12]).build();
+        dl.add_line(source, mirror, theme::GUIDE_SOFT).build();
         let unit = c.size[1] * 0.12;
         for r in &l.reflections {
             let p = r.position;
@@ -408,8 +408,8 @@ pub fn draw_lens(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, action
             ];
             let radius = (r.radius[1].max(r.radius[0]) * unit).clamp(2.0, c.size[1] * 0.4);
             let bright = r.brightness[1].max(r.brightness[0]).clamp(0.05, 1.0);
-            dl.add_circle(at, radius, rgba(r.tint, 0.35 * bright)).filled(true).build();
-            dl.add_circle(at, radius, rgba(r.tint, bright)).build();
+            dl.add_circle(at, radius, tinted(r.tint, 0.35 * bright)).filled(true).build();
+            dl.add_circle(at, radius, tinted(r.tint, bright)).build();
         }
         let half = 28.0;
         match tex {
@@ -419,10 +419,10 @@ pub fn draw_lens(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, action
                 [source[0] + half, source[1] + half],
                 [0.0, 0.0],
                 [1.0, 1.0],
-                [1.0, 1.0, 1.0, 1.0],
+                theme::IMAGE_FULL,
             ),
             None => {
-                dl.add_circle(source, 8.0, [1.0, 1.0, 0.9, 1.0]).filled(true).build();
+                dl.add_circle(source, 8.0, theme::LIGHT_POINT).filled(true).build();
             }
         }
         dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], theme::DIM, "Schematic: the light, its reflections through the middle");
@@ -465,7 +465,7 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
     {
         let dl = ui.get_window_draw_list();
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        dl.add_rect(c.origin, c.corner(), [0.05, 0.05, 0.06, 1.0]).filled(true).build();
+        dl.add_rect(c.origin, c.corner(), theme::STAGE_BG).filled(true).build();
         let colour = l.diffuse[1];
         if l.kind == 0 {
             let centre = c.at([0.5, 0.5]);
@@ -473,7 +473,7 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
             for k in (1..=12).rev() {
                 let t = k as f32 / 12.0;
                 let col = lerp3(l.diffuse[1], l.diffuse[0], t);
-                dl.add_circle(centre, r * t, rgba(col, 0.12 + 0.5 * (1.0 - t))).filled(true).build();
+                dl.add_circle(centre, r * t, tinted(col, 0.12 + 0.5 * (1.0 - t))).filled(true).build();
             }
             dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], theme::DIM, format!("Sphere, radius {:.2} wu", l.radius));
         } else {
@@ -494,7 +494,7 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
                     apex,
                     [apex[0] + len, apex[1] - spread],
                     [apex[0] + len, apex[1] + spread],
-                    rgba(colour, a.max(0.04)),
+                    tinted(colour, a.max(0.04)),
                 )
                 .filled(true)
                 .build();

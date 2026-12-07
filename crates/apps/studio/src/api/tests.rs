@@ -559,7 +559,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::VOICE_COMMIT => {
             // A line to copy, and a checkout to copy it into.
             c(m::VOICE_SAY, json!({"text": "Superbounce", "play": false}));
-            std::fs::create_dir_all(t.path("out/art/announcer")).unwrap();
+            std::fs::create_dir_all(t.path("out/content/announcer")).unwrap();
         }
         m::VOLUME_LIST | m::VOLUME_SELECT | m::VOLUME_SET | m::VOLUME_REMOVE | m::VOLUME_ADD => {
             let map = t.path("volumes.map");

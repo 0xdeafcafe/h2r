@@ -4013,6 +4013,45 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     changed
 }
 
+// ---- Canvas colours of the visual tools' drawings ----
+
+/// A hairline border of a picture or a thumbnail at rest.
+pub const HAIRLINE: [f32; 4] = [1.0, 1.0, 1.0, 0.08];
+/// A drawing's soft guide line, and a stronger one.
+pub const GUIDE_SOFT: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
+pub const GUIDE_STRONG: [f32; 4] = [1.0, 1.0, 1.0, 0.45];
+/// A handle in a drawing (the wind arrow) at rest, and the ring that
+/// keeps it legible over a bright picture.
+pub const HANDLE_WARM: [f32; 4] = [0.95, 0.85, 0.5, 0.9];
+pub const HANDLE_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
+/// The 3D axes' x, y and z in a stage drawing.
+pub const AXIS_X: [f32; 4] = [0.85, 0.35, 0.35, 1.0];
+pub const AXIS_Y: [f32; 4] = [0.45, 0.8, 0.45, 1.0];
+pub const AXIS_Z: [f32; 4] = [0.4, 0.55, 0.95, 1.0];
+/// The flare editor's dome picture and its schematic stage, and the
+/// light's centre (a point of light, or the image drawn at full colour).
+pub const DOME_SKY: [f32; 4] = [0.03, 0.04, 0.07, 1.0];
+pub const STAGE_BG: [f32; 4] = [0.05, 0.05, 0.06, 1.0];
+pub const LIGHT_POINT: [f32; 4] = [1.0, 1.0, 0.9, 1.0];
+pub const IMAGE_FULL: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// The cinematic timeline's kinds: travel and animation, sound, a live
+/// take, and the ink on a bright fill.
+pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
+pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
+pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
+pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+
+/// The bytes view's tone bands behind the bytes, and their legend swatches.
+pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];
+pub const BYTES_CHOICE: [f32; 4] = [0.62, 0.45, 0.85, 1.0];
+pub const BYTES_TEXT: [f32; 4] = [0.35, 0.72, 0.52, 1.0];
+pub const BYTES_REFERENCE: [f32; 4] = [0.90, 0.58, 0.30, 1.0];
+pub const BYTES_POINTER: [f32; 4] = [0.85, 0.40, 0.48, 1.0];
+pub const BYTES_PAYLOAD: [f32; 4] = [0.48, 0.70, 0.74, 1.0];
+pub const BYTES_PAD: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
+pub const BYTES_UNKNOWN: [f32; 4] = [0.75, 0.72, 0.35, 1.0];
+
 #[cfg(test)]
 mod visual_tool_tests {
     use super::*;

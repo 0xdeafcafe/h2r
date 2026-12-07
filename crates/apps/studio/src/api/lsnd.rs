@@ -22,18 +22,21 @@ const READ_RATE: u32 = 48_000;
 #[derive(Default)]
 pub struct Lsnd;
 
+/// `lsnd.read`'s reply, which `lsnd.set` returns too.
+const READ_RESULT: &str = r#"{"tag":"string","flags":"integer","tracks":"[{index,name,flags,flag_names,gain_db,fade_in,fade_out,crossfade,alt_fade_out,muted,soloed,pieces:[{piece,field,sound,length_ms,source,why?,swap?}]}]","details":"[{index,name,sound,period,gain_db,flags}]","plan":"{alternate_at_ms,stop_at_ms}","spans":"[{track,piece,start_ms,length_ms,overlay,fade:[at_ms,over_ms]|null}]","length_ms":"number"}"#;
+
 const READ: MethodDef = def(
     m::LSND_READ,
     "A looping sound (lsnd) of the map the Tags tool shows, as the music editor draws it: its tracks (name, flags, gain, fades, alternate crossfade) with their seven pieces in the engine's segment order (in, loop, out, alt_trans_in, alt_loop, alt_trans_out, alt_out), each its snd!, its length and where that comes from (`decoded`: permutation 0 of its first pitch range; `swap`: an imported file in its place; `schematic`: not decoded, timed by the header's max_play_time and silent in a play, with why), the detail sounds, the remix (swaps, mute, solo, plan), and the timeline: every sound the engine would start under the plan (when the alternate is asked for, when the loop stops), from the engine's own segment successors, overlay flags and out choice. Offsets follow defs/lsnd.txt (D: Halo 1's converter and two retail loops). Nothing plays",
     r#"{"tag":"string","alternate_at_ms?":"number","stop_at_ms?":"number"}"#,
-    r#"{"tag":"string","flags":"integer","tracks":"[{index,name,flags,flag_names,gain_db,fade_in,fade_out,crossfade,alt_fade_out,muted,soloed,pieces:[{piece,field,sound,length_ms,source,why?,swap?}]}]","details":"[{index,name,sound,period,gain_db,flags}]","plan":"{alternate_at_ms,stop_at_ms}","spans":"[{track,piece,start_ms,length_ms,overlay,fade:[at_ms,over_ms]|null}]","length_ms":"number"}"#,
+    READ_RESULT,
     r#"{"tag":"lsnd:sound\\music\\test_loop","stop_at_ms":5000}"#,
 );
 const SET: MethodDef = def(
     m::LSND_SET,
     "Change a looping sound or its remix, then read it back (lsnd.read's reply). A tag field: `track`, `field` and `value`: flags, gain (dB), fade_in, fade_out, alternate_crossfade, alternate_fade_out (seconds), or a piece by name (in, loop, ...) set to a snd! path or null. A field write is one undo step of the map, as tag.set's, and lsnd.save keeps it as a set patch. The remix: `swap` puts a WAV or FLAC file in a piece's place {track, piece, file, start_ms?, end_ms?, crossfade_ms? (a loop piece's tail folded over its head), snap? (start and end to the nearest beat of the tempo found in the file)}; `unswap` {track, piece} takes it back; `mute` and `solo` are one boolean per track; `plan` {alternate_at_ms?, stop_at_ms?} is what reads and plays use",
     r#"{"tag":"string","track?":"integer","field?":"string","value?":"number|string|null","swap?":"{track,piece,file,start_ms?,end_ms?,crossfade_ms?,snap?}","unswap?":"{track,piece}","mute?":"boolean[]","solo?":"boolean[]","plan?":"{alternate_at_ms?,stop_at_ms?}"}"#,
-    "lsnd.read's reply",
+    READ_RESULT,
     r#"{"tag":"lsnd:sound\\music\\test_loop","track":0,"field":"gain","value":-3}"#,
 );
 const PLAY: MethodDef = def(

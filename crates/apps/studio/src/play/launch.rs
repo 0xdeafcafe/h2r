@@ -477,7 +477,7 @@ pub fn menu_reason(log: &Path) -> Option<String> {
 pub(super) fn menu_reason_in(log: &str) -> Option<String> {
     let line = log.lines().rev().find(|l| l.contains("not the requested level"))?;
     Some(if line.contains("host data write") {
-        "the engine could not write its data (is the disk full?), so the level did not load".to_owned()
+        "the engine could not write its data, most likely because the disk is full, so the level did not load".to_owned()
     } else {
         "the engine could not load the level and went to its main menu".to_owned()
     })

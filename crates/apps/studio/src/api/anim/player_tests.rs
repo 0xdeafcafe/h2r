@@ -37,7 +37,7 @@ impl Drop for Temp {
 
 fn open(t: &Temp) -> (crate::App, Api) {
     let map = super::tests::anim_map_with(true, true);
-    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tag_tests::registry());
+    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tags::registry::Registry::builtin());
     (app, Api::new())
 }
 

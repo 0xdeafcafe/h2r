@@ -47,7 +47,7 @@ fn up(deg: f32) -> [f32; 3] {
 }
 
 fn pick(api: &mut Api, app: &mut App, uv: [f32; 2], select: bool) -> Value {
-    call(api, app, m::VIEW_PICK, json!({"uv": uv, "size": SIZE, "select": select}))
+    call(api, app, m::VIEW_PICK, json!({"uv": uv, "size": [SIZE[0] as u32, SIZE[1] as u32], "select": select}))
 }
 
 #[test]

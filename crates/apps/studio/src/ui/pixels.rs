@@ -234,7 +234,7 @@ fn bar(ui: &Ui, id: &str, label: &str, value: &mut f32, lo: f32, hi: f32, width:
     let border = if hovered || active {
         theme::BOX_HOVER
     } else {
-        [1.0, 1.0, 1.0, 0.08]
+        theme::HAIRLINE
     };
     dl.add_rect(origin, max, border).rounding(3.0).build();
     dl.add_text(
@@ -713,7 +713,7 @@ fn image(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
         let ring = if app.pixels.mip == i {
             theme::ACCENT
         } else {
-            [1.0, 1.0, 1.0, 0.08]
+            theme::HAIRLINE
         };
         dl.add_rect(at, [at[0] + tw, at[1] + THUMB], ring)
             .thickness(if app.pixels.mip == i { 2.0 } else { 1.0 })

@@ -360,6 +360,8 @@ fn world_sun_keeps_the_values_and_leaves_them_for_the_game() {
     use crate::play::engine::Lighting;
     let t = Temp::new("world-sun");
     let (mut app, mut api) = ready(&t);
+    // Studio starts under Dynamic; the strip's rule is shown from a session on another lighting.
+    app.pairing.engine.lighting = Some(Lighting::Retail);
 
     let v = call(&mut api, &mut app, m::WORLD_SUN, json!({}));
     assert_eq!((v["shown"].as_bool(), v["scale"].as_f64(), v["sweeping"].as_bool()), (Some(false), Some(1.0), Some(false)));
@@ -403,7 +405,7 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({}));
-    assert!(v["mode"].is_null(), "no choice yet: {v}");
+    assert_eq!(v["mode"], "dynamic", "Studio's game starts under Dynamic: {v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["retail", "evolved", "dynamic"]);
 

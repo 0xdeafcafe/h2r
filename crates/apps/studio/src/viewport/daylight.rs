@@ -28,6 +28,7 @@ use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::sky_pick;
 use crate::theme::{self, Face, Paint, Press};
+use crate::ui::controls::CHEVRON;
 
 /// The bar's height and its inset from the picture's edges, points.
 const HEIGHT: f32 = 30.0;
@@ -240,7 +241,7 @@ impl Daylight {
 
         // Play / Pause.
         let mut x = bar.a[0] + 4.0;
-        let play_label = if playing { "\u{275a}\u{275a}" } else { "\u{25b6}" };
+        let play_label = if playing { "||" } else { theme::icon::PLAY };
         let (clicked, b) = command(ui, &dl, [x, y], play_label, playing, mouse, !scripted);
         if clicked {
             said = Some(env::set_playing(app, !playing).map(drop));
@@ -259,8 +260,8 @@ impl Daylight {
             .map_or_else(|| format!("{period:.0} min a day"), |(n, _)| (*n).to_owned());
         let width = |t: &str| ui.calc_text_size(t)[0] + 12.0;
         let presets_w: f32 = PRESETS.iter().map(|(n, _)| width(n) + 2.0).sum();
-        let right_fixed = width(&clock) + 6.0 + width(&format!("{speed_label} \u{25be}")) + 6.0
-            + width(&format!("{} \u{25be}", kind.label())) + 6.0 + 22.0 + COVER_WIDTH + 44.0
+        let right_fixed = width(&clock) + 6.0 + width(&format!("{speed_label} {CHEVRON}")) + 6.0
+            + width(&format!("{} {CHEVRON}", kind.label())) + 6.0 + 22.0 + COVER_WIDTH + 44.0
             + if custom { width("Reset") + 4.0 } else { 0.0 };
         let show_presets = bar.b[0] - x - right_fixed - presets_w > 160.0;
         let track_end = bar.b[0] - right_fixed - if show_presets { presets_w + 6.0 } else { 0.0 } - 6.0;
@@ -350,12 +351,12 @@ impl Daylight {
         }
 
         // The cycle's speed and type: menus.
-        let (clicked, b) = command(ui, &dl, [x, y], &format!("{speed_label} \u{25be}"), false, mouse, !scripted);
+        let (clicked, b) = command(ui, &dl, [x, y], &format!("{speed_label} {CHEVRON}"), false, mouse, !scripted);
         if clicked {
             ui.open_popup("##daylight-speed");
         }
         x = b[0] + 6.0;
-        let (clicked, b) = command(ui, &dl, [x, y], &format!("{} \u{25be}", kind.label()), false, mouse, true);
+        let (clicked, b) = command(ui, &dl, [x, y], &format!("{} {CHEVRON}", kind.label()), false, mouse, true);
         if clicked {
             ui.open_popup("##daylight-kind");
         }

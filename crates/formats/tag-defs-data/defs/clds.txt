@@ -21,9 +21,9 @@ group clds 0x124 align 4 title="Clouds" applies=frame
   0x34 f32 shape_size default=700 unit=world_units doc="World units a tile of the shape noise, above 0." -- D
   0x38 f32 detail_size default=70 unit=world_units doc="World units a tile of the detail noise, above 0." -- D
   0x3c f32 weather_size default=12000 unit=world_units doc="World units a tile of the weather map, above 0." -- D
-  0x40 f32[3] sun_tint default=1,0.96,0.9 view=hdr_rgb doc="The sun's tint on the clouds, linear, 0 or more." -- D linear colour, not clamped
+  0x40 f32[3] sun_tint default=1,0.96,0.9 view=hdr_rgb doc="The sun's tint on the clouds, linear, 0 or more." -- V linear colour, not clamped
   0x4c f32 sun_strength default=1 doc="The sun's strength on the clouds, 0 or more." -- D
-  0x50 f32[3] ambient default=0.5,0.56,0.66 view=hdr_rgb doc="The sky's light on the clouds where no sky cube is drawn, linear." -- D linear colour, not clamped
+  0x50 f32[3] ambient default=0.5,0.56,0.66 view=hdr_rgb doc="The sky's light on the clouds where no sky cube is drawn, linear." -- V linear colour, not clamped
   0x5c f32 ambient_bottom label="Ambient at the base" default=0.4 unit=fraction doc="The share of the sky's light at a cloud's base, 0 to 1." -- D
   0x60 f32 sun_azimuth_deg label="Sun azimuth" default=45 doc="The fallback sun's azimuth, degrees from +x towards +y." -- D degrees as stored
   0x64 f32 sun_elevation_deg label="Sun elevation" default=40 doc="The fallback sun's elevation, degrees, -90 to 90." -- D degrees as stored
@@ -49,9 +49,9 @@ group clds 0x124 align 4 title="Clouds" applies=frame
   0xb4 f32 opacity default=0 doc="A full column's opacity, 0 to 0.95 (0: density rules)." -- D
   0xb8 f32 paint default=0 unit=fraction doc="The light blended to the painted tones, 0 to 1." -- D
   0xbc f32 side default=0 unit=fraction doc="The sky's warm sun side and cool far side on the tones, 0 to 1." -- D
-  0xc0 f32[3] shadow_tone default=0.6,0.62,0.66 view=rgb doc="The painted shadow tone, a display colour, 0 to 1." -- D display colour in 0..1
-  0xcc f32[3] mid_tone default=0.76,0.78,0.8 view=rgb doc="The painted middle tone, a display colour, 0 to 1." -- D display colour in 0..1
-  0xd8 f32[3] lit_tone default=0.88,0.9,0.91 view=rgb doc="The painted lit tone, a display colour, 0 to 1." -- D display colour in 0..1
+  0xc0 f32[3] shadow_tone default=0.6,0.62,0.66 view=rgb doc="The painted shadow tone, a display colour, 0 to 1." -- V display colour in 0..1
+  0xcc f32[3] mid_tone default=0.76,0.78,0.8 view=rgb doc="The painted middle tone, a display colour, 0 to 1." -- V display colour in 0..1
+  0xd8 f32[3] lit_tone default=0.88,0.9,0.91 view=rgb doc="The painted lit tone, a display colour, 0 to 1." -- V display colour in 0..1
   0xe4 f32 blend_low_deg label="Painted only below" default=15 doc="The painted layer alone below this elevation, degrees, 0 to 90, below blend_high_deg." -- D degrees as stored
   0xe8 f32 blend_high_deg label="Volume only above" default=30 doc="The volumetric layer alone above this elevation, degrees, 0 to 90." -- D degrees as stored
   0xec f32 paint_shape default=0 unit=fraction doc="The shape from the painted cloud layers (1) or the procedural weather (0)." -- D

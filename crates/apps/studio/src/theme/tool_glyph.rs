@@ -262,9 +262,9 @@ pub(crate) fn strokes(g: ToolGlyph) -> Vec<Stroke> {
             line(&[[1.8, -2.6], [5.0, -3.5], [5.4, -0.2]]),
         ],
         Sky => vec![
-            Stroke::Arc { at: [0.0, 4.0], radius: 6.0, from: PI, to: PI * 2.0 },
-            line(&[[-6.5, 4.0], [6.5, 4.0]]),
-            dot(2.0, -1.0, 1.2),
+            Stroke::Arc { at: [0.0, 2.0], radius: 6.0, from: PI, to: PI * 2.0 },
+            line(&[[-6.5, 2.0], [6.5, 2.0]]),
+            dot(2.0, -1.5, 1.2),
         ],
         Sweep => vec![
             Stroke::Arc { at: [0.0, 0.0], radius: 5.0, from: PI * 0.2, to: PI * 1.8 },
