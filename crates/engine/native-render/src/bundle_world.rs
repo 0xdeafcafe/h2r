@@ -166,25 +166,22 @@ pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [
     [a, r, g, b, s, shade]
 }
 
-/// The sky ambient Dynamic draws in page units while a BSP has no live
-/// bounce (dynamic-live-gi.md, "Before the bounce exists"): one flat
-/// sky-blue light in place of every baked page. A stand-in to be tuned on
-/// the lab against the live sky term.
-pub const FLAT_SKY_AMBIENT: [f32; 3] = [0.28, 0.34, 0.45];
-
-/// The layers Dynamic's arm binds in place of a page's baked ones when the
-/// page has no live ambient: a one-texel flat `ambient` of `rgb` and a
-/// one-texel zero for the vector and sun layers, so no baked texel is read.
-pub struct FlatLayers {
+/// The layers Dynamic's arm binds in place of a page's baked ones
+/// (dynamic-live-gi.md, "What Dynamic draws"; `program::layer_sources`):
+/// a one-texel black `ambient`, which the arm does not read where its block
+/// takes the live sky term (`LightmapArmBlock::with_sky_ambient`), and a
+/// one-texel zero for the vector, sun and shade layers, so no baked texel
+/// is read.
+#[derive(Clone)]
+pub struct DynamicLayers {
     pub ambient: wgpu::TextureView,
     pub zero: wgpu::TextureView,
 }
 
-pub fn flat_layers(device: &wgpu::Device, queue: &wgpu::Queue, rgb: [f32; 3]) -> FlatLayers {
-    let word = level_packs::lightmap_bundle::rgb9e5_pack(rgb).to_le_bytes().to_vec();
-    FlatLayers {
-        ambient: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgb9e5Ufloat, 4, &[word], "dynamic flat ambient"),
-        zero: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgba8Snorm, 4, &[vec![0; 4]], "dynamic flat vector"),
+pub fn dynamic_layers(device: &wgpu::Device, queue: &wgpu::Queue) -> DynamicLayers {
+    DynamicLayers {
+        ambient: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgb9e5Ufloat, 4, &[vec![0; 4]], "dynamic ambient (unread)"),
+        zero: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgba8Snorm, 4, &[vec![0; 4]], "dynamic zero layer"),
     }
 }
 
@@ -222,14 +219,15 @@ pub enum LightmapSource {
     Bundle,
     /// Our bundle, its sun cast live by the cascades (Dynamic).
     BundleLive,
-    /// The sun split's `I + D * S` (Dynamic, no bundle).
-    SunSplit,
+    /// The live sky term alone (Dynamic on a BSP with no bundle of ours:
+    /// `program::ProgramSet::install_sky`).
+    Sky,
     /// The relight review's reconstructed pages.
     Relight,
 }
 
 impl LightmapSource {
-    const ALL: [LightmapSource; 5] = [Self::Retail, Self::Bundle, Self::BundleLive, Self::SunSplit, Self::Relight];
+    const ALL: [LightmapSource; 5] = [Self::Retail, Self::Bundle, Self::BundleLive, Self::Sky, Self::Relight];
 
     /// The name `lighting.state`'s `drawn` uses.
     pub fn name(self) -> &'static str {
@@ -237,7 +235,7 @@ impl LightmapSource {
             Self::Retail => "retail",
             Self::Bundle => "bundle",
             Self::BundleLive => "bundle_live",
-            Self::SunSplit => "sun_split",
+            Self::Sky => "sky",
             Self::Relight => "relight",
         }
     }
@@ -327,6 +325,6 @@ mod tests {
         assert_eq!(get(LightmapSource::BundleLive), 0);
         t.publish();
         assert!(t.drawn().iter().all(|(_, n)| *n == 0), "a walk that drew nothing reads zero");
-        assert_eq!(LightmapSource::ALL.map(LightmapSource::name), ["retail", "bundle", "bundle_live", "sun_split", "relight"]);
+        assert_eq!(LightmapSource::ALL.map(LightmapSource::name), ["retail", "bundle", "bundle_live", "sky", "relight"]);
     }
 }
