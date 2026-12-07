@@ -107,6 +107,7 @@ pub fn register() {
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
     grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
+    sim_objects::projectile_steps::register(Arc::new(crate::projectile::Halo3Projectile));
     sim_objects::machine_rules::register(crate::machine::rules());
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
 }

@@ -14,14 +14,20 @@
 //! | `mach +0x190` type, `+0x192` flags, `+0x194` open time, `+0x198` occlusion bounds, `+0x1a0` collision response, `+0x1a2` elevator node, `+0x1a4` pathfinding policy | `mach +0x11c`, `+0x11e` (bits 3 to 5 are Halo 3's, kept in the word), `+0x120`, `+0x124`, `+0x12c`, `+0x12e`, `+0x130` |
 //! | `ctrl +0x190` type, `+0x192` trigger, `+0x194` call value, `+0x198` action string | `ctrl +0x11c`, `+0x11e`, `+0x120`, `+0x124` |
 //!
-//! Left out, each named by [`Source::losses`]: the sounds and effects a
-//! device plays (`open` to `repowered`, `delay_effect`, a control's `on`,
-//! `off` and `deny`), which wait on the device slice that places them.
+//! The sounds and effects a device plays (Halo 3 `+0x118..+0x168`, `+0x17c`
+//! and a control's `+0x19c`, `+0x1ac`, `+0x1bc`) go to the Halo 2 slots of
+//! the same meaning, by name: `open`, `close`, `opened`, `closed`,
+//! `depowered`, `repowered` and `delay_effect` on the device layer
+//! (`devi +0xdc..+0x104`, `+0x110`), `on`, `off` and `deny` on a `ctrl`
+//! (`+0x128`, `+0x130`, `+0x138`). Each reference names a `snd!` or an
+//! `effe`, converted by [`crate::arsenal::convert_refs`] ([`Reference`]);
+//! one that does not convert leaves its slot empty and is named there.
 
 use std::io::{Read, Seek};
 
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId as H3Id};
+use map::{FourCC, TagId};
 use tags::defs::{Record, Str, Val};
 
 use crate::structure::int;
@@ -46,10 +52,31 @@ pub const RATES: [(&str, &str); 6] = [
     ("depowered_position_acceleration_rate", "devi.depowered_position_acceleration_rate"),
 ];
 
-/// The references every device has, none converted by this slice.
+/// The references every device has.
 const DEVICE_REFS: [&str; 7] = ["open", "close", "opened", "closed", "depowered", "repowered", "delay_effect"];
-/// A control's own references, none converted by this slice.
+/// A control's own references.
 const CONTROL_REFS: [&str; 3] = ["on", "off", "deny"];
+
+/// A sound or effect reference of a Halo 3 device: its slot's name (also
+/// the Halo 2 slot's name), the Halo 3 tag's group and id.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reference {
+    pub name: &'static str,
+    pub group: FourCc,
+    pub id: H3Id,
+}
+
+impl Reference {
+    /// The Halo 2 field path of this slot on a `mach` or `ctrl` record.
+    pub fn path(&self) -> String {
+        if CONTROL_REFS.contains(&self.name) { self.name.to_owned() } else { format!("devi.{}", self.name) }
+    }
+
+    /// Whether Halo 2's slot takes the group (`snd!` or `effe`).
+    pub fn convertible(&self) -> bool {
+        matches!(self.group.to_string().as_str(), "snd!" | "effe")
+    }
+}
 
 /// The device layer of a Halo 3 machine or control.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,8 +89,8 @@ pub struct Layer {
     pub lightmap_flags: u32,
     pub delay_time: f32,
     pub activation_radius: f32,
-    /// The references the tag sets, by name.
-    pub references: Vec<&'static str>,
+    /// The references the tag sets.
+    pub references: Vec<Reference>,
 }
 
 /// A Halo 3 `mach`'s device fields.
@@ -115,16 +142,16 @@ impl Source {
         }
     }
 
-    /// What the Halo 2 tag does not carry, each named.
+    /// What the Halo 2 tag does not carry, each named: a reference of a
+    /// group Halo 2's slot does not take. (A `snd!` or `effe` that does not
+    /// convert is named by the conversion.)
     pub fn losses(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if !self.layer().references.is_empty() {
-            out.push(format!(
-                "its {} sound or effect references are not converted: the device plays none",
-                self.layer().references.join(", ")
-            ));
-        }
-        out
+        self.layer()
+            .references
+            .iter()
+            .filter(|r| !r.convertible())
+            .map(|r| format!("{}: names a {}, which Halo 2's slot does not play; left empty", r.name, r.group))
+            .collect()
     }
 }
 
@@ -150,7 +177,9 @@ fn layer(s: &Struct, own: &[&'static str]) -> Result<Layer> {
         .iter()
         .chain(own)
         .copied()
-        .filter(|n| s.tag_ref(n).is_some_and(|t| !t.datum.is_none()))
+        .filter_map(|name| {
+            s.tag_ref(name).filter(|t| !t.datum.is_none()).map(|t| Reference { name, group: t.group, id: t.datum })
+        })
         .collect();
     Ok(Layer {
         flags: int(s, "device_flags")? as u32,
@@ -219,6 +248,15 @@ fn put(r: &mut Record, path: &str, v: Val) -> Result<()> {
 /// sets: Halo 2's fields at their retail bytes, Halo 3's word in the
 /// extension.
 pub fn apply(r: &mut Record, src: &Source) -> Result<()> {
+    apply_with(r, src, &[])
+}
+
+/// [`apply`], with the converted sound and effect slots: each `(slot, group,
+/// id)` is a [`Reference`] and the Halo 2 tag it became.
+pub fn apply_with(r: &mut Record, src: &Source, slots: &[(Reference, FourCC, TagId)]) -> Result<()> {
+    for (slot, group, id) in slots {
+        put(r, &slot.path(), Val::tag(*group, *id))?;
+    }
     let l = src.layer();
     put(r, "devi.device_flags", Val::Int(i64::from(l.flags & POSITION_LOOPS)))?;
     for ((_, path), v) in RATES.iter().zip(l.rates) {
