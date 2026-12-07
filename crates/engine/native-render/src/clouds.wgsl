@@ -6,9 +6,12 @@
 //                 texel marches the view ray through the layer's slab, to
 //                 the farthest surface of its 2x2 footprint, and writes
 //                 the cloud's colour (its light through the exposure,
-//                 capped by the painted sky behind it, hazed towards
-//                 the sky cube along the ray) times its cover, thinned by
-//                 the haze (rgb), with the transmittance left (a), and the
+//                 capped by the painted sky behind it, its luma squeezed
+//                 towards the middle tone, blended to the painted tones by
+//                 how lit it is, hazed towards the sky cube along the
+//                 ray) times its cover, thinned by the haze and, over a
+//                 sky with painted cloud layers, faded in over the blend
+//                 band (rgb), with the transmittance left (a), and the
 //                 view depth of the cloud's front (a second target). The
 //                 sky's light, the ground's bounce, the haze and the cap
 //                 come from the map's sky cube (`sky`, `sky_cube`); the sun
@@ -44,11 +47,15 @@ struct Params {
     sun_light: vec4f, // the sun's light on the clouds (tint times strength); the layer's cloud type
     ambient: vec4f,   // the sky's light with no sky cube; its share at a cloud's base
     march: vec4f,     // scene texels a march texel spans a side (1 or 2), transmittance floor, shortest fine step, deck
-    extra: vec4f,     // the shafts' strength; unused; 1 when `sun` is the Dynamic lighting's (not read); the sun's strength (not read)
+    extra: vec4f,     // the shafts' strength; the sky's tint on the tones by side; 1 when `sun` is the Dynamic lighting's (not read); the sun's strength (not read)
     shape2: vec4f,    // edge erosion, the detail's streak along the wind, thinning, the edge noise's size over the detail's
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
-    light3: vec4f,    // the sky's light's strength; unused
+    light3: vec4f,    // the sky's light's strength, the edge's softness, the contrast, the paint grade
     cirrus: vec4f,    // the cirrus's amount, its altitude, 1 / its tile size, its stretch along the wind
+    blend: vec4f,     // the blend band's low and high elevation sines; 1 when the cover crossfades with painted layers; unused
+    shadow_tone: vec4f, // the painted shadow tone (display); unused
+    mid_tone: vec4f,  // the painted middle tone (display); unused
+    lit_tone: vec4f,  // the painted lit tone (display); unused
     prev: mat4x4f,    // last frame's world-to-clip for this eye
 };
 
@@ -138,9 +145,10 @@ const COVER_FADE_END: f32 = 0.8;
 // The sky cube's level the haze and the cap read (8 texels a face of 32:
 // the painted sky blurred over about 11 degrees).
 const SKY_LEVEL: f32 = 2.0;
-// The cloud's density over its eroded shape: `c * smoothstep(0, EDGE, c)`,
-// so a rim's optical depth rises slowly and the edge dissolves.
-const EDGE: f32 = 0.3;
+// The lit share (a point's light over the light it would get with no cloud
+// round it) at which the painted ramp starts up from its shadow tone; a
+// share of 1 is the lit tone.
+const RAMP_LOW: f32 = 0.35;
 // The detail's erosion at the item's `detail` 1: how far into the cloud
 // the detail's pattern can cut.
 const DETAIL_GAIN: f32 = 1.5;
@@ -436,14 +444,82 @@ fn erode(c: f32, d: vec4f, hn: f32, strength: f32, style: f32) -> f32 {
     return clamp(remap(c, DETAIL_GAIN * m * strength * reach, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
-// The density over the eroded cloud `c`: full from EDGE in
-// (`smoothstep(0, EDGE, c)`), so a cloud's body is solid to its eroded
-// edge and the strands the erosion leaves stand out crisp, rather than a
-// soft shell whose optical depth rises over hundreds of units (a blurred
-// blob). Where the cloud is thin the thinning (`thinned`) takes its
+// The density over the eroded cloud `c`: full from the item's `softness`
+// in (`smoothstep(0, softness, c)`). Low (0.3) is a body solid to its
+// eroded edge whose strands stand out crisp; high (0.8 to 1) a soft shell
+// whose optical depth rises over the whole cloud, the blurred rim of a
+// painted veil. Where the cloud is thin the thinning (`thinned`) takes its
 // density down.
 fn soften(c: f32) -> f32 {
-    return smoothstep(0.0, EDGE, c);
+    return smoothstep(0.0, max(cp.light3.y, 1e-3), c);
+}
+
+// ---------------------------------------------------------------- the paint grade
+// `clouds::light` holds the same on the CPU, under test.
+
+// Where along the painted ramp (0 shadow, 0.5 middle, 1 lit) a cloud whose
+// light is `lit` of what it would get with no cloud round it sits.
+fn ramp_at(lit: f32) -> f32 {
+    return smoothstep(RAMP_LOW, 1.0, lit);
+}
+
+// The painted ramp at `u` from `shadow` through `middle` to `lit`, linear
+// between, as a gradient map.
+fn ramp(u: f32, shadow: vec3f, middle: vec3f, lit: vec3f) -> vec3f {
+    let v = clamp(u, 0.0, 1.0);
+    if v < 0.5 {
+        return mix(shadow, middle, 2.0 * v);
+    }
+    return mix(middle, lit, 2.0 * v - 1.0);
+}
+
+// `c` with its luma pulled towards `middle` by `contrast`
+// (`L' = middle + contrast (L - middle)`), its hue kept.
+fn squeeze(c: vec3f, middle: f32, contrast: f32) -> vec3f {
+    let l = luma_of(c);
+    if l <= 1e-5 {
+        return c;
+    }
+    return c * (max(middle + contrast * (l - middle), 0.0) / l);
+}
+
+// A hue at luma 1; white for black.
+fn hue_of(c: vec3f) -> vec3f {
+    let l = luma_of(c);
+    return select(c / max(l, 1e-4), vec3f(1.0), l <= 1e-4);
+}
+
+// A tone tinted by the sky's `hue` (luma 1) by `amount`, held to display
+// colours.
+fn tinted(tone: vec3f, hue: vec3f, amount: f32) -> vec3f {
+    return clamp(tone * mix(vec3f(1.0), hue, amount), vec3f(0.0), vec3f(1.0));
+}
+
+// The painted colour of a cloud seen along `dir`, at cosine `cos_sun` to
+// the sun, sitting `u` along the ramp: the item's three tones, the lit one
+// warmed by the sky's glow (the cube's brightest lobe, else the item's
+// sun) on the side facing the sun, the shadow one cooled by the painted
+// sky opposite the sun (else the item's `ambient`) on the far side, by the
+// item's `side`.
+fn painted(u: f32, dir: vec3f, cos_sun: f32) -> vec3f {
+    let facing = 0.5 + 0.5 * clamp(cos_sun, -1.0, 1.0);
+    let away_dir = normalize(vec3f(-to_sun().xy, 0.0) + vec3f(0.0, 0.0, 0.3));
+    let warm = select(hue_of(cp.sun_light.rgb), hue_of(sqrt(sky.sun_hue.rgb)), sky_valid());
+    let cool = select(hue_of(sqrt(cp.ambient.rgb)), hue_of(sky_at(away_dir)), sky_valid());
+    let lit = tinted(cp.lit_tone.rgb, warm, cp.extra.y * facing);
+    let shadow = tinted(cp.shadow_tone.rgb, cool, cp.extra.y * (1.0 - facing));
+    return ramp(u, shadow, cp.mid_tone.rgb, lit);
+}
+
+// The volumetric layer's share of the sky at elevation sine `up`: with the
+// crossfade on, none below the blend band, all above it, as the painted
+// layers fade the other way (`sky_clouds::painted_share`, `xps_sky_fade`);
+// off, all of it.
+fn volume_share(up: f32) -> f32 {
+    if cp.blend.z < 0.5 {
+        return 1.0;
+    }
+    return smoothstep(cp.blend.x, max(cp.blend.y, cp.blend.x + 1e-4), up);
 }
 
 // The edge erosion: a finer octave of the detail (`e`, the edge noise's
@@ -715,12 +791,20 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let sun_light = sun_colour();
     let sky_lit = sky_light();
     let ground = ground_light();
+    // The light a point of this ray gets with no cloud round it: the sun
+    // through no depth, the whole sky from above. A step's light over it
+    // (plus the step's own bounce) is how lit the step is, which picks
+    // its place on the painted ramp.
+    let open_sun = luma_of(sun_light) * sun_scatter(0.0, cos_sun, cp.light2.y, cp.light2.w, 1.0);
+    let open_sky = luma_of(sky_lit);
+    let ground_luma = luma_of(ground);
     let detail_reach = DETAIL_REACH * reach;
     var t = r.x + max(dt0, r.x * DT_GROWTH) * COARSE * dither(dir);
     var coarse = true;
     var empty = 0;
     var trans = 1.0;
     var light = vec3f(0.0);
+    var lit = 0.0;
     var front = 0.0;
     for (var i = 0; i < MAX_STEPS; i++) {
         if trans <= cp.march.y * 1.001 || t >= r.y {
@@ -757,13 +841,16 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             // and under the cloud above; and the ground's bounce from below.
             let hl = height_of(w.z);
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE), wc, large, SHAPE, 4.0 * foot, 0.0).x;
-            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * above) + ground * bounce(hl, cp.light2.z);
+            let lift = bounce(hl, cp.light2.z);
+            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * exp(-AMBIENT_OCC * above) + ground * lift;
             let s = sun_light * sun + ambient;
+            let open_light = open_sun + open_sky + ground_luma * lift;
             // Never below the floor: a wisp stays see-through.
             let tr = max(exp(-sigma * dt * len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
             light += trans * s * (1.0 - tr);
+            lit += trans * clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0) * (1.0 - tr);
             front += t * trans * (1.0 - tr);
             trans *= tr;
         } else {
@@ -781,14 +868,19 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let front_t = front / max(cover, 1e-4);
     let dist = front_t * len;
     // The cloud's own colour (the light over its cover) through the
-    // exposure and under the painted sky's cap; the haze takes its share of
-    // that colour to the painted sky along the ray and of its cover away,
-    // so a far cloud thins into the sky behind it.
+    // exposure and under the painted sky's cap, its luma squeezed towards
+    // the middle tone's by the item's `contrast`; blended by the item's
+    // `paint` to the painted tones at its place on the ramp. The haze takes
+    // its share of that colour to the painted sky along the ray and of its
+    // cover away, so a far cloud thins into the sky behind it.
     let h = haze(dist, reach);
-    let colour = mix(tone_capped(tone(light / max(cover, 1e-4)), dir), haze_colour(dir), h);
+    let volumetric = squeeze(tone_capped(tone(light / max(cover, 1e-4)), dir), luma_of(cp.mid_tone.rgb), cp.light3.z);
+    let graded = mix(volumetric, painted(ramp_at(lit / max(cover, 1e-4)), dir, cos_sun), cp.light3.w);
+    let colour = mix(graded, haze_colour(dir), h);
     // The cover also fades below the fade's elevation at the horizon, so
-    // the painted horizon (its haze and mountains) stays.
-    let alpha = cover * (1.0 - h) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
+    // the painted horizon (its haze and mountains) stays, and over a sky
+    // with painted cloud layers below the blend band, where they draw.
+    let alpha = cover * (1.0 - h) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
     if alpha <= 1e-4 {
         return nothing();
     }
@@ -828,7 +920,7 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     let dist = t * len;
     let reach = 2.0 * cp.depth.z;
     let across = length(w.xy - cp.eye.xy);
-    let fade = (1.0 - smoothstep(0.5 * reach, reach, across)) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
+    let fade = (1.0 - smoothstep(0.5 * reach, reach, across)) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z)) * volume_share(dir.z);
     if fade <= 0.0 {
         return none;
     }

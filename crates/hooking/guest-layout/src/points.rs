@@ -141,9 +141,18 @@ impl Point {
 pub const SHELL_ROOT_REQUEST: Point =
     Point::new("SHELL_ROOT_REQUEST", 0x0014_84df, Sig::Site, "docs/apps/app/level-boot.md");
 
+/// The melee hit test (`0xcf3d0`, a unit's `kind` strike) has found its
+/// target and chosen the damage effect: `ebp` is the effect, `[esp+0x1c]` its
+/// response, `ecx` the target object (`-1` none), `[esp+0x190]` the unit and
+/// `[esp+0x194]` the kind. A hook swaps in a registered step's blow or
+/// cancels the hit (docs/games/h3/weapon-sim.md, "Melee").
+pub const UNIT_MELEE_TARGET: Point =
+    Point::new("UNIT_MELEE_TARGET", 0x000c_f954, Sig::Site, "docs/games/h3/weapon-sim.md");
+
 /// Every hooked interior site the lift exposes as an instruction entry, in
 /// order: the render sites, the scene effects, the script index's, the
-/// skulls' and the AI's gates, the cache wait and the shell's root request.
+/// skulls' and the AI's gates, the cache wait, the shell's root request and
+/// the melee hit test's target point.
 /// What `boot::register_image_entries` hands the image builder
 /// (`recomp::register_retail_entries`) and the browser's lifter passes as
 /// `wasmgen::LiftOptions::expose`.
@@ -155,7 +164,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(ai_gates::instruction_entries())
         .chain(cache_wait::instruction_entries())
         .chain(lobby_sites::instruction_entries())
-        .chain([SHELL_ROOT_REQUEST.base])
+        .chain([SHELL_ROOT_REQUEST.base, UNIT_MELEE_TARGET.base])
 }
 
 /// Beginning and end of the index build within the sorted dispatcher.
@@ -2786,6 +2795,17 @@ points! { ALL;
     DEVICE_INTERACTION @ 0x0015_16c0: [fn(candidate: eax, player: stack 0, best: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/devices.md";
     /// Device notify: the device and the devices among its children flag a change and are marked.
     DEVICE_NOTIFY @ 0x0010_7520: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
+    // The unit's grenades (docs/games/h3/weapon-sim.md, "Grenade slots").
+    /// Unit grenade pickup: the unit in `esi` takes the grenade item in stack 0 into the slot its equipment names; the slot's count rises, the item is deleted.
+    UNIT_GRENADE_PICKUP @ 0x000c_cba0: [fn(item: stack 0, unit: esi) -> al ret 4]; "docs/games/h3/weapon-sim.md";
+    /// Unit grenade throw start: the selected slot's grenade object is made from the globals' grenade row, put on the hand marker and linked to the unit; the count falls.
+    UNIT_GRENADE_START @ 0x000e_7730: [fn(unit: stack 0) ret 4]; "docs/games/h3/weapon-sim.md";
+    /// Unit starting profile: the profile `ax` names (the globals' block at `+0xfc`, stride `0x44`) is applied to the unit in stack 0: with stack 1 set the unit's weapons are cleared and its shield and counts reset; the profile's weapons are made and added (stack 2 is the weapons' mode), its two shield values are taken off and its two grenade counts added.
+    UNIT_PROFILE_APPLY @ 0x000c_ce00: [fn(profile: eax, unit: stack 0, fresh: stack 1, mode: stack 2) ret 12]; "docs/games/h3/weapon-sim.md";
+    /// Device network apply: the position a peer sent is set as the body's and its group's value, and the target the group moves to (at once when told to).
+    DEVICE_NETWORK_APPLY @ 0x000a_3fd0: [fn(object: eax, position: xmm0, immediate: stack 0, has_position: stack 1, has_target: stack 2, target: stack 3) ret 16]; "docs/engine/sim-objects/devices.md";
+    /// Control prompt: the action string id of the control's definition, which the HUD's press-to-use prompt shows.
+    CONTROL_PROMPT @ 0x0011_ba10: [fn(object: eax) -> eax ret 0]; "docs/engine/sim-objects/devices.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.

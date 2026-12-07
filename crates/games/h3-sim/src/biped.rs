@@ -86,10 +86,33 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
     let Some(normal) = next.ground_normal else {
         return Step::Unported(NO_CONTACT);
     };
+    let mut o = *object;
+    // A player's jump cooldown: the byte the object keeps (counted down in
+    // [`timers`]) holds the gate shut with the host's.
+    if let Some(c) = next.jump_cooldown.as_mut() {
+        *c = (*c).max(o.jump_cooldown.min(i8::MAX as u8) as i8);
+    }
+    // The ground carry cap reads the animation velocity (the input's
+    // `+0x154`) this tick and the one the motor kept on the previous tick;
+    // the motor then keeps this tick's (`0x820e83c0`).
+    let anchor = ground::animation_velocity(&next);
+    let asked = next.ground_carry.is_some();
+    if let Some(c) = next.ground_carry.as_mut() {
+        if o.carry_kept && o.carry_tick == next.tick.wrapping_sub(1) {
+            c.anchor = anchor;
+            c.anchor_last = o.carry_anchor_bits.map(f32::from_bits);
+        } else {
+            next.ground_carry = None;
+        }
+    }
+    if asked {
+        o.carry_anchor_bits = anchor.map(f32::to_bits);
+        o.carry_tick = next.tick;
+        o.carry_kept = true;
+    }
     if let Err(why) = ground::tick(&n, &mut next, normal) {
         return Step::Unported(why);
     }
-    let mut o = *object;
     if let Some(speed) = motion.landing_speed {
         if let Some(landing) = air::land(&an, speed, motion.landing_forced) {
             if let Some(l) = landing.motor {
@@ -130,6 +153,9 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
             enter_airborne(&mut o);
         }
     }
+    if let Some(c) = next.jump_cooldown {
+        o.jump_cooldown = c.max(0) as u8;
+    }
     *object = o;
     *motion = next;
     Step::Ran
@@ -147,6 +173,7 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
 /// and the motor is not traced.
 fn timers(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) {
     object.stun_ticks = stun::count_down(object.stun_ticks);
+    object.jump_cooldown = object.jump_cooldown.saturating_sub(1);
     if let Some(damping) = stun::damping(object.stun_ticks, bipd.stun_duration) {
         motion.lateral_damping = Some(damping);
     }
@@ -172,13 +199,13 @@ fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: 
             let mut next = *motion;
             // The final gravity of the build (`0x8236e254`): the world's
             // gravity from the host times the biped's scale. The object's
-            // own scale (`+0x6a8`) is not in the host's motion and a
-            // player's is its traits' (`0x820f0748`): neither is read, so
-            // both are the neutral 1 (docs/games/h3/bipeds.md, "The
-            // engine host").
+            // own scale (`+0x6a8`) is not in the host's motion (neutral 1);
+            // a player's is its traits' (`0x820f0748`), which the host
+            // fills (docs/games/h3/bipeds.md, "The engine host").
             if next.gravity.is_none() {
                 if let Some(world) = next.world_gravity {
-                    next.gravity = Some(air::gravity(world, air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0)));
+                    let scale = next.player_gravity.unwrap_or_else(|| air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0));
+                    next.gravity = Some(air::gravity(world, scale));
                 }
             }
             if let Err(why) = air::tick(&n, &mut next) {

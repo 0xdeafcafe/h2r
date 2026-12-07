@@ -259,6 +259,63 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub layered: u8,
+    /// The pass is a sky's painted cloud layer crossfading with the
+    /// volumetric clouds (docs/engine/native-render/post/clouds.md, "The
+    /// painted clouds"): the output's alpha is scaled by
+    /// [`SKY_FADE_WGSL`]'s `xps_sky_fade` of the fragment's elevation, 1
+    /// below the band, 0 above it. The program must not read
+    /// `xps.bump_mat` (no `BUMPENVMAP` stage): its rows carry the view's
+    /// rays and the band ([`sky_fade_rows`]). `false` (the default) is
+    /// retail's program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sky_fade: bool,
+}
+
+/// The fade of a [`PixelOptions::sky_fade`] program: the elevation sine of
+/// the view's ray through the fragment at window position `xy` (host
+/// pixels), from the rows [`sky_fade_rows`] puts in `xps.bump_mat`, and the
+/// share kept: 1 below the band's low sine, 0 above its high one, a
+/// smoothstep between (`sky_clouds::painted_share`).
+pub const SKY_FADE_WGSL: &str = r#"
+fn xps_sky_fade(xy: vec2f) -> f32 {
+    let m = xps.bump_mat;
+    let n = vec2f(xy.x * m[3].x + m[3].y, xy.y * m[3].z + m[3].w);
+    let d = m[0].xyz * n.x + m[1].xyz * n.y + m[2].xyz;
+    let up = d.z / max(length(d), 1e-6);
+    return 1.0 - smoothstep(m[0].w, max(m[1].w, m[0].w + 1e-4), up);
+}
+"#;
+
+/// `xps.bump_mat` for a [`PixelOptions::sky_fade`] draw seen through the
+/// clip rows `clip` (`c[0..4]` of a view's constants, over world points),
+/// whose window is `scale` and `offset` (`c[10]`, `c[11]`: guest pixels
+/// from clip x/w and y/w) in a guest target of `guest` pixels drawn at
+/// `host` pixels, fading over the elevation sines `band`. Rows 0 to 2:
+/// the world direction through window position (x, y) is
+/// `row0 * x' + row1 * y' + row2` (x', y' the clip-space x/w and y/w,
+/// `A^-1 (x', y', 1)` of the clip rows x, y and w over directions), with the
+/// band's low and high sines in rows 0 and 1's w; row 3: x' and y' from the
+/// host pixel, `x' = x * a + b`. `None` when the rows do not invert.
+pub fn sky_fade_rows(clip: &[[f32; 4]], scale: [f32; 2], offset: [f32; 2], guest: (u32, u32), host: (u32, u32), band: [f32; 2]) -> Option<[[f32; 4]; 4]> {
+    let row = |r: usize| clip.get(r).map(|v| [f64::from(v[0]), f64::from(v[1]), f64::from(v[2])]);
+    let (a, b, c) = (row(0)?, row(1)?, row(3)?);
+    // The inverse of the 3x3 matrix whose rows are a, b and c: its columns
+    // are the cross products over the determinant.
+    let cross = |u: [f64; 3], v: [f64; 3]| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    if !det.is_finite() || det.abs() < 1e-12 || scale[0] == 0.0 || scale[1] == 0.0 {
+        return None;
+    }
+    let col = |v: [f64; 3]| v.map(|x| (x / det) as f32);
+    let (cx, cy, cw) = (col(cross(b, c)), col(cross(c, a)), col(cross(a, b)));
+    let ratio = |g: u32, h: u32| g.max(1) as f32 / h.max(1) as f32;
+    let (rx, ry) = (ratio(guest.0, host.0), ratio(guest.1, host.1));
+    Some([
+        [cx[0], cx[1], cx[2], band[0]],
+        [cy[0], cy[1], cy[2], band[1]],
+        [cw[0], cw[1], cw[2], 0.0],
+        [rx / scale[0], -offset[0] / scale[0], ry / scale[1], -offset[1] / scale[1]],
+    ])
 }
 
 impl PixelOptions {
@@ -2150,10 +2207,19 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     if kills {
         s.push_str("    if (r.kill) { discard; }\n");
     }
-    if options.w_buffer {
-        s.push_str("    return XpsOut(r.color, depth);\n}\n");
+    let colour = if options.sky_fade {
+        s.push_str("    let faded = vec4f(r.color.rgb, r.color.a * xps_sky_fade(v.position.xy));\n");
+        "faded"
     } else {
-        s.push_str("    return r.color;\n}\n");
+        "r.color"
+    };
+    if options.w_buffer {
+        let _ = writeln!(s, "    return XpsOut({colour}, depth);\n}}");
+    } else {
+        let _ = writeln!(s, "    return {colour};\n}}");
+    }
+    if options.sky_fade {
+        s.push_str(SKY_FADE_WGSL);
     }
     let mut warnings = g.warnings;
     warnings.dedup();
@@ -2175,6 +2241,38 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sky fade's rows rebuild the view's ray through a window pixel:
+    /// a camera level along +x with a 90 degree view (rows over world
+    /// points, z up) sees the horizon at the window's middle row and 45
+    /// degrees up at its top. Under a 15 to 30 degree band the middle keeps
+    /// the painted layer, the top drops it; a host target twice the guest's
+    /// reads the same.
+    #[test]
+    fn the_sky_fade_rows_rebuild_the_views_rays() {
+        let clip = [[0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, -1.0], [1.0, 0.0, 0.0, 0.0]];
+        let band = [15f32.to_radians().sin(), 30f32.to_radians().sin()];
+        let (w, h) = (640.0f32, 480.0f32);
+        let fade = |m: [[f32; 4]; 4], xy: [f32; 2]| {
+            let n = [xy[0] * m[3][0] + m[3][1], xy[1] * m[3][2] + m[3][3]];
+            let d: [f32; 3] = std::array::from_fn(|k| m[0][k] * n[0] + m[1][k] * n[1] + m[2][k]);
+            let up = d[2] / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let t = ((up - m[0][3]) / (m[1][3] - m[0][3])).clamp(0.0, 1.0);
+            (up, 1.0 - t * t * (3.0 - 2.0 * t))
+        };
+        for host in [(640u32, 480u32), (1280, 960)] {
+            let k = host.0 as f32 / w;
+            let m = sky_fade_rows(&clip, [w / 2.0, -h / 2.0], [w / 2.0, h / 2.0], (640, 480), host, band).unwrap();
+            let (up, kept) = fade(m, [k * w / 2.0, k * h / 2.0]);
+            assert!(up.abs() < 1e-5 && kept == 1.0, "the horizon: {up} {kept}");
+            let (up, kept) = fade(m, [k * w / 2.0, 0.0]);
+            assert!((up - 0.5f32.sqrt()).abs() < 1e-4 && kept == 0.0, "45 degrees up: {up} {kept}");
+            let (up, _) = fade(m, [k * w / 2.0, k * h]);
+            assert!(up < -0.7, "45 degrees down: {up}");
+        }
+        assert!(sky_fade_rows(&[[0.0; 4]; 4], [1.0, 1.0], [0.0, 0.0], (1, 1), (1, 1), band).is_none(), "rows that do not invert");
+        assert!(sky_fade_rows(&clip[..2], [1.0, 1.0], [0.0, 0.0], (1, 1), (1, 1), band).is_none(), "too few rows");
+    }
 
     #[test]
     fn uniform_fog_and_specular_apply_only_to_an_implicit_final_combiner() {
