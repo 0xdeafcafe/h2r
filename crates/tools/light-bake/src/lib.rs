@@ -17,6 +17,7 @@ pub mod fit;
 pub mod flat;
 pub mod gpu;
 pub mod gpu_paths;
+pub mod level;
 pub mod live;
 pub mod mask;
 pub mod memory;

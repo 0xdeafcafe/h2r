@@ -112,7 +112,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         trace,
         fit: fit_time,
         phases,
-    } = trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior, device)?;
+    } = trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, device)?;
     let bytes = cache::write(&key, &t, &baseline);
     let r = &fitted.report;
     let links =
@@ -287,14 +287,13 @@ pub(super) fn trace_and_fit(
     world: &World,
     sources: &super::Sources,
     receivers: Vec<transport::Receiver>,
-    lookup: &crate::lighting::solver::ClusterLookup,
+    cluster_of: &(dyn Fn(super::V3) -> Option<u32> + Sync),
     targets: &[Option<super::V3>],
     config: &fit::Config,
     prior: Option<transport::Transport>,
     gpu: Option<(&light_bake::wgpu::Device, &light_bake::wgpu::Queue)>,
 ) -> Result<Traced> {
     let started = std::time::Instant::now();
-    let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
     let (t, phases) = match prior {
         Some(t) => (t, None),
         None => {
@@ -302,7 +301,7 @@ pub(super) fn trace_and_fit(
                 world,
                 sources,
                 receivers,
-                cluster_of: Some(&cluster_of),
+                cluster_of: Some(cluster_of),
                 gpu,
             })?;
             (t, Some(phases))

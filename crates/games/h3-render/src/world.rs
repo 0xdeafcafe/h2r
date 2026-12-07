@@ -770,8 +770,9 @@ pub struct H3World {
     /// change reaches the next batch bound, and makes no pipeline.
     frame_groups: Vec<wgpu::BindGroup>,
     /// Each drawn material's own group (uniform, maps, SH layers): its
-    /// batches' and its transparent parts'.
-    material_groups: HashMap<u16, wgpu::BindGroup>,
+    /// batches' and its transparent parts'. Index 0 reads the level's own
+    /// bundle, index 1 ours (empty when ours is not baked).
+    material_groups: [HashMap<u16, wgpu::BindGroup>; 2],
     /// Per world batch, its material when the material is a look here.
     batch_materials: Vec<Option<u16>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
@@ -836,7 +837,9 @@ impl H3World {
     /// Binds `looks` (by material) over `world`'s batches and transparent
     /// parts. `map_image` gives a map by its key ([`Halo3Shader::maps`])
     /// with the curve its fetch reads it through, from the BSP's texture
-    /// pack; `bundle` is the BSP's Halo 3 lightmap bundle; `fog` the
+    /// pack; `bundle` is the BSP's Halo 3 lightmap bundle, `ours` our bake
+    /// of the level when there is one (docs/games/h3/lighting.md, "Our
+    /// bake"); `fog` the
     /// level's ([`surface_atmosphere`]). `None` when no batch or
     /// transparent part names one of the looks.
     #[allow(clippy::too_many_arguments)]
@@ -847,6 +850,7 @@ impl H3World {
         looks: HashMap<u16, H3Look>,
         map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
         bundle: Option<&Bundle>,
+        ours: Option<&Bundle>,
         camera: Camera,
         fog: LevelFog,
     ) -> Option<Self> {
@@ -889,48 +893,60 @@ impl H3World {
         let lights = WorldLights::new(device, bundle);
         let frame_groups = lights.frame_groups(device, &layouts, &frame, &camera_buffer, &wraps);
         let defaults = Defaults::new(device, queue);
-        let mean = {
-            let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
-            let m = mean_texel(&levels).map(|k| [k.map(f16_pack)]);
-            Page { layers: sh_texture(device, queue, 1, 1, [&m[0], &m[1], &m[2], &m[3]], "h3 mean light") }
-        };
-        let atlas = if looks.values().any(|l| l.shader.per_vertex) {
-            let a = bundle.and_then(atlas_texels).map(|(w, h, l)| {
-                Page { layers: sh_texture(device, queue, w, h, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 stream atlas") }
-            });
-            if a.is_none() && bundle.is_some() {
-                logging::warn_once!(target: "native_render", "halo 3 parts lit per vertex have no vertex streams in the bundle: they draw with its mean light");
-            }
-            a
-        } else {
-            None
-        };
-        let mut pages: HashMap<u32, Page> = HashMap::new();
         let mut maps = MapCache::new();
-        let mut material_groups = HashMap::with_capacity(drawn.len());
-        for &m in &drawn {
-            let s = &looks[&m].shader;
-            let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
-                if !pages.contains_key(&p) {
-                    let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
-                    let l = sp.mips.first()?;
-                    let layers = sh_texture(device, queue, sp.width, sp.height, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 sh page");
-                    pages.insert(p, Page { layers });
+        // Each bundle's groups: the level's own (Halo 3's converted
+        // bundle) and ours, which the Lighting row picks between
+        // ([`H3World::bound`]).
+        let mut groups_of = |bundle: Option<&Bundle>| {
+            let mut material_groups = HashMap::with_capacity(drawn.len());
+            let mean = {
+                let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
+                let m = mean_texel(&levels).map(|k| [k.map(f16_pack)]);
+                Page { layers: sh_texture(device, queue, 1, 1, [&m[0], &m[1], &m[2], &m[3]], "h3 mean light") }
+            };
+            let atlas = if looks.values().any(|l| l.shader.per_vertex) {
+                let a = bundle.and_then(atlas_texels).map(|(w, h, l)| {
+                    Page { layers: sh_texture(device, queue, w, h, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 stream atlas") }
+                });
+                if a.is_none() && bundle.is_some() {
+                    logging::warn_once!(target: "native_render", "halo 3 parts lit per vertex have no vertex streams in the bundle: they draw with its mean light");
                 }
-                pages.get(&p).cloned()
-            }) };
-            let lit = page.is_some();
-            let page = page.unwrap_or_else(|| mean.clone());
-            if reads_change_colours(s) {
-                logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
+                a
+            } else {
+                None
+            };
+            let mut pages: HashMap<u32, Page> = HashMap::new();
+            for &m in &drawn {
+                let s = &looks[&m].shader;
+                let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
+                    if !pages.contains_key(&p) {
+                        let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
+                        let l = sp.mips.first()?;
+                        let layers = sh_texture(device, queue, sp.width, sp.height, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 sh page");
+                        pages.insert(p, Page { layers });
+                    }
+                    pages.get(&p).cloned()
+                }) };
+                let lit = page.is_some();
+                let page = page.unwrap_or_else(|| mean.clone());
+                if reads_change_colours(s) {
+                    logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
+                }
+                let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| {
+                    let mut u = batch_uniform(s, lit, curves, bumps);
+                    put_atmosphere(&mut u, &surface_atmosphere(s, fog));
+                    u
+                });
+                material_groups.insert(m, group);
             }
-            let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| {
-                let mut u = batch_uniform(s, lit, curves, bumps);
-                put_atmosphere(&mut u, &surface_atmosphere(s, fog));
-                u
-            });
-            material_groups.insert(m, group);
-        }
+            material_groups
+        };
+        let own = groups_of(bundle);
+        let ours = match ours {
+            Some(o) => groups_of(Some(o)),
+            None => HashMap::new(),
+        };
+        let material_groups = [own, ours];
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
         Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
@@ -983,7 +999,9 @@ impl H3World {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
         let s = &self.looks.get(&material)?.shader;
         let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
-        Some((pipeline, &self.frame_groups[wrap_index()], self.material_groups.get(&material)?))
+        let ours = crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours;
+        let group = if ours { self.material_groups[1].get(&material) } else { None };
+        Some((pipeline, &self.frame_groups[wrap_index()], group.or_else(|| self.material_groups[0].get(&material))?))
     }
 
     /// The view block's buffer, offset and bytes for `view` (Halo 1's
@@ -1156,8 +1174,9 @@ impl ShaderFamily for H3World {
 pub const NAME: &str = "halo 3";
 
 /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
-/// `set`'s world batches, lit by the BSP's Halo 3 lightmap `bundle`
-/// ([`H3World`]), under the level's `fog`, and drives its camera block
+/// `set`'s world batches, lit by the BSP's Halo 3 lightmap `bundle` or,
+/// under Evolved and Dynamic, by `ours` ([`crate::bundles::pick`],
+/// [`H3World`]), under the level's `fog`, and drives its camera block
 /// from the luminance feedback ([`H3World::drive`]). Without a batch of
 /// theirs it holds nothing.
 #[allow(clippy::too_many_arguments)]
@@ -1169,9 +1188,10 @@ pub fn install(
     looks: HashMap<u16, H3Look>,
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     bundle: Option<&Bundle>,
+    ours: Option<&Bundle>,
     fog: LevelFog,
 ) {
-    let mut family = H3World::new(device, queue, world, looks, map_image, bundle, Camera::of(bundle), fog);
+    let mut family = H3World::new(device, queue, world, looks, map_image, bundle, ours, Camera::of(bundle), fog);
     if let Some(h) = &mut family {
         h.drive(bundle);
     }

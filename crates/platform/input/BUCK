@@ -18,8 +18,6 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
-        "//:docs",
-        "//:ship",
     ],
 )
 
@@ -27,8 +25,6 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
-        "//:docs",
-        "//:ship",
     ],
 )
 
@@ -52,7 +48,7 @@ workspace_library(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:toml",
-        "//crates/platform/frame-types:frame-types",
+        "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
     ] + select({
@@ -90,48 +86,9 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:toml",
-        "//crates/platform/frame-types:frame-types",
+        "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:block2",
-            "//build/third-party/rust:dispatch2",
-            "//build/third-party/rust:objc2",
-            "//build/third-party/rust:objc2-core-foundation",
-            "//build/third-party/rust:objc2-core-haptics",
-            "//build/third-party/rust:objc2-foundation",
-            "//build/third-party/rust:objc2-game-controller",
-            "//build/third-party/rust:objc2-io-kit",
-        ],
-        "DEFAULT": [],
-    }),
-)
-
-workspace_test(
-    name = "hand_aim_stock",
-    crate = "hand_aim_stock",
-    crate_root = "crates/platform/input/tests/hand_aim_stock.rs",
-    description = "Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp",
-    features = [
-        "default",
-        "game-controller",
-        "gilrs",
-        "hid",
-    ],
-    manifest = "crates/platform/input",
-    package = "input",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//build/third-party/rust:gilrs",
-        "//build/third-party/rust:serde",
-        "//build/third-party/rust:thiserror",
-        "//build/third-party/rust:toml",
-        "//crates/platform/frame-types:frame-types",
-        "//crates/runtime/mem-watch:mem-watch",
-        "//crates/runtime/timeline:timeline",
-        ":input",
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:block2",
@@ -167,46 +124,7 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:toml",
-        "//crates/platform/frame-types:frame-types",
-        "//crates/runtime/mem-watch:mem-watch",
-        "//crates/runtime/timeline:timeline",
-        ":input",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:block2",
-            "//build/third-party/rust:dispatch2",
-            "//build/third-party/rust:objc2",
-            "//build/third-party/rust:objc2-core-foundation",
-            "//build/third-party/rust:objc2-core-haptics",
-            "//build/third-party/rust:objc2-foundation",
-            "//build/third-party/rust:objc2-game-controller",
-            "//build/third-party/rust:objc2-io-kit",
-        ],
-        "DEFAULT": [],
-    }),
-)
-
-workspace_test(
-    name = "vr_tuning_reaches",
-    crate = "vr_tuning_reaches",
-    crate_root = "crates/platform/input/tests/vr_tuning_reaches.rs",
-    description = "Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp",
-    features = [
-        "default",
-        "game-controller",
-        "gilrs",
-        "hid",
-    ],
-    manifest = "crates/platform/input",
-    package = "input",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//build/third-party/rust:gilrs",
-        "//build/third-party/rust:serde",
-        "//build/third-party/rust:thiserror",
-        "//build/third-party/rust:toml",
-        "//crates/platform/frame-types:frame-types",
+        "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         ":input",

@@ -295,6 +295,42 @@ pub fn reference(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
     }
 }
 
+/// [`reference`] with each triangle tried only at the texels its UV box
+/// holds: the same page in time a page's triangles' area, for a caller
+/// that rasterises whole disc pages on the CPU (`crate::level`).
+pub fn raster(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
+    let mut texels = vec![Texel::EMPTY; (size[0] as usize) * (size[1] as usize)];
+    for (i, t) in mesh.tris.iter().enumerate() {
+        if t.page != page || t.flat_normal().is_none() || bary(t, [0.0; 2]).is_none() {
+            continue;
+        }
+        let span = |k: usize, n: u32| {
+            let v = t.v.map(|v| v.uv[k] * n as f32);
+            let lo = v.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            if !(lo.is_finite() && hi.is_finite()) {
+                return 0..0;
+            }
+            let lo = (lo - 0.5).floor().max(0.0) as u32;
+            let hi = ((hi - 0.5).ceil().max(-1.0) + 1.0).min(n as f32) as u32;
+            lo.min(n)..hi
+        };
+        for y in span(1, size[1]) {
+            for x in span(0, size[0]) {
+                let q = [(x as f32 + 0.5) / size[0] as f32, (y as f32 + 0.5) / size[1] as f32];
+                let Some(w) = bary(t, q) else { continue };
+                if w.iter().any(|&w| w < 0.0) {
+                    continue;
+                }
+                if let Some(texel) = texel_on(mesh, i, w) {
+                    texels[(y * size[0] + x) as usize] = texel;
+                }
+            }
+        }
+    }
+    Page { index: page, size, texels, footprints: None }
+}
+
 /// How far past its triangle a footprint may reach, in barycentric units
 /// of that triangle: every footprint point keeps each barycentric
 /// coordinate at or above `-FOOTPRINT_REACH`, so it stays within about a

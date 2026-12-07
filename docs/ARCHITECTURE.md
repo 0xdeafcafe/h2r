@@ -168,6 +168,7 @@ the workspace checks are in
 | `shaders` | formats | Xbox (NV2A) vertex microcode and register-combiner translation to WGSL | [shaders.md](formats/shaders/shaders.md) | done |
 | `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
+| `tag-repo-build` | formats | *(no description)* † |  |  |
 | `tags` | formats | Reviewed tag definitions, fixed-record codecs and owned domain types, including sound ([sound.md](formats/tags/sound.md)), localized text ([localization.md](formats/tags/localization.md)) and the effects family ([effects.md](formats/tags/effects.md)) † | [sound.md](formats/tags/sound.md), [localization.md](formats/tags/localization.md), [effects.md](formats/tags/effects.md) | done |
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
@@ -214,8 +215,11 @@ the workspace checks are in
 | `gfx` | platform | The wgpu layer under the native renderer: retail texture decoding, pass state, pipelines, upload rings, presenter | [graphics.md](platform/gfx/graphics.md) | done, foundation only |
 | `hot-render` | platform | Hot iteration on the host renderer: WGSL overrides of translated programs from a watched directory, tunable parameters and toggles (docs/platform/hot-render/hot-iteration.md) | [hot-iteration.md](platform/hot-render/hot-iteration.md) |  |
 | `input` | platform | Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp | [input.md](platform/input/input.md) | done, foundation only |
+| `input-hands` | platform | The headset's hands for h2recomp: the controller poses, hand aim, admission, commands, gestures, the headset pad backend (docs/platform/input/input.md) | [input.md](platform/input/input.md) |  |
+| `sky-clouds` | platform | A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md) | [clouds.md](engine/native-render/post/clouds.md) |  |
 | `sound-clips` | platform | The one sound decoder: a snd! permutation to PCM, with a keyed clip cache and chunk streaming |  |  |
 | `voice` | platform | The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md) | [live-voice.md](platform/voice/live-voice.md) |  |
+| `vr-tuning` | platform | The VR session's tuning: the numbers that shape how VR feels and where its HUD stands, as data the content/vr package sets (docs/extensions/game/vr-head-look.md, "Tuning is content") | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
 | `wma` | platform | Native WMAv2 decoder ([wma.md](platform/wma/wma.md)) † | [wma.md](platform/wma/wma.md) | done |
 | `xapi` | platform | Guest XAPI service replacements for Halo 2 | [xapi.md](platform/xapi/xapi.md) | done |
 | `xr-projection` | platform | Stereo projection policy and the development module ABI | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
