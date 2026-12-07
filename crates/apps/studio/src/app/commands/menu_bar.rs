@@ -47,6 +47,7 @@ menu_items! {
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
     PauseEditing => ("pause-while-editing", "View / Game", "Pause the game while I edit", ""),
+    GameAudio => ("game-audio", "View / Game", "Game audio", ""),
     AimSelect => ("aim-select", "View / Game", "Aim select", ""),
     Pause => ("pause", "View / Game", "Pause", ""),
     Resume => ("resume", "View / Game", "Resume", ""),

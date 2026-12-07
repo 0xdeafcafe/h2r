@@ -1243,13 +1243,12 @@ mod latency {
         0
     }
 
-    /// The eye-flight tickets' time out and the draws that waited at the
-    /// cap, as the line's tail; empty with no GPU.
+    /// The eye-flight tickets' time out, as the line's tail; empty with no
+    /// GPU.
     #[cfg(feature = "gpu")]
     fn eye_flight_tail() -> String {
         let (n, mean, max) = native_render::eye_flight::take_held();
-        let waited = native_render::eye_flight::take_waited();
-        format!(", eye flight held {mean:.1}/{max:.1} ms (mean/max over {n}), waited at the cap {waited}")
+        format!(", eye flight held {mean:.1}/{max:.1} ms (mean/max over {n})")
     }
 
     #[cfg(not(feature = "gpu"))]

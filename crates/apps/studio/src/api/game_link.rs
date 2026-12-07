@@ -71,9 +71,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest for the Render view (live_world, default true)",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean"}"#,
+        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest for the Render view (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it)",
+        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -270,6 +270,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("live_world").is_some() {
                 app.pairing.live_world = p.bool("live_world")?;
             }
+            let mut game_audio = app.pairing.game_audio;
+            if p.get("game_audio").is_some() {
+                game_audio = p.bool("game_audio")?;
+                app.pairing.requests.push(Request::GameAudio(game_audio));
+            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -283,6 +288,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
                 "live_world": app.pairing.live_world,
+                "game_audio": game_audio,
             }))
         }
         m::GAME_EDIT => {

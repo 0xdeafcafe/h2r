@@ -181,14 +181,61 @@ fn read_blocking(
     );
     ctx.queue.submit([enc.finish()]);
     let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |_| {});
-    ctx.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
+    let (tx, mapped) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    wait_for_callback(&ctx.device, &mapped, None)?.map_err(|e| e.to_string())?;
     let data = slice.get_mapped_range().map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity((unpadded * h) as usize);
     for row in data.chunks(padded as usize).take(h as usize) {
         out.extend_from_slice(&row[..unpadded as usize]);
     }
     Ok(out)
+}
+
+/// Waits for `done`, the channel a map or submitted-work-done callback
+/// sends on, by looking at the device ([`wgpu::PollType::Poll`]) once a
+/// millisecond, never by waiting inside wgpu; `None` waits for as long as
+/// it takes. A device lost on the way is the error.
+///
+/// `device.poll` with [`wgpu::PollType::Wait`] holds the device's resource
+/// lock (wgpu-core's snatch lock, to read) for the whole GPU wait, and a
+/// surface present takes that lock to write. A thread waiting on the GPU
+/// there keeps the render thread's present, and every submit and poll
+/// queued behind it, waiting until the GPU has finished everything
+/// submitted before its own work (docs/platform/gfx/gfx.md, "Waiting on
+/// the GPU").
+#[cfg(not(target_arch = "wasm32"))]
+pub fn wait_for_callback<T>(
+    device: &wgpu::Device,
+    done: &std::sync::mpsc::Receiver<T>,
+    timeout: Option<std::time::Duration>,
+) -> Result<T, String> {
+    wait_polling(|| device.poll(wgpu::PollType::Poll).map(drop).map_err(|e| e.to_string()), done, timeout)
+}
+
+/// [`wait_for_callback`] with the device's look as `poll`.
+#[cfg(not(target_arch = "wasm32"))]
+fn wait_polling<T>(
+    mut poll: impl FnMut() -> Result<(), String>,
+    done: &std::sync::mpsc::Receiver<T>,
+    timeout: Option<std::time::Duration>,
+) -> Result<T, String> {
+    use std::sync::mpsc::RecvTimeoutError;
+    const LOOK: std::time::Duration = std::time::Duration::from_millis(1);
+    let until = timeout.map(|t| std::time::Instant::now() + t);
+    loop {
+        poll()?;
+        match done.recv_timeout(LOOK) {
+            Ok(value) => return Ok(value),
+            Err(RecvTimeoutError::Disconnected) => return Err("the GPU callback was dropped unanswered".into()),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if until.is_some_and(|until| std::time::Instant::now() >= until) {
+            return Err(format!("the GPU had not finished after {} ms", timeout.unwrap_or_default().as_millis()));
+        }
+    }
 }
 
 /// What a [`PipelinedReader`] answers with: the tightly packed rows, or
@@ -833,6 +880,52 @@ mod pipelined_tests {
         assert_eq!(luma, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 9, 10, 11, 12, 13, 14, 15, 16, 0, 0]);
         assert_eq!(chroma, [17, 18, 19, 20, 21, 22, 23, 24, 0, 0]);
         assert!(copy_p010(&mapped[..23], (4, 2), &mut luma, 10, &mut chroma, 10).is_err());
+    }
+
+    /// The wait looks at the device until the callback has sent, then
+    /// answers what it sent: no wait inside wgpu.
+    #[test]
+    fn a_callback_wait_looks_until_the_callback_sends() {
+        let (tx, done) = mpsc::channel();
+        let mut looks = 0;
+        let mut tx = Some(tx);
+        let got = wait_polling(
+            || {
+                looks += 1;
+                // The third look runs the callback, as a poll would.
+                if looks == 3 {
+                    tx.take().unwrap().send(7).unwrap();
+                }
+                Ok(())
+            },
+            &done,
+            None,
+        );
+        assert_eq!(got, Ok(7));
+        assert_eq!(looks, 3);
+    }
+
+    /// A callback that never comes is given up at the timeout, a dropped
+    /// one at once, and a failed look (a lost device) is the error.
+    #[test]
+    fn a_callback_wait_ends_at_its_timeout_a_drop_or_a_failed_look() {
+        let (_tx, done) = mpsc::channel::<()>();
+        let start = std::time::Instant::now();
+        assert!(wait_polling(|| Ok(()), &done, Some(Duration::from_millis(20))).is_err());
+        assert!(start.elapsed() >= Duration::from_millis(20));
+        let (tx, done) = mpsc::channel::<()>();
+        drop(tx);
+        assert!(wait_polling(|| Ok(()), &done, None).unwrap_err().contains("dropped"));
+        let (_tx, done) = mpsc::channel::<()>();
+        assert_eq!(wait_polling(|| Err("lost".into()), &done, None), Err("lost".into()));
+    }
+
+    /// The blocking read still lands its rows, waiting through the helper.
+    #[test]
+    fn a_blocking_read_lands_its_rows() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let tex = texture(&ctx, (3, 2), 0x5a);
+        assert_eq!(try_read_texture(&ctx, &tex, wgpu::TextureAspect::All, 4, (3, 2)).unwrap(), vec![0x5a; 24]);
     }
 }
 

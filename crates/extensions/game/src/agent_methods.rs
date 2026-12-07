@@ -434,6 +434,7 @@ pub fn with_endpoint<S: xapi::Storage>(
             logging::info!(target: "agent", "frame stats: {e}");
         }
     }
+    timeline::launch::mark("agent listening");
     for listener in &listeners {
         logging::info!(
             target: "agent", "listening on {} (docs/extensions/agent/agent-api.md)",

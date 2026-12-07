@@ -72,6 +72,10 @@ use timeline::host_clock::Instant;
 use anyhow::{Context, Result, bail};
 use runtime::Event;
 
+/// The bots' nav worker of a game held at rest, started at its first mount
+/// (Play) and kept for the process.
+static DEFERRED_NAV: Mutex<Option<bots::autonav::RunningWorker>> = Mutex::new(None);
+
 fn describe(ev: Option<&Event>, thread: u32) -> String {
     match ev {
         Some(Event::KernelCall(k)) => {
@@ -1096,8 +1100,25 @@ fn run_configured(
     // (docs/live/bots/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
     // Sim mode never builds them: a build on a thread is at the wall
     // clock's mercy (docs/live/sim-bench/sim.md §8).
+    // A game held at rest (`--editor-hold`, no bots asked for) starts it at
+    // the first mount instead: the nav and visibility grids are work for
+    // bots, which the unmounted simulation does not run, and the worker
+    // starved the level's own load (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
+    let nav_at_mount = game::sim_mount::defers_bot_nav(game::level_boot::editor(), game::level_boot::hold_requested(), editor_request.is_some());
+    if nav_at_mount {
+        // The lighting rebuild's scan and bakes wait for Play the same way.
+        game::auto_rebake::wait_for_play();
+    }
     let _nav_worker = if let (true, Some(vfs), None) = (core.bots_on, k.vfs(), &sim_mode) {
-        bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
+        if nav_at_mount {
+            let (data_root, first) = (opts.data_root.clone(), level_name.clone());
+            game::sim_mount::on_next_mount(move || {
+                *DEFERRED_NAV.lock().unwrap_or_else(|e| e.into_inner()) = bots_nav_auto::start(&data_root, vfs, first);
+            });
+            None
+        } else {
+            bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
+        }
     } else {
         None
     };
@@ -1932,7 +1953,7 @@ fn run_configured(
     // Part of a machine snapshot's build key (snapshot_glue.rs).
     plan_inputs.switches = features.switches().spec();
     let switch_spec = plan_inputs.to_string();
-    let plan = features.build(&hooks::Base).map_err(|conflicts| {
+    let plan = timeline::launch::timed("hook plan build", || features.build(&hooks::Base)).map_err(|conflicts| {
         let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
         anyhow::anyhow!("feature plan refused: {}", c.join("; "))
     })?;
@@ -1945,8 +1966,7 @@ fn run_configured(
         registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
     )?;
     let verbose_plan = hooks::plan_verbose();
-    let installed = plan
-        .install(&loaded.runtime)
+    let installed = timeline::launch::timed("hook plan install", || plan.install(&loaded.runtime))
         .context("installing the feature plan")?;
     if let Some(why) = installed.off_reason(replication_admission::FEATURE) {
         bail!("replication admission needs its feature hooks: {why}");

@@ -130,8 +130,8 @@ impl Drawn {
 }
 
 /// How many frames a one-shot picture (`view.snapshot`) draws at most while
-/// the sky's pipelines compile.
-pub(crate) const WARM_FRAMES: usize = 100;
+/// the sky and the objects load and their pipelines compile (20 ms apart).
+pub(crate) const WARM_FRAMES: usize = 1500;
 
 /// The renderer and the stages Studio's level feeds it.
 #[derive(Default)]
@@ -146,12 +146,12 @@ pub(crate) struct LevelView {
     collision: Option<((usize, Option<usize>), Shared)>,
     /// The scenario's sky model, loaded once per map ([`sky_key`]), or why
     /// it did not load.
-    sky: Option<(String, Result<Arc<Mutex<SkyLayer>>, String>)>,
+    sky: Option<(String, Loading<SkyLayer>)>,
     /// The placed objects' definitions, loaded once per map and set of
     /// placed definitions ([`objects_key`]), or why they did not load.
-    objects: Option<(String, Result<Arc<Mutex<ObjectsLayer>>, String>)>,
+    objects: Option<(String, Loading<ObjectsLayer>)>,
     /// The last frame left the sky or an object out while its pipelines
-    /// compiled.
+    /// compiled, or while they loaded.
     pub(crate) warming: bool,
 }
 
@@ -238,29 +238,80 @@ fn objects_key(session: &scenario_edit::Session) -> String {
 /// Loads the placed objects' definitions with the game's loader, on
 /// `ctx`'s device: each marker's object tag resolved as the editor
 /// resolves it (`object_collision::resolve`, a collection to its entry).
+#[cfg(test)]
 fn load_objects(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<ObjectsLayer, String> {
-    let source = session.source().ok_or("no map is open")?;
-    let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
-    let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
-    let mut definitions = std::collections::HashMap::new();
-    for object in session.markers().iter().filter_map(|m| m.object) {
-        definitions.entry(object).or_insert_with(|| scenario_edit::object_collision::resolve(&tags, object).ok().map(|(d, _)| d));
-    }
-    let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
-    let files = scenario_edit::scene::resource_files(source);
+    objects_load(session, ctx)?()
+}
+
+/// What [`load_objects`] reads of the session, taken on the UI thread,
+/// and the load itself, which reads the map and compiles the programs:
+/// run off the UI thread ([`Loading`]).
+fn objects_load(
+    session: &scenario_edit::Session, ctx: &gfx::GfxContext,
+) -> Result<impl FnOnce() -> Result<ObjectsLayer, String> + Send + 'static, String> {
+    let source = session.source().ok_or("no map is open")?.clone();
+    let objects: Vec<map::TagId> = session.markers().iter().filter_map(|m| m.object).collect();
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
-    let objects = HostObjects::load(map, files, palettes, session.stream_formats.clone(), &wanted, &ctx.device, &ctx.queue)?;
-    Ok(ObjectsLayer {
-        objects,
-        definitions,
-        placements: Vec::new(),
-        defaults: session.object_defaults,
-        device: ctx.device.clone(),
-        started: Instant::now(),
-        error: None,
-        left_out: Vec::new(),
-        warming: false,
+    let formats = session.stream_formats.clone();
+    let defaults = session.object_defaults;
+    let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
+    Ok(move || {
+        let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
+        let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+        let mut definitions = std::collections::HashMap::new();
+        for object in objects {
+            definitions.entry(object).or_insert_with(|| scenario_edit::object_collision::resolve(&tags, object).ok().map(|(d, _)| d));
+        }
+        let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
+        let files = scenario_edit::scene::resource_files(&source);
+        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue)?;
+        Ok(ObjectsLayer {
+            objects,
+            definitions,
+            placements: Vec::new(),
+            defaults,
+            device,
+            started: Instant::now(),
+            error: None,
+            left_out: Vec::new(),
+            warming: false,
+        })
     })
+}
+
+/// A layer loading off the UI thread (its map reads and program compiles
+/// would hold the window), then loaded or why not.
+enum Loading<T> {
+    Waiting(std::sync::mpsc::Receiver<Result<T, String>>),
+    Done(Result<Arc<Mutex<T>>, String>),
+}
+
+impl<T: Send + 'static> Loading<T> {
+    /// Starts `load` on a thread of its own.
+    fn start(load: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // A thread that does not start drops `tx`: the poll answers why.
+        let _ = std::thread::Builder::new().name("studio level load".into()).spawn(move || {
+            let _ = tx.send(load());
+        });
+        Self::Waiting(rx)
+    }
+
+    /// The loaded layer or why it did not load; `None` while it loads.
+    fn poll(&mut self) -> Option<&Result<Arc<Mutex<T>>, String>> {
+        if let Self::Waiting(rx) = self {
+            let done = match rx.try_recv() {
+                Ok(loaded) => loaded.map(|l| Arc::new(Mutex::new(l))),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("its load stopped".to_owned()),
+            };
+            *self = Self::Done(done);
+        }
+        match self {
+            Self::Done(done) => Some(done),
+            Self::Waiting(_) => None,
+        }
+    }
 }
 
 /// The objects' lighting gap: the game lights each object by its
@@ -275,6 +326,11 @@ pub(crate) const OBJECT_LIGHT_GAP: &str =
 pub(crate) struct SkyLayer {
     sky: HostSky,
     device: wgpu::Device,
+    /// The inputs' defaults the layer pass carries, from the executable
+    /// (`object_lighting::defaults_from_image`), as the game's walk reads
+    /// them from memory (`layer_inputs::read`): without them every pass
+    /// refuses (`LayerPlanRefusal::Defaults`).
+    defaults: Option<frame_scene::Defaults>,
     /// The material clock's zero.
     started: Instant,
     /// Why the last frame drew no sky, when a stage refused it.
@@ -295,7 +351,11 @@ impl SceneLayer for SkyLayer {
         camera: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
-        let inputs = frame_scene::LayerInputs { time: Some(self.started.elapsed().as_secs_f64()), ..Default::default() };
+        let inputs = frame_scene::LayerInputs {
+            time: Some(self.started.elapsed().as_secs_f64()),
+            defaults: self.defaults,
+            ..Default::default()
+        };
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         let stage = self.sky.stage(scene, camera.position, inputs, target);
         self.warming = matches!(stage, Ok(HostStage::Warming));
@@ -323,16 +383,24 @@ fn sky_key(source: &scenario_edit::MapSource) -> String {
 }
 
 /// Loads the scenario's first sky ([`scenario_edit::scene::scenario_skies`])
-/// with the game's loader, on `ctx`'s device.
-fn load_sky(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<SkyLayer, String> {
-    let source = session.source().ok_or("no map is open")?;
+/// with the game's loader: what it reads of the session, taken on the UI
+/// thread, and the load, run off it ([`Loading`]).
+fn sky_load(
+    session: &scenario_edit::Session, ctx: &gfx::GfxContext,
+) -> Result<impl FnOnce() -> Result<SkyLayer, String> + Send + 'static, String> {
+    let source = session.source().ok_or("no map is open")?.clone();
     let constants = session.sky_constants.clone()?;
-    let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
-    let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
-    let files = scenario_edit::scene::resource_files(source);
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
-    let sky = HostSky::load(map, files, palettes, session.stream_formats.clone(), sky, constants, &ctx.device, &ctx.queue)?;
-    Ok(SkyLayer { sky, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false })
+    let formats = session.stream_formats.clone();
+    let defaults = session.object_defaults;
+    let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
+    Ok(move || {
+        let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
+        let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
+        let files = scenario_edit::scene::resource_files(&source);
+        let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue)?;
+        Ok(SkyLayer { sky, device, defaults, started: Instant::now(), error: None, warming: false })
+    })
 }
 
 /// The world's phases as a stage.
@@ -479,15 +547,20 @@ impl LevelView {
         // The sky model and the objects fill the frame's scene.
         let mut scene: Vec<SharedScene> = Vec::new();
         let mut placed = None;
+        // The sky or the objects are still loading off the UI thread.
+        let mut loading = false;
         if layers.visible(LayerId::Objects) {
             if inputs.look == WorldLook::Game {
                 // The game's object stage: lit object programs, the sun's
                 // cascades cast into and received.
                 let key = objects_key(session);
                 if self.objects.as_ref().is_none_or(|(k, _)| *k != key) {
-                    self.objects = Some((key, load_objects(session, ctx).map(|l| Arc::new(Mutex::new(l)))));
+                    let load = objects_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
+                    self.objects = Some((key, load));
                 }
-                match self.objects.as_ref().map(|(_, o)| o) {
+                let objects = self.objects.as_mut().map(|(_, o)| o.poll());
+                loading |= matches!(objects, Some(None));
+                match objects.flatten() {
                     Some(Ok(layer)) => {
                         let mut l = lock(layer);
                         l.place(session.markers());
@@ -512,9 +585,12 @@ impl LevelView {
         if layers.visible(LayerId::Sky) {
             let key = session.source().map(sky_key).unwrap_or_default();
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
-                self.sky = Some((key, load_sky(session, ctx).map(|l| Arc::new(Mutex::new(l)))));
+                let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
+                self.sky = Some((key, load));
             }
-            match self.sky.as_ref().map(|(_, s)| s) {
+            let loaded = self.sky.as_mut().map(|(_, s)| s.poll());
+            loading |= matches!(loaded, Some(None));
+            match loaded.flatten() {
                 Some(Ok(layer)) => {
                     gaps.extend(lock(layer).sky.gaps().iter().cloned());
                     scene.push(Arc::clone(layer) as SharedScene);
@@ -556,7 +632,7 @@ impl LevelView {
                 gaps.push(format!("objects: {first} ({} left out in all)", l.left_out.len()));
             }
         }
-        self.warming = sky.as_ref().is_some_and(|l| lock(l).warming) || placed.as_ref().is_some_and(|l| lock(l).warming);
+        self.warming = loading || sky.as_ref().is_some_and(|l| lock(l).warming) || placed.as_ref().is_some_and(|l| lock(l).warming);
         if self.warming {
             // The next frame draws what its pipelines were compiling for.
             crate::perf::keep_drawing("level");
@@ -671,7 +747,9 @@ mod tests {
         )
         .unwrap();
         assert!(host.gaps().is_empty(), "{:?}", host.gaps());
-        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false }));
+        let defaults = scenario_edit::native_view::object_defaults(&xbe);
+        assert!(defaults.is_some(), "the executable's inputs' defaults read");
+        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), defaults, started: Instant::now(), error: None, warming: false }));
         let mut renderer = Renderer::new(ctx, (640, 480));
         let frame = |scene: Vec<SharedScene>| LevelFrame {
             camera: level_frame::camera([0.0, 0.0, 20.0], [0.8, 0.0, 0.6], [0.0, 0.0, 1.0], 1.2),
@@ -746,5 +824,17 @@ mod tests {
         assert!(differing > 640 * 480 / 50, "the objects drew {differing} pixels");
         let left_out = lock(&layer).left_out.clone();
         eprintln!("left out: {} ({:?})", left_out.len(), left_out.first());
+        // A settled frame of the same scene makes no bind group: what each
+        // label made over three more frames, none.
+        let labels = || -> std::collections::BTreeMap<String, u64> {
+            mem_watch::probe_values().into_iter().filter(|(k, _)| k.starts_with(gfx::churn::BY_LABEL_PREFIX)).collect()
+        };
+        frame(vec![Arc::clone(&layer) as SharedScene]).capture(&mut renderer, (640, 480), 300);
+        let before = labels();
+        for tick in 301..304 {
+            frame(vec![Arc::clone(&layer) as SharedScene]).capture(&mut renderer, (640, 480), tick);
+        }
+        let grew: Vec<_> = labels().into_iter().filter(|(k, v)| before.get(k).is_none_or(|b| v > b)).collect();
+        assert!(grew.is_empty(), "settled frames made bind groups: {grew:?}");
     }
 }

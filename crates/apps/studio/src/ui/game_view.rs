@@ -576,12 +576,13 @@ fn edit(
             return;
         }
         if hovered {
-            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture");
+            ui.set_item_tooltip("Choose Free cam in the Camera menu to edit in the picture");
         }
         return;
     };
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
+    viewport.picture_overlays(ui, app, &camera, origin, size);
     let captions = viewport.picture_labels(ui, app, &camera, origin, size);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
     viewport.picture_selection(ui, app, &camera, origin, size, &captions);

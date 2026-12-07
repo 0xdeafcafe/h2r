@@ -71,7 +71,7 @@ pub mod trace;
 pub mod vr_headset;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
-pub use load::{LaunchStep, LoadParams, LoadRecord, LoadSegment, Loads, SetsMs};
+pub use load::{LaunchStep, LaunchTimeline, LoadParams, LoadRecord, LoadSegment, Loads, SetsMs};
 pub use markers::{MarkerRow, MarkersParams};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 

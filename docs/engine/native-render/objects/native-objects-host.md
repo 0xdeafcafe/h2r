@@ -38,7 +38,9 @@ the game reads from the object's records instead.
 | input defaults | `[0x004686d4] + 4`, `[0x00468710]` in memory | the same reads over `default.xbe` (`object_lighting::defaults_from_image`) |
 
 A definition that does not load is a named gap (`HostObjects::gaps`); the
-others draw.
+others draw. A definition with no render model (a sound scenery, an item
+collection's empty entry) draws nothing, as in the game, and is no gap
+(`HostObjects::drawless`).
 
 ## Placement
 
@@ -74,7 +76,10 @@ takes the target as a closure, so the game's `pipeline_target` and a host's
 device both feed it), and the result is an `ObjectsPass` stage, the one the
 game's frame draws after the world. `ObjectsDraw` carries the stage, whether
 pipelines are still compiling (`warming`: the host draws again next frame)
-and what placement left out.
+and what placement left out. A pipeline is visible from the frame after it
+compiles, on the frame clock `LevelFrame::build` ticks once a sealed frame
+as the game's Swap does
+([the sky with no guest](native-objects-sky-host.md)).
 
 ## Shadows
 

@@ -137,10 +137,17 @@ impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
             made.textures[slot].as_image_copy(),
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        let index = ctx.queue.submit([enc.finish()]);
-        // The frame is published only once the GPU has written it.
-        ctx.device
-            .poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(COPY_TIMEOUT) })
+        ctx.queue.submit([enc.finish()]);
+        // The frame is published only once the GPU has written it. The
+        // wait is on the copy's callback, not inside `device.poll`: a wait
+        // there holds wgpu's device lock until the GPU drains, and the
+        // render thread's present would wait on it with every frame
+        // (`gfx::readback::wait_for_callback`).
+        let (tx, copied) = std::sync::mpsc::channel();
+        ctx.queue.on_submitted_work_done(move || {
+            let _ = tx.send(());
+        });
+        gfx::readback::wait_for_callback(&ctx.device, &copied, Some(COPY_TIMEOUT))
             .map_err(|e| format!("the picture surface copy: {e}"))?;
         Ok(Some(Written {
             seq: frame.seq,

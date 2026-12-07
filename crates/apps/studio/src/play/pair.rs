@@ -258,6 +258,8 @@ pub enum Request {
     /// (docs/apps/studio/game-view.md, "The game at rest").
     StartAtRest,
     StartWalkthrough,
+    /// `game.settings {game_audio}`: the own game opens its audio device or not.
+    GameAudio(bool),
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
@@ -406,6 +408,9 @@ pub struct Bridge {
     /// `--serve`; off in tests; `game.settings {live_world}` sets it.
     pub live_world: bool,
     pub walkthrough: bool,
+    /// The own game plays its sound (the Game menu's "Game audio"; default
+    /// off, `--no-audio`). Saved with the layout ([`game_audio_ini`]).
+    pub game_audio: bool,
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
@@ -431,6 +436,10 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// What the own game was told of the View menu's Shading (`play::shading`).
+    pub shading: super::shading::Sync,
+    /// What the game was told of the sky choice and clouds (`play::env_sync`).
+    pub env: super::env_sync::Sync,
     /// The picture pane's size, asked of the own game (`play::pane_size`).
     pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
@@ -498,6 +507,7 @@ impl Default for Bridge {
             held: false,
             live_world: !cfg!(test),
             walkthrough: false,
+            game_audio: false,
             start_failure: None,
             exited: None,
             restarts: 0,
@@ -510,6 +520,8 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            shading: Default::default(),
+            env: Default::default(),
             pane: Default::default(),
             input: Default::default(),
             shown: None,
@@ -661,5 +673,45 @@ mod isolation_tests {
     fn a_headless_studio_isolates_discovery() {
         let Ok(_h) = crate::headless::Headless::new([400.0, 300.0], 1.0) else { return };
         assert!(isolated().is_some(), "Headless::new points discovery at its own directory in tests");
+    }
+}
+
+/// The ini section the game's settings are saved in, after the layout's.
+const GAME_INI_SECTION: &str = "[Studio][Game]";
+
+/// The game settings as an ini section: `Audio=1` when the game plays
+/// its sound (docs/apps/studio/game-view.md, "Light").
+pub fn game_audio_ini(on: bool) -> String {
+    format!("{GAME_INI_SECTION}\nAudio={}\n", u8::from(on))
+}
+
+/// The "Game audio" setting in an ini text (off where it has none).
+pub fn game_audio_from_ini(text: &str) -> bool {
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == GAME_INI_SECTION;
+        } else if inside && let Some(v) = line.strip_prefix("Audio=") {
+            return v == "1";
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod game_audio_tests {
+    use super::*;
+
+    #[test]
+    fn game_audio_is_off_unless_saved_on() {
+        assert!(!game_audio_from_ini(""));
+        assert!(!game_audio_from_ini("[Studio][Tags]\nAudio=1\n"));
+        assert!(!game_audio_from_ini(&game_audio_ini(false)));
+        assert!(game_audio_from_ini(&format!("[Window][x]\nSize=1,1\n\n{}[Studio][Workspace]\n", game_audio_ini(true))));
+    }
+
+    #[test]
+    fn the_setting_starts_off() {
+        assert!(!Bridge::default().game_audio);
     }
 }

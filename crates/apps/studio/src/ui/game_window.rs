@@ -118,9 +118,10 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     let captured = app.pairing.input.captured();
     if view.own.is_some() {
         let mode = app.pairing.view.mode();
-        {
+        // Play's cameras only: outside Play the editor camera is the one.
+        if super::toolbar::in_play(app) {
             let _off = ui.begin_disabled_with_cond(captured);
-            for choice in Mode::ALL {
+            for choice in Mode::PLAY {
                 ui.same_line();
                 let _picked = ui.begin_disabled_with_cond(choice == mode);
                 if ui.button(format!("{}##game-window-camera-{}", choice.label(), choice.name())) {

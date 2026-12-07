@@ -42,6 +42,17 @@ static MOUNTED: AtomicBool = AtomicBool::new(true);
 type Listener = Arc<dyn Fn(bool) + Send + Sync>;
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
 
+type Once = Box<dyn FnOnce() + Send>;
+static ON_MOUNT: Mutex<Vec<Once>> = Mutex::new(Vec::new());
+
+/// Runs `f` once, the next time the simulation is mounted: the work a game
+/// held at rest leaves until Play (the bots' nav worker, `boot`). The game
+/// is mounted until its level loads and holds, so this is asked before the
+/// hold and runs at the mount after it.
+pub fn on_next_mount(f: impl FnOnce() + Send + 'static) {
+    ON_MOUNT.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+}
+
 /// Whether the simulation runs (the default).
 pub fn mounted() -> bool {
     MOUNTED.load(Ordering::Relaxed)
@@ -57,8 +68,20 @@ pub fn set_mounted(on: bool) -> bool {
         if let Some(listener) = listener {
             listener(!on);
         }
+        if on {
+            let due = std::mem::take(&mut *ON_MOUNT.lock().unwrap_or_else(|e| e.into_inner()));
+            due.into_iter().for_each(|f| f());
+        }
     }
     changed
+}
+
+/// Whether the bots' nav worker waits for Play: a game a tool holds at rest
+/// (`--editor-hold`) with no bots asked for runs no bot until the first
+/// mount, and the worker's grids starve the level's own load meanwhile
+/// (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
+pub fn defers_bot_nav(editor: bool, hold: bool, bots_asked: bool) -> bool {
+    editor && hold && !bots_asked
 }
 
 /// The tick count the frame runs: the engine's own when mounted, none
@@ -150,6 +173,32 @@ mod tests {
         let mut b = [0u8; 4];
         mem.read(0x8010, &mut b).unwrap();
         assert_eq!(f32::from_le_bytes(b), 0.0);
+    }
+
+    /// Only a held editor game with no bots leaves the nav worker for Play.
+    #[test]
+    fn only_a_held_editor_game_without_bots_defers_the_nav_worker() {
+        assert!(defers_bot_nav(true, true, false));
+        assert!(!defers_bot_nav(true, true, true), "--bots needs the mesh at once");
+        assert!(!defers_bot_nav(true, false, false), "a running editor game plays at once");
+        assert!(!defers_bot_nav(false, true, false), "a plain game");
+    }
+
+    /// What waits for Play runs once, at the mount after the hold.
+    #[test]
+    fn work_left_for_play_runs_once_at_the_next_mount() {
+        let ran = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let r = Arc::clone(&ran);
+        on_next_mount(move || {
+            r.fetch_add(1, Ordering::Relaxed);
+        });
+        set_mounted(false);
+        assert_eq!(ran.load(Ordering::Relaxed), 0, "not at the hold");
+        assert!(set_mounted(true));
+        assert_eq!(ran.load(Ordering::Relaxed), 1);
+        set_mounted(false);
+        set_mounted(true);
+        assert_eq!(ran.load(Ordering::Relaxed), 1, "once");
     }
 
     /// The switch says when it changed, and a listener hears it.

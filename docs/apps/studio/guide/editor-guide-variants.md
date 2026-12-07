@@ -11,7 +11,8 @@ the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from the bar's **Game types** menu
 (**Rules script**, **Playlists**), from **Game Types** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
-starts in, under the viewport's **Controls**.
+starts in: **Launch**'s game type, or the start mode in the Jobs
+drawer's **Game** fold.
 
 A game type script is a `.rules` file in the
 [rules language](../../../formats/rules/rules-engine.md#the-language): the game type's

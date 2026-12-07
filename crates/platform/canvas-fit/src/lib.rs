@@ -428,6 +428,30 @@ mod tests {
         assert_eq!(Anchor::hud(4, [f32::NAN, 0.0]), Anchor::Centre);
     }
 
+    /// The guest's 4:3 projection scales (`1 / (tan(h/2) * 4/3)` across and
+    /// `1 / tan(v/2)` up) through the window's lens give square pixels in
+    /// a window of any shape: the x scale over the y scale is the window's
+    /// height over its width, and the vertical field drawn is the lens's
+    /// kept at 4:3 and wider and grown narrower.
+    #[test]
+    fn a_window_of_any_shape_draws_square_pixels() {
+        for (w, h) in [(1218u32, 1202u32), (1920, 800), (1920, 1080), (1202, 1218), (800, 1920), (640, 480)] {
+            let aspect = w as f32 / h as f32;
+            let tan_half_v = (55.7f32.to_radians() * 0.5).tan();
+            let (x0, y0) = (1.0 / (tan_half_v * 4.0 / 3.0), 1.0 / tan_half_v);
+            let lens = Lens::for_window((w, h));
+            let (x, y) = (x0 * horizontal_term(lens.factor()), y0 * vertical_term(lens.factor()));
+            close(x / y, 1.0 / aspect);
+            // The vertical tangent drawn: the lens's at 4:3 and wider.
+            let drawn = 1.0 / y;
+            if aspect >= 4.0 / 3.0 {
+                close(drawn, tan_half_v);
+            } else {
+                close(drawn, tan_half_v * (4.0 / 3.0) / aspect);
+            }
+        }
+    }
+
     #[test]
     fn degenerate_ratios_and_windows_need_no_transform() {
         assert_eq!(window_fit((0, 480), [0.0; 2]), None);

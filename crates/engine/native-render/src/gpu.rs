@@ -1003,7 +1003,11 @@ impl GpuWorld {
         let authored = live_bounce.map(|lb| lb.authored_sun()).or_else(crate::sun_live::noted_tag);
         let moved = authored.filter(|a| to_sun != *a);
         crate::atmosphere::note_tint(moved.map(|a| crate::atmosphere::tint(to_sun, a)));
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
+        // The bundle arm's live sun is the fitted sun in the light's colour:
+        // its strength is the light's weight at the live scale, so the moon
+        // lights at its share of the sun, not the noon sun's.
+        let live_strength = crate::sun_world::live_arm_strength(&light, scale);
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -1014,7 +1018,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint).live_strength(live_strength);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((

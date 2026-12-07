@@ -11,6 +11,8 @@ frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
 sky-clouds = { path = "../../platform/sky-clouds" }
+# The frame clock a sealed frame ticks, as the game's Swap does.
+timeline = { path = "../../runtime/timeline" }
 wgpu = "30"
 
 [dev-dependencies]

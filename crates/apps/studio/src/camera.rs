@@ -59,6 +59,33 @@ pub fn lens_of(fov_y: f32) -> f32 {
     (2.0 * ((fov_y * 0.5).tan() / 0.75).atan()).to_degrees()
 }
 
+/// The vertical field the game draws, radians, for a lens whose 4:3 view
+/// has the vertical field `lens_y`, in a picture of `aspect` (width over
+/// height). The game's one widescreen rule (`canvas_fit::Lens::for_window`,
+/// docs/engine/native-render/post/high-resolution.md, "Window shapes"): a
+/// picture wider than 4:3 grows the horizontal lens and keeps `lens_y`; a
+/// narrower one keeps the horizontal lens and grows the vertical one.
+pub fn drawn_vertical(lens_y: f32, aspect: f32) -> f32 {
+    let narrow = (4.0 / 3.0) / aspect;
+    if aspect.is_finite() && aspect > 0.0 && narrow > 1.0 {
+        2.0 * ((lens_y * 0.5).tan() * narrow).atan()
+    } else {
+        lens_y
+    }
+}
+
+/// The 4:3 view's vertical field (radians) the game must be given for it to
+/// draw the vertical field `drawn_y` in a picture of `aspect`:
+/// [`drawn_vertical`]'s inverse.
+pub fn lens_vertical_for(drawn_y: f32, aspect: f32) -> f32 {
+    let narrow = (4.0 / 3.0) / aspect;
+    if aspect.is_finite() && aspect > 0.0 && narrow > 1.0 {
+        2.0 * ((drawn_y * 0.5).tan() / narrow).atan()
+    } else {
+        drawn_y
+    }
+}
+
 /// Puts the editor's lens of `fov` on `camera`: the World camera's
 /// vertical field, unless the camera is the game's exact view (Game
 /// camera keeps the game's own lens) or orthographic (no lens).

@@ -311,6 +311,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 win(W::Stop),
                 sep(),
                 win(W::PauseEditing),
+                win(W::GameAudio),
                 win(W::AimSelect),
                 win(W::Pause),
                 win(W::Resume),

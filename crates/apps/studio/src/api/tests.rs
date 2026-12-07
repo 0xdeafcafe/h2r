@@ -7034,3 +7034,26 @@ fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
     assert!(!edit.is_empty(), "the fixture has placements with captions");
     assert_eq!(marks.labels().len(), edit.len());
 }
+
+/// The Render view draws the Edit view's markers and volumes over the
+/// game's picture, projected on the CPU for the picture's camera: seen from
+/// a placement they are triangles and lines, and a camera that moves
+/// makes them again.
+#[test]
+fn the_pictures_markers_are_made_for_the_pictures_camera() {
+    let t = Temp::new("picture-markers");
+    let app = app(&t);
+    assert!(app.world_view.overlays(), "Render draws the overlays");
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    let mut camera = *app.session.camera();
+    marks.refresh(&app, &camera, [640, 480]);
+    let anchor = marks.index().first().expect("the fixture has placements").anchor();
+    camera.target = anchor;
+    camera.distance = 8.0;
+    marks.refresh(&app, &camera, [640, 480]);
+    let near = marks.prims().to_vec();
+    assert!(!near.is_empty(), "markers are drawn near a placement");
+    camera.target = [anchor[0] + 500.0, anchor[1], anchor[2]];
+    marks.refresh(&app, &camera, [640, 480]);
+    assert_ne!(marks.prims(), near.as_slice(), "a moved camera makes them again");
+}

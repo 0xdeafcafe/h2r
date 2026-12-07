@@ -79,6 +79,12 @@ fn stall_segment(d: Duration, a: Option<&Totals>, b: Option<&Totals>) -> LoadSeg
     s
 }
 
+/// The launch so far, for `load.timeline`'s `launch`.
+pub fn launch_timeline() -> agent_proto::LaunchTimeline {
+    let now = timeline::launch::elapsed();
+    agent_proto::LaunchTimeline { now_ms: ms(now), steps: launch_steps(now, &timeline::launch::recorded()) }
+}
+
 /// The steps that began before the first tick, in the order they began.
 fn launch_steps(ticks: Duration, steps: &[timeline::launch::Step]) -> Vec<agent_proto::LaunchStep> {
     let mut out: Vec<_> = steps

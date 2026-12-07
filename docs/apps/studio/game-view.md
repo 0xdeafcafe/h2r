@@ -252,7 +252,7 @@ sealed scene at a tick, not whatever was last presented.
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
@@ -311,22 +311,29 @@ play copy, unsaved edits included, is written under the document's own name
 in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
 store by its manifest). No package is made and no build step is asked for;
-the panel shows "Preparing the live view of <level>…" while the level loads. The level boots
+the panel shows "Preparing the live view of <level>…" while the level loads, and never again once the live picture is up on that level (`play::world_cut`). The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**Cameras.** The panel's toolbar picks one. **Editor** is the default,
-and outside Play (the simulation unmounted) the Render view is always on
-it: choosing Render, Stop and a game at rest leave Player for Editor
-(`Sync::editor_at_rest`), so the camera moves the game's picture. During
-Play the Spartan's camera (Player) is the default, and Free and Editor
-stay pickable.
+**Cameras.** Outside Play (the simulation unmounted) there is one
+camera, the editor camera, flown over the picture with the editor's
+controls (right mouse and WASD, Alt + left orbit, middle pan, wheel), and
+it drives the game's `render.view` every frame it moves. Choosing Render,
+Stop and a game at rest leave any other camera for it
+(`Sync::editor_at_rest`), and a connected game's follow mode goes back to
+free flight. The Camera menu offers no choice then. During Play its
+**Play** row offers two (`play::camera::Mode::PLAY`), **Spartan** being
+the default:
 
-- **Player**: the game's own first-person view, with the HUD and the
-  game's own lens.
+| In the menu | `game.camera` mode | What the game draws |
+|---|---|---|
+| **Spartan** | `player` | the game's own first-person view, with the HUD and the game's own lens |
+| **Free cam** | `editor` | the editor camera, flown with the editor's controls while the simulation runs |
+
+A third mode, `free`, is for the API and the cinematics alone (below).
 
 **Out of his head.** The frame the World stops showing the Spartan's view
-(Stop, the Edit view, Free or Editor picked while playing), the editor
+(Stop, the Edit view, Free cam picked while playing), the editor
 camera is put in his eye with his lens, and flies back and up to a spot
 3 m behind and 1.5 m above, looking at him, brought in short of the
 first surface between (`play::fly_out`, `Play::drive_fly_out`):
@@ -340,24 +347,31 @@ first surface between (`play::fly_out`, `Play::drive_fly_out`):
 Any camera input ends the flight where it is. The camera ends there, so
 Edit and Render both start from it; the flight back into his eye is not
 drawn.
-- **Free**: a private world view (`render.view`,
+- `free`: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
-  eye, or at the `eye` `game.camera` gives, and left there; it takes the
-  editor's lens when that changes. The player stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
-- **Editor**: the free view driven by Studio's viewport camera every
+  eye, or at the `eye` `game.camera` gives, or at a cinematic's camera
+  (look-through), and left there; it takes the editor's lens when that
+  changes. Placed at a pose it stays outside Play; with no pose it gives
+  way to the editor camera there. It is never offered in the UI.
+- `editor` (Free cam): the view driven by Studio's viewport camera every
   frame, so the viewport and the Game panel show the same eye. The eye
   is sent at most once a frame, and only when it changed. Choosing
-  Player resets `render.view`. A new game is told the camera again. In
+  Spartan resets `render.view`. A new game is told the camera again. In
   the Render view the editor camera flies over the game's picture
-  itself (right mouse, WASD: `Viewport::camera_input`, called from
-  `game_view::edit`).
+  itself (`Viewport::camera_input`, called from `game_view::edit`).
 
-Free and Editor send the editor lens with every pose (`fov`): the
+`free` and `editor` send the editor lens with every pose (`fov`): the
 Camera menu's **Field of view**, 70 degrees by default (30 to 110,
 `camera::DEFAULT_FOV`, `view.camera {fov}`), in the game's measure,
-horizontal degrees across a 4:3 picture. The game is Hor+, so a wider
-pane shows more at the sides at the same vertical lens, and Studio's own
-frame uses the same vertical lens (`camera::vertical_of`, `Pose::of`).
+horizontal degrees across a 4:3 picture. The game is Hor+ down to 4:3, so
+a wider pane shows more at the sides at the same vertical lens, and Studio's
+own frame uses the same vertical lens (`camera::vertical_of`, `Pose::of`). A
+pane narrower than 4:3 is the game's other half of the rule
+(`canvas_fit::Lens::for_window`): it keeps the 4:3 horizontal lens and grows
+the vertical one. `Pose::of` sends the smaller 4:3 lens whose drawn vertical
+field is the viewport's, and `Pose::camera` rebuilds the field the game draws
+(`camera::lens_vertical_for`, `camera::drawn_vertical`), so Edit, Render and
+the overlays agree at any aspect.
 The pose last sent (`Sync::drawn`) is then the whole camera the picture
 was drawn from, which editing in the panel needs.
 
@@ -448,6 +462,24 @@ booted.
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
 | **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
+
+The start is short because the held game does only what a held game
+needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it
+boots straight into the level (no intro or menu), with no audio device, no
+Live, no Theater film and no telemetry, on the map's bytes Studio wrote
+(`H2_MAP_DIR`), and without the bots' nav worker. `--editor-hold` with no
+`--bots` leaves that worker for the first mount: `sim.mount {mounted: true}`
+starts it for the level (`sim_mount::defers_bot_nav`, `on_next_mount`).
+Its visibility grids were the single largest cost of the level's load, and
+a game at rest runs no bot. The background lighting rebuild (the scan and
+the bakes, `auto_rebake::wait_for_play`) waits for the same first mount, as
+it competes with the first frames and nothing at rest reads its bakes.
+Theater's film, Live, telemetry and the host lobby start nothing in an
+editor game (`editor mode records no film`, the Live flags refused, no
+upload config); Forge's and Firefight's hooks are in the hook plan, which
+is built once, and start work only when a Forge session or a Firefight
+round does. `load.timeline`'s `launch` reads the boot phase
+by phase, up to `first level frame`.
 
 `game.settings {live_world}` turns the start at rest off (on by default,
 off under tests). A game that does not offer `sim.mount` plays and stops
@@ -569,7 +601,7 @@ is letterboxed at its own aspect (`play::pane_size::letterbox`).
 | Picture | Drawn at | Lens |
 |---|---|---|
 | Edit (Studio's frame) | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
-| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+: the same vertical lens at any aspect |
+| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown`, both aspects and `letterboxed`;
@@ -581,15 +613,15 @@ with no line under it: no size, no rate, no "no new frame"
 
 Input goes to a launched game only, and only while the panel holds it.
 
-- **Take control** in the viewport (or a click on the picture
-  while the camera is Player, which has no pose to edit from) captures the
-  keyboard, the mouse and the gamepad; the button reads **Release**.
-  Escape, the button, a lost focus, a hidden panel and a lost game
-  release. While captured, Studio's shortcuts are off (`Studio::shortcuts`
-  returns at once) and the camera picker is disabled.
-- The camera goes to **Player** on capture and back to the mode it was in
-  on release, so the game's own view is played from. While released, the
-  Free and Editor cameras edit in the picture as
+- A click on the picture while the camera is Spartan (which has no pose
+  to edit from), or **Take control** in the popped-out Game window,
+  captures the keyboard, the mouse and the gamepad. Escape, a lost
+  focus, a hidden panel and a lost game release. While captured, Studio's
+  shortcuts are off (`Studio::shortcuts` returns at once) and the Camera
+  menu's Play row is disabled.
+- The camera goes to Spartan on capture and back to the mode it was in
+  on release, so the game's own view is played from. While released,
+  Free cam edits in the picture as
   [Editing in the panel](#editing-in-the-panel) says.
 - `play::input` (`Capture`) turns the captured devices into the game's
   pad with the game window's bindings: the same
@@ -618,7 +650,7 @@ The own game plays inside the level's viewport. A new game or pairing
 switches the surface to **Game**. Use **Viewport** or **Game** on the
 surface to switch views (`ui/play.rs`, `level_view_switch`).
 
-With the Free or Editor camera, the picture is edited like the
+With a pose Studio sent (the editor camera, Free cam), the picture is edited like the
 viewport: the viewport's toolbar sits over it, and its tools take the
 picture's presses through the viewport's own code.
 
@@ -632,7 +664,7 @@ picture's presses through the viewport's own code.
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed and camera modes. **View** holds shading and layer visibility. The game picture has its own **Render mode** for inspecting geometry and lighting. **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading, Lighting (Retail, Evolved, Dynamic and the sun) and layer visibility. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
@@ -654,10 +686,17 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 
 | Mark | Drawn | Depth |
 |---|---|---|
+| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Edit view's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`) | over everything: no depth reaches Studio |
 | Placement captions | the Edit view's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`) | hidden where the level stands between the eye and the placement |
+| The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Edit view's, with the picture's camera (`ViewportView::picture_overlays`) | as in Edit |
 | The gizmo | `ViewportView::picture_gizmo` | over everything, as in Edit |
 | The selection's bracket and label | the Edit view's selection widget (`ViewportView::picture_selection`) | over everything, as in Edit |
 | Edit mode's wire | `ViewportView::mesh_overlay` | as in Edit |
+
+The markers and volumes are made again only when the camera, the
+picture's size or the placements change (`PictureMarks::refresh`), and
+cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
+is true for Render and Edit alike.
 
 **Depth.** No depth crosses from the game. The captions take the Edit
 view's test: a ray from the eye to each caption's anchor against the
@@ -711,7 +750,7 @@ close button bring it back. No Studio control opens it: the View menu has no ent
 | Part | How |
 |---|---|
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `with_game_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
-| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; Player, Free, Editor; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
+| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
 | Dock | while popped out the level's surface shows the viewport (`PlayUi::show_engine_picture`) |
 | Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |

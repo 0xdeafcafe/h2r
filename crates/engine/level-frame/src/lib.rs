@@ -439,6 +439,13 @@ impl LevelFrame {
             staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build(&mut b, &self.camera));
         }
         let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
+        // The frame clock ticks once a sealed frame, as the game's Swap
+        // ticks it (`render_bridge::frame_wait::swapped`): a pipeline the
+        // stages asked for is visible from the frame after it compiled
+        // (`gfx::compile::Pending::previous_frame`). With no game in the
+        // process nothing else ticks it, so the objects' and the sky's
+        // pipelines would stay compiling and never draw.
+        timeline::frame();
         let mut ops = vec![
             FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
             FrameOp::Clear {

@@ -5873,6 +5873,7 @@ dependencies = [
  "shaders",
  "sky-clouds",
  "sky-light",
+ "timeline",
  "wgpu",
 ]
 
