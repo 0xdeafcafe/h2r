@@ -1474,18 +1474,93 @@ impl NativeWorld {
         let Some(first) = worlds.first() else { return 0 };
         let arena = first.pool.begin();
         let extent = (size[0], size[1]);
-        let accumulation = (first.lighting == Lighting::Game).then(|| {
-            first.accumulation.as_ref().filter(|t| t.size == extent).cloned()
-                .unwrap_or_else(|| ACCUMULATION.allocate(device, "editor layer 1", extent))
-        });
         let view = render_camera(camera, size);
-        let viewport = PassViewport {
-            x: 0.0, y: 0.0, width: size[0] as f32, height: size[1] as f32,
-        };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("editor native world"),
         });
         clear_pass(&mut encoder, color, depth, clear);
+        let drawn = Self::record_all(
+            worlds, device, queue, &mut encoder, &arena, color, color_format, depth,
+            depth_format, size, &view, camera.eye(),
+            |w| editor_view_inputs(&view, extent, &w.view_fog),
+        );
+        let patches = arena.upload_commands(queue);
+        queue.submit(patches.into_iter().chain([encoder.finish()]));
+        queue.on_submitted_work_done(move || drop(arena));
+        for world in worlds {
+            world.count_skips(device, color_format, depth_format, &Self::structure_stencil(depth_format));
+        }
+        drawn
+    }
+
+    fn structure_stencil(depth_format: wgpu::TextureFormat) -> PassStencil {
+        PassStencil::from_device(&native_render::object_state::structure_stencil(0), depth_format)
+    }
+
+    /// The world drawn on `encoder` over what `color` and `depth` hold,
+    /// for a host that owns the frame (`level-frame`'s world stage on the
+    /// frame graph's attachments): [`Self::render_all`] with no clear and
+    /// no submit. `inputs` are the view's constants by world (the graph's
+    /// own for the scene's camera, with its fog rows); the caller submits
+    /// `arena.upload_commands` ahead of `encoder`.
+    pub fn record(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        camera: &RenderCamera,
+        inputs: &ViewInputs,
+    ) -> usize {
+        let arena = self.pool.begin();
+        let drawn = Self::record_all(
+            std::slice::from_mut(self), device, queue, encoder, &arena, color, color_format,
+            depth, depth_format, size, camera, camera.position, |_| inputs.clone(),
+        );
+        // The patches go to the queue ahead of the frame's encoder, which
+        // the frame graph submits after its stages record.
+        let patches = arena.upload_commands(queue);
+        queue.submit(patches);
+        queue.on_submitted_work_done(move || drop(arena));
+        drawn
+    }
+
+    /// The live sky term at the time of day, noted for the frame's later
+    /// passes (the clouds, the volumes) when the world has no sun bake:
+    /// the world stage's own call when Dynamic finds no sun
+    /// (`GpuWorld::sky_frame`).
+    pub fn sky_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> native_render::day_cycle::Light {
+        self.gpu.sky_frame(device, queue)
+    }
+
+    fn record_all(
+        worlds: &mut [Self],
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        arena: &gfx::ring::SubmissionUploads,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        view: &RenderCamera,
+        eye: [f32; 3],
+        inputs_of: impl Fn(&Self) -> ViewInputs,
+    ) -> usize {
+        let Some(first) = worlds.first() else { return 0 };
+        let extent = (size[0], size[1]);
+        let accumulation = (first.lighting == Lighting::Game).then(|| {
+            first.accumulation.as_ref().filter(|t| t.size == extent).cloned()
+                .unwrap_or_else(|| ACCUMULATION.allocate(device, "editor layer 1", extent))
+        });
+        let viewport = PassViewport {
+            x: 0.0, y: 0.0, width: size[0] as f32, height: size[1] as f32,
+        };
         if let Some(target) = &accumulation {
             // 0x0002be01: transparent black, also for a view with no layer-1 draws.
             drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1500,58 +1575,49 @@ impl NativeWorld {
                 ..Default::default()
             }));
         }
-        let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut encoder, arena: &arena };
+        let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut *encoder, arena };
         for world in &mut *worlds {
             if let Some(target) = &accumulation {
                 world.bind_accumulation(device, target);
             }
-            let inputs = editor_view_inputs(&view, extent, &world.view_fog);
+            let inputs = inputs_of(world);
             for l in world.base.iter().chain(&world.layers) {
                 let guest = (l.layer == BASE_LAYER && accumulation.is_some()).then_some(ACCUMULATION.size);
                 world.gpu.prepare_layer_with_accumulation(
                     l.layer, &mut uploads, &inputs, &l.fogs, &l.constants, guest,
                 );
             }
-            world.gpu.prepare(&mut uploads, &view, viewport, DEPTH_RULE);
+            world.gpu.prepare(&mut uploads, view, viewport, DEPTH_RULE);
         }
 
         // Mode 1 (0x0002be36). The section switch at 0x0004d6b5 takes
         // mode 2 for record bit 14. The BSP gather at 0x00134390 leaves
         // its source (visibility-row bit 9) clear for clusters and placements.
-        let structure = PassStencil::from_device(
-            &native_render::object_state::structure_stencil(0), depth_format,
-        );
+        let structure = Self::structure_stencil(depth_format);
         let off = PassStencil::default();
-        let eye = camera.eye();
         let mut drawn = 0;
         if let Some(target) = &accumulation {
             for layer in LAYERS_BEFORE {
                 for world in &mut *worlds {
-                    drawn += world.encode_layer(layer, device, &mut encoder, &target.view, target.format,
+                    drawn += world.encode_layer(layer, device, encoder, &target.view, target.format,
                         depth, depth_format, size, eye, &structure);
                 }
             }
         }
         for world in &mut *worlds {
             if let Some(b) = &world.base {
-                world.gpu.encode_layer_stencil(BASE_LAYER, device, &mut encoder, color, color_format,
+                world.gpu.encode_layer_stencil(BASE_LAYER, device, encoder, color, color_format,
                     depth, depth_format, extent, &b.selected, &b.constants, &structure);
             } else {
-                world.gpu.encode(device, &mut encoder, color, color_format, depth, depth_format,
+                world.gpu.encode(device, encoder, color, color_format, depth, depth_format,
                     viewport, extent);
             }
         }
         for layer in LAYERS_AFTER {
             for world in &mut *worlds {
-                world.encode_layer(layer, device, &mut encoder, color, color_format,
+                world.encode_layer(layer, device, encoder, color, color_format,
                     depth, depth_format, size, eye, &off);
             }
-        }
-        let patches = arena.upload_commands(queue);
-        queue.submit(patches.into_iter().chain([encoder.finish()]));
-        queue.on_submitted_work_done(move || drop(arena));
-        for world in worlds {
-            world.count_skips(device, color_format, depth_format, &structure);
         }
         drawn
     }
@@ -2013,6 +2079,59 @@ impl NativeObjects {
         clear: Clear,
     ) -> usize {
         let view = render_camera(camera, size);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("editor native objects"),
+        });
+        clear_pass(&mut encoder, color, depth, clear);
+        let arena = self.pool.begin();
+        let drawn = self.record_in(
+            device, queue, &mut encoder, &arena, color, color_format, depth, depth_format, size, &view,
+        );
+        let patches = arena.upload_commands(queue);
+        queue.submit(patches.into_iter().chain([encoder.finish()]));
+        queue.on_submitted_work_done(move || drop(arena));
+        drawn
+    }
+
+    /// The placements drawn on `encoder` over what `color` and `depth`
+    /// hold: [`Self::render`] with no clear and no submit, for a host that
+    /// owns the frame (`level-frame`'s objects stage on the frame graph's
+    /// attachments).
+    pub fn record(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        camera: &RenderCamera,
+    ) -> usize {
+        let arena = self.pool.begin();
+        let drawn = self.record_in(
+            device, queue, encoder, &arena, color, color_format, depth, depth_format, size, camera,
+        );
+        let patches = arena.upload_commands(queue);
+        queue.submit(patches);
+        queue.on_submitted_work_done(move || drop(arena));
+        drawn
+    }
+
+    fn record_in(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        arena: &gfx::ring::SubmissionUploads,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        view: &RenderCamera,
+    ) -> usize {
         let objects: Vec<ObjectInput<'_>> = self
             .placed
             .iter()
@@ -2023,24 +2142,19 @@ impl NativeObjects {
                 highlight: *highlight,
             })
             .collect();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("editor native objects"),
-        });
-        clear_pass(&mut encoder, color, depth, clear);
-        let arena = self.pool.begin();
         {
             let mut uploads = gfx::ring::EncoderUploads {
                 device,
                 queue,
-                encoder: &mut encoder,
-                arena: &arena,
+                encoder: &mut *encoder,
+                arena,
             };
             self.gpu
-                .prepare(device, &mut uploads, &view, DEPTH_RULE, &objects);
+                .prepare(device, &mut uploads, view, DEPTH_RULE, &objects);
         }
-        let drawn = self.gpu.encode(
+        self.gpu.encode(
             device,
-            &mut encoder,
+            encoder,
             color,
             color_format,
             depth,
@@ -2051,11 +2165,7 @@ impl NativeObjects {
                 width: size[0] as f32,
                 height: size[1] as f32,
             },
-        );
-        let patches = arena.upload_commands(queue);
-        queue.submit(patches.into_iter().chain([encoder.finish()]));
-        queue.on_submitted_work_done(move || drop(arena));
-        drawn
+        )
     }
 }
 

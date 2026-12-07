@@ -47,6 +47,12 @@ rebake's state machine (`rebake_job::Job`), Dynamic's own-bake decision
 (`dynamic_prep`) and the map's sky tags put in force (`sky_tag_store::install`).
 `game-render` and `game-core` keep the guest side (the loaded-BSP record, the
 bake's child process, the tag index) and wrap it at the old paths.
+`level-frame` is the spike of Studio's own level frame: a `FrameScene` and
+its `FrameOp`s made from a map document's typed data (layers a host
+gives, each as one stage at its slot) and drawn by `native_render::Renderer`,
+so the game's passes run in the game's order with no game
+(docs/engine/native-render/notes/2026-12-07-level-frame-spike.md).
+Tools may depend on it; it depends on no tool (its tests use `scenario-edit` as a dev-dependency).
 The rules file lists each dependency exception and the condition for
 removing it.
 

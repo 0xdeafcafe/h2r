@@ -1,0 +1,23 @@
+[package]
+name = "level-frame"
+description = "The level frame builder with no guest: fills a FrameScene and its FrameOps from a map document's typed data and draws them through native_render::Renderer, in the game's pass order (docs/engine/native-render/notes/2026-12-07-level-frame-spike.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+native-render = { path = "../native-render" }
+frame-scene = { path = "../frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+sky-clouds = { path = "../../platform/sky-clouds" }
+wgpu = "30"
+
+[dev-dependencies]
+# The fixture map and the document's native world (a tool; dev-only, so the engine domain stays clear of it).
+scenario-edit = { path = "../../tools/scenario-edit" }
+map.workspace = true
+assets.workspace = true
+
+[lints]
+workspace = true

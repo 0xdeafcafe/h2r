@@ -53,13 +53,13 @@ crates = [
 about = "Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridge that installs each one"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking"]
 crates = [
-    "engine", "frame-scene", "hud-kit-core", "level-light", "native-render", "render-bridge", "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-state",
+    "engine", "frame-scene", "hud-kit-core", "level-frame", "level-light", "native-render", "render-bridge", "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-state",
 ]
 # Guest-free: these take typed values and may use only `formats`,
 # `platform` and each other (in any domain). No guest memory, no hook, no
 # lifted code. `scene-extract` is not: it is the one render crate that
 # reads guest offsets, through `engine`, to fill a FrameScene.
-guest_free = ["frame-scene", "hud-kit-core", "level-light", "native-render", "sim-anim", "sim-collision", "sim-core", "sim-script"]
+guest_free = ["frame-scene", "hud-kit-core", "level-frame", "level-light", "native-render", "sim-anim", "sim-collision", "sim-core", "sim-script"]
 
 [live]
 about = "Live, co-op transport, bots, films, cloud saves, the dedicated host's data, the service itself (another session owns this domain)"
