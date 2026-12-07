@@ -18,7 +18,6 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
-        "//:editors",
     ],
 )
 
@@ -26,7 +25,6 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
-        "//:editors",
     ],
 )
 

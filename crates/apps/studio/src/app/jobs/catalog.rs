@@ -9,6 +9,8 @@ pub struct Param {
     pub hint: &'static str,
     pub required: bool,
     flag: Option<&'static str>,
+    /// A flag with no value: `"true"` passes it, `"false"` leaves it out.
+    switch: bool,
 }
 
 const fn arg(name: &'static str, hint: &'static str) -> Param {
@@ -17,6 +19,7 @@ const fn arg(name: &'static str, hint: &'static str) -> Param {
         hint,
         required: true,
         flag: None,
+        switch: false,
     }
 }
 
@@ -30,6 +33,15 @@ const fn optional(name: &'static str, hint: &'static str) -> Param {
 const fn flag(flag: &'static str, field: Param) -> Param {
     Param {
         flag: Some(flag),
+        ..field
+    }
+}
+
+/// A flag with no value, passed when its field is `"true"`.
+const fn switch(flag: &'static str, field: Param) -> Param {
+    Param {
+        flag: Some(flag),
+        switch: true,
         ..field
     }
 }
@@ -204,8 +216,24 @@ pub const CATALOG: &[JobSpec] = &[
         Child(&["build", "--tier", "fast"]),
         &[arg("source", "Disc image or default.xbe")],
     ),
+    // The Light lens's Bake (`lighting.bake`, docs/apps/studio/light-lens.md,
+    // "Bake"); `start_job` adds the data root.
+    job(
+        BAKE_LIGHTMAPS,
+        "Bake lightmaps",
+        Child(&["lighting", "lightmaps"]),
+        &[
+            MAP,
+            flag("--bsp", optional("bsp", "BSP index")),
+            switch("--all", optional("all", "true: every BSP")),
+            flag("--tier", optional("tier", "draft, standard or final")),
+        ],
+    ),
     job("h2-help", "h2 command help", Child(&["--help"]), &[]),
 ];
+
+/// The catalogue key of `h2 lighting lightmaps`.
+pub const BAKE_LIGHTMAPS: &str = "bake-lightmaps";
 
 impl JobSpec {
     pub(super) fn validate(&self, params: &Value) -> Result<(), String> {
@@ -217,6 +245,9 @@ impl JobSpec {
         }
         for p in self.params {
             match fields.get(p.name) {
+                Some(Value::String(s)) if p.switch && s != "true" && s != "false" => {
+                    return Err(format!("{}: {} is \"true\" or \"false\"", self.key, p.name));
+                }
                 Some(Value::String(s)) if !s.trim().is_empty() && !s.contains('\0') => {}
                 None if !p.required => {}
                 _ => return Err(format!("{}: {} needs a non-empty string", self.key, p.name)),
@@ -229,6 +260,14 @@ impl JobSpec {
         let mut words: Vec<String> = prefix.iter().map(|word| word.to_string()).collect();
         for p in self.params {
             if let Some(value) = params[p.name].as_str() {
+                if p.switch {
+                    if value == "true"
+                        && let Some(flag) = p.flag
+                    {
+                        words.push(flag.into());
+                    }
+                    continue;
+                }
                 if let Some(flag) = p.flag {
                     words.push(flag.into());
                 }
@@ -269,5 +308,22 @@ mod tests {
         );
         assert!(spec.validate(&json!({"command":"anything"})).is_err());
         assert!(spec.validate(&json!({"package":"x"})).is_err());
+    }
+
+    #[test]
+    fn a_switch_is_a_bare_flag() {
+        let spec = CATALOG.iter().find(|s| s.key == BAKE_LIGHTMAPS).unwrap();
+        let all = json!({"map":"ascension","all":"true","tier":"standard"});
+        spec.validate(&all).unwrap();
+        assert_eq!(
+            spec.words(&["lighting", "lightmaps"], &all),
+            ["lighting", "lightmaps", "ascension", "--all", "--tier", "standard"]
+        );
+        let one = json!({"map":"ascension","bsp":"2","all":"false"});
+        assert_eq!(
+            spec.words(&["lighting", "lightmaps"], &one),
+            ["lighting", "lightmaps", "ascension", "--bsp", "2"]
+        );
+        assert!(spec.validate(&json!({"map":"ascension","all":"yes"})).is_err());
     }
 }

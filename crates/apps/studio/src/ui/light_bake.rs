@@ -1,0 +1,192 @@
+//! The Light lens's Bake and Recipe groups (docs/apps/studio/light-lens.md,
+//! "Bake" and "Recipe"): bake the level's lightmaps beside Studio (one BSP
+//! or all, at a tier), its progress and last result, **Reload game**, and
+//! the map's lightmap recipe with a "rebake needed" mark. The state is the
+//! app's (`app::light_bake`), shared with the `lighting.*` methods.
+use dear_imgui_rs::Ui;
+
+use super::controls;
+use crate::app::App;
+use crate::app::light_bake::{BakeAsk, BakeStatus, Bsps, Reload, TIERS};
+use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
+use crate::theme;
+
+const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
+
+/// Draws the groups for the open level (or the paired game's map); nothing
+/// with no map.
+pub fn draw(ui: &Ui, app: &mut App) {
+    let Some(map) = app.light_bake_map(None) else { return };
+    theme::section(ui, "Bake");
+    let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
+    bake_row(ui, app, &map, status.as_ref());
+    if let Some(s) = &status {
+        result(ui, app, s);
+    }
+    reload_row(ui, app);
+    if let Some(note) = &app.light_bake.note {
+        controls::readout(ui, note, Some(theme::WARN));
+    }
+    theme::section(ui, "Recipe");
+    recipe(ui, app, &map);
+}
+
+/// BSP or all, the tier, and Bake (Cancel while one runs).
+fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
+    let running = status.is_some_and(|s| !s.done);
+    let st = &mut app.light_bake;
+    if controls::switch(ui, "All BSPs", "light-bake-all", st.pick_all) {
+        st.pick_all = !st.pick_all;
+    }
+    ui.set_item_tooltip("Bake every BSP of the map; off, the one below");
+    if !st.pick_all {
+        ui.same_line();
+        ui.set_next_item_width(90.0);
+        if ui.input_int("BSP###light-bake-bsp", &mut st.pick_bsp) {
+            st.pick_bsp = st.pick_bsp.clamp(0, i32::from(u16::MAX));
+        }
+    }
+    if let Some(i) = controls::segmented(ui, &TIER_LABELS, "light-bake-tier", st.pick_tier) {
+        st.pick_tier = i;
+    }
+    ui.set_item_tooltip("Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
+    let off = running.then_some("A bake is running");
+    if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off) {
+        let ask = BakeAsk {
+            map: map.to_owned(),
+            bsps: if st.pick_all { Bsps::All } else { Bsps::One(st.pick_bsp.max(0) as u16) },
+            tier: TIERS[st.pick_tier.min(TIERS.len() - 1)].to_owned(),
+        };
+        app.light_bake.note = app.light_bake_start(ask).err();
+    }
+    if off.is_none() {
+        ui.set_item_tooltip(
+            "Runs h2 lighting lightmaps beside Studio (a console job); the paired game reloads its lightmaps when it ends",
+        );
+    }
+    if let Some(s) = status.filter(|s| !s.done) {
+        controls::readout(ui, &s.progress(), Some(theme::DIM));
+        ui.same_line();
+        if controls::ghost(ui, "Cancel", "light-bake-cancel") {
+            app.light_bake.note = app.light_bake_cancel(s.job).err();
+        }
+    }
+}
+
+/// The last bake: its outcome, each BSP's line and steps.
+fn result(ui: &Ui, app: &App, s: &BakeStatus) {
+    if !s.done {
+        for b in s.bsps.iter().filter(|b| b.state != "running") {
+            controls::readout(ui, &b.line(), None);
+        }
+        return;
+    }
+    let map = app.light_bake.last().map(|r| r.ask.map.as_str()).unwrap_or("");
+    let (head, colour) = match (s.state.as_str(), &s.error) {
+        ("success", _) => (format!("Baked {map} in {:.1} s", s.seconds), theme::OK),
+        ("stopped", _) => (format!("Cancelled after {:.1} s", s.seconds), theme::WARN),
+        (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
+        _ => ("Failed (see the console)".to_owned(), theme::ERROR),
+    };
+    controls::readout(ui, &head, Some(colour));
+    for b in &s.bsps {
+        let colour = (b.state == "failed").then_some(theme::ERROR);
+        controls::readout(ui, &b.line(), colour);
+        if let Some(phases) = &b.phases {
+            ui.set_item_tooltip(format!("memory {}: {phases}", b.memory.as_deref().unwrap_or("?")));
+        }
+    }
+}
+
+/// Reload game: the paired game rereads its lightmaps.
+fn reload_row(ui: &Ui, app: &mut App) {
+    let paired = app.pairing.published.is_some();
+    let off = (!paired).then_some("Pair a game first; with none, the next load of the map reads the bundle");
+    if controls::action_off(ui, "Reload game", "light-bake-reload", off) {
+        app.light_bake.reload_outbox = true;
+        app.light_bake.reload = Reload::Sending;
+    }
+    if off.is_none() {
+        ui.set_item_tooltip("The game rereads its lightmaps: the active BSP's world reloads, the map stays");
+    }
+    if let Some(line) = app.light_bake.reload.line() {
+        let colour = matches!(app.light_bake.reload, Reload::Refused(_)).then_some(theme::WARN);
+        controls::readout(ui, &line, colour);
+    }
+}
+
+/// The map's recipe fields, Save and Revert, and the marks.
+fn recipe(ui: &Ui, app: &mut App, map: &str) {
+    let stale = match &app.light_bake.recipe {
+        Some(Ok(edit)) => edit.file.map != map,
+        Some(Err(_)) => false,
+        None => true,
+    };
+    if stale {
+        app.light_bake.recipe = Some(app.light_recipe_read(map));
+    }
+    let mut held = app.light_bake.recipe.take();
+    let next = match &mut held {
+        Some(Ok(edit)) => recipe_fields(ui, app, edit),
+        Some(Err(why)) => {
+            controls::readout(ui, why, Some(theme::ERROR));
+            controls::ghost(ui, "Read again", "light-recipe-reread").then(|| app.light_recipe_read(map))
+        }
+        None => None,
+    };
+    if next.is_some() {
+        held = next;
+    }
+    app.light_bake.recipe = held;
+}
+
+/// The fields; a save's outcome to hold in the editor's place.
+fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result<RecipeEdit, String>> {
+    let file = edit.file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    controls::readout(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
+    ui.set_item_tooltip(&edit.file.path.display().to_string());
+    if edit.file.shared {
+        controls::readout(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
+    }
+    let v = &mut edit.values;
+    slider(ui, "Sun radius (deg)", "light-recipe-sun", &mut v.sun_radius_deg, 0.05, 10.0);
+    ui.set_item_tooltip("The sun disc's angular radius: wider softens far shadows");
+    let at = SHADE_DENSITIES.iter().position(|d| *d == v.shade_density).unwrap_or(0);
+    let labels: Vec<String> = SHADE_DENSITIES.iter().map(|d| format!("Shade {d}x")).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    if let Some(i) = controls::segmented(ui, &labels, "light-recipe-shade", at) {
+        v.shade_density = SHADE_DENSITIES[i];
+    }
+    slider(ui, "Sky gain", "light-recipe-sky", &mut v.sky_gain, 0.0, 4.0);
+    ui.set_item_tooltip("What the sky's fitted radiance is multiplied by");
+    slider(ui, "Fill", "light-recipe-fill", &mut v.fill, 0.0, 4.0);
+    ui.set_item_tooltip("What the fitted fill (the light retail holds that the fitted sources leave out) is multiplied by");
+
+    let dirty = edit.dirty();
+    if dirty {
+        controls::readout(ui, "Edited, not saved: a rebake is needed once saved", Some(theme::WARN));
+    } else if app.light_bake.rebake_needed {
+        controls::readout(ui, "Rebake needed: the bundles are of the old recipe", Some(theme::WARN));
+    }
+    let off = (!dirty).then_some("No field changed");
+    let mut out = None;
+    if controls::action_off(ui, "Save recipe", "light-recipe-save", off) {
+        match app.light_recipe_write(edit) {
+            Ok(back) => {
+                app.light_bake.note = None;
+                out = Some(Ok(back));
+            }
+            Err(why) => app.light_bake.note = Some(why),
+        }
+    }
+    ui.same_line();
+    if controls::ghost(ui, "Revert", "light-recipe-revert") {
+        edit.values = edit.file.values();
+    }
+    out
+}
+
+fn slider(ui: &Ui, label: &str, id: &str, v: &mut f32, min: f32, max: f32) {
+    ui.set_next_item_width(180.0);
+    let _ = ui.slider_f32(&format!("{label}###{id}"), v, min, max.max(*v));
+}

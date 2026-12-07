@@ -215,6 +215,15 @@ pub mod method {
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
+    // The Light lens's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
+    // "Bake"): `h2 lighting lightmaps` as a console job, its phases, the
+    // paired game's `lighting.reload`, and the map's lightmap recipe.
+    pub const LIGHTING_BAKE: &str = "lighting.bake";
+    pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
+    pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
+    pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
+    pub const LIGHTING_RECIPE: &str = "lighting.recipe";
+    pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

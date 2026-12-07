@@ -53,6 +53,8 @@ pub enum Purpose {
     Control(&'static str),
     /// The script editor's `rules.reload`.
     Rules,
+    /// The Light lens's `lighting.reload` after a bake (`play::light_reload`).
+    LightingReload,
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
     /// A Forge document edit's `forge.propose` (`play::forge`).

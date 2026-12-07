@@ -38,6 +38,7 @@ pub enum Request {
 /// round`, `Run mission`) for the no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
+    super::light_bake::draw(ui, app);
     let paired = app.pairing.published.is_some();
     if !paired || !offered {
         return no_game(ui, run, paired);
