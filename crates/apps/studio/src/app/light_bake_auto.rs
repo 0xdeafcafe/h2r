@@ -9,7 +9,7 @@
 //! ```text
 //! frame ──> App::light_bake_auto_tick ──> scan when the session, the packages or the recipe changed
 //!                 │                          └─> Auto::observe: diff ──> Scheduler::edited
-//!                 └─> Scheduler::tick(JobRunner) ──> bake-lightmaps --gpu-share low (niced) ──> settle ──> reload
+//!                 └─> Scheduler::tick(JobRunner) ──> bake-lightmaps (pages: --gpu-share low, niced) ──> settle ──> reload
 //! ```
 //!
 //! What the bake sees is the map as the bake process loads it: the saved
@@ -133,7 +133,11 @@ impl JobRunner<'_> {
             Piece::Bsp(b) => (Bsps::One(*b), Vec::new()),
             Piece::Pages { bsp, pages, .. } => (Bsps::One(*bsp), pages.iter().copied().collect()),
         };
-        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background: true, memory: None, resume: false })
+        // A whole BSP (a first bake, a stale bundle) runs at the full
+        // share: low, it took 20 times as long (Coagulation BSP 0, 42 s
+        // against over 20 min). An edit's pages stay low beside the editor.
+        let background = matches!(piece, Piece::Pages { .. });
+        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background, memory: None, resume: false })
     }
 }
 
