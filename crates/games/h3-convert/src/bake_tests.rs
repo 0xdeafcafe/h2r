@@ -74,6 +74,23 @@ fn a_bsp_with_a_stored_halo3_shader_is_claimed_and_a_halo2_one_is_not() {
 /// page's triangle on page 0, each vertex lit per vertex a quad on the
 /// atlas page, nothing for the unlit part or the Halo 2 one), the sky's
 /// sun, and targets from the import.
+/// A level whose sky stores no sun takes the sun its own lightmaps fit; one
+/// whose lightmaps name none has no sun.
+#[test]
+fn a_level_with_no_sky_sun_takes_the_one_its_lightmaps_fit() {
+    let mut im = import();
+    im.manifest.sky_sun = None;
+    assert!(Open::new(im.clone(), None).suns().is_empty(), "no dominant light: no sun");
+    let texel = |w: f32| {
+        [[0.2, 0.2, 0.2, w], [0.0, 0.0, 0.0, w], [0.5, 0.5, 0.5, w], [0.0; 4]].map(|v: [f32; 4]| v.map(f16_pack))
+    };
+    let t = texel(1.0);
+    im.sh_pages[0].mips = vec![ShLevel { sh: std::array::from_fn(|k| vec![t[k]; 16]) }];
+    let suns = Open::new(im, None).suns();
+    assert_eq!(suns.len(), 1);
+    assert!(suns[0].direction[2] > 0.9, "{:?}", suns[0].direction);
+}
+
 #[test]
 fn a_converted_level_yields_receivers_per_chart_a_sun_and_targets() {
     let open = Open::new(import(), None);

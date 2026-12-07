@@ -41,10 +41,11 @@ not live, why). Until the file loads, Dynamic's arm of a bundle page
 (`bundle_world::FLAT_SKY_AMBIENT`) and zero vector and sun layers in place
 of the baked ones: the live sun from the cascades plus the sky ambient, no
 bounce. The world reloads in place when the bake ends and the bounce comes
-in. A BSP with no bundle of ours at all (retail pages, a converted Halo 3
-level: its bake, `level_bake`, writes no `.h2lb`) still draws retail's
-pages under Dynamic: the flat arm is the bundle's. Unverified on screen;
-the flat colour is a stand-in.
+in. The Halo 3 level bake writes the `.h2lb` through the same
+`write_live_bounce` ([lighting.md](../../../games/h3/lighting.md), "Our
+bake"), so Dynamic's automatic rebake gives a converted level its bounce.
+A BSP with no bundle of ours, and a converted level before its bake, are
+the lighting session's render path, not described here.
 
 Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 ("Evidence labels"). Every cost is an **Estimate** until the lab sheet
