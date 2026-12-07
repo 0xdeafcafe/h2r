@@ -22,6 +22,9 @@ sim-bridge = { path = "../../engine/sim-bridge" }
 h3-sim = { path = "../../games/h3-sim" }
 # Halo 1's movement step, registered at startup (docs/dev/multi-game.md).
 h1-sim = { path = "../../games/h1-sim" }
+# The movement seam's map strings reader, registered at startup
+# (`sim_objects::steps::register_map_strings`).
+sim-objects.workspace = true
 # The tick table `h2 graph` reads (registration::tick_edges).
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 film = { path = "../../live/film" }

@@ -38,6 +38,7 @@ pub mod sim_creature;
 pub mod sim_item;
 pub mod sim_units;
 pub mod sim_vehicle;
+pub mod step_structure;
 pub mod sim_weapon;
 pub mod sim_weapon_leaves;
 pub mod sim_weapon_writers;

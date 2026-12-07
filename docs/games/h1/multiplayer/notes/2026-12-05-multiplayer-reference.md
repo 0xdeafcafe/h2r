@@ -243,7 +243,7 @@ converter keeps Halo 1's clusters and portals (above).
 |---|---|---|
 | `+0x0c` collision materials (0x14) | One per Halo 1 material: `+0x08` i16 a valid globals material index, `+0x0a` -1 | Indexed by surface material unchecked (E `0x1840d1`, `0x1844b4`); `+0x10` datum dereferenced (E `0x355e0`) |
 | `+0x14` collision BSP | The converted BSP (one element) | Element 0 used without a count (E `0x11c331`) |
-| `+0x1c`, `+0x20`, `+0x1c0` f32 | 0.0 (vehicle height clamps and a radius, off at 0) | E `0xf020c`, `0xf0254`, `0xf0288` |
+| `+0x1c`, `+0x20`, `+0x1c0` f32 | The vehicle floor and ceiling, Halo 1's own (its `sbsp+0x10`, `+0x14`, 0 none: `+0x1c` pushes a vehicle below it up, `+0x20` one above it down), and 0.0 for the radius (off at 0) | E `0xf020c`, `0xf0254`, `0xf0288` |
 | `+0x2c` leaves (8) | One per collision leaf: its Halo 1 cluster, no surface references | Indexed by leaf unchecked (E `0x11be9d` and 25 more) |
 | `+0x34` world bounds | Real bounds | E `0xa5ed3` |
 | `+0x54` visibility | One u32, bit 0 set | Bit matrix indexed unchecked (E `0x11c015..0x11c044`) |

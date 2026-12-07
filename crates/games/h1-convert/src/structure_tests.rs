@@ -208,6 +208,7 @@ fn build_full(
         sections,
         materials: &[0, 1],
         bounds: [-1.0, 2.0, -1.0, 2.0, -1.0, 2.0],
+        vehicle_limits: (-4.0, 30.0),
         mopp: &mopp,
         checksum: 0x1234_5678,
         templates: &t,
@@ -314,6 +315,8 @@ fn a_converted_structure_reads_back_through_halo_2s_decoders() {
     assert_eq!(word(&p, 0x0c), 2, "collision materials");
     let cm = off(word(&p, 0x10));
     assert_eq!(&p[cm + 8..cm + 12], [3, 0, 0xff, 0xff]);
+    // Halo 1's vehicle floor and ceiling, where Halo 2 keeps them.
+    assert_eq!((f32::from_bits(word(&p, 0x1c)), f32::from_bits(word(&p, 0x20))), (-4.0, 30.0));
     assert_eq!(word(&p, 0x2c) as usize, b.collision.leaves.len());
     let leaves = off(word(&p, 0x30));
     assert!(
