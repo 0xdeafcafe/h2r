@@ -239,10 +239,11 @@ pub fn shrunk(outline: &[[f32; 2]], scale: f32) -> Vec<[f32; 2]> {
 }
 
 /// How often a wall stands a post on the outline of `area`: every
-/// fourth point of a circle, every point (a corner) of anything else.
+/// [`look::ROUND_POST_STEP`]th point of a circle, every point (a corner)
+/// of anything else.
 pub fn post_step(area: &Area) -> usize {
     match area.shape {
-        Shape::Radius(_) => 4,
+        Shape::Radius(_) => look::ROUND_POST_STEP,
         _ => 1,
     }
 }

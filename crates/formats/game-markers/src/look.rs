@@ -123,14 +123,16 @@ impl Family {
 
 /// The dark fringe drawn under an expanded (hovered or selected) wire, so
 /// it stands off a bright surface: this colour at [`FRINGE_ALPHA`],
-/// [`FRINGE_WIDTH`] pixels past each side of the wire.
+/// [`FRINGE_WIDTH`] pixels past each side of the wire. Subtle: a shadow
+/// under the outline, not a second dark outline.
 pub const FRINGE: [f32; 3] = [0.02, 0.02, 0.03];
-pub const FRINGE_ALPHA: f32 = 0.7;
+pub const FRINGE_ALPHA: f32 = 0.45;
 pub const FRINGE_WIDTH: f32 = 1.0;
 
 /// The alpha of a glyph: a filled shape that carries meaning without hue
-/// (a spawn's chevron, a pip, an item's start cone). Opaque, so a drawer
-/// keeps it solid at rest.
+/// (a spawn's chevron, a pip, an item's start cone). Full alpha marks a
+/// face as a glyph; Forge draws it as it is, and Studio softens it at
+/// rest (`scenario_edit::gameplay_view::GLYPH_REST`).
 pub const GLYPH_ALPHA: f32 = 1.0;
 
 /// Team pips (docs/apps/studio/view-gameplay-objects.md, "Colour"): team
@@ -146,18 +148,20 @@ pub const PIP_GAP: f32 = 0.1;
 /// half of [`grid_step`] of the top's longer side.
 pub const HATCH_ALPHA: f32 = 0.6;
 
-/// The rings of a spawn disc inside its outer rim (Halo 3 Forge's
-/// concentric rings), and the faint disc at its centre.
-pub const SPAWN_RINGS: [f32; 2] = [0.24, 0.12];
+/// The one ring of a spawn disc inside its outer rim (Halo 3 Forge's
+/// concentric rings, cut to one so a disc stays a light bullseye), and
+/// the faint disc it bounds at the centre.
+pub const SPAWN_RING: f32 = 0.1;
 /// The filled chevron out of the spawn disc's front: its back corners at
 /// this distance from the centre, its notch and its tip further out.
-pub const SPAWN_CHEVRON: [f32; 3] = [0.38, 0.44, 0.58];
+pub const SPAWN_CHEVRON: [f32; 3] = [0.28, 0.32, 0.42];
 /// The chevron's half width at its back corners.
-pub const SPAWN_CHEVRON_HALF: f32 = 0.16;
-/// An initial spawn's plasma rings above the disc: (height, radius).
-pub const START_RINGS: [(f32, f32); 3] = [(0.25, 0.30), (0.5, 0.27), (0.75, 0.24)];
+pub const SPAWN_CHEVRON_HALF: f32 = 0.11;
+/// An initial spawn's plasma rings above the disc: (height, radius),
+/// inside the disc's rim.
+pub const START_RINGS: [(f32, f32); 3] = [(0.25, 0.21), (0.5, 0.18), (0.75, 0.15)];
 /// An initial spawn's light column: its radius.
-pub const START_COLUMN: f32 = 0.12;
+pub const START_COLUMN: f32 = 0.08;
 
 /// The small start-location cone at an item spawner's home (Halo 3
 /// Forge's "little blue cone", about a grenade): radius and height.
@@ -167,13 +171,15 @@ pub const START_CONE: [f32; 2] = [0.05, 0.12];
 /// Forge's ground marker): half its square foot and its height.
 pub const STAKE: [f32; 2] = [0.08, 0.4];
 
-/// The inner ring of an objective's pad (a flag stand's, a bomb's, a
-/// ball's), as a fraction of the pad: the spawn disc's language.
-pub const PAD_INNER_FRACTION: f32 = 0.6;
-
 pub const RING_SEGMENTS: usize = 32;
-pub const PAD_RADIUS: f32 = 0.30;
-pub const SPAWN_RADIUS: f32 = 0.35;
+/// A pad's radius: under a player's footprint (a player stands 0.7 tall),
+/// the size of Sapien's and Forge's small floor markers.
+pub const PAD_RADIUS: f32 = 0.22;
+/// A spawn disc's radius: a player's footprint.
+pub const SPAWN_RADIUS: f32 = 0.25;
+/// A round wall's posts stand at every this many points of its outline:
+/// four on a 32-point circle, so a zone reads as a shell, not a cage.
+pub const ROUND_POST_STEP: usize = 8;
 /// Lower end of the short sign stem above the player hologram.
 pub const SPAWN_STEM_Z: f32 = 0.76;
 pub const DROP_ARROW_TOP: f32 = 1.20;

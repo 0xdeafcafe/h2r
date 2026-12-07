@@ -139,9 +139,10 @@ pub fn mesh_turned_always(
     turned(kind, colour, number, form, place, eye, true)
 }
 
-/// The largest scale a plate takes (constant on screen out to 24 units,
-/// then shrinking), so the overview's plates do not pile into discs.
-pub const PLATE_MAX_SCALE: f32 = 3.0;
+/// The largest scale a plate takes (constant on screen out to 16 units,
+/// then shrinking), so the overview's plates stay small marks and do not
+/// pile into discs.
+pub const PLATE_MAX_SCALE: f32 = 2.0;
 /// Past this distance from the eye a plate is not drawn (the pad ring is);
 /// a selected marker keeps its plate at any distance.
 pub const PLATE_HIDE: f32 = 48.0;

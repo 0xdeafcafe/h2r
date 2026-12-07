@@ -36,12 +36,12 @@ The native editor frame and the paired game picture are separate surfaces. The p
 
 | State or mode | In the view | Interaction |
 |---|---|---|
-| Rest | Kind glyph or model, and a model's muted corner ticks. One-pixel outlines at most 0.55 alpha, floor edges and corner posts on zones. Rest fill at most 0.08. | Shapes carry the meaning at a distance. |
+| Rest | Kind glyph or model, and a model's muted corner ticks. Antialiased 0.8-pixel outlines at most 0.55 alpha, floor edges and four posts on a round zone. Rest fill at most 0.04; glyphs at 0.6 alpha, their sides shaded. | Shapes carry the meaning at a distance. |
 | Hover | Outline two pixels wide, its colour a third of the way to white; a model's box grows to full size in its family colour. Short caption, nearest known relation. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
 | Selected | White two-pixel outline, applicable transform or area handles, function detail. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
-`gameplay_view::pack_selection` gives each annotation its state: selected when a member row or its volume is selected, hovered when the pointer's target names it, else at rest. The constants (`REST_WIDTH`, `HOVER_WIDTH`, `REST_LINE`, `REST_FILL`, `HOVER_LIFT`) live beside it.
+`gameplay_view::pack_selection` gives each annotation its state: selected when a member row or its volume is selected, hovered when the pointer's target names it, else at rest. The constants (`REST_WIDTH`, `HOVER_WIDTH`, `REST_LINE`, `REST_FILL`, `GLYPH_REST`, `GLYPH_HOVER`, `GLYPH_SELECTED`, `GLYPH_SHADE`, `HOVER_LIFT`) live beside it.
 
 ### Bounds
 
@@ -49,7 +49,7 @@ Every shown model has its box (decision 1). There is no Bounds picker.
 
 | State | Modelled object | Object without a model |
 |---|---|---|
-| Rest | Corner ticks a fifth of each edge, one pixel, grey at 0.45 alpha (`BOUNDS_TICK`, `BOUNDS_REST`) | Kind glyph or authored volume |
+| Rest | Corner ticks a fifth of each edge, at the rest width, grey at 0.45 alpha (`BOUNDS_TICK`, `BOUNDS_REST`) | Kind glyph or authored volume |
 | Hover | The whole oriented box, two pixels, in its family colour | Glyph with a thin extent where known |
 | Selected | The whole box in white, with the normal selection handles | Same glyph and extent |
 
@@ -65,7 +65,7 @@ Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout so
 
 | Placement | Rest and selection | Function and evidence |
 |---|---|---|
-| Player start | Halo 3 Forge's respawn disc, copied in look (decision 6): a glowing rim, two inner rings, a faint centre and a filled chevron out of its front along authored yaw, with team pips behind it. Selection adds the existing 0.7-world-unit figure scale (`game-markers/src/kind.rs`). | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
+| Player start | Halo 3 Forge's respawn disc, copied in look (decision 6): a glowing rim, one inner ring, a faint centre and a filled chevron out of its front along authored yaw, with team pips behind it. The disc is a player's footprint (radius `look::SPAWN_RADIUS`, 0.25). Selection adds the existing 0.7-world-unit figure scale (`game-markers/src/kind.rs`). | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
 | Start use | Halo 3 Forge's initial spawn for a known initial-only start in the active mode: the disc with three plasma rings and a column of light above. Unknown use keeps the plain disc. | `starting_locations` at +0x100 has position, facing +0x0c and team +0x10. The schema names four mode words at +0x14 and four use words at +0x1c. `placed_with` emits `SpawnUse::Respawn`. The retail equipment matcher has no verified start-location caller. Show authored/imported use with its source. |
 | Spawn influence and starting loadout | A source zone with known transform and extents draws its boundary. Map-wide settings and loadouts belong in the inspector. | Root +0x318, row +0x48 contains influence type, inner and outer radii and weight, with no centre or start index. Root +0x128 holds starting equipment, mode slots and five collection references beginning at row +0x3c. A matching loadout lists its choices beside the start. |
 
@@ -160,16 +160,15 @@ Studio draws the open map's team colours: `viewport::gameplay::map_palette` read
 
 | Shape | What it says without hue | Source |
 |---|---|---|
-| Respawn disc: rim with a glow band, rings at 0.24 and 0.12, faint centre, opaque chevron ahead | facing | Halo 3 Forge (decision 6) |
+| Respawn disc of 0.25: rim with a glow band, a ring at 0.1 round a faint centre, chevron ahead to 0.42 | facing | Halo 3 Forge (decision 6) |
 | Initial spawn: the disc, three plasma rings to 0.75 and a column of light | first spawn | Halo 3 Forge |
 | Stake at a hill's, territory's or site's centre inside the boundary | zone centre | Halo 3 Forge |
 | Start-location cone at an item spawner's home, about a grenade | where the item comes back | Halo 3 Forge |
-| Inner ring on a flag stand's, bomb's and ball's pad | objective spawn, in the disc's language | ours |
 | Teleporter sender arrow up, receiver arrow down | direction of travel | ours |
 | Team pips: team n draws n + 1 opaque diamonds behind the body, edit form only (`Marker::pips`) | team | ours |
 | Hatched kill top, arrow on a BSP switch's top | danger, switch | ours |
 
-A dark fringe (`look::FRINGE`, one pixel past each side) runs under each expanded (hovered or selected) wire, drawn before the annotation's wires in the wire class (`gameplay_view::fringe`). Opaque glyphs stay solid at rest. The `markers.render` form sheets (`teams: "all"`, `background: dark|bright`) show every team and neutral in both forms on both floors.
+A dark fringe (`look::FRINGE` at 0.45 alpha, one pixel past each side) runs under each expanded (hovered or selected) wire, drawn before the annotation's wires in the wire class (`gameplay_view::fringe`). Glyph faces carry full alpha in the mesh (`look::GLYPH_ALPHA`) to mark them; Studio draws them soft (`GLYPH_REST`, 0.6), lit by how far each face turns up (`GLYPH_SHADE`), and nearer solid on hover and selection. The `markers.render` form sheets (`teams: "all"`, `background: dark|bright`) show every team and neutral in both forms on both floors.
 
 ## Density
 
@@ -185,7 +184,7 @@ A dark fringe (`look::FRINGE`, one pixel past each side) runs under each expande
 
 | Cost | Existing path (**Code**) | Design and acceptance |
 |---|---|---|
-| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide. One draw per nonempty class, 0 to 3, and one more each with x-ray. A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
+| Draw calls | The gameplay annotations draw in three classes (`render/gameplay_batches.rs`): fills and glyphs through the overlay face pipelines, wires as instanced quads a set number of pixels wide plus a pixel of feather each side, whose fragments take their coverage from the distance to the centre line, so edges fade over one pixel and a sub-pixel rest outline draws as a soft hairline. One draw per nonempty class, 0 to 3, and one more each with x-ray. A triangle under `GLYPH_ALPHA` is a fill, else a glyph. Other layers keep `Viewport::set_layer_overlay`'s per-layer buffers. | GO2 adds fringe, dashes and pips to the same classes. Count the construction grid, collision, nav, playtest, model parts and UI separately. |
 | Depth and blend | The overlay pass loads colour and the scene depth **attachment**. Visible uses less-or-equal, hidden uses greater, with depth writes disabled. `native_view::DEPTH_RULE` supplies the native depth convention. Optional edge antialiasing runs after overlays. | Use the same depth mapping for expanded primitives. Order fills before outlines and glyphs, scale hidden alpha in the occluded variant. Include the gameplay batches when deciding whether to store scene depth and open the pass. Zero visible instances add zero draws. |
 | CPU and uploads | Studio's `viewport.rs` rebuilds placements when the quantised eye changes and `upload_placements` also uploads collision, nav and playtest overlays. A hover or selected-volume change packs the kept index again and uploads only the gameplay classes. Each class keeps a buffer grown to the next power of two and written in place. `Viewport::gameplay_stats` counts what the last upload holds, the last render's draws, uploads, uploaded bytes and buffer allocations. | Cache immutable shapes and indices, retain growing CPU/GPU instance buffers, update changed ranges. Camera, hover and filter changes reproject/repack visible rows without parsing tags or rebuilding unrelated layers. Recompute hulls, links and paths on changes to their inputs, including undo, map reload, tag content, collision, nav or gravity. |
 | Clustering, captions and trails | Screen labels are separate from GPU marker meshes. A single transparent batch can still cover most of the picture. | Cull behind-camera/offscreen bounds first, bin in screen cells and bound path samples, labels and relation expansion. Record visible instances, vertices, uploaded bytes, draws and skipped details. Exercise overlapping near volumes as well as many distant dots. |

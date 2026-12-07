@@ -183,8 +183,9 @@ impl Wire {
     }
 }
 
-/// The three batch classes: translucent fills, wires and opaque glyphs
-/// (fills draw first, so a fill never covers an outline).
+/// The three batch classes: translucent fills, wires and glyphs, each
+/// glyph soft at rest ([`GLYPH_REST`]) (fills draw first, so a fill never
+/// covers an outline).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Batches {
     /// Triangle list.
@@ -234,12 +235,23 @@ pub struct GameplayStats {
     pub allocations: u64,
 }
 
-/// Outline width in pixels at rest, and hovered or selected.
-pub const REST_WIDTH: f32 = 1.0;
+/// Outline width in pixels at rest, and hovered or selected. The wire
+/// shader feathers each side over a pixel (`render::gameplay_batches`), so
+/// a resting outline under a pixel wide reads as a soft hairline.
+pub const REST_WIDTH: f32 = 0.8;
 pub const HOVER_WIDTH: f32 = 2.0;
 /// The most alpha a resting outline and a resting fill take.
 pub const REST_LINE: f32 = 0.55;
-pub const REST_FILL: f32 = 0.08;
+pub const REST_FILL: f32 = 0.04;
+/// A glyph's alpha at rest, hovered and selected: soft over the level at
+/// rest, near solid when it is the one being looked at.
+pub const GLYPH_REST: f32 = 0.6;
+pub const GLYPH_HOVER: f32 = 0.85;
+pub const GLYPH_SELECTED: f32 = 0.95;
+/// How dark a glyph face square to the floor's normal is: a face is lit
+/// by how far it turns up, from this at a side to 1 lying flat, so a cone
+/// or a diamond reads as a shape rather than a flat slab.
+pub const GLYPH_SHADE: f32 = 0.7;
 /// How far a hovered marker's colour goes toward white.
 pub const HOVER_LIFT: f32 = 0.35;
 /// A triangle at or above this alpha is a glyph, else a fill.
@@ -313,6 +325,13 @@ fn push_marker(out: &mut Batches, p: &Placed, palette: &Palette, eye: Option<Vec
                 v.color = lift(v.color, HOVER_LIFT);
             }
             if opaque {
+                v.alpha = match s {
+                    State::Rest => GLYPH_REST,
+                    State::Hover => GLYPH_HOVER,
+                    State::Selected => GLYPH_SELECTED,
+                };
+                let up = v.normal[2].abs().min(1.0);
+                v.color = v.color.map(|c| c * (GLYPH_SHADE + (1.0 - GLYPH_SHADE) * up));
                 out.glyphs.push(v);
             } else {
                 if s == State::Rest {
