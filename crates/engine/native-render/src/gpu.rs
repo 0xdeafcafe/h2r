@@ -887,6 +887,28 @@ impl GpuWorld {
         })
     }
 
+    /// Under Lighting Dynamic on a world with no sun of ours (no bundle,
+    /// no sun split, no family's sun: [`Self::sun_frame`] answers `None`),
+    /// the live sky term still follows the time of day
+    /// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before the
+    /// bounce exists"): the live sun moves from
+    /// [`crate::sky_visibility::STAND_IN_SUN`] on the map's world
+    /// (`sun_live::light`), the sky term's block and the objects' sky take
+    /// the atmosphere's open sky there over the stand-in's (the night's
+    /// floor once it has set), and the painted sky takes its tint. Nothing
+    /// casts: the light is noted for `render.sun` alone. Answers the light.
+    pub fn sky_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> crate::day_cycle::Light {
+        let tag = crate::sun_live::noted_tag().unwrap_or(crate::sky_visibility::STAND_IN_SUN);
+        let light = crate::sun_live::light(tag);
+        crate::sun_live::note_light(Some(light));
+        crate::sky_visibility::note_day(crate::sky_visibility::day_of(light.to_sun, tag));
+        let (buffer, offset, bytes) = crate::sky_visibility::registered(device).sky_write();
+        queue.write_buffer(&buffer, offset, &bytes);
+        let moved = (light.to_sun != tag).then(|| crate::atmosphere::tint(light.to_sun, tag));
+        crate::atmosphere::note_tint(moved);
+        light
+    }
+
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
     /// programs read for `view`, with the meshes `casters` gives (the
@@ -988,7 +1010,10 @@ impl GpuWorld {
         // the atmosphere's LUTs and the view's aerial perspective; the
         // aerial seam's block goes back to no haze outside the live light.
         writes.push(crate::cloud_shadow::registered(&sun.device).write());
-        // The live sky term's light follows `gi.sky` (crate::sky_visibility).
+        // The live sky term's light follows `gi.sky`, and the time of day
+        // and the clouds from the sun the world was lit for
+        // (crate::sky_visibility::day_of): at night the night's floor.
+        crate::sky_visibility::note_day(authored.map_or([1.0; 3], |a| crate::sky_visibility::day_of(to_sun, a)));
         writes.push(crate::sky_visibility::registered(&sun.device).sky_write());
         // The froxel grid reads the same map and the view's aerial volume
         // (volumes.rs's seams).

@@ -1398,6 +1398,12 @@ impl WorldPass {
         if frame.is_none() {
             native_render::local_shadows::withdraw(&t.device);
             note_no_sun(&self.ready, gpu.has_sun());
+            // No sun of ours: the live sky term still follows the time of
+            // day, to the night's floor (dynamic-live-gi.md, "Before the
+            // bounce exists").
+            if !gpu.has_sun() {
+                gpu.sky_frame(&t.device, &t.queue);
+            }
         }
         frame
     }
