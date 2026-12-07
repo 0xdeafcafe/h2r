@@ -9,7 +9,11 @@
 //! the map's gestalt ([`crate::import`]), in its sound class (the `class` of its sidecar, `<source>.sound.yaml`, a
 //! `data` item beside it; the default of [`crate::import::DEFAULT_CLASS`] with
 //! none). The sidecar's `edits` (`sound-edit`) are applied to the decoded
-//! WAV first; the WAV file is never rewritten.
+//! WAV first; the WAV file is never rewritten. With `replace: true` in the
+//! sidecar the item writes over the map's `snd!` at `tag` in place
+//! ([`crate::import::replace`]): the WAV is the first permutation, the
+//! sidecar's `permutations` the others, each with its gain, skip fraction
+//! and mouth curve; a `raw` patch of a `snd!` lowers to such an item.
 //!
 //! A `data` item is any file, which adds no tag: a feature reads it (the
 //! Pogo's pose set) or another builder reads it beside its source (a
@@ -136,7 +140,12 @@ fn class_of(doc: &sound_edit::SoundDoc) -> Result<u8, String> {
 /// The item's WAV through the sidecar's edit list. The file is not
 /// changed: the edits are applied to the decoded samples.
 fn edited(clip: Clip, doc: &sound_edit::SoundDoc) -> Result<Clip, String> {
-    if doc.edits.is_empty() {
+    through(clip, &doc.edits)
+}
+
+/// `clip` through `edits`.
+fn through(clip: Clip, edits: &[sound_edit::Edit]) -> Result<Clip, String> {
+    if edits.is_empty() {
         return Ok(clip);
     }
     let wave = sound_edit::Wave {
@@ -144,7 +153,7 @@ fn edited(clip: Clip, doc: &sound_edit::SoundDoc) -> Result<Clip, String> {
         rate: clip.rate,
         pcm: clip.pcm,
     };
-    let wave = sound_edit::render(&wave, &doc.edits).map_err(|e| e.to_string())?;
+    let wave = sound_edit::render(&wave, edits).map_err(|e| e.to_string())?;
     Ok(Clip {
         channels: wave.channels,
         rate: wave.rate,
@@ -152,12 +161,58 @@ fn edited(clip: Clip, doc: &sound_edit::SoundDoc) -> Result<Clip, String> {
     })
 }
 
+/// The file name of `path` without its folder and extension.
+fn stem(path: &str) -> String {
+    let leaf = path.rsplit('/').next().unwrap_or(path);
+    leaf.rsplit_once('.').map_or(leaf, |(s, _)| s).to_owned()
+}
+
+/// The permutations a `replace: true` item writes: the source WAV (already
+/// edited) first, then each of the sidecar's `permutations`, each through
+/// its own edits, with its gain, skip fraction and mouth curve.
+fn parts_of(
+    job: &Job<'_>,
+    doc: &sound_edit::SoundDoc,
+    first: Clip,
+) -> Result<Vec<crate::import::Part>, String> {
+    let source = job.item.source.as_deref().unwrap_or_default();
+    let mut parts = vec![crate::import::Part {
+        name: stem(source),
+        clip: first,
+        gain_db: 0.0,
+        skip_fraction: 0.0,
+        mouth: doc.mouth.clone(),
+    }];
+    for p in &doc.permutations {
+        let bytes = job
+            .files
+            .get(&p.file)
+            .ok_or_else(|| format!("permutation {}: the file is not an item of the package", p.file))?;
+        let clip = read_clip(bytes).map_err(|e| format!("{}: {e}", p.file))?;
+        parts.push(crate::import::Part {
+            name: stem(&p.file),
+            clip: through(clip, &p.edits).map_err(|e| format!("{}: {e}", p.file))?,
+            gain_db: p.gain_db,
+            skip_fraction: p.skip_fraction,
+            mouth: p.mouth.clone(),
+        });
+    }
+    Ok(parts)
+}
+
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     let clip = read_clip(job.source)?;
     if path_of(job).is_some() {
         let doc = doc_of(job)?;
         class_of(&doc)?;
-        crate::import::encode(&edited(clip, &doc)?)?;
+        let clip = edited(clip, &doc)?;
+        if doc.replace {
+            for part in parts_of(job, &doc, clip)? {
+                crate::import::encode(&part.clip).map_err(|e| format!("{}: {e}", part.name))?;
+            }
+        } else {
+            crate::import::encode(&clip)?;
+        }
     } else {
         // A clip a feature plays: its edits still have to apply.
         edited(clip, &doc_of(job)?)?;
@@ -176,6 +231,13 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             let doc = doc_of(job)?;
             let class = class_of(&doc)?;
             let clip = edited(clip, &doc)?;
+            if doc.replace {
+                // Over the map's sound in place: it keeps its own class
+                // unless the sidecar names one.
+                let parts = parts_of(job, &doc, clip)?;
+                let class = doc.class.is_some().then_some(class);
+                return crate::import::replace(cx, path, &parts, class).map_err(Failure::from);
+            }
             crate::import::install(cx, path, &clip, class).map_err(Failure::from)
         }
     }

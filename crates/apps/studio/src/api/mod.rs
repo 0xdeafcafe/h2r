@@ -115,6 +115,8 @@ mod shell;
 mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
+mod lsnd;
+mod lipsync;
 mod strings;
 pub(crate) mod sweep;
 pub(crate) mod sound_edit;

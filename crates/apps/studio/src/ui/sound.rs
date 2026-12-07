@@ -28,6 +28,18 @@
 //! one, said by the voice the sound's path maps to, and the said line's
 //! waveform draws under the sound's own on the same axis.
 //!
+//! Up front, the header's playback fields: class, flags, and the playback
+//! row's gain, gain spread, pitch bounds and distances. A drag on the
+//! waveform selects a part; **Loop** repeats the selection (or the whole
+//! permutation) until **Stop** (`App::sound_play_region`, `sound.play`'s
+//! `loop`). **Replace…** puts a WAV or FLAC file in the permutation's place
+//! as a package patch (`App::sound_replace`, `sound.replace`), **Play
+//! replacement** hears it here, and **Preview in game** plays the sound on
+//! the paired game (`Action::PreviewInGame`, `game.preview` with
+//! `what: "sound"`), which hears a replacement once its package is built.
+//! Under the mouth track, the lipsync keys and mouth-shape glyphs
+//! ([`super::lipsync`]).
+//!
 //! The window is one scrolling body. The waveform and the mouth track
 //! have heights of their own; they never take the leftover height.
 use std::sync::Arc;
@@ -72,13 +84,22 @@ pub struct SoundUi {
     /// **From the sound**'s gain and smoothing.
     gain: f32,
     smoothing: f32,
+    /// The part of the permutation selected on the waveform, ms, and the
+    /// press a drag started from (ms, pointer x).
+    selection: Option<(u64, u64)>,
+    anchor: Option<(u64, f32)>,
+    /// **Loop**: play repeats the selection, or the whole permutation.
+    looping: bool,
+    /// What the last replace wrote.
+    note: Option<String>,
+    keys: super::lipsync::KeysUi,
 }
 
 impl SoundUi {
     /// The window's state with **From the sound**'s numbers at their
     /// defaults.
     pub fn new() -> Self {
-        Self { gain: 1.0, smoothing: 0.3, ..Self::default() }
+        Self { gain: 1.0, smoothing: 0.3, keys: super::lipsync::KeysUi::new(), ..Self::default() }
     }
 }
 
@@ -227,6 +248,82 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     }
 }
 
+/// The header's playback fields, up front: class, flags, and the playback
+/// row's gain, spread, pitch bounds and distances.
+fn header_fields(ui: &Ui, info: &SoundInfo) {
+    let class = ::workspace::import::class_name(info.class).unwrap_or("unnamed class");
+    ui.text_disabled(format!("{class} ({})   flags {:#06x}", info.class, info.flags));
+    if let Some(p) = info.playback {
+        ui.text_disabled(format!(
+            "gain {:+.1} dB ± {:.1}   pitch {:+} to {:+} cents   distance {:.1} to {:.1}",
+            p.gain_db, p.gain_range_db, p.pitch_cents[0], p.pitch_cents[1], p.distance[0], p.distance[1]
+        ));
+    }
+}
+
+/// Play the picked permutation from `from` ms, looping the selection (or
+/// the whole) when **Loop** is on.
+fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u64) {
+    let (range, permutation) = st.pick;
+    let played = if st.looping {
+        let region = st.selection.unwrap_or((0, duration));
+        let from = if (region.0..region.1).contains(&from) { from } else { region.0 };
+        app.sound_play_region(id, range, permutation, from, Some(region))
+    } else {
+        app.sound_play(id, range, permutation, from)
+    };
+    match played {
+        Ok(_) => st.problem = None,
+        Err(e) => st.problem = Some(e.to_string()),
+    }
+}
+
+/// **Replace…**, **Play replacement** and **Preview in game**.
+fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
+    let (range, permutation) = st.pick;
+    if ui.button("Replace…##sound-replace")
+        && let Some(path) = rfd::FileDialog::new()
+            .set_title("Replace this permutation with a WAV or FLAC file")
+            .add_filter("Audio", &["wav", "flac"])
+            .pick_file()
+    {
+        match app.sound_replace(id, range, permutation, &path, 0.0, None, None) {
+            Ok(r) => {
+                st.problem = None;
+                st.note = Some(format!(
+                    "replaced in {} ({}): {} permutations as Xbox ADPCM when the package builds",
+                    r.package, r.patch, r.permutations
+                ));
+            }
+            Err(e) => st.problem = Some(e),
+        }
+    }
+    if app.sound_replacement(id, range, permutation).is_some() {
+        ui.same_line();
+        if ui.button("Play replacement##sound-replacement")
+            && let Some(w) = app.sound_replacement(id, range, permutation)
+        {
+            let clip = Clip { rate: w.rate, channels: w.channels, pcm: w.pcm.clone().into() };
+            if let Err(e) = app.sound_play_clip(&clip) {
+                st.problem = Some(e.to_string());
+            }
+        }
+    }
+    ui.same_line();
+    let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
+    let off = ui.begin_disabled_with_cond(ready.is_err());
+    if ui.button("Preview in game##sound-in-game")
+        && let Ok(action) = &ready
+    {
+        app.dispatch(action.clone());
+    }
+    drop(off);
+    super::preview_switch::explain(ui, &ready);
+    if let Some(n) = &st.note {
+        ui.text_disabled(n);
+    }
+}
+
 fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, key: Key) {
     let face_key = key.clone();
     if st.info.as_ref().map(|i| &i.0) != Some(&key) {
@@ -235,6 +332,8 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         st.pick = (0, 0);
         st.clip = None;
         st.problem = None;
+        st.selection = None;
+        st.note = None;
     }
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
@@ -254,13 +353,20 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         info.encoding,
         info.compression
     ));
+    header_fields(ui, &info);
     ui.separator();
     if let Some((_, Ok(rows))) = &st.rows {
         for row in rows {
             let pick = (row.range, row.permutation);
+            let gain = info
+                .ranges
+                .get(row.range)
+                .and_then(|r| r.get(row.permutation))
+                .map_or(0, |p| p.gain_db);
             let label = format!(
-                "{}##sound-perm-{}-{}",
+                "{}{}##sound-perm-{}-{}",
                 row_text(row),
+                if gain != 0 { format!("  gain {gain:+} dB") } else { String::new() },
                 row.range,
                 row.permutation
             );
@@ -271,6 +377,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             {
                 st.pick = pick;
                 st.problem = None;
+                st.selection = None;
             }
         }
     }
@@ -308,11 +415,35 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             st.peaks = Some((pk, clip.peaks(bins)));
         }
         let origin = ui.cursor_screen_pos();
-        ui.dummy([width, WAVE_HEIGHT]);
-        let hovered = ui.is_item_hovered();
+        ui.invisible_button("##sound-wave", [width, WAVE_HEIGHT]);
+        let active = ui.is_item_active();
         let peaks = st.peaks.as_ref().map_or(&[][..], |(_, peaks)| peaks.as_slice());
         draw_waveform(ui, origin, width, peaks);
         let dl = ui.get_window_draw_list();
+        // A press plays from there; a drag selects a part.
+        let mx = ui.io().mouse_pos()[0];
+        let ms_at = |x: f32| (((x - origin[0]) / width).clamp(0.0, 1.0) as f64 * duration as f64) as u64;
+        if active && ui.is_mouse_down(MouseButton::Left) {
+            let (start, sx) = *st.anchor.get_or_insert((ms_at(mx), mx));
+            if (mx - sx).abs() > 3.0 {
+                let now = ms_at(mx);
+                st.selection = Some((start.min(now), start.max(now)));
+            }
+        } else if let Some((start, sx)) = st.anchor.take()
+            && (mx - sx).abs() <= 3.0
+        {
+            play_from(app, st, id, start, duration);
+        }
+        if let Some((a, b)) = st.selection
+            && duration > 0
+        {
+            let x = |ms: u64| origin[0] + ms.min(duration) as f32 / duration as f32 * width;
+            let mut fill = theme::ACCENT;
+            fill[3] = 0.22;
+            dl.add_rect([x(a), origin[1]], [x(b).max(x(a) + 1.0), origin[1] + WAVE_HEIGHT], fill)
+                .filled(true)
+                .build();
+        }
         if here && duration > 0 {
             let at = origin[0] + (state.position_ms.min(duration) as f32 / duration as f32) * width;
             dl.add_rect(
@@ -323,25 +454,17 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             .filled(true)
             .build();
         }
-        if hovered && ui.is_mouse_clicked(MouseButton::Left) {
-            let x = ((ui.io().mouse_pos()[0] - origin[0]) / width).clamp(0.0, 1.0);
-            let from = (x as f64 * duration as f64) as u64;
-            match app.sound_play(id, range, permutation, from) {
-                Ok(_) => st.problem = None,
-                Err(e) => st.problem = Some(e.to_string()),
-            }
-        }
 
         if heard {
             if ui.button("Stop##sound-stop") {
                 app.sound_stop();
             }
         } else if ui.button(format!("{} Play##sound-play", icon::SOUND)) {
-            match app.sound_play(id, range, permutation, 0) {
-                Ok(_) => st.problem = None,
-                Err(e) => st.problem = Some(e.to_string()),
-            }
+            let from = st.selection.map_or(0, |s| s.0);
+            play_from(app, st, id, from, duration);
         }
+        ui.same_line();
+        crate::ui::controls::toggle(ui, "Loop", "sound-loop", &mut st.looping);
         ui.same_line();
         let position = if here {
             state.position_ms.min(duration)
@@ -356,7 +479,16 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             clip.channels,
             if clip.channels == 1 { "" } else { "s" }
         ));
+        if let Some((a, b)) = st.selection {
+            ui.same_line();
+            ui.text_disabled(format!("  selected {} to {}", clock(a), clock(b)));
+            ui.same_line();
+            if ui.button("Clear##sound-sel-clear") {
+                st.selection = None;
+            }
+        }
     }
+    replace_row(ui, app, st, id);
 
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
@@ -459,6 +591,8 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             app.dispatch(Action::UndoDoc(Doc::Tag(id)));
         }
         drop(off);
+        let name = app.shown_tags().tag(id).map(|t| t.name.clone()).unwrap_or_default();
+        super::lipsync::keys(ui, app, &mut st.keys, id, &name, (range, permutation), width, tick_w, decoded);
     }
     if let Some(p) = &st.problem {
         crate::ui::states::failed(ui, "The sound was not changed", p);

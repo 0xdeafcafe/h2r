@@ -166,6 +166,10 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tag_io::TagIo));
     // Sound audition: decode, play and the waveform of a snd! tag.
     api.register(Box::new(super::sound::Sound));
+    // The music editor (looping sounds) and the lipsync keys over a
+    // permutation's mouth curve (docs/apps/studio/rich-editors.md).
+    api.register(Box::new(super::lsnd::Lsnd));
+    api.register(Box::new(super::lipsync::Lipsync));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));
