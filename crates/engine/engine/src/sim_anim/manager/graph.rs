@@ -167,6 +167,19 @@ fn preload(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     }
     if matches!(pc, 0x1dd9d0 | 0x1dda11) {
         if pc == 0x1dda11 {
+            // `1dafc0` answered 0: the slot names no parent graph that is
+            // loaded (a converted graph carries no inheritance list). Retail
+            // reads `[0 + 0x30]` and faults. The clip's resources are not
+            // preloaded and the object carries on without that animation.
+            if c.eax == 0 {
+                logging::gap!(
+                    (),
+                    "anim 1dd9d0: a clip names a parent graph that is not there (graph {:#x}, key {:#x}); its animation is skipped",
+                    c.edx,
+                    g.u32(at(c.esp, 12)).unwrap_or(0)
+                );
+                return preload_return(c, g);
+            }
             c.edi = c.eax;
         }
         c.eax = signed_word(c.esi);

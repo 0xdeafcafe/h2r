@@ -2052,9 +2052,16 @@ use native_render::sun_casters::Cutout;
 /// casters"): `None` where the material casts solid. A material whose test
 /// cannot be read is reported once and casts solid.
 fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> Vec<Option<Arc<Cutout>>> {
-    geo.materials
+    let mut other = 0usize;
+    let cutouts = geo
+        .materials
         .iter()
-        .map(|m| match caster_cutout(o, m.shader.id) {
+        .map(|m| {
+            if native_render::cutouts::other_game_shader(&o.lib, m.shader.id) {
+                other += 1;
+                return None;
+            }
+            match caster_cutout(o, m.shader.id) {
             Ok(cutout) => cutout.map(Arc::new),
             Err(why) => {
                 logging::gap!(
@@ -2064,8 +2071,17 @@ fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> Vec<Option<Arc<C
                 );
                 None
             }
+            }
         })
-        .collect()
+        .collect();
+    if other > 0 {
+        // Expected, not a fault: one line for every model, whatever the count.
+        logging::gap!(
+            (),
+            "object shadows: materials of another game's shaders (Halo 3 or Halo 1 format) cast solid (their alpha test is not read yet)"
+        );
+    }
+    cutouts
 }
 
 /// The alpha test of `shader`'s object caster pass

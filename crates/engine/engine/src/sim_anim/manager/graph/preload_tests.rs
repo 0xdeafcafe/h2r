@@ -80,3 +80,27 @@ fn boundaries(count: u32) -> Vec<(TransferAbi, CpuAbi, [u8; 24])> {
 fn cold_warm_and_aliased_callback_match_the_ordered_preload() {
     assert_eq!(boundaries(4), boundaries(0));
 }
+
+/// `1dafc0` answers 0 (a clip names a slot of an inheritance list that is not
+/// there). Retail reads `[0x30]` and faults; the port names the gap once,
+/// skips the preload and returns through the saved frame. Under
+/// `H2_GAPS=panic` (xtask) the gap panics with its name instead.
+#[test]
+fn a_clip_with_no_parent_graph_skips_its_preload() {
+    const KEY: u32 = 0x0002_0003;
+    let mut g = fixture(4);
+    // The frame at 1dda11: saved edi, saved esi, the return, the key.
+    for (offset, value) in [(0, 0xa101), (4, 0xb202), (8, EXIT), (12, KEY)] {
+        g.set_u32(SP + offset, value).unwrap();
+    }
+    let mut c = CpuAbi { eax: 0, edx: GRAPH, esi: 2, edi: GRAPH, esp: SP, ..Default::default() };
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| manager::run(&mut c, &mut g, 0x1dda11)));
+    if logging::gap::panics() {
+        let why = *run.expect_err("a gap panics under H2_GAPS=panic").downcast::<String>().unwrap();
+        assert!(why.contains("a parent graph that is not there"), "{why}");
+        return;
+    }
+    let done = run.unwrap().unwrap().unwrap();
+    assert_eq!(done, TransferAbi::ret(EXIT));
+    assert_eq!((c.edi, c.esi, c.esp), (0xa101, 0xb202, SP + 12 + 4));
+}
