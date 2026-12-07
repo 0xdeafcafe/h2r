@@ -523,6 +523,7 @@ Halo 1 (Xbox) running in the Halo 2 engine: its data read from your own `halo1.i
 - Notes: [shared-map.md](games/h1-runtime/notes/shared-map.md) (what the converted maps repeat, and the room in the shared caches)
 - Notes: [campaign.md](games/h1/notes/campaign.md) (campaign conversion sizes, per-level counts, the stub survey and import timing)
 - Notes: [sky.md](games/h1/notes/sky.md) (a10's grey slab under the space sky)
+- Notes: [2026-12-07-halo-pc-disc-copies.md](games/h1/notes/2026-12-07-halo-pc-disc-copies.md) (Halo PC levels read stale main files the disc's levels no longer read: Gephyrophobia's grenades)
 - Notes: [sounds.md](games/h1/notes/sounds.md) (the sound audit of a10 on the Delta Approach base)
 - [Blood Gulch store sounds](games/h1/assets/notes/2026-12-06-bloodgulch-store-sounds.md), [Graphics settings on converted levels](games/h1/notes/graphics.md)
 - Notes: [models.md](games/h1/notes/models.md) (the model and animation round trips: skinning error, geometry error)

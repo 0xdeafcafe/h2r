@@ -473,25 +473,70 @@ impl Store {
         self.index.get(key).map_or(&[], Vec::as_slice)
     }
 
-    /// The variant of `key` a disc level of `kind` gave, when that copy is
-    /// not the main file: the copy a Halo PC level of that kind reads in
-    /// place of the disc's main file, which is the first disc map's
-    /// (often a campaign level's: a10's ghost and cyborg graph). Reading
-    /// the main file mixed a campaign graph or model into a multiplayer
-    /// set, which drew vehicles in scattered pieces and broke walking.
+    /// The variant of `key` a Halo PC level of `kind` reads in place of
+    /// the disc's main file: the copy the disc's levels of that kind read.
+    /// The main file is the first disc map's (often a campaign level's:
+    /// a10's ghost and cyborg graph) under the first converter that put
+    /// the key, and a later converter's copy is a variant beside it, so
+    /// the main file can be a campaign copy and a stale one. Reading it
+    /// mixed a campaign graph or model into a multiplayer set (vehicles
+    /// in scattered pieces, broken walking) and an older converter's
+    /// damage effects into the grenades (a plasma grenade's explosion
+    /// that hurt no one).
+    ///
+    /// In order: what most disc levels of `kind` read (`disc_read`),
+    /// as their entries name it; when none reaches the key, what most disc
+    /// levels of any kind read (a key only campaign levels have, such as
+    /// the Banshee's bolt); with no disc level entry at all, the copy of
+    /// the key's latest disc line.
     pub fn disc_copy(&self, key: &TagKey, kind: LevelKind) -> Option<String> {
         let entries = self.entries(key);
         // A level's own scenario, BSPs and lightmaps are never the disc's.
         if level_own(key) || !entries.iter().any(|e| e.source == SourceKind::Disc && e.variant.is_none()) {
             return None;
         }
+        if let Some(read) = self.disc_read(key, Some(kind)).or_else(|| self.disc_read(key, None)) {
+            return read;
+        }
         // The latest converter's: the index keeps a line per converter
         // version a key was put under, and older lines name stale files.
         entries
             .iter()
-            .filter(|e| e.source == SourceKind::Disc && self.levels.get(&e.map).is_some_and(|l| l.kind == kind))
+            .filter(|e| e.source == SourceKind::Disc)
             .max_by_key(|e| e.converter)
             .and_then(|e| e.variant.clone())
+    }
+
+    /// The copy of `key` most disc levels (of `kind`, or of any kind for
+    /// `None`) read: per disc level entry, the variant it names, else the
+    /// main file (`None`) when the level put or met the key (an index line
+    /// of its map). A level that reused a copy another map put has no
+    /// line of its own, so its entry, not the index, says what it reads.
+    /// A tie goes to the main file, then to the lowest variant name. The
+    /// outer `None` when no such level reaches the key.
+    fn disc_read(&self, key: &TagKey, kind: Option<LevelKind>) -> Option<Option<String>> {
+        let entries = self.entries(key);
+        let mut read: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+        for level in self
+            .levels
+            .values()
+            .filter(|l| l.source == SourceKind::Disc && kind.is_none_or(|k| l.kind == k))
+        {
+            let met = entries.iter().any(|e| e.source == SourceKind::Disc && e.map == level.stem);
+            let copy = match level.variants.get(key) {
+                Some(v) => Some(v.as_str()),
+                None if met => None,
+                None => continue,
+            };
+            *read.entry(copy).or_default() += 1;
+        }
+        let mut best: Option<(Option<&str>, usize)> = None;
+        for (copy, n) in read {
+            if best.is_none_or(|(_, most)| n > most) {
+                best = Some((copy, n));
+            }
+        }
+        best.map(|(copy, _)| copy.map(str::to_owned))
     }
 
     /// Every key whose disc copy for levels of `kind` is a variant
