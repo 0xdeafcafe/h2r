@@ -1,7 +1,7 @@
 # The live sun's bounce
 
 Status: Built, with tests written but not yet run, and no cost measured.
-Code: `crates/formats/content/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `content/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Code: `crates/formats/content/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `content/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; texels either side of a 12° crease whose face normals fall in different facings read the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -26,13 +26,32 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, and per
-page up to 4 surfel taps a receiver-grid texel (same cluster and facing
-cell, within 1.5 cells, normals within 60°, weights `1 - d/reach`
-normalised), dilated 2 texels and cropped to the taps. It carries the
+page up to 4 surfel taps a receiver-grid texel ("Taps"), dilated 2
+texels and cropped to the taps. It carries the
 bundle's state hash and is refused when that differs. The cache's
 `Baseline::gain` (cache version 10 and later) is what makes it: a version 9
-cache keeps its trace and is fitted again. `BAKE_VERSION` 7 re-bakes bundles
-once so each gets its file.
+cache keeps its trace and is fitted again. `BAKE_VERSION` 11 re-bakes
+bundles so each gets its file with these taps.
+
+**Taps** (`light_bake::live::taps`). A texel reads the surfels of its
+cluster in every facing cell within 1.5 cells whose normal is within 60°
+of its shading normal:
+
+| Step | Rule |
+|---|---|
+| Share | `(1 - d/reach) · ramp`, `ramp` 0 at a normal 60° off, 1 at the texel's own |
+| Keep | the 4 largest, each less the 5th largest's share |
+| Weight | the kept shares over their sum (the 4 raw shares when they tie at 0) |
+| None near | the texel's own surfel alone |
+
+Every share falls to 0 where a surfel enters or leaves the taps, and the
+texel's position and shading normal are both continuous over a
+triangle's edge, so the bounce is continuous there too. A surfel's cell
+holds one surfel per facing (the normal's major axis and sign), so two
+triangles of one cliff whose face normals straddle 45° fall in different
+facings: taps picked by the triangle's face normal read two different
+surfel sets on either side of the edge, and each triangle draws flat at
+its own brightness. Only "None near" uses the face normal, to find the texel's own surfel.
 
 **The units.** In page units (stored / 255), a surfel's direct light is
 `D = k · scale · max(0, n·l) · vis`, its radiance `R = rho · (D + I)`,
@@ -115,6 +134,8 @@ buffer, and 16 MB of sun map.
 - That 2048² over the BSP's bounding sphere is fine enough for the
   largest outdoor BSPs' surfels.
 - That the trail behind a drag reads well on a disc level.
+- That Coagulation's cliffs under `gi.bounce.view 1` at sun yaw 95,
+  pitch 35 draw smooth across their triangles.
 
 ## Related
 
