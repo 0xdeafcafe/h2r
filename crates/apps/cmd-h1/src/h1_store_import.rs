@@ -57,7 +57,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 22;
+pub const LEVEL_CONVERTER: u32 = 23;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -474,6 +474,44 @@ fn text_donors(
     Arc::new(out)
 }
 
+/// What Halo 1's own menu says of each level (`ui.map` on the Xbox disc,
+/// [`h1_convert::ui`]): the English name and description the map list shows
+/// a level by, by stem. A level the disc's lists lack (Halo PC's own) has
+/// none and is listed by its stem; no disc, no cards. A `ui.map` that does
+/// not read is said.
+fn menu_cards(
+    disc: Option<&mut DiscSource>,
+    stems: &[&str],
+    say: &mut dyn FnMut(String),
+) -> BTreeMap<String, h1_convert::ui::Card> {
+    let mut out = BTreeMap::new();
+    let Some(d) = disc else { return out };
+    let read = d
+        .disc
+        .map("ui")
+        .cloned()
+        .context("the disc has no ui.map")
+        .and_then(|e| Ok(H1Map::from_bytes(&d.iso.read(&e)?)?));
+    let ui = match read {
+        Ok(ui) => ui,
+        Err(e) => {
+            say(format!("Xbox disc ui.map: no menu names or descriptions: {e:#}"));
+            return out;
+        }
+    };
+    for stem in stems {
+        let lower = stem.to_ascii_lowercase();
+        let card = match h1_convert::ui::mp_card(&ui, &lower) {
+            Ok(Some(c)) => Some(c),
+            _ => h1_convert::ui::campaign_card(&ui, &lower).ok().flatten(),
+        };
+        if let Some(c) = card {
+            out.insert(lower, c);
+        }
+    }
+    out
+}
+
 /// The folder a Custom Edition path holds its maps in: the folder, or its
 /// `maps` folder.
 pub fn ce_dir(dir: &Path) -> PathBuf {
@@ -574,6 +612,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         Arc::new(Vec::new())
     };
     let mut elite_donor = None;
+    let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
+    let menu = menu_cards(disc.as_mut(), &stems, say);
     for s in wanted {
         let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
             Ok(o) => o,
@@ -635,6 +675,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
             elite_donor: &mut elite_donor,
+            menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
             say,
@@ -729,6 +770,8 @@ struct Cx<'a> {
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
     elite_donor: &'a mut Option<elite_hands::Donor>,
+    /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
+    menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
     scripting: &'a mut Option<Result<Option<h1_campaign::Scripting>, String>>,
     say: &'a mut dyn FnMut(String),
@@ -1001,6 +1044,26 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The level's name and description for the map list: Halo 1's own
+    /// menu text, English ([`menu_cards`]); empty when its menu has none.
+    fn menu_info(&self, stem: &str) -> h1_store::LevelInfo {
+        let Some(card) = self.menu.get(&stem.to_ascii_lowercase()) else {
+            return Default::default();
+        };
+        let one = |text: &str| {
+            if text.is_empty() {
+                BTreeMap::new()
+            } else {
+                BTreeMap::from([("en".to_owned(), text.to_owned())])
+            }
+        };
+        h1_store::LevelInfo {
+            names: one(&card.name),
+            descriptions: one(&card.description),
+            teams: Vec::new(),
+        }
+    }
+
     /// The level: its scenario, BSPs and lightmaps, then its entry.
     fn level(
         &mut self,
@@ -1100,7 +1163,7 @@ impl<'a> Cx<'a> {
             sandbox: NATIVE.into(),
             scenario: tags.scenario.clone(),
             variants: variants.clone(),
-            info: Default::default(),
+            info: self.menu_info(&stem),
         };
         match self.store.add_level(entry) {
             Ok(()) => {
