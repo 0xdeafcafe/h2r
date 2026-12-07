@@ -332,7 +332,7 @@ fn compile(
     }
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
     let mut pixel = t.pixel;
-    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel);
+    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel.depth);
     let vs = shaders::vsh::Program::parse(microcode)
         .map_err(|e| format!("shadow vertex program: {e:?}"))?;
     let set = set_constants(&look.vertex_constants);
@@ -721,7 +721,7 @@ mod tests {
     /// compiles, and its draw puts the device's fog unit and colour in the
     /// pixel uniforms: the pass's own fog words over the device's
     /// (`FogWords::resolve`), turned into the unit as D3D does
-    /// (`gfx::guest_program::d3d_fog`), as a water pass's are.
+    /// (`crate::guest_shader::d3d_fog`), as a water pass's are.
     #[test]
     fn a_pass_reading_the_fog_register_takes_the_devices_fog() {
         use crate::light_gpu::LightDevice;
@@ -742,7 +742,7 @@ mod tests {
             Some(1.0f32.to_bits()), Some(0), Some(0xff20_4060),
         ];
         let expected = (
-            gfx::guest_program::d3d_fog(true, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog,
+            crate::guest_shader::d3d_fog(true, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog,
             shaders::psh::argb(0xff20_4060),
         );
         for p in [&caster, &receiver, &lit] {
@@ -758,7 +758,7 @@ mod tests {
         let mut own = caster.clone();
         own.fog.enable = Some(0);
         let (fog, _) = own.fog_unit(&device).unwrap();
-        assert_eq!(fog, gfx::guest_program::d3d_fog(false, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog);
+        assert_eq!(fog, crate::guest_shader::d3d_fog(false, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog);
         assert_ne!(fog, expected.0);
         // A word neither the pass nor the device holds does not resolve.
         let mut missing = device;
