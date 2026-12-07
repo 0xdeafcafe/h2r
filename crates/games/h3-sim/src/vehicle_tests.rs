@@ -276,3 +276,22 @@ fn the_aim_error_is_the_signed_yaw_between_forward_and_the_aim() {
     // Straight up has no heading.
     assert!(aim_error([0.0, 0.0, 1.0], f, up).is_none());
 }
+
+/// The leaning side loses `fraction * lean^2` of its friction, and the body
+/// drifts toward the lean by that share of its speed; upright it does not.
+#[test]
+fn a_leaning_chopper_loses_friction_and_drifts_to_the_lean() {
+    assert!(near(bank_friction_loss(0.0, 0.65), 0.0));
+    assert!(near(bank_friction_loss(0.5, 0.65), 0.1625));
+    assert!(near(bank_friction_loss(2.0, 0.65), 1.0), "within 0..1");
+    assert!(near(bank_slip(0.5, 10.0, 0.65), 1.625) && near(bank_slip(-0.5, -10.0, 0.65), -1.625));
+    // Leaning right (up tilted toward the right, -y for forward +x, up +z):
+    // the right is forward x up, mostly -y, so the drift goes along -y.
+    let a = 0.5f32;
+    let leaning = Motion { linear: [10.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], up: [0.0, -a.sin(), a.cos()], ..Motion::default() };
+    let tick = Tick { dt: 1.0 / 30.0, power: 1.0, aim: Some(Aim { yaw_error: 0.0 }), ..Tick::default() };
+    let out = step(&chopper(), leaning, tick);
+    assert!(out.linear[1] < 0.0, "{out:?}");
+    let upright = Motion { up: [0.0, 0.0, 1.0], ..leaning };
+    assert!(near(step(&chopper(), upright, tick).linear[1], 0.0));
+}

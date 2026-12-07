@@ -325,8 +325,8 @@ has the retail update.
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
 |---|---|---|---|
-| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`), the hover: rise target (step 2) and up acceleration (`0x82377118`) as a vertical-speed change past gravity (`h3_sim::vehicle::hover`), yaw toward the aim (`h3_sim::vehicle::hornet_yaw`: the turn gain and acceleration limit, close to `0x82376a28`) | drag (step 6) |
-| chopper (the Chopper) | 1, `f1f80` | boost push (`0x82378a28`) while body `+348` bit 4 is set, gyroscope (`0x82378af8`) on the roll, magic turning (`0x82377618`) about up and the bank (`h3_sim::vehicle::bank_target`: the larger of the slide's and the turn's lean, at the bank rate on the roll; a stand-in for `0x82577f38`) | the bank fraction's friction loss |
+| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`), the hover: rise target (step 2) and up acceleration (`0x82377118`) as a vertical-speed change past gravity (`h3_sim::vehicle::hover`), yaw toward the aim (`h3_sim::vehicle::hornet_yaw`: the turn gain and acceleration limit, close to `0x82376a28`) | drag (step 6): the converter writes it as type 3's terminal speeds, so it is not run twice |
+| chopper (the Chopper) | 1, `f1f80` | boost push (`0x82378a28`) while body `+348` bit 4 is set, gyroscope (`0x82378af8`) on the roll, magic turning (`0x82377618`) about up and the bank (`h3_sim::vehicle::bank_target`: the larger of the slide's and the turn's lean, at the bank rate on the roll; a stand-in for `0x82577f38`), the leaning side's friction loss as a drift toward the lean (`bank_slip`: `bank_fraction * lean^2` of the forward speed a second, `lean` the sine of the tilt) | the loss per friction point |
 
 The Halo 3 addresses are `default.xex`'s
 ([the research note](../../games/h3/notes/2026-12-06-hornet-chopper-research.md)).
