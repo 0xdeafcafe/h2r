@@ -48,7 +48,7 @@ impl Studio {
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing => true,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio => true,
         }
     }
 
@@ -62,6 +62,7 @@ impl Studio {
             SnapAngles => self.viewport.snap.angle,
             SlideGround => app.tool_options.slide,
             PauseEditing => app.pairing.pause_while_editing,
+            GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             _ => false,
@@ -130,6 +131,7 @@ impl Studio {
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
+            GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
             AimSelect => {
                 let aim = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !aim) {
@@ -176,7 +178,7 @@ impl Studio {
         };
         for group in [
             &[Play, Stop][..],
-            &[PauseEditing, AimSelect, pause, Step, Edit],
+            &[PauseEditing, GameAudio, AimSelect, pause, Step, Edit],
         ] {
             if group[0] != Play {
                 ui.separator();

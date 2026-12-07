@@ -370,6 +370,9 @@ pub struct Launch {
     pub hold: bool,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
+    /// The game plays its sound: the light engine's `--no-audio` is left
+    /// off (the View menu's "Game audio", `Pairing::game_audio`).
+    pub audio: bool,
     /// A film to replay in place of the level: `h2 theater play <film>
     /// --editor`, the film's game on its own map
     /// (docs/apps/studio/films.md, "The film player").
@@ -397,7 +400,10 @@ impl Launch {
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
             // audio device is opened; the picture is the World view's size.
-            args.push("--no-audio".to_owned());
+            // Studio's "Game audio" setting (default off) opens the device.
+            if !self.audio {
+                args.push("--no-audio".to_owned());
+            }
             if let Some([w, h]) = self.size {
                 args.extend(["--editor-size".to_owned(), format!("{w}x{h}")]);
             }
@@ -834,6 +840,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let (prog, args, env) = l.command();
@@ -881,6 +888,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let (_, args, env) = l.command();
@@ -891,6 +899,10 @@ mod tests {
         assert!(l.shell_line().ends_with(" --editor --no-audio"));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
+        // The "Game audio" setting leaves `--no-audio` off.
+        let loud = Launch { audio: true, ..l.clone() };
+        assert!(!loud.command().1.contains(&"--no-audio".to_owned()));
+        assert!(loud.shell_line().ends_with(" --editor"));
         let l = Launch { variant_file: Some("/scratch/invented.h2variant".into()), ..l };
         assert!(l.command().1.ends_with(&[
             "--game-variant".into(),
@@ -928,6 +940,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let (_, args, env) = l.command();
@@ -954,6 +967,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let args = l.command().1;
@@ -989,6 +1003,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let (_, args, _) = l.command();
@@ -1025,6 +1040,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: true,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
@@ -1053,6 +1069,7 @@ mod tests {
             size: None,
             hold: false,
             walkthrough: false,
+            audio: false,
             film: None,
         };
         let args = l.command().1;
@@ -1119,6 +1136,7 @@ mod tests {
             size: Some([1280, 720]),
             hold: false,
             walkthrough: false,
+            audio: false,
             film: Some("/d/films/auto-1.h2film".into()),
         };
         let (prog, args, env) = l.command();
