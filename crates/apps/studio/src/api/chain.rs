@@ -177,32 +177,30 @@ fn layout_json(app: &App) -> Value {
     })
 }
 
-/// `chain.layout`: set Here's share (75, 50 or 20) and the drawer's tab
-/// (`""` closes it); answers the layout.
+/// Validate the whole layout request before changing the level, divider or drawer.
 fn layout(app: &mut App, p: &P) -> Reply {
-    if let Some(label) = p.opt_str("level_tab")? {
-        let tab = crate::app::level_tab::LevelTab::parse(label)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}")))?;
-        if !app.choose_level_tab(tab) {
-            return Err(err(code::REFUSED, "open a level to select its editor tab"));
-        }
+    let tab = p.opt_str("level_tab")?.map(|label| {
+        crate::app::level_tab::LevelTab::parse(label)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}")))
+    }).transpose()?;
+    let split = p.get("here").filter(|v| !v.is_null()).map(|v| {
+        v.as_u64().and_then(frame::Split::from_percent)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("here: {v} is not 75, 50 or 20")))
+    }).transpose()?;
+    let drawer = p.opt_str("drawer")?.map(|name| match name {
+        "" => Ok(None),
+        _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
+            err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
+    }).transpose()?;
+
+    if let Some(tab) = tab && !app.choose_level_tab(tab) {
+        return Err(err(code::REFUSED, "open a level to select its editor tab"));
     }
-    if let Some(v) = p.get("here").filter(|v| !v.is_null()) {
-        let split = v.as_u64().and_then(frame::Split::from_percent).ok_or_else(|| {
-            err(code::INVALID_PARAMS, format!("here: {v} is not 75, 50 or 20"))
-        })?;
+    if let Some(split) = split {
         crate::app::bench_share::set_user(app, split);
     }
-    if let Some(d) = p.opt_str("drawer")? {
-        app.frame.drawer = match d {
-            "" => None,
-            _ => Some(frame::Drawer::parse(d).ok_or_else(|| {
-                err(
-                    code::INVALID_PARAMS,
-                    format!("drawer: {d:?} is not library, map-tags, patches, problems, generate, console or \"\""),
-                )
-            })?),
-        };
+    if let Some(drawer) = drawer {
+        app.frame.drawer = drawer;
     }
     Ok(layout_json(app))
 }

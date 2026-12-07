@@ -1434,7 +1434,7 @@ fn bring_width(ui: &Ui) -> f32 {
 
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists),
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists | Surface::Textures),
         Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
         _ => false,
     }
