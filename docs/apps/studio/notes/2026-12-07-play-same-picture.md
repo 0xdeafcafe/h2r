@@ -198,3 +198,28 @@ Reading of the table:
 - **Not a state, a count.** `run_configured` ends by dropping its guards in
   order (`WriteGuard`, `EditorMount`); a run that stops with a fault skips
   none of them, but a hard exit by the watchdog skips all of them.
+
+## 2026-12-07: owner decision, Play keeps the game warm (1c)
+
+Commit: `lane/play-warm`, read statically and `cargo check`ed; no test or
+game was run. Design page: [game-view.md](../game-view.md), "Play and the
+warm game".
+
+The owner chose, for the way things stand now (a child game embedded in the
+World, not the single-process target above): the map view is Studio's own
+render; Play boots the game into the open level at the editor camera and
+shows its picture where the preview was; Stop returns the preview at once and
+leaves the game loaded and paused; the next Play unpauses it.
+
+| Choice | Why |
+|---|---|
+| 1c, warm after the first Play | a boot costs seconds to minutes; Stop and Play then switch at once, and the edits made between are the existing link's work (`Play::playtest`) |
+| Nothing starts a game for the map view | the **Live view (starts a game)** toggle, `App::world_live_wanted`, `world_live_restart`, `Request::StartPreview` and `Bridge.auto_live` are removed |
+| Stop is not `game.stop` | `Request::Stop` keeps the game; `Request::EndGame` (`game.stop`, Restart game, the update restart) ends it |
+| "Not rendering" is the ring | the picture ring is read only while the picture is shown, and the game stops reading frames back a second after the newest went unread; no new game method |
+| Memory pressure | macOS `kern.memorystatus_vm_pressure_level` of 2 or more, polled every 10 s while warm; no other platform reads it yet |
+
+Open: the spawn default (`spawn` auto) still resumes a saved place on a later
+launch of the same level; Play now puts the player at the camera unless a
+spawn was chosen. The held start (`hold_next`, `--editor-hold`) stays as a
+test and launch option; nothing sets it on its own.

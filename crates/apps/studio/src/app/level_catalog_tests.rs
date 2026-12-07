@@ -230,3 +230,51 @@ fn a_levels_picture_is_read_by_its_games_finder() {
     let without = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "bloodgulch");
     assert!(without.is_none_or(|e| e.picture.is_none()));
 }
+
+#[test]
+fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
+    use super::tags_side::{Opened, RECENT_SHOWN, resolve};
+    let t = Temp::new("catalog-recent");
+    let mut app = scanned(&t);
+    let with = |app: &App, title: &str| {
+        let c = app.level_catalog("");
+        c.tabs
+            .iter()
+            .flat_map(|t| &t.groups)
+            .flat_map(|g| &g.entries)
+            .find_map(|e| match &e.what {
+                What::Open(w) if e.title == title => Some(w.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no card {title}"))
+    };
+    let (mymap, ascension) = (with(&app, "mymap"), with(&app, "ascension"));
+    app.remember_level(Opened::of(&mymap));
+    app.remember_level(Opened::of(&ascension));
+    // A level whose source is no longer on disc.
+    app.remember_level(Opened::Content { slug: "ce".into(), path: "/gone".into(), map: "lost".into() });
+    // Opening the first again moves it to the front, once.
+    app.remember_level(Opened::of(&mymap));
+    let recent = app.recent_levels();
+    assert_eq!(recent.len(), 3);
+    let catalog = app.level_catalog("");
+    let shown = resolve(&recent, &catalog);
+    let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
+    assert_eq!(titles, ["mymap", "ascension"]);
+    assert_eq!(shown[0].with, mymap);
+    assert!(RECENT_SHOWN >= 1);
+    // A level opened by its map's name finds the card that opens it by path.
+    drop(shown);
+    drop(catalog);
+    app.remember_level(Opened::Select("Ascension".into()));
+    let recent = app.recent_levels();
+    let catalog = app.level_catalog("");
+    let shown = resolve(&recent, &catalog);
+    // Once: the name's visit and the card's are one level.
+    let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
+    assert_eq!(titles, ["ascension", "mymap"]);
+    assert_eq!(shown[0].with, ascension);
+    // They were kept for the next run.
+    let mut again = super::tags_side::RecentLevels::default();
+    assert_eq!(again.list(Some(&t.0.join("data"))).len(), recent.len());
+}

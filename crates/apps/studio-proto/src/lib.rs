@@ -193,6 +193,8 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
+    // What fills the Tags home beside the tree (api/tags_side.rs).
+    pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
     pub const BENCH_TIMELINE: &str = "bench.timeline";
     // The stage's Draft, Game and Diff switch over one preview job, and the
@@ -578,6 +580,7 @@ pub mod method {
     pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const GAME_SETTINGS: &str = "game.settings";
+    pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";

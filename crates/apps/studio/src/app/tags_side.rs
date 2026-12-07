@@ -1,0 +1,826 @@
+//! What fills the Tags home beside the library tree (docs/apps/studio/editor-tags.md,
+//! "The side"). One of three views, by what the tree has selected:
+//!
+//! | The tree has | The side shows |
+//! |---|---|
+//! | nothing selected | **Continue**: the last level opened, large, and **Recent** levels |
+//! | a folder (a click on it) | a **gallery** of that folder's tags |
+//! | a tag | the tag's own preview and fields, unchanged |
+//!
+//! This module is the state and the rules, with no window in it: the view
+//! choice ([`TagsSide`]), the levels last opened ([`RecentLevels`], kept
+//! under the data root) and the gallery's thumbnails ([`ThumbCache`], drawn
+//! by a worker thread and kept in memory and under the cache dir). The
+//! drawing is `ui/tags_side.rs`; `tags.side` (`api/tags_side.rs`) reads it.
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::level_catalog::{Catalog, Entry, OpenWith, What};
+use super::map_pack::Picture;
+
+/// Which of the side's three views is up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SideView {
+    /// Nothing is selected: the last level and the recent ones.
+    Continue,
+    /// A folder of the tree, by its path.
+    Folder(String),
+    /// A tag, by its address: its preview and fields.
+    Tag(String),
+}
+
+impl SideView {
+    /// The word the agent API says.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Continue => "continue",
+            Self::Folder(_) => "folder",
+            Self::Tag(_) => "tag",
+        }
+    }
+}
+
+/// The side's state in the frame: the folder the tree last picked and the
+/// thumbnails of its gallery.
+#[derive(Default)]
+pub struct TagsSide {
+    /// The folder whose pictures the window last put on the GPU.
+    pub uploaded: Option<String>,
+    /// The folder picked, and the tag in front of the chain when it was
+    /// (the gallery gives way once another tag is in front).
+    folder: Option<(String, Option<String>)>,
+    pub thumbs: ThumbCache,
+}
+
+impl TagsSide {
+    /// A click on a folder of the tree, with the tag in front of the chain.
+    pub fn pick_folder(&mut self, path: &str, front: Option<&str>) {
+        if self.folder.as_ref().is_none_or(|(p, _)| p != path) {
+            self.thumbs.new_view();
+        }
+        self.folder = Some((path.to_owned(), front.map(str::to_owned)));
+    }
+
+    /// A tag was picked: the folder's gallery is done.
+    pub fn clear_folder(&mut self) {
+        if self.folder.take().is_some() {
+            self.thumbs.new_view();
+        }
+    }
+
+    /// The folder the gallery shows for the tag in front of the chain: a
+    /// folder picked while another tag was in front is dropped once that
+    /// tag is not.
+    pub fn settle(&mut self, front: Option<&str>) -> Option<&str> {
+        if self.folder.as_ref().is_some_and(|(_, at)| at.as_deref() != front) {
+            self.clear_folder();
+        }
+        self.folder.as_ref().map(|(p, _)| p.as_str())
+    }
+
+    /// The view for the tag in front of the chain (`front`), without
+    /// dropping anything.
+    pub fn view(&self, front: Option<&str>) -> SideView {
+        match &self.folder {
+            Some((path, at)) if at.as_deref() == front => SideView::Folder(path.clone()),
+            _ => front.map_or(SideView::Continue, |a| SideView::Tag(a.to_owned())),
+        }
+    }
+}
+
+// ---- Recent levels ---------------------------------------------------------
+
+/// How many levels are kept.
+pub const RECENT_KEEP: usize = 12;
+/// How many the **Recent** row shows.
+pub const RECENT_SHOWN: usize = 5;
+
+/// How a level was opened, enough to find its card again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opened {
+    /// A level of a disc-folder source: its kind's slug, the source's
+    /// path and the map's file stem.
+    Content { slug: String, path: String, map: String },
+    /// A map of the Halo 2 source the user opened.
+    Select(String),
+    /// A map of the Halo 1 source the user opened.
+    Halo1(String),
+}
+
+impl Opened {
+    pub fn of(with: &OpenWith) -> Self {
+        match with {
+            OpenWith::Content { kind, path, map } => {
+                Self::Content { slug: kind.slug().to_owned(), path: path.to_string_lossy().into_owned(), map: map.clone() }
+            }
+            OpenWith::Select(stem) => Self::Select(stem.clone()),
+            OpenWith::SelectHalo1(stem) => Self::Halo1(stem.clone()),
+        }
+    }
+
+    /// The same level by another spelling of its name.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Content { slug: a, path: p, map: m }, Self::Content { slug: b, path: q, map: n }) => {
+                a == b && p == q && m.eq_ignore_ascii_case(n)
+            }
+            (Self::Select(a), Self::Select(b)) | (Self::Halo1(a), Self::Halo1(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        }
+    }
+
+    /// Whether `with` is this level.
+    pub fn is(&self, with: &OpenWith) -> bool {
+        self.same(&Self::of(with))
+            // A map opened by name is the same level its source's card opens by path.
+            || match (self, with) {
+                (Self::Select(stem), OpenWith::Content { kind, map, .. }) => {
+                    kind.game() == cmd_import::Game::Halo2 && stem.eq_ignore_ascii_case(map)
+                }
+                (Self::Halo1(stem), OpenWith::Content { kind, map, .. }) => {
+                    kind.game() == cmd_import::Game::Halo1 && stem.eq_ignore_ascii_case(map)
+                }
+                _ => false,
+            }
+    }
+
+    /// How the agent API words how to open this level.
+    pub fn to_json_pub(&self) -> Value {
+        self.to_json()
+    }
+
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
+            Self::Select(stem) => json!({"with": "select", "map": stem}),
+            Self::Halo1(stem) => json!({"with": "halo1", "map": stem}),
+        }
+    }
+
+    fn from_json(v: &Value) -> Option<Self> {
+        let map = v["map"].as_str()?.to_owned();
+        Some(match v["with"].as_str()? {
+            "content" => Self::Content { slug: v["slug"].as_str()?.to_owned(), path: v["path"].as_str()?.to_owned(), map },
+            "select" => Self::Select(map),
+            "halo1" => Self::Halo1(map),
+            _ => return None,
+        })
+    }
+}
+
+/// One level opened, and when (seconds since the Unix epoch).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recent {
+    pub with: Opened,
+    pub at: u64,
+}
+
+/// The levels last opened, newest first, kept in `<data>/studio/recent-levels.json`.
+#[derive(Default)]
+pub struct RecentLevels {
+    list: Vec<Recent>,
+    /// The file the list was read from; set by the first read.
+    file: Option<PathBuf>,
+    read: bool,
+}
+
+impl RecentLevels {
+    fn path(root: &Path) -> PathBuf {
+        root.join("studio").join("recent-levels.json")
+    }
+
+    /// Read the file once, when there is a root to read it under.
+    fn load(&mut self, root: Option<&Path>) {
+        if self.read {
+            return;
+        }
+        self.read = true;
+        let Some(root) = root else { return };
+        let file = Self::path(root);
+        if let Ok(bytes) = std::fs::read(&file)
+            && let Ok(Value::Array(rows)) = serde_json::from_slice::<Value>(&bytes)
+        {
+            self.list = rows
+                .iter()
+                .filter_map(|r| Some(Recent { with: Opened::from_json(r)?, at: r["at"].as_u64()? }))
+                .take(RECENT_KEEP)
+                .collect();
+        }
+        self.file = Some(file);
+    }
+
+    /// The levels, newest first.
+    pub fn list(&mut self, root: Option<&Path>) -> &[Recent] {
+        self.load(root);
+        &self.list
+    }
+
+    /// A level was opened at `at`: it moves to the front, once.
+    pub fn record(&mut self, root: Option<&Path>, with: Opened, at: u64) {
+        self.load(root);
+        self.list.retain(|r| !r.with.same(&with));
+        self.list.insert(0, Recent { with, at });
+        self.list.truncate(RECENT_KEEP);
+        if let Some(file) = &self.file {
+            let rows: Vec<Value> = self
+                .list
+                .iter()
+                .map(|r| {
+                    let mut v = r.with.to_json();
+                    v["at"] = json!(r.at);
+                    v
+                })
+                .collect();
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(file, Value::Array(rows).to_string());
+        }
+    }
+}
+
+/// Seconds since the Unix epoch.
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago" for a level opened at
+/// `at` when it is `now`.
+pub fn opened_ago(now: u64, at: u64) -> String {
+    let s = now.saturating_sub(at);
+    match s {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", s / 60),
+        3600..86_400 => format!("{} h ago", s / 3600),
+        86_400..172_800 => "yesterday".to_owned(),
+        _ => format!("{} days ago", s / 86_400),
+    }
+}
+
+/// A recent level with the catalog card that opens it.
+pub struct Shown<'a, 'c> {
+    pub recent: Recent,
+    pub entry: &'a Entry<'c>,
+    pub with: OpenWith,
+}
+
+/// The recent levels the catalog still has a card for, in recent order. A
+/// level whose source is gone is not listed, and a level is listed once.
+pub fn resolve<'a, 'c>(recent: &[Recent], catalog: &'a Catalog<'c>) -> Vec<Shown<'a, 'c>> {
+    let entries: Vec<&Entry<'c>> = catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries).collect();
+    let mut seen: Vec<&str> = Vec::new();
+    recent
+        .iter()
+        .filter_map(|r| {
+            // The card by its exact source first, else by the map's name.
+            let found = entries.iter().find_map(|e| match &e.what {
+                What::Open(with) if r.with.same(&Opened::of(with)) => Some((*e, with.clone())),
+                _ => None,
+            });
+            let found = found.or_else(|| {
+                entries.iter().find_map(|e| match &e.what {
+                    What::Open(with) if r.with.is(with) => Some((*e, with.clone())),
+                    _ => None,
+                })
+            });
+            // A level opened by its name and by its source's card is one level.
+            let (entry, with) = found.filter(|(e, _)| !seen.contains(&e.id.as_str()))?;
+            seen.push(entry.id.as_str());
+            Some(Shown { recent: r.clone(), entry, with })
+        })
+        .collect()
+}
+
+impl super::App {
+    /// Where the recent levels are kept: the data root, and in tests (with
+    /// none set) nowhere.
+    fn recent_root(&self) -> Option<PathBuf> {
+        (!cfg!(test) || self.data_root.is_some()).then(|| self.data_root())
+    }
+
+    /// The address of the link in front of the chain: what the side compares a
+    /// picked folder against.
+    pub fn side_front(&self) -> Option<String> {
+        self.frame.chain.current().map(|l| l.address.to_string())
+    }
+
+    /// A level was opened: it is the last one now.
+    pub(crate) fn remember_level(&mut self, with: Opened) {
+        if self.recent_nested {
+            return;
+        }
+        let root = self.recent_root();
+        self.recent_levels.record(root.as_deref(), with, now());
+    }
+
+    /// The levels opened, newest first.
+    pub fn recent_levels(&mut self) -> Vec<Recent> {
+        let root = self.recent_root();
+        self.recent_levels.list(root.as_deref()).to_vec()
+    }
+}
+
+/// What a gallery card of a tag shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardKind {
+    /// The bitmap's first image.
+    Bitmap,
+    /// The model drawn (a render model, or an object's model).
+    Model,
+    /// The sound's waveform.
+    Sound,
+    /// The group's glyph and name: nothing to draw.
+    Glyph,
+}
+
+impl CardKind {
+    pub fn of(group: map::FourCC) -> Self {
+        use super::kinds::{Preview, kind};
+        match &group.0 {
+            b"bitm" => Self::Bitmap,
+            b"mode" => Self::Model,
+            b"snd!" => Self::Sound,
+            _ if kind(group).preview == Preview::ModelRender => Self::Model,
+            _ => Self::Glyph,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Bitmap => "bitmap",
+            Self::Model => "model",
+            Self::Sound => "waveform",
+            Self::Glyph => "glyph",
+        }
+    }
+}
+
+// ---- Thumbnails ------------------------------------------------------------
+
+/// A thumbnail's identity: the checksum of the map that holds the tag and the
+/// tag's id in it. The same bytes in another file share it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ThumbKey {
+    pub checksum: u32,
+    pub tag: u32,
+}
+
+impl ThumbKey {
+    /// The picture's file under the cache dir.
+    pub fn file_name(&self) -> String {
+        format!("{:08x}-{:08x}.png", self.checksum, self.tag)
+    }
+
+    pub fn text(&self) -> String {
+        format!("{:08x}-{:08x}", self.checksum, self.tag)
+    }
+}
+
+/// A card's picture as the gallery has it.
+#[derive(Clone, Copy, Debug)]
+pub enum Thumb<'a> {
+    /// Not asked for.
+    Unasked,
+    /// A worker is on it.
+    Pending,
+    Ready(&'a Arc<Picture>),
+    /// It has none (and why): the card keeps its glyph.
+    Failed(&'a str),
+}
+
+impl Thumb<'_> {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Unasked => "unasked",
+            Self::Pending => "pending",
+            Self::Ready(_) => "ready",
+            Self::Failed(_) => "failed",
+        }
+    }
+}
+
+/// What a job found: the thumbnail's identity, and how to draw it when no
+/// picture of it is on disk.
+pub struct Located {
+    pub key: ThumbKey,
+    pub render: Box<dyn FnOnce() -> Result<Picture, String>>,
+}
+
+/// A job: find the tag (open its map), then [`Located`]. It runs on the
+/// worker, which never moves a [`Located`] off its thread.
+pub type Job = Box<dyn FnOnce() -> Result<Located, String> + Send>;
+
+enum Slot {
+    Pending(u64),
+    Ready(ThumbKey, Arc<Picture>),
+    Failed(String),
+}
+
+struct Task {
+    address: String,
+    generation: u64,
+    dir: Option<PathBuf>,
+    job: Job,
+}
+
+struct Done {
+    address: String,
+    generation: u64,
+    result: Result<(ThumbKey, Arc<Picture>), String>,
+    /// The job was dropped without running (its view had gone).
+    skipped: bool,
+}
+
+struct Worker {
+    tx: mpsc::Sender<Task>,
+    rx: mpsc::Receiver<Done>,
+}
+
+/// The gallery's thumbnails: by tag address while a view holds them, and by
+/// [`ThumbKey`] in memory and in the cache dir. A job runs on one worker
+/// thread, in the order asked, and a view change drops the ones not started.
+#[derive(Default)]
+pub struct ThumbCache {
+    /// Where pictures are kept between runs; `None` keeps them in memory only.
+    dir: Option<PathBuf>,
+    slots: HashMap<String, Slot>,
+    /// Every picture read or drawn this run, by identity.
+    ready: HashMap<ThumbKey, Arc<Picture>>,
+    worker: Option<Worker>,
+    generation: Arc<AtomicU64>,
+}
+
+/// The longer side a picture on disk is kept at.
+pub const THUMB_EDGE: u32 = 336;
+
+impl ThumbCache {
+    /// A cache that keeps its pictures in `dir`.
+    pub fn at(dir: PathBuf) -> Self {
+        Self { dir: Some(dir), ..Self::default() }
+    }
+
+    /// Studio's own: `<cache dir>/studio/tag-thumbs`. Tests keep it in memory.
+    pub fn studio_dir() -> Option<PathBuf> {
+        (!cfg!(test)).then(|| agent_proto::cache_dir().join("studio").join("tag-thumbs"))
+    }
+
+    /// Set where pictures are kept, once (the first request's default).
+    pub fn use_default_dir(&mut self) {
+        if self.dir.is_none() {
+            self.dir = Self::studio_dir();
+        }
+    }
+
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// The picture of the tag at `address`.
+    pub fn get(&self, address: &str) -> Thumb<'_> {
+        match self.slots.get(address) {
+            None => Thumb::Unasked,
+            Some(Slot::Pending(_)) => Thumb::Pending,
+            Some(Slot::Ready(_, pic)) => Thumb::Ready(pic),
+            Some(Slot::Failed(why)) => Thumb::Failed(why),
+        }
+    }
+
+    /// The identity a ready picture was kept under.
+    pub fn key_of(&self, address: &str) -> Option<ThumbKey> {
+        match self.slots.get(address) {
+            Some(Slot::Ready(key, _)) => Some(*key),
+            _ => None,
+        }
+    }
+
+    /// How many are being drawn.
+    pub fn pending(&self) -> usize {
+        self.slots.values().filter(|s| matches!(s, Slot::Pending(_))).count()
+    }
+
+    /// Ask for the picture at `address`, once: nothing happens when it has a
+    /// slot (pending, ready or failed). The job runs on the worker.
+    pub fn request(&mut self, address: &str, job: Job) {
+        if self.slots.contains_key(address) {
+            return;
+        }
+        let generation = self.generation.load(Ordering::SeqCst);
+        let worker = self.worker.get_or_insert_with(|| spawn(Arc::clone(&self.generation)));
+        let task = Task { address: address.to_owned(), generation, dir: self.dir.clone(), job };
+        if worker.tx.send(task).is_ok() {
+            self.slots.insert(address.to_owned(), Slot::Pending(generation));
+        }
+    }
+
+    /// A picture made here (a sound's waveform), kept like the worker's.
+    pub fn put(&mut self, address: &str, key: ThumbKey, pic: Picture) {
+        let pic = Arc::new(pic);
+        write_disk(self.dir.as_deref(), &key, &pic);
+        self.ready.insert(key, Arc::clone(&pic));
+        self.slots.insert(address.to_owned(), Slot::Ready(key, pic));
+    }
+
+    /// Mark `address` as one with no picture.
+    pub fn fail(&mut self, address: &str, why: &str) {
+        self.slots.insert(address.to_owned(), Slot::Failed(why.to_owned()));
+    }
+
+    /// The picture kept under `key` this run or on disk.
+    pub fn find(&mut self, key: &ThumbKey) -> Option<Arc<Picture>> {
+        if let Some(p) = self.ready.get(key) {
+            return Some(Arc::clone(p));
+        }
+        let pic = Arc::new(read_disk(self.dir.as_deref(), key)?);
+        self.ready.insert(*key, Arc::clone(&pic));
+        Some(pic)
+    }
+
+    /// A new view (another folder): jobs not yet started are dropped and
+    /// their slots freed, so asking again draws them. Ready pictures stay.
+    pub fn new_view(&mut self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.slots.retain(|_, s| !matches!(s, Slot::Pending(_)));
+    }
+
+    /// Take what the worker has finished. Whether anything came in.
+    pub fn poll(&mut self) -> bool {
+        let Some(worker) = &self.worker else { return false };
+        let mut got = false;
+        while let Ok(done) = worker.rx.try_recv() {
+            got = true;
+            let current = matches!(self.slots.get(&done.address), Some(Slot::Pending(g)) if *g == done.generation);
+            if done.skipped || !current {
+                if current {
+                    self.slots.remove(&done.address);
+                }
+                continue;
+            }
+            match done.result {
+                Ok((key, pic)) => {
+                    self.ready.insert(key, Arc::clone(&pic));
+                    self.slots.insert(done.address, Slot::Ready(key, pic));
+                }
+                Err(why) => {
+                    self.slots.insert(done.address, Slot::Failed(why));
+                }
+            }
+        }
+        got
+    }
+
+    /// Wait for every pending picture, up to `timeout` (tests, the agent API).
+    pub fn wait(&mut self, timeout: Duration) -> bool {
+        let end = std::time::Instant::now() + timeout;
+        loop {
+            self.poll();
+            if self.pending() == 0 {
+                return true;
+            }
+            if std::time::Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn spawn(generation: Arc<AtomicU64>) -> Worker {
+    let (tx, jobs) = mpsc::channel::<Task>();
+    let (done, rx) = mpsc::channel::<Done>();
+    let _ = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+        while let Ok(task) = jobs.recv() {
+            let Task { address, generation: asked, dir, job } = task;
+            if generation.load(Ordering::SeqCst) != asked {
+                let _ = done.send(Done { address, generation: asked, result: Err(String::new()), skipped: true });
+                continue;
+            }
+            let result = run(job, dir.as_deref());
+            if done.send(Done { address, generation: asked, result, skipped: false }).is_err() {
+                return;
+            }
+        }
+    });
+    Worker { tx, rx }
+}
+
+/// Find the tag; use its picture from disk, else draw it and keep it.
+fn run(job: Job, dir: Option<&Path>) -> Result<(ThumbKey, Arc<Picture>), String> {
+    let Located { key, render } = job()?;
+    if let Some(pic) = read_disk(dir, &key) {
+        return Ok((key, Arc::new(pic)));
+    }
+    let pic = render()?;
+    let pic = super::assets::shrink(&pic, THUMB_EDGE);
+    write_disk(dir, &key, &pic);
+    Ok((key, Arc::new(pic)))
+}
+
+fn read_disk(dir: Option<&Path>, key: &ThumbKey) -> Option<Picture> {
+    let bytes = std::fs::read(dir?.join(key.file_name())).ok()?;
+    let png = ::workspace::decode_png(&bytes).ok()?;
+    Some(Picture { width: png.width.into(), height: png.height.into(), rgba: png.rgba })
+}
+
+fn write_disk(dir: Option<&Path>, key: &ThumbKey, pic: &Picture) {
+    let Some(dir) = dir else { return };
+    if let Ok(png) = ::workspace::pixels::encode_png(pic.width, pic.height, &pic.rgba) {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join(key.file_name()), png);
+    }
+}
+
+/// A waveform as a picture, `width` by `height`: the peaks as bars over the
+/// centre line, in the card's well colours. `peaks` are `[low, high]` samples.
+pub fn waveform_picture(peaks: &[[i16; 2]], width: u32, height: u32) -> Picture {
+    let (w, h) = (width.max(1) as usize, height.max(2) as usize);
+    let back = [0x1D, 0x1D, 0x1D, 0xFF];
+    let ink = [0xCC, 0x79, 0xA7, 0xFF];
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for _ in 0..w * h {
+        rgba.extend_from_slice(&back);
+    }
+    let mid = h as f32 * 0.5;
+    for x in 0..w {
+        let [lo, hi] = if peaks.is_empty() { [0, 0] } else { peaks[x * peaks.len() / w] };
+        let top = (mid - f32::from(hi) / 32768.0 * mid).clamp(0.0, h as f32 - 1.0) as usize;
+        let bottom = (mid - f32::from(lo) / 32768.0 * mid).clamp(0.0, h as f32 - 1.0) as usize;
+        let centre = mid as usize;
+        for y in top.min(centre)..=bottom.max(centre).min(h - 1) {
+            let at = (y * w + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&ink);
+        }
+    }
+    Picture { width: w as u32, height: h as u32, rgba }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pic(shade: u8) -> Picture {
+        Picture { width: 2, height: 2, rgba: vec![shade; 16] }
+    }
+
+    fn job(key: ThumbKey, shade: u8, drawn: Arc<AtomicU64>) -> Job {
+        Box::new(move || {
+            Ok(Located {
+                key,
+                render: Box::new(move || {
+                    drawn.fetch_add(1, Ordering::SeqCst);
+                    Ok(pic(shade))
+                }),
+            })
+        })
+    }
+
+    #[test]
+    fn nothing_selected_continues_a_folder_galleries_and_a_tag_previews() {
+        let mut side = TagsSide::default();
+        assert_eq!(side.view(None), SideView::Continue);
+        assert_eq!(side.view(Some("tag:weap:a")), SideView::Tag("tag:weap:a".into()));
+        // A folder picked with nothing in front.
+        side.pick_folder("objects\\weapons", None);
+        assert_eq!(side.view(None), SideView::Folder("objects\\weapons".into()));
+        // A tag opened from the tree or the gallery ends the gallery.
+        assert_eq!(side.settle(Some("tag:weap:a")), None);
+        assert_eq!(side.view(Some("tag:weap:a")), SideView::Tag("tag:weap:a".into()));
+        // A folder picked while a tag is in front wins until another tag is.
+        side.pick_folder("scenarios", Some("tag:weap:a"));
+        assert_eq!(side.view(Some("tag:weap:a")), SideView::Folder("scenarios".into()));
+        assert_eq!(side.settle(Some("tag:weap:a")), Some("scenarios"));
+        assert_eq!(side.settle(Some("tag:bitm:b")), None);
+        assert_eq!(side.view(Some("tag:bitm:b")), SideView::Tag("tag:bitm:b".into()));
+        side.pick_folder("globals", None);
+        side.clear_folder();
+        assert_eq!(side.view(None), SideView::Continue);
+        assert_eq!(side.view(None).word(), "continue");
+    }
+
+    #[test]
+    fn recent_levels_come_newest_first_once_each_and_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Some(dir.path());
+        let mut r = RecentLevels::default();
+        let content = |map: &str| Opened::Content { slug: "halo2".into(), path: "/disc".into(), map: map.into() };
+        r.record(root, content("lockout"), 100);
+        r.record(root, Opened::Select("zanzibar".into()), 200);
+        r.record(root, content("Lockout"), 300);
+        let names: Vec<_> = r.list(root).iter().map(|x| (x.with.clone(), x.at)).collect();
+        assert_eq!(names, [(content("Lockout"), 300), (Opened::Select("zanzibar".into()), 200)]);
+        // A new run reads the same order.
+        let mut again = RecentLevels::default();
+        assert_eq!(again.list(root), r.list(root));
+        for i in 0..20 {
+            again.record(root, Opened::Select(format!("m{i}")), 1000 + i);
+        }
+        assert_eq!(again.list(root).len(), RECENT_KEEP);
+        assert_eq!(again.list(root)[0].with, Opened::Select("m19".into()));
+        // Without a root the list lives only in memory.
+        let mut mem = RecentLevels::default();
+        mem.record(None, Opened::Halo1("a10".into()), 5);
+        assert_eq!(mem.list(None).len(), 1);
+    }
+
+    #[test]
+    fn a_level_opened_by_name_is_the_card_that_opens_it_by_path() {
+        let card = OpenWith::Content { kind: cmd_import::Kind::Halo2Xbox, path: "/disc".into(), map: "lockout".into() };
+        assert!(Opened::Select("Lockout".into()).is(&card));
+        assert!(!Opened::Halo1("lockout".into()).is(&card));
+        assert!(Opened::of(&card).is(&card));
+    }
+
+    #[test]
+    fn a_card_shows_what_its_group_can_draw() {
+        let of = |g: &[u8; 4]| CardKind::of(map::FourCC(*g));
+        assert_eq!(of(b"bitm"), CardKind::Bitmap);
+        assert_eq!(of(b"mode"), CardKind::Model);
+        assert_eq!(of(b"weap"), CardKind::Model);
+        assert_eq!(of(b"hlmt"), CardKind::Model);
+        assert_eq!(of(b"snd!"), CardKind::Sound);
+        assert_eq!(of(b"unic"), CardKind::Glyph);
+        assert_eq!(of(b"scnr"), CardKind::Glyph);
+    }
+
+    #[test]
+    fn opened_ago_reads_in_the_biggest_unit() {
+        assert_eq!(opened_ago(1000, 1000), "just now");
+        assert_eq!(opened_ago(1000, 1000 - 59), "just now");
+        assert_eq!(opened_ago(1000, 1000 - 300), "5 min ago");
+        assert_eq!(opened_ago(100_000, 100_000 - 7200), "2 h ago");
+        assert_eq!(opened_ago(200_000, 200_000 - 90_000), "yesterday");
+        assert_eq!(opened_ago(1_000_000, 1_000_000 - 3 * 86_400), "3 days ago");
+        // A clock that moved back is not the future.
+        assert_eq!(opened_ago(10, 500), "just now");
+    }
+
+    #[test]
+    fn a_thumbnail_is_keyed_by_map_checksum_and_tag_id_and_drawn_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = ThumbKey { checksum: 0xdead_beef, tag: 0xe123_0004 };
+        assert_eq!(key.file_name(), "deadbeef-e1230004.png");
+        let drawn = Arc::new(AtomicU64::new(0));
+        let mut cache = ThumbCache::at(dir.path().to_owned());
+        assert!(matches!(cache.get("tag:weap:a"), Thumb::Unasked));
+        cache.request("tag:weap:a", job(key, 7, drawn.clone()));
+        assert!(matches!(cache.get("tag:weap:a"), Thumb::Pending));
+        // Asking again while it is pending, or after, does not draw again.
+        cache.request("tag:weap:a", job(key, 9, drawn.clone()));
+        assert!(cache.wait(Duration::from_secs(10)));
+        assert!(matches!(cache.get("tag:weap:a"), Thumb::Ready(p) if p.rgba[0] == 7));
+        assert_eq!(cache.key_of("tag:weap:a"), Some(key));
+        cache.request("tag:weap:a", job(key, 9, drawn.clone()));
+        cache.wait(Duration::from_secs(10));
+        assert_eq!(drawn.load(Ordering::SeqCst), 1);
+        assert!(dir.path().join("deadbeef-e1230004.png").is_file());
+        // Another address for the same map and tag reads the picture on disk.
+        let mut later = ThumbCache::at(dir.path().to_owned());
+        later.request("tag:weap:b", job(key, 9, drawn.clone()));
+        assert!(later.wait(Duration::from_secs(10)));
+        assert!(matches!(later.get("tag:weap:b"), Thumb::Ready(p) if p.rgba[0] == 7));
+        assert_eq!(drawn.load(Ordering::SeqCst), 1);
+        // The same tag id in a map with another checksum is another picture.
+        let other = ThumbKey { checksum: 1, ..key };
+        later.request("tag:weap:c", job(other, 3, drawn.clone()));
+        later.wait(Duration::from_secs(10));
+        assert!(matches!(later.get("tag:weap:c"), Thumb::Ready(p) if p.rgba[0] == 3));
+        assert_eq!(drawn.load(Ordering::SeqCst), 2);
+        assert_ne!(later.key_of("tag:weap:b"), later.key_of("tag:weap:c"));
+        assert!(later.find(&key).is_some());
+    }
+
+    #[test]
+    fn a_failed_thumbnail_keeps_its_reason_and_a_new_view_asks_again() {
+        let mut cache = ThumbCache::default();
+        cache.request("tag:mode:a", Box::new(|| Err("no render model".into())));
+        assert!(cache.wait(Duration::from_secs(10)));
+        assert!(matches!(cache.get("tag:mode:a"), Thumb::Failed("no render model")));
+        // A put (a sound's waveform) is ready at once, in memory.
+        let key = ThumbKey { checksum: 2, tag: 3 };
+        cache.put("tag:snd!:s", key, pic(1));
+        assert!(matches!(cache.get("tag:snd!:s"), Thumb::Ready(_)));
+        // Failed and ready slots stay across views; pending ones go.
+        cache.new_view();
+        assert!(matches!(cache.get("tag:mode:a"), Thumb::Failed(_)));
+        assert!(matches!(cache.get("tag:snd!:s"), Thumb::Ready(_)));
+    }
+
+    #[test]
+    fn a_waveform_is_a_picture_with_a_bar_per_column() {
+        let peaks = [[-16384, 16384], [0, 0]];
+        let p = waveform_picture(&peaks, 2, 8);
+        assert_eq!((p.width, p.height, p.rgba.len()), (2, 8, 2 * 8 * 4));
+        let at = |x: usize, y: usize| p.rgba[(y * 2 + x) * 4..(y * 2 + x) * 4 + 3].to_vec();
+        // The loud column is inked above and below the centre; the quiet one only on it.
+        assert_eq!(at(0, 2), [0xCC, 0x79, 0xA7]);
+        assert_eq!(at(0, 6), [0xCC, 0x79, 0xA7]);
+        assert_eq!(at(0, 1), [0x1D, 0x1D, 0x1D]);
+        assert_eq!(at(1, 3), [0x1D, 0x1D, 0x1D]);
+        assert_eq!(at(1, 4), [0xCC, 0x79, 0xA7]);
+        assert_eq!(waveform_picture(&[], 4, 4).rgba.len(), 64);
+    }
+}

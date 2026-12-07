@@ -25,7 +25,7 @@ watches it, edits it only under the pairing's existing consent
 | Part | Contract |
 |---|---|
 | Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
-| Launch or connect | The scenario viewport starts a held preview once per open level. Run mission or Start round releases it, or starts a test if a preview is unavailable. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
+| Launch or connect | Nothing starts a game for the map view: Play (F5, Run mission, Start round) is the only way in, and boots the game on the open level the first time ([Play and the warm game](#play-and-the-warm-game)). An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
 | Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
@@ -208,39 +208,58 @@ sealed scene at a tick, not whatever was last presented.
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
 | Code | the fast tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)), or clang's module when it is current. It never builds one |
 
-#### Held until Full
+#### Play and the warm game
 
 Studio starts no game to show the open map: the World draws it with Studio's
-own render (Draft) from the moment a map opens, and opening a map or changing
-tabs queues no start. A game starts only on an explicit action: **Run
-mission**, **Start round**, **Run scenario**, bots, a package preview, `game.start`,
-or the **Live view (starts a game)** toggle in the World's bar (`world.source`
-`game` asks the same). **Run mission** and **Start round** start the game
-unheld (`Request::StartOwn`) and the level plays at once.
+own render (the preview, Draft) from the moment a map opens, and opening a
+map or changing tabs queues no start. Play is the only way in. Studio's own
+game is in one state (`play::warm::PlayState`, `play.state`, held on
+`Bridge.play_state`):
 
-The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
-queues that launch once per level, and the host records whether it is held.
-The viewport keeps drawing Studio's own picture while a matching game frame is
-prepared. **Run mission** or **Start round** on a held game calls
-`App::world_release` to resume it; nothing else does. The launch's own finish
-(`Play::finish_playtest`) resumes only a launch that is not held: a held
-multiplayer level resumed there played its round to the end, and the engine
-went to its main menu. View and lighting changes leave it held. Active
-tests keep running while a script or another editor is in front.
+```text
+Idle --Play--> Booting --level up--> Playing --Stop--> Warm --Play--> Playing
+```
+
+| State | The World | The game |
+|---|---|---|
+| `idle` | the preview | none |
+| `booting` | the preview and a thin progress line (`Preparing the live view of <level>…`, no loading screen) | starting on the open level, the player at the editor camera |
+| `playing` | the game's picture | running |
+| `warm` | the preview, at once | loaded and paused: not ticking, no frame read back from its ring (the ring is polled only while the picture is shown), near-zero CPU |
+
+| Event | What happens |
+|---|---|
+| First Play | `Request::Play` launches the game on the open level (`Play::launch_copy`), the player at the editor camera (`Play::play_destination`: the ground under the camera, or the spawn the owner chose) |
+| Stop | `Play::stop_request`: the World returns to the preview and the input to Studio at once. With "Keep the game loaded after Stop" on (default; the Controls menu, `game.settings {keep_game_loaded}`) the game is paused and kept. A boot under way, a game Studio did not start, or the setting off ends it |
+| Next Play | the edits made since go through the existing link (`Play::playtest`: object set, delete and respawn as a send, `map.reload` only when geometry or a tag needing a reload changed), the player moves to the editor camera while still paused (`Play::finish_playtest`), then the game resumes. While warm, edits are held and not sent as they are made (`Play::update_at`) |
+| Map switch, a closed map | the warm game ends (`Play::warm_upkeep`); the next Play boots fresh |
+| The game exits or crashes | `Play::child_gone`: idle; the next Play boots fresh |
+| Memory pressure | a warm game ends when macOS reports a warning level or worse (`warm::memory_pressure`, looked at every 10 s) |
+| The round ends | the engine on its main menu after its level is over: the game ends and the World shows the preview (`Play::follow_open_map`) |
+| Studio quits | the child is killed (`launch::OwnedChild`'s drop) |
+| `game.stop`, **Restart game** | `Request::EndGame`: end the game now, kept or not |
+
+A warm pause is asked for again before the agent's 10-minute limit
+(`warm::KEEP_PAUSED_EVERY`) so it never resumes by itself.
+
+Tests: `play::warm::tests` (the transitions), `play::warm_tests` (Stop keeps
+the game paused and returns the preview, Play unpauses at the camera, edits
+queued while warm are sent on Play, a map switch, the game exiting and the
+setting turned off), `play::tests::stop_returns_the_world_to_the_map`.
 
 #### Follow the open map
 
-The live view shows the open map, and only it. Studio's own engine on its
+The World shows the open map, and only it. Studio's own engine on its
 main menu (`phase` `menu`) is handled at the status poll that shows it
 (`Play::follow_open_map`):
 
 | Before the menu | What Studio does |
 |---|---|
-| It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
+| It had been in its level (a round that ended, a test that finished) | ends the game and shows the preview; the next Play boots fresh |
 | It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)), and **Start again**. A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
 
-No failure starts the live view again on its own; **Start again** is the
+No failure starts a game again on its own; **Start again** is the
 owner's ([design-standards.md](design-standards.md#editor-words)). A start
 that dies before its link says `The live view closed before it showed
 <level> (<exit>)`; the command line and the log path are in the Log.
@@ -310,7 +329,7 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the toggle's held start (fly cam), Player, **Run
+game's render, in every mode: Player, **Run
 mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
 a package preview and a map reload. No Halo 2 menu, movie or loading
 screen is drawn in the World.
@@ -502,7 +521,7 @@ and a quiet line (`Preparing the live view of <level>…`, "No loading screens")
 | It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
 | No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
 | Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
-| **End test** and Stop return the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| **End test** and Stop return the World to the map, and the input to Studio, even with no game of Studio's to stop; so does the game ending on its own. The game stays loaded, paused ("Play and the warm game") | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
 | Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
 
 The World's bar has no **Pop out**. The Game window below is reached only

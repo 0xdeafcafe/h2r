@@ -136,6 +136,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
+    // What fills the Tags home beside the tree: Continue, a folder's gallery.
+    api.register(Box::new(super::tags_side::TagsSideApi));
     // The World's source, a gizmo move as a level patch, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
     // The Environment tool's dial sets and A|B, term views and light inspector.

@@ -436,10 +436,27 @@ impl Play {
     }
 
     pub(super) fn finish_playtest(&mut self, app: &mut App) {
-        // The live view's held start stays held: only Run mission or Start
-        // round (`App::world_release`) runs it. Resumed here, a
+        // A warm game's player goes to the editor camera first, while it is
+        // still paused; the answer to that move finishes the playtest again.
+        if app.pairing.play_state == PlayState::Warm
+            && !std::mem::replace(&mut self.warm_placed, true)
+            && let Some(destination) = self.play_destination(app)
+        {
+            self.spawn_after_tick = 0;
+            self.pending_spawn = Some(destination);
+            self.waiting = Waiting::Launch;
+            self.arm_spawn_wait();
+            return;
+        }
+        let event = if app.pairing.play_state == PlayState::Warm {
+            WarmEvent::Resumed
+        } else {
+            WarmEvent::Ready
+        };
+        // A held start stays held until it is released
+        // (`App::world_release`). Resumed here, a
         // multiplayer level ran its round to the end and the engine went
-        // to the main menu (docs/apps/studio/game-view.md, "Held until Full").
+        // to the main menu (docs/apps/studio/game-view.md, "Play and the warm game").
         if self.paused && !app.pairing.held {
             if let Some(why) = self.controls().resume {
                 self.waiting = Waiting::Idle;
@@ -451,6 +468,7 @@ impl Play {
             // The pause can expire while this connection still owns the claim.
             self.release_control();
         }
+        app.pairing.play_state = app.pairing.play_state.next(event);
         if self.has_method(agent_proto::editor::method::FOCUS) {
             self.pause_on_return = false;
             self.call(agent_proto::editor::method::FOCUS, Value::Null, Purpose::Focus);

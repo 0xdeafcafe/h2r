@@ -148,7 +148,7 @@ pub(super) fn draw(
             match restart {
                 Some(Restart::Studio) => actions.push(Action::RestartStudio),
                 Some(Restart::Game) => {
-                    play.play.request(Request::Stop);
+                    play.play.request(Request::EndGame);
                     play.play.request(Request::StartOwn);
                 }
                 None => {}

@@ -157,6 +157,24 @@ impl Tree {
             .collect()
     }
 
+    /// The tags under the folder at `path`, its own first and then its
+    /// subfolders' (each in tree order): `(name, group, address)`.
+    pub fn under(&self, path: &str) -> Vec<(&str, &str, &str)> {
+        let mut out = Vec::new();
+        let start = self.nodes.iter().position(|n| matches!(n, Node::Folder { path: p, .. } if p == path));
+        let mut folders: std::collections::VecDeque<usize> = start.into_iter().collect();
+        while let Some(at) = folders.pop_front() {
+            let Node::Folder { children, .. } = &self.nodes[at] else { continue };
+            for &c in children {
+                match &self.nodes[c] {
+                    Node::Tag { name, group, address } => out.push((name.as_str(), group.as_str(), address.as_str())),
+                    Node::Folder { .. } => folders.push_back(c),
+                }
+            }
+        }
+        out
+    }
+
     /// The index among `rows` of the tag at `address`.
     pub fn position(&self, rows: &[Row], address: &str) -> Option<usize> {
         rows.iter().position(|r| matches!(&self.nodes[r.node], Node::Tag { address: a, .. } if a == address))
@@ -212,6 +230,18 @@ mod tests {
                 "globals.matg"
             ]
         );
+    }
+
+    #[test]
+    fn a_folder_lists_its_own_tags_then_its_subfolders() {
+        let mut tags = sample();
+        tags.push(tag("scenarios\\multi\\readme", "unic"));
+        let t = Tree::build(&tags);
+        let names = |p: &str| t.under(p).into_iter().map(|(n, g, _)| format!("{n}.{g}")).collect::<Vec<_>>();
+        assert_eq!(names("scenarios\\multi"), ["readme.unic", "lockout.sbsp", "lockout.scnr", "zanzibar.scnr"]);
+        assert_eq!(names("objects"), ["rifle.weap"]);
+        assert_eq!(t.under("scenarios\\multi\\zanzibar")[0].2, "tag:scnr:scenarios/multi/zanzibar/zanzibar");
+        assert!(t.under("nowhere").is_empty());
     }
 
     #[test]

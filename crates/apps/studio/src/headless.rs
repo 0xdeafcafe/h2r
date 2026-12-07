@@ -961,7 +961,6 @@ mod tests {
         h.frames(&mut app, 12).unwrap();
         assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "Draft is what the World asks for");
         assert!(!h.studio.level_shows_game());
-        assert_eq!(app.pairing.auto_live, None, "frames over an open map start no game");
         app.preview.focus_game = true;
         h.frames(&mut app, 12).unwrap();
         assert!(h.studio.level_shows_game());

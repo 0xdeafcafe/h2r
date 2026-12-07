@@ -76,6 +76,7 @@ mod markers;
 mod tool_options;
 mod markers_check;
 pub(crate) mod bench;
+mod tags_side;
 mod bench_compare;
 mod bench_draft;
 mod world;

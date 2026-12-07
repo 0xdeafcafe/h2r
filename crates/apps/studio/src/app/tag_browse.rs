@@ -161,14 +161,24 @@ fn region(path: PathBuf, r: Option<(u64, u64)>) -> Option<assets::Region> {
     Some(assets::Region { path, base, length })
 }
 
-fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
-    let mut files = assets::ResourceFiles::new();
+/// The files map `map`'s raw pointers select: itself and the shared
+/// caches the source has, as `(file, path, base, length)`.
+fn raw_regions(source: &MapSource, map: &str) -> Vec<(ResourceFile, PathBuf, u64, u64)> {
+    let mut out = Vec::new();
     for (file, name) in [(ResourceFile::Local, map)].into_iter().chain(SHARED_CACHES) {
         if let Ok((path, bounds)) = source.location(name)
             && let Some(reg) = region(path, bounds)
         {
-            let _ = files.set(file, reg);
+            out.push((file, reg.path, reg.base, reg.length));
         }
+    }
+    out
+}
+
+fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
+    let mut files = assets::ResourceFiles::new();
+    for (file, path, base, length) in raw_regions(source, map) {
+        let _ = files.set(file, assets::Region { path, base, length });
     }
     files
 }
@@ -394,15 +404,72 @@ impl App {
             .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
             .unwrap_or_default();
         let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
-        for home in maps {
-            let Ok((path, bounds)) = source.location(&home) else { continue };
-            let Ok(map) = file_reader(&path).and_then(|reader| open_reader(reader, bounds, &home)) else { continue };
-            let found = map.tags().iter().find(|entry| {
-                entry.group == key.group
-                    && entry.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(&key.path))
-            }).map(|entry| entry.id);
+        let (map, files, id) = Locator::new(source, &maps).open(key)?;
+        Ok((map, files, id))
+    }
+
+    /// Where the maps that hold `key` are, as a worker can read them
+    /// without the App (the source is not `Clone`).
+    pub(crate) fn tag_locator(&mut self, key: &tags::repo::TagKey) -> Result<Locator, String> {
+        let maps = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
+            .unwrap_or_default();
+        let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
+        Ok(Locator::new(source, &maps))
+    }
+}
+
+/// One map of a source: its file and region, and the files its raw
+/// pointers select.
+pub(crate) struct Home {
+    name: String,
+    path: PathBuf,
+    bounds: Option<(u64, u64)>,
+    raw: Vec<(ResourceFile, PathBuf, u64, u64)>,
+}
+
+/// The maps that may hold a tag, resolved to files: `Send`, so a worker
+/// can open them.
+pub(crate) struct Locator {
+    homes: Vec<Home>,
+}
+
+impl Locator {
+    pub(crate) fn new(source: &MapSource, maps: &[String]) -> Self {
+        let homes = maps
+            .iter()
+            .filter_map(|name| {
+                let (path, bounds) = source.location(name).ok()?;
+                let raw = raw_regions(source, name);
+                Some(Home { name: name.clone(), path, bounds, raw })
+            })
+            .collect();
+        Self { homes }
+    }
+
+    /// The first map that holds tag `key`, opened, with the files its raw
+    /// pointers select and the tag's id.
+    pub(crate) fn open(&self, key: &tags::repo::TagKey) -> Result<(AnyMap, assets::ResourceFiles, TagId), String> {
+        for home in &self.homes {
+            let Ok(map) = file_reader(&home.path).and_then(|reader| open_reader(reader, home.bounds, &home.name)) else {
+                continue;
+            };
+            let found = map
+                .tags()
+                .iter()
+                .find(|entry| {
+                    entry.group == key.group
+                        && entry.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(&key.path))
+                })
+                .map(|entry| entry.id);
             if let Some(id) = found {
-                return Ok((map, source_raw_files(source, &home), id));
+                let mut files = assets::ResourceFiles::new();
+                for (file, path, base, length) in &home.raw {
+                    let _ = files.set(*file, assets::Region { path: path.clone(), base: *base, length: *length });
+                }
+                return Ok((map, files, id));
             }
         }
         Err("No available source map holds this tag".into())

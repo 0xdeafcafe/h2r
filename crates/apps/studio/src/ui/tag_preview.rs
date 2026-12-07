@@ -212,23 +212,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
             &picture, 480,
         ))));
     }
-    let piece: Piece = match &key.group.0 {
-        b"mode" => preview::render_model(&mut map, &mut files, id)?,
-        b"hlmt" => {
-            let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
-            let resolved = ctx
-                .resolve_model(id, StringId(0))
-                .map_err(|e| e.to_string())?;
-            let model = resolved
-                .render_model
-                .ok_or("This tag has no render model")?;
-            preview::render_model(&mut map, &mut files, model.id)?
-        }
-        _ => {
-            let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
-            preview::object(&mut map, &ctx, &mut files, id, None)?
-        }
-    };
+    let piece = piece_of(&mut map, &mut files, key.group, id)?;
     let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
     let camera = preview::framing_fill(bounds, 0.8, 0.45, size, 0.7);
     let texture = preview::render(
@@ -249,6 +233,52 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
         _texture: texture,
         size,
     })
+}
+
+/// The model piece a render model, a model tag or any object tag stands for.
+fn piece_of(
+    map: &mut tag_browse::AnyMap,
+    files: &mut ::assets::ResourceFiles,
+    group: map::FourCC,
+    id: TagId,
+) -> Result<Piece, String> {
+    match &group.0 {
+        b"mode" => preview::render_model(map, files, id),
+        b"hlmt" => {
+            let ctx = Context::read(map).map_err(|e| e.to_string())?;
+            let resolved = ctx
+                .resolve_model(id, StringId(0))
+                .map_err(|e| e.to_string())?;
+            let model = resolved
+                .render_model
+                .ok_or("This tag has no render model")?;
+            preview::render_model(map, files, model.id)
+        }
+        _ => {
+            let ctx = Context::read(map).map_err(|e| e.to_string())?;
+            preview::object(map, &ctx, files, id, None)
+        }
+    }
+}
+
+/// A model tag drawn on `device` at `size` and read back, as the Tags
+/// gallery's thumbnail (the same framing and background as the preview).
+/// It runs on a worker thread: it touches no ImGui or texture registry.
+pub(in crate::ui) fn model_thumbnail(
+    map: &mut tag_browse::AnyMap,
+    files: &mut ::assets::ResourceFiles,
+    group: map::FourCC,
+    id: TagId,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 2],
+) -> Result<Picture, String> {
+    let piece = piece_of(map, files, group, id)?;
+    let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
+    let camera = preview::framing_fill(bounds, 0.8, 0.45, size, 0.7);
+    let texture = preview::render(device, queue, &[(&piece, Matrix::IDENTITY)], &camera, size, preview::WELL_BACKGROUND);
+    let rgba = crate::headless::read_texture(device, queue, &texture).map_err(|e| format!("{e:#}"))?;
+    Ok(Picture { width: texture.width(), height: texture.height(), rgba })
 }
 
 type SoundKey = (Option<String>, TagId, u64);
