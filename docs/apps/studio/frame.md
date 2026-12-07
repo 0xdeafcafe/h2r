@@ -458,7 +458,40 @@ once; the sheet's edit line says whether edits go inside this map or to
 every map that uses the tag, and a click on its scope chip switches it.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
-using `strings.list`. Choose a language and click a result to copy its text.
+using `strings.list`. Choose a language, then click a row to edit its text
+in that language (`ui/text.rs`):
+
+```text
++-----------------------------------------------------------------+
+| [Find words or a string name]                              [en] |
+| 212 matches · lockout                                           |
+| Name              Text                                          |
+| a_button_prompt   Press (A) to start                            |
+| flag_taken        Taken by the enemy             edited         |
+| ...                                                             |
+|-----------------------------------------------------------------|
+| flag_taken · ui\mp_messages · edited                            |
+| [Taken by the enemy___________________________________]        |
+| Taken by the enemy                                              |
+| [Save] [Revert] [Use game text] [Icons...] [Copy]               |
++-----------------------------------------------------------------+
+```
+
+| Part | What it does |
+|---|---|
+| Table | Name and Text. A click selects a row. An overridden row's text is in the accent colour with **edited** at its right, and its tooltip gives the game's own text |
+| Field | the selected row's text in the language shown. Icons are `‹E123›` tokens in it (its font has no glyph for them) |
+| Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
+| **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
+| **Revert** | puts the field back to the row's text. Off while nothing changed |
+| **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
+| **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
+| **Copy** | puts the field's text on the clipboard |
+
+The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
+read from the open source's fonts folder (the font with the most icons); with
+no fonts the table and preview show the tokens and the picker says why.
+
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).

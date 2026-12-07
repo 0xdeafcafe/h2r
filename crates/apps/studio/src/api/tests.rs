@@ -1910,6 +1910,9 @@ fn every_method_in_methods_has_a_test() {
                         // checks the refusals).
                         | m::CONTENT_INSTALL
                 ) && e.code == code::REFUSED => {}
+            // The invented map has no locale table to name a string of
+            // (api/strings.rs tests the write over a package).
+            (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
             // No tag tree under the test's data root: the build and the

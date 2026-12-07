@@ -733,7 +733,7 @@ maps = "multiplayer"
 | `sky-light` | one map's sky light and atmosphere YAML (`content/sky/*.light.yaml`, `sky_light::SkyLight`), checked by `workspace::sky_light`; `maps` names the levels it covers | no tag: the game hands the renderer the item of the map it loads ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
-| `strings` | YAML by name and language | `unic` rows | client |
+| `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record | the boot list reads script-based entries in manifest order | sim |
 | `map-variant` | a `.h2mapvariant` file, a Forge document of the variant tier ([forge-map-variants.md](../../extensions/forge/forge-map-variants.md), "A map variant in a package") | no tag: the game lists it with the map variants saved on the machine (`workspace::map_variants`, `forge::files::variants::install_packaged`) and builds its map when a lobby picks it | sim |
@@ -1576,7 +1576,7 @@ as a tab, and each writes through
 | **Level geometry and collision** | the Modeling tools in the map editor's viewport | [modeling.md](../../tools/mesh-edit/modeling.md), [realtime-edits.md](realtime-edits.md) | their own slices |
 | **Scripts (HaloScript)** | read-only from the scenario's **Scripts** tab, edited outside | rich-editors H1 to H4 | H2 |
 | **Recordings** | a document on the shared Timeline | rich-editors K1 to K4 | K1 |
-| **Strings** | a table by name and language; a `strings` item for ours | `tags::localization` | N1 |
+| **Strings** | a table by name and language, editable: an edit is a line of the write target's `strings` item | `tags::localization` | N1, built |
 | **Sky and fog** | a tag view with the dome | `tags::lighting` | LE8 |
 
 ## Interaction

@@ -311,6 +311,8 @@ pub mod method {
     pub const TAG_OPEN: &str = "tag.open";
     pub const TAG_SUBJECT: &str = "tag.subject";
     pub const STRINGS_LIST: &str = "strings.list";
+    pub const STRINGS_SET: &str = "strings.set";
+    pub const STRINGS_RESET: &str = "strings.reset";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";

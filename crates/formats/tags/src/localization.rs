@@ -210,6 +210,58 @@ impl LocaleTable {
     pub fn text_at(&self, index: usize) -> Option<String> {
         Some(String::from_utf16_lossy(&self.utf16_at(index)?))
     }
+    /// The table as the cache stores it: the index (eight bytes a row, the
+    /// full key then the byte offset) and the text blob. Every row keeps its
+    /// place, so a `unic` span still selects the same rows. The blob holds
+    /// each distinct text once, in the order the rows first name it, so rows
+    /// that shared bytes still do and bytes no row names are dropped.
+    pub fn encode(&self) -> (Vec<u8>, Vec<u8>) {
+        let mut index = Vec::with_capacity(self.entries.len() * 8);
+        let mut blob = Vec::new();
+        let mut placed = std::collections::HashMap::new();
+        for e in &self.entries {
+            let at = *placed.entry(e.offset).or_insert_with(|| {
+                let at = blob.len() as u32;
+                let start = e.offset as usize;
+                blob.extend_from_slice(&self.blob[start..start + e.length as usize]);
+                blob.push(0);
+                at
+            });
+            index.extend(e.id.0.to_le_bytes());
+            index.extend(at.to_le_bytes());
+        }
+        (index, blob)
+    }
+    /// Give every row keyed `id` this text, as the engine reads 16-bit units
+    /// ([`engine_bytes`] is the inverse of [`engine_wide`]). Answers how many
+    /// rows changed: a key repeated across `unic` spans changes in each.
+    pub fn replace_text(&mut self, id: StringId, units: &[u16]) -> usize {
+        let bytes = engine_bytes(units);
+        let mut at = None;
+        let mut changed = 0;
+        for e in self.entries.iter_mut().filter(|e| e.id == id) {
+            let offset = *at.get_or_insert_with(|| {
+                let offset = self.blob.len() as u32;
+                self.blob.extend_from_slice(&bytes);
+                self.blob.push(0);
+                offset
+            });
+            e.offset = offset;
+            e.length = bytes.len() as u32;
+            changed += 1;
+        }
+        if changed > 0 {
+            self.non_utf8 = self
+                .entries
+                .iter()
+                .filter(|e| {
+                    let start = e.offset as usize;
+                    std::str::from_utf8(&self.blob[start..start + e.length as usize]).is_err()
+                })
+                .count();
+        }
+        changed
+    }
     fn find(&self, id: StringId, range: std::ops::Range<usize>) -> Option<usize> {
         self.entries
             .get(range.clone())?
@@ -312,6 +364,10 @@ impl Localization {
     pub fn table(&self, language: Language) -> &LocaleTable {
         &self.tables[language as usize]
     }
+    /// [`LocaleTable::replace_text`] in one language's table.
+    pub fn replace_text(&mut self, language: Language, id: StringId, units: &[u16]) -> usize {
+        self.tables[language as usize].replace_text(id, units)
+    }
     /// Inspection only: returns the first full-key match in the whole language
     /// table. Conflicting duplicate IDs occur on disc, so this can return the
     /// wrong text for a widget. Use `unic` and `text_in` for widget lookups.
@@ -366,6 +422,26 @@ impl Localization {
         let range = unic.ranges[language as usize].checked(table.entries.len())?;
         Ok(table.find(id, range).and_then(|row| table.utf16_at(row)))
     }
+}
+
+/// The bytes the cache stores for these 16-bit units: one to three bytes a
+/// unit, which [`engine_wide`] reads back as the same units. A surrogate is
+/// stored as its own unit, as the engine does, and a zero unit is dropped
+/// (it would end the string).
+pub fn engine_bytes(units: &[u16]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(units.len());
+    for &u in units.iter().filter(|u| **u != 0) {
+        match u {
+            0x01..=0x7f => out.push(u as u8),
+            0x80..=0x7ff => out.extend([0xc0 | (u >> 6) as u8, 0x80 | (u & 0x3f) as u8]),
+            _ => out.extend([
+                0xe0 | (u >> 12) as u8,
+                0x80 | ((u >> 6) & 0x3f) as u8,
+                0x80 | (u & 0x3f) as u8,
+            ]),
+        }
+    }
+    out
 }
 
 // Derived from 0x140440, not a standards-compliant UTF-8 decoder. Invalid input

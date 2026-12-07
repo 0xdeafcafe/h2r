@@ -1165,7 +1165,7 @@ impl Studio {
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
@@ -1244,7 +1244,7 @@ impl Studio {
             }
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());

@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 30] = [
+static REGISTRY: [Builder; 31] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -207,6 +207,12 @@ static REGISTRY: [Builder; 30] = [
         check: crate::card::check,
     },
     Builder {
+        kind: Kind::Strings,
+        name: "strings",
+        apply: crate::strings::apply,
+        check: crate::strings::check,
+    },
+    Builder {
         kind: Kind::Lightmap,
         name: "lightmap",
         apply: crate::lightmap::apply,
@@ -214,9 +220,8 @@ static REGISTRY: [Builder; 30] = [
     },
 ];
 
-/// Every builder this build has. The other kinds of "Contents" are named
-/// by manifests already and have no builder yet. `data` changes no map: a
-/// game feature reads the file.
+/// Every builder this build has, one per kind of "Contents". `data` changes
+/// no map: a game feature reads the file.
 pub fn registry() -> &'static [Builder] {
     &REGISTRY
 }
