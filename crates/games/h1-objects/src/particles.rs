@@ -431,13 +431,123 @@ impl H1PartPhysics {
             .fold(0, |a, (_, kill)| a | kill)
     }
 
-    /// The radius the drag reads, one value per emitter (D): the midpoint
-    /// of effect particle radius bounds `radius` times the radius
-    /// animation's midpoint, its mean over a whole life. Halo 1 reads the
-    /// particle's own radius and animates it each tick (`0x0010dc20`).
-    pub fn radius(&self, radius: [f32; 2]) -> f32 {
-        mid(radius) * mid(self.radius_animation)
+    /// The radius the drag reads at birth and at the end of the life
+    /// Halo 2 gives the particle: the midpoint of effect particle radius
+    /// bounds `radius` times [`radius_scale`] (`life` the seconds written
+    /// as the emitter's lifespan, `lifespan` the `part`'s own bounds).
+    /// The runtime lerps between the two by the particle's age
+    /// (`h1_particle_physics`), as Halo 1 lerps `+0x74..+0x78` each tick
+    /// (`0x0010dc20`).
+    pub fn radius(&self, radius: [f32; 2], life: f32, lifespan: [f32; 2]) -> [f32; 2] {
+        radius_scale(self.radius_animation, life, mid(lifespan)).map(|s| mid(radius) * s)
     }
+}
+
+/// The radius animation `+0x74..+0x78` over the life Halo 2 gives a
+/// particle: its scale at birth and at the end of `life` seconds. Halo 1
+/// lerps it by the age over the particle's lifespan (`0x0010dc20`:
+/// `(a + (b - a) x age / lifespan) x radius`), so a life cut short of
+/// `lifespan` ends part way; a lifespan of zero takes the whole span.
+pub fn radius_scale(animation: [f32; 2], life: f32, lifespan: f32) -> [f32; 2] {
+    let [a, b] = animation;
+    let k = if lifespan > 0.0 && life.is_finite() { life / lifespan } else { 1.0 };
+    [a, a + (b - a) * k]
+}
+
+/// `part` flag `0x10`: deleted when it comes to rest on the ground
+/// (`0x0010e497`); Halo 2's `prt3` flag `0x200` is the same test
+/// (`0x00247317`), see "Dies at rest".
+pub const PART_DIES_AT_REST: u32 = 0x10;
+/// `prt3` flag `0x200`: dies at rest (accessor `0x002242f0`).
+pub const PRT3_DIES_AT_REST: i64 = 0x200;
+
+/// What a converted `part` draws that is not in [`H1Particle`]: the
+/// `prt3`'s size property over the particle's life (its scale at birth
+/// and at death, the emitter giving the radius) and whether it dies at
+/// rest. [`Default`] is the constant 1 and no death at rest, what a `pctl`
+/// state and a Halo 3 emitter take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartLook {
+    pub size: [f32; 2],
+    pub dies_at_rest: bool,
+}
+
+impl Default for PartLook {
+    fn default() -> Self {
+        Self { size: [1.0; 2], dies_at_rest: false }
+    }
+}
+
+/// A `part`'s draw fields beyond [`H1Particle`] (see "Particle size" and
+/// "Dies at rest").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct H1PartDraw {
+    /// `+0x0` flags.
+    pub flags: u32,
+    /// `+0x74`, `+0x78` radius animation.
+    pub radius_animation: [f32; 2],
+    /// `+0xa8`: one over the longest side in pixels of the particle's
+    /// largest sprite (`0x0005a27d`).
+    pub pixel_scale: f32,
+}
+
+impl H1PartDraw {
+    pub fn read(map: &H1Map, tag: &Tag) -> Result<Self> {
+        let b = tag_bytes(map, tag, b"part", H1_PART_SIZE)?;
+        let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().expect("4"));
+        Ok(Self {
+            flags: u32::from_le_bytes(b[0..4].try_into().expect("4")),
+            radius_animation: [f(0x74), f(0x78)],
+            pixel_scale: f(0xa8),
+        })
+    }
+
+    /// The `prt3` look of the particle, `life` the seconds the emitter
+    /// gives it ([`particle_life`]), `lifespan` its `+0x38` bounds and
+    /// `sprite` [`sprite_scale`] of its first sprites.
+    pub fn look(&self, life: f32, lifespan: [f32; 2], sprite: f32) -> PartLook {
+        PartLook {
+            size: radius_scale(self.radius_animation, life, mid(lifespan)).map(|s| s * sprite),
+            dies_at_rest: self.flags & PART_DIES_AT_REST != 0,
+        }
+    }
+}
+
+/// The share of the particle's size its drawn sprite spans (see "Particle
+/// size"): Halo 1 draws a sprite at its own pixels times `2 x radius x
+/// pixel_scale` (`0x0005a27d`, `0x00059090`), so one smaller than the
+/// largest is smaller in proportion; Halo 2 spans every frame at the
+/// size. A converted particle draws its sequence's first sprite (its frame
+/// property is [`first_sprite_frame`]), so the share is that sprite's
+/// longest side times `pixel_scale`, the mean over the `count` sequences
+/// from `first` it picks among (D: Halo 2 picks one per particle and
+/// sizes them alike). 1 with no sprite or no pixel scale.
+pub fn sprite_scale(
+    sequences: &[h1_map::bitmap::Sequence],
+    widths: &[u16],
+    first: u16,
+    count: u16,
+    pixel_scale: f32,
+) -> f32 {
+    if !(pixel_scale > 0.0) {
+        return 1.0;
+    }
+    let sides: Vec<f32> = sequences
+        .iter()
+        .skip(usize::from(first))
+        .take(usize::from(count.max(1)))
+        .filter(|s| s.first_image != -1)
+        .filter_map(|s| s.sprites.first())
+        .filter_map(|sprite| {
+            let w = usize::try_from(sprite.image).ok().and_then(|i| widths.get(i))?;
+            let [l, r, t, b] = sprite.bounds;
+            Some((r - l).abs().max((b - t).abs()) * f32::from(*w))
+        })
+        .collect();
+    if sides.is_empty() {
+        return 1.0;
+    }
+    sides.iter().sum::<f32>() / sides.len() as f32 * pixel_scale
 }
 
 /// The Halo 2 stem for a Halo 1 blend function, and whether the pairing
@@ -492,9 +602,10 @@ pub fn particle(
     collision_effect: Option<(FourCC, TagId)>,
     death_effect: Option<(FourCC, TagId)>,
 ) -> Result<Block> {
-    particle_with_mask(p, shader, bitmap, None, p.orientation, collision_effect, death_effect)
+    particle_with_mask(p, shader, bitmap, None, p.orientation, collision_effect, death_effect, PartLook::default())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn particle_with_mask(
     p: &H1Particle,
     shader: &ParticleShader,
@@ -503,6 +614,7 @@ pub(crate) fn particle_with_mask(
     orientation: u16,
     collision_effect: Option<(FourCC, TagId)>,
     death_effect: Option<(FourCC, TagId)>,
+    look: PartLook,
 ) -> Result<Block> {
     let d = def(b"prt3")?;
     let mut r = defs::default_record(d);
@@ -515,7 +627,8 @@ pub(crate) fn particle_with_mask(
     } else {
         0x10
     };
-    set(&mut r, "flags", Val::Int(flags.into()))?;
+    let flags = i64::from(flags) | if look.dies_at_rest { PRT3_DIES_AT_REST } else { 0 };
+    set(&mut r, "flags", Val::Int(flags))?;
     set(&mut r, "flags_2", Val::Int(0))?;
     set(&mut r, "first_sequence", Val::Int(first.into()))?;
     set(&mut r, "sequence_count", Val::Int(count.into()))?;
@@ -540,9 +653,16 @@ pub(crate) fn particle_with_mask(
     // emitter tint, alpha and size. Their neutral values preserve the H1 emitter.
     for (field, scalar, colour) in [
         ("color", 1.0, Some(u32::MAX)), ("alpha", 1.0, None),
-        ("size", 1.0, None), ("rotation", 0.0, None), ("frame", 0.0, None),
+        ("size", look.size[0], None), ("rotation", 0.0, None), ("frame", 0.0, None),
     ] {
         constant_property(&mut r, field, scalar, colour)?;
+    }
+    if look.size[0] != look.size[1] {
+        // The radius animation over the particle's life (see "Particle
+        // size"): input 0 is the particle's age over its life
+        // (`0x00248df0`), the identity mapped onto the two scales.
+        set(&mut r, "size.input", Val::Int(0))?;
+        set(&mut r, "size.function", Val::Data(life_ramp(look.size)))?;
     }
     // Input index zero is used by each constant (0x173ba0 builds this mask).
     set(&mut r, "input_mask", Val::Int(1))?;
@@ -764,6 +884,9 @@ pub const H1_EFFECT_PARTICLE: usize = 0xe8;
 /// A Halo 1 effect particle (`0xe8`), the fields converted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct H1EffectParticle {
+    /// `+0x0` create in environment: 0 any, 1 air only, 2 water only, 3
+    /// space only (never; `0x001128bd`, see "Create in environment").
+    pub environment: u16,
     /// `+0x8` index into the effect's locations.
     pub location: i16,
     /// `+0xc` relative direction (yaw, pitch; radians) and `+0x14` offset,
@@ -800,6 +923,7 @@ pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1E
             for p in map.block(pb, H1_EFFECT_PARTICLE)?.chunks_exact(H1_EFFECT_PARTICLE) {
                 let argb = |o: usize| [f(p, o), f(p, o + 4), f(p, o + 8), f(p, o + 0xc)];
                 list.push(H1EffectParticle {
+                    environment: u16::from_le_bytes([p[0], p[1]]),
                     location: i(p, 0x8),
                     direction: [f(p, 0xc), f(p, 0x10)],
                     offset: [f(p, 0x14), f(p, 0x18), f(p, 0x1c)],
@@ -851,6 +975,21 @@ pub fn constant_data(scalar: f32, colour: Option<u32>) -> Vec<u8> {
     data
 }
 
+/// A property function that runs from `range[0]` to `range[1]` as its
+/// input runs from 0 to 1: the identity mapped onto the range, as the
+/// emitter rate ramp is (`0x00246cd0`).
+pub fn life_ramp(range: [f32; 2]) -> Vec<u8> {
+    Function {
+        kind: FunctionType::Identity,
+        flags: 0,
+        sub_types: [0; 2],
+        range,
+        unknown_0c: [0; 8],
+        payload: Vec::new(),
+    }
+    .to_bytes()
+}
+
 /// Halo 1's tint midpoint as a packed colour (alpha 0xff, the alpha is the
 /// emitter's own property).
 pub fn packed_tint(t: &[[f32; 4]; 2]) -> u32 {
@@ -897,11 +1036,51 @@ pub fn particle_system_with_movement(
         None,
         movement,
         H1ParticleBirth::default(),
+        SizeScale::default(),
+    )
+}
+
+/// A `pctl` system state's scale multiplier on its particles' size (see
+/// "Particle systems' scale"): `scale` times the radius, and with
+/// `with_effect` times the owning effect's primary object function too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SizeScale {
+    pub scale: f32,
+    pub with_effect: bool,
+}
+
+impl Default for SizeScale {
+    fn default() -> Self {
+        Self { scale: 1.0, with_effect: false }
+    }
+}
+
+/// [`particle_system_with_movement`] for a `pctl` particle state: its
+/// type's first system state's scale multiplier on the size (see
+/// "Particle systems' scale").
+pub fn particle_system_scaled(
+    p: &H1EffectParticle,
+    part: &H1Particle,
+    particle: TagId,
+    duration: f32,
+    movement: Option<TagId>,
+    size: SizeScale,
+) -> Result<Record> {
+    particle_system_at_rate(
+        p,
+        part,
+        particle,
+        [spawn_rate(p.count, duration); 2],
+        None,
+        movement,
+        H1ParticleBirth::default(),
+        size,
     )
 }
 
 /// Emitter rate in particles per tick, optionally multiplied by the
 /// owning effect's primary object function.
+#[allow(clippy::too_many_arguments)]
 fn particle_system_at_rate(
     p: &H1EffectParticle,
     part: &H1Particle,
@@ -910,12 +1089,16 @@ fn particle_system_at_rate(
     scale_rate: Option<bool>,
     movement: Option<TagId>,
     birth: H1ParticleBirth,
+    size: SizeScale,
 ) -> Result<Record> {
     let sd = def(b"effe")?.child("events.particle_systems").expect("effe particle systems");
     let ed = sd.child("emitters").expect("emitters");
     let mut s = defs::default_record(sd);
     set(&mut s, "particle", Val::tag(FourCC(*b"prt3"), particle))?;
     set(&mut s, "location", Val::Int(p.location.into()))?;
+    // Created only where Halo 1 creates it: the same four modes
+    // (`0x001128bd`; `0x00178c80`, see "Create in environment").
+    set(&mut s, "environment", Val::Int(p.environment.into()))?;
     // E 0x00248970 emits nothing unless the observer's distance is past
     // `fade`'s near end and short of `lod`'s far end; Halo 1 draws a
     // particle at any distance.
@@ -946,7 +1129,7 @@ fn particle_system_at_rate(
         ("lifespan", mid(part.lifespan), None),
         ("property_28", speed, None),
         ("property_38", 0.0, None),
-        ("property_48", mid(p.radius), None),
+        ("property_48", mid(p.radius) * size.scale, None),
         ("property_58", 0.0, Some(packed_tint(&p.tint))),
         ("property_68", alpha, None),
         ("shape_input", 0.0, None),
@@ -984,6 +1167,13 @@ fn particle_system_at_rate(
                 set(&mut property, "input", Val::Int(4))?;
                 set(&mut property, "function", Val::Data(ramp.to_bytes()))?;
             }
+        }
+        if f == "property_48" && size.with_effect {
+            // Halo 1 multiplies the state's scale by the attachment's
+            // output with type flag 0x2000 (`0x0010fc3d`); selector 9 as
+            // the rate's.
+            set(&mut property, "output_modifier", Val::Int(2))?;
+            set(&mut property, "modifier_input", Val::Int(9))?;
         }
         if f == "property_28"
             && let Some(words) = birth.words()
@@ -1048,6 +1238,9 @@ pub const H1_PCTL_PARTICLE_STATE: usize = 0x178;
 const H1_PCTL_SYSTEM_STATE: usize = 0xc0;
 // E (Halo 1) 0x0010fc27 scales the emission rate by the attachment output.
 const H1_SCALE_RATE: u32 = 0x1000;
+// E (Halo 1) 0x0010fc38: the system state's scale multiplier times the
+// attachment output.
+const H1_SCALE_SIZE: u32 = 0x2000;
 // E (Halo 1) 0x0010edbf: on the last state, stop, wrap or reverse.
 const H1_LOOP_STATES: u32 = 1;
 const H1_REVERSE_AT_END: u32 = 2;
@@ -1099,6 +1292,10 @@ impl H1ParticleBirth {
 /// The emission phase of a Halo 1 particle system type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct H1EmitterState {
+    /// `+0x34` scale multiplier on the particles' size (`0x001107f5`:
+    /// the particle's scale times it, lerped across a transition at
+    /// `0x0010fbb4`; see "Particle systems' scale").
+    pub scale: f32,
     pub duration: [f32; 2],
     pub transition: [f32; 2],
     pub particles_per_second: f32,
@@ -1167,6 +1364,7 @@ pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleTyp
                 .chunks_exact(H1_PCTL_SYSTEM_STATE)
             {
                 emitter_states.push(H1EmitterState {
+                    scale: f(s, 0x34),
                     duration: [f(s, 0x20), f(s, 0x24)],
                     transition: [f(s, 0x28), f(s, 0x2c)],
                     // E (Halo 1) 0x0010f6a5 uses this rate times the timestep.
@@ -1214,6 +1412,19 @@ pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleTyp
     Ok(out)
 }
 
+impl H1ParticleType {
+    /// The size scale of particles made at the system's start: its first
+    /// system state's multiplier (1 with none), times the effect's
+    /// output with flag `0x2000` (see "Particle systems' scale").
+    pub fn size_scale(&self) -> SizeScale {
+        self.size_scale_of(self.emitter_states.first().map_or(1.0, |s| s.scale))
+    }
+
+    fn size_scale_of(&self, scale: f32) -> SizeScale {
+        SizeScale { scale, with_effect: self.flags & H1_SCALE_SIZE != 0 }
+    }
+}
+
 impl H1ParticleState {
     /// Lasts some time: its duration or transition bounds not all zero.
     pub fn lasts(&self) -> bool {
@@ -1257,6 +1468,7 @@ impl H1ParticleState {
     pub fn as_effect_particle(&self, count: u16, location: i16) -> H1EffectParticle {
         let n = count.min(i16::MAX as u16) as i16;
         H1EffectParticle {
+            environment: 0,
             location,
             direction: [0.0; 2],
             offset: [0.0; 3],
@@ -1291,7 +1503,8 @@ pub(crate) fn attached_particle_effect(
                  rate: [f32; 2],
                  scale: bool,
                  minimum: [f32; 2],
-                 birth: H1ParticleBirth|
+                 birth: H1ParticleBirth,
+                 size: SizeScale|
      -> Result<Record> {
         let mut ev = defs::default_record(ev_def);
         set(
@@ -1315,6 +1528,7 @@ pub(crate) fn attached_particle_effect(
                     Some(scale),
                     p.movement,
                     birth,
+                    size,
                 )?);
             }
         }
@@ -1329,6 +1543,7 @@ pub(crate) fn attached_particle_effect(
             false,
             [0.0; 2],
             ty.initial_birth,
+            ty.size_scale(),
         )?);
     }
     let first_phase = events.len();
@@ -1351,6 +1566,7 @@ pub(crate) fn attached_particle_effect(
                     scale,
                     [s.minimum_population; 2],
                     s.birth,
+                    ty.size_scale_of(s.scale),
                 )?);
             }
             if let Some(&next) = next
@@ -1364,6 +1580,9 @@ pub(crate) fn attached_particle_effect(
                     scale,
                     [s.minimum_population, next.minimum_population],
                     s.birth,
+                    // Halo 1 lerps the scale across the transition
+                    // (`0x0010fbb4`); one value for the event (D).
+                    ty.size_scale_of(mid([s.scale, next.scale])),
                 )?);
             }
         }
@@ -1450,6 +1669,7 @@ mod attachment_tests {
             default_physics: None,
             emitter_states: vec![
                 H1EmitterState {
+                    scale: 1.0,
                     duration: [1.0, 2.0],
                     transition: [0.25, 0.5],
                     particles_per_second: 30.0,
@@ -1457,6 +1677,7 @@ mod attachment_tests {
                     birth: H1ParticleBirth::default(),
                 },
                 H1EmitterState {
+                    scale: 1.0,
                     duration: [2.0, 3.0],
                     transition: [0.0; 2],
                     particles_per_second: 0.0,
@@ -1599,6 +1820,7 @@ mod size_tests {
     #[test]
     fn an_effect_particle_s_size_is_its_radius() {
         let p = H1EffectParticle {
+            environment: 0,
             location: 0,
             direction: [0.0; 2],
             offset: [0.0; 3],
@@ -1739,6 +1961,7 @@ mod life_tests {
         let mut bolts = part(0xe05, [0, 1, 0, 0], [1.0, 1.0], [30.0, 30.0], 1);
         bolts.lifespan = [particle_life(&bolts, &[1, 1, 1, 1]); 2];
         let p = H1EffectParticle {
+            environment: 0,
             location: 1,
             direction: [0.0; 2],
             offset: [0.0; 3],
@@ -1762,6 +1985,7 @@ mod life_tests {
     fn a_still_particle_along_its_direction_moves_at_the_axis_speed() {
         let flash = part(0x288, [0, 6, 0, 0], [0.075; 2], [30.0; 2], 1);
         let p = H1EffectParticle {
+            environment: 0,
             location: 0,
             direction: [1.047, 1.571],
             offset: [-0.005, 0.0, 0.025],
@@ -1817,18 +2041,180 @@ mod physics_tests {
     /// generic` (flags 0xe00, radius 0.3..0.35, animation 1..1), `plasma
     /// electric bolts` (0xe05, 0.35..0.45, 1..1.5) and `bubbles` (0x310,
     /// 0.012..0.01, 1..1: dies in air).
+    ///
+    /// The bolts live one tick of their lifespan of 1, so their drag radius
+    /// grows from 0.4 to 0.4 x (1 + 0.5 / 30); the smoke lives its whole
+    /// lifespan at one radius.
     #[test]
     fn retail_parts_give_drag_radius_and_death_flags() {
+        let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
         let smoke = part(0xe00, [1.0, 1.0]);
-        assert!((smoke.radius([0.3, 0.35]) - 0.325).abs() < 1e-6);
+        assert!(close(smoke.radius([0.3, 0.35], 0.433333, [0.433333; 2]), [0.325; 2]));
         assert_eq!(smoke.type_flags(), 0);
         let bolts = part(0xe05, [1.0, 1.5]);
-        assert!((bolts.radius([0.35, 0.45]) - 0.5).abs() < 1e-6);
+        let r = bolts.radius([0.35, 0.45], 1.0 / 30.0, [1.0, 1.0]);
+        assert!(close(r, [0.4, 0.4 * (1.0 + 0.5 / 30.0)]), "{r:?}");
         assert_eq!(bolts.type_flags(), 0);
         let bubbles = part(0x310, [1.0, 1.0]);
-        assert!((bubbles.radius([0.012, 0.01]) - 0.011).abs() < 1e-6);
+        assert!(close(bubbles.radius([0.012, 0.01], 4.0, [4.0; 2]), [0.011; 2]));
         assert_eq!(bubbles.type_flags(), KILL_IN_AIR);
         assert_eq!(part(0x20, [1.0; 2]).type_flags(), KILL_ON_CONTACT);
         assert_eq!(part(0x80, [1.0; 2]).type_flags(), KILL_IN_LIQUID);
+    }
+}
+
+/// What a converted `part` draws beyond its emitter: the first sprite's
+/// share of the particle's size, the radius animation over its life, death
+/// at rest, the creation environment and a `pctl` state's scale (see
+/// "Particle size", "Dies at rest", "Create in environment" and "Particle
+/// systems' scale"), with Gephyrophobia's numbers.
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+    use h1_map::bitmap::{Sequence, Sprite};
+    use tags::effects::function::{Function, FunctionType};
+
+    fn sequence(sprites: &[[f32; 4]]) -> Sequence {
+        Sequence {
+            name: String::new(),
+            first_image: 0,
+            image_count: 1,
+            sprites: sprites
+                .iter()
+                .map(|&bounds| Sprite { image: 0, bounds, registration: [0.0; 2] })
+                .collect(),
+        }
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    fn shader() -> ParticleShader {
+        use h1_convert::shad::program::glass::{ParticleCoordinates, particle_graph};
+        ParticleShader {
+            name: "particle_additive".into(),
+            stem: TagId(0xe100_0005),
+            template: particle_graph(TagId(0xe100_0006), ParticleCoordinates::Primary),
+            colors: vec![],
+            vectors: vec![[1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        }
+    }
+
+    fn effect_particle(environment: u16, radius: [f32; 2]) -> H1EffectParticle {
+        H1EffectParticle {
+            environment,
+            location: 0,
+            direction: [0.0; 2],
+            offset: [0.0; 3],
+            particle: None,
+            count: [1, 1],
+            velocity: [0.0; 2],
+            velocity_cone: 0.0,
+            radius,
+            tint: [[1.0; 4]; 2],
+        }
+    }
+
+    fn h1_part(flags: u32, lifespan: [f32; 2]) -> H1Particle {
+        H1Particle {
+            flags,
+            bitmap: None,
+            collision_effect: None,
+            death_effect: None,
+            sequences: [0, 1, 0, 0],
+            blend: 3,
+            lifespan,
+            animation_rate: [30.0; 2],
+            orientation: 0,
+        }
+    }
+
+    /// `dirt animated kick` draws a 21-pixel first sprite on a 128-pixel
+    /// sheet with `+0xa8` 1/56 (its largest sprite 56 pixels): Halo 1 draws
+    /// it at 21/56 of the particle's size. Over several sequences the share
+    /// is the mean of their first sprites.
+    #[test]
+    fn a_smaller_sprite_draws_in_proportion() {
+        let side = 21.0 / 128.0;
+        let kick = [sequence(&[[0.0, side, 0.0, side], [0.0, 0.4375, 0.0, 0.4375]])];
+        assert!(close(sprite_scale(&kick, &[128], 0, 1, 1.0 / 56.0), 0.375));
+        let two = [sequence(&[[0.0, 0.25, 0.0, 0.25]]), sequence(&[[0.0, 0.5, 0.0, 0.5]])];
+        assert!(close(sprite_scale(&two, &[64], 0, 2, 1.0 / 32.0), 0.75));
+        assert_eq!(sprite_scale(&two, &[64], 0, 2, 0.0), 1.0);
+        assert_eq!(sprite_scale(&[sequence(&[])], &[64], 0, 1, 1.0 / 32.0), 1.0);
+    }
+
+    /// `plasma electric bolts` (flags 0xe05, radius animation 1..1.5,
+    /// lifespan 1) live one tick: their size runs 1 to 1 + 0.5/30.
+    /// `bubbles` (0x310) die at rest. An animation over the whole lifespan
+    /// (1..0.6, the Scorpion cannon's `flash` large) ends at its end value.
+    #[test]
+    fn the_radius_animation_is_the_size_over_the_life() {
+        let bolts = H1PartDraw { flags: 0xe05, radius_animation: [1.0, 1.5], pixel_scale: 1.0 / 98.0 };
+        let look = bolts.look(1.0 / 30.0, [1.0; 2], 1.0);
+        assert!(close(look.size[0], 1.0) && close(look.size[1], 1.0 + 0.5 / 30.0), "{look:?}");
+        assert!(!look.dies_at_rest);
+        let bubbles = H1PartDraw { flags: 0x310, radius_animation: [1.0; 2], pixel_scale: 0.0 };
+        assert_eq!(bubbles.look(4.0, [4.0; 2], 1.0), PartLook { size: [1.0; 2], dies_at_rest: true });
+        assert_eq!(radius_scale([1.0, 0.6], 2.0, 2.0), [1.0, 0.6]);
+        assert_eq!(radius_scale([1.0, 0.6], 2.0, 0.0), [1.0, 0.6]);
+        let flash = H1PartDraw { flags: 0, radius_animation: [1.0, 0.6], pixel_scale: 0.0 };
+        let half = flash.look(0.5, [1.0; 2], 0.375);
+        assert!(close(half.size[0], 0.375) && close(half.size[1], 0.375 * 0.8), "{half:?}");
+    }
+
+    /// The `prt3` carries the look: the size property starts at the birth
+    /// scale and, when it changes, reads input 0 (the age over the life)
+    /// through the identity onto the two scales; death at rest is flag
+    /// 0x200.
+    #[test]
+    fn a_prt3_carries_its_size_over_life_and_death_at_rest() {
+        let d = def(b"prt3").unwrap();
+        let p = h1_part(0x310, [4.0; 2]);
+        let look = PartLook { size: [0.375, 0.3], dies_at_rest: true };
+        let built = particle_with_mask(&p, &shader(), None, None, 0, None, None, look).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
+        assert_eq!(*flags & PRT3_DIES_AT_REST, PRT3_DIES_AT_REST);
+        assert_eq!(r.at("size.input"), Some(&Val::Int(0)));
+        let Some(Val::Data(b)) = r.at("size.function") else { panic!("size") };
+        let f = Function::parse(b).unwrap();
+        assert_eq!((f.kind, f.range), (FunctionType::Identity, [0.375, 0.3]));
+
+        let built = particle(&p, &shader(), None, None, None).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
+        assert_eq!(*flags & PRT3_DIES_AT_REST, 0);
+        let Some(Val::Data(b)) = r.at("size.function") else { panic!("size") };
+        assert_eq!(Function::parse(b).unwrap().kind, FunctionType::Constant);
+    }
+
+    /// The assault rifle's `fire bullet` makes its `bubbles` only in water
+    /// (create in environment 2): the system's environment is 2.
+    #[test]
+    fn the_system_keeps_its_creation_environment() {
+        let bubbles = h1_part(0x310, [4.0; 2]);
+        let s = particle_system(&effect_particle(2, [0.012, 0.01]), &bubbles, TagId(0xe100_0007), 0.0).unwrap();
+        assert_eq!(s.at("environment"), Some(&Val::Int(2)));
+        let s = particle_system(&effect_particle(0, [0.012, 0.01]), &bubbles, TagId(0xe100_0007), 0.0).unwrap();
+        assert_eq!(s.at("environment"), Some(&Val::Int(0)));
+    }
+
+    /// A `pctl` system state's multiplier 2.4 (the flamethrower's
+    /// `defoliant flames`) scales the size; type flag 0x2000 multiplies it
+    /// by the effect's output, as the rate is.
+    #[test]
+    fn a_system_state_scale_multiplies_the_size() {
+        let part = h1_part(0, [1.0; 2]);
+        let p = effect_particle(0, [0.3, 0.42]);
+        let size = SizeScale { scale: 2.4, with_effect: true };
+        let s = particle_system_scaled(&p, &part, TagId(0xe100_0008), 0.0, None, size).unwrap();
+        let Some(Val::Data(b)) = s.at("emitters[0].property_48.function") else { panic!("size") };
+        assert!(close(f32::from_le_bytes(b[4..8].try_into().unwrap()), 0.36 * 2.4));
+        assert_eq!(s.at("emitters[0].property_48.output_modifier"), Some(&Val::Int(2)));
+        assert_eq!(s.at("emitters[0].property_48.modifier_input"), Some(&Val::Int(9)));
+        let plain = particle_system(&p, &part, TagId(0xe100_0008), 0.0).unwrap();
+        assert_ne!(plain.at("emitters[0].property_48.modifier_input"), Some(&Val::Int(9)));
     }
 }
