@@ -17,15 +17,15 @@ pub struct DepthOffset {
 }
 
 impl DepthOffset {
-    /// `pixel` with this offset: the frame's depth scale is
+    /// `depth` (`PixelUniforms::depth`) with this offset: the frame's depth scale is
     /// `program::frame_pixel`'s, which keeps the offset set here.
-    pub fn apply(offset: Option<Self>, pixel: &mut shaders::psh::PixelUniforms) {
+    pub fn apply(offset: Option<Self>, depth: &mut [f32; 4]) {
         let o = offset.unwrap_or(DepthOffset {
             units: 0.0,
             slope: 0.0,
         });
-        pixel.depth[1] = o.units;
-        pixel.depth[2] = o.slope;
+        depth[1] = o.units;
+        depth[2] = o.slope;
     }
 }
 

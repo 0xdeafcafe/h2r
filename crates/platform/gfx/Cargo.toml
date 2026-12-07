@@ -23,8 +23,6 @@ pollster = { version = "1", optional = true }
 smallvec = "1"
 # The one widescreen rule (UiFit; docs/engine/native-render/post/high-resolution.md).
 canvas-fit = { path = "../canvas-fit" }
-# Pixel combiner definitions and fog parameters (guest_program).
-shaders = { path = "../../formats/shaders" }
 # The one cache directory the pipeline store lives in (pipeline_store).
 host-dirs.workspace = true
 # The render camera `present_camera` carries.

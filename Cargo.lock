@@ -4087,7 +4087,6 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
- "shaders",
  "smallvec",
  "thiserror 2.0.21",
  "timeline",

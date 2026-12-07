@@ -57,7 +57,7 @@ const FOG_RIGID_PROGRAM: gfx::pipeline::ShaderId = gfx::pipeline::ShaderId(u32::
 /// are the raw `D3DRS` values (`f32` bits for the float states, an
 /// `A8R8G8B8` colour for `FOGCOLOR`); [`FogWords::resolve`] overlays them
 /// on the device's words, and the glue turns the result into the fog
-/// unit with `gfx::guest_program::d3d_fog`.
+/// unit with `native_render::guest_shader::d3d_fog`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FogWords {
     pub enable: Option<u32>,
@@ -780,7 +780,7 @@ impl FogProgram {
         let mut program = crate::program::compile_pass_dims(&pass.look, microcode, pass.state.alpha_test, dims)?;
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
         // it under the frame's depth scale).
-        crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut program.pixel);
+        crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut program.pixel.depth);
         // The set draws it with the running cull ([`RunningCull`]).
         program.inherits_cull = pass.inherits_cull;
         shaders::vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
@@ -1440,7 +1440,7 @@ impl FogSet {
 
     /// The frame's uniforms for every pass, with each material's fog
     /// resolved over the device's words (`fogs`, material by material:
-    /// `FogWords::resolve` through `gfx::guest_program::d3d_fog` in the glue) and
+    /// `FogWords::resolve` through `native_render::guest_shader::d3d_fog` in the glue) and
     /// its colour (`psh::argb` of `FOGCOLOR`), written through the
     /// submission's upload arena.
     pub fn prepare(
