@@ -53,9 +53,9 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::TOOL_READOUT,
-        summary: "The footer's readout: where the cursor last met the level (null before it has, or with the readout off), the camera's eye and its fly speed (units per second)",
+        summary: "The viewport status line: the point under the pointer (null off the level or with the readout off), camera eye, fly speed in world units per second, selection count and displayed viewport size in physical pixels. A hidden viewport has no size. A game picture awaiting its camera sample has no eye",
         params: r#"{}"#,
-        result: r#"{"pointer":"[x,y,z]|null","camera":"[x,y,z]","speed":"number","text":"string"}"#,
+        result: r#"{"pointer":"[x,y,z]|null","camera":"[x,y,z]|null","speed":"number","selected":"integer","viewport":"[width,height]|null","text":"string"}"#,
         example: r#"{}"#,
         planned: None,
     },
@@ -261,10 +261,13 @@ fn place(app: &mut App, p: &P) -> Reply {
 
 /// `tool.readout`.
 fn readout(app: &App) -> Value {
-    let pointer = app.tool_options.readout.then_some(app.tool_options.pointer).flatten();
+    let shown = app.tool_options.shown;
+    let pointer = shown.filter(|_| app.tool_options.readout).and_then(|v| v.hit);
     json!({
         "pointer": pointer,
-        "camera": app.session.camera().eye(),
+        "camera": crate::ui::tool_options::readout_eye(app),
+        "viewport": shown.map(|v| v.pixels),
+        "selected": crate::ui::tool_options::selection_count(app),
         "speed": app.fly_speed(),
         "text": crate::ui::tool_options::readout(app),
     })

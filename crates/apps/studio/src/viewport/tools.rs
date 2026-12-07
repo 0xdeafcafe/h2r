@@ -198,10 +198,6 @@ impl ViewportView {
             self.disarm();
             return;
         }
-        // The footer's readout: where the cursor meets the level.
-        if surface == GizmoSurface::Viewport && app.tool_options.readout {
-            app.tool_options.pointer = self.level_at(app, pointer);
-        }
         if let Some(revision) = self.placing_text {
             if revision != app.session.world_rev() {
                 self.disarm();

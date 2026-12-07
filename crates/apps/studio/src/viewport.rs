@@ -633,7 +633,8 @@ impl ViewportView {
         // cannot scroll then has no content past its edge. Overlays draw on
         // the window's draw list and add no items.
         let avail = ui.content_region_avail();
-        let size = [avail[0].max(64.0), avail[1].max(64.0)];
+        let footer = crate::ui::tool_options::footer_height(app);
+        let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
         let scale = ui.io().display_framebuffer_scale();
         let px = [
             (size[0] * scale[0]).round() as u32,
@@ -641,6 +642,7 @@ impl ViewportView {
         ];
         let origin = ui.cursor_screen_pos();
         self.hovered = false;
+        self.shown = None;
         let (live, live_changed) = {
             let _t = crate::perf::span("viewport.live");
             self.live_scene.shown(app)
@@ -723,6 +725,17 @@ impl ViewportView {
         let m = io.mouse_pos();
         let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
         let ray = app.session.camera().ray(uv[0], uv[1], aspect);
+        let hit = (hovered && app.tool_options.readout)
+            .then(|| app.session.surface_hit_visible(&ray, &app.layers))
+            .flatten();
+        app.tool_options.shown = Some(placing::ViewportSample {
+            pixels: px,
+            eye: Some(app.session.camera().eye()),
+            hit,
+        });
+        if hovered && app.tool_options.readout {
+            app.tool_options.pointer = hit.map(|p| if self.snap.grid { snap_to_grid(p, self.snap.grid_step) } else { p });
+        }
         app.pairing.camera.cursor = hovered.then_some((ray, app.session.world_rev()));
         // What the pointer is over, found again only when it moves: its
         // annotation draws in its hover state from the next frame.

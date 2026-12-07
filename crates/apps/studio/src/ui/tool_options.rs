@@ -161,28 +161,58 @@ pub fn nudge_result(app: &App, key: Nudge, local: bool) -> Result<([f32; 3], [f3
     )
 }
 
-/// The readout's text: where the cursor meets the level (left out when it
-/// meets nothing), the camera and its fly speed, one decimal each,
-/// separated by ` · `.
-pub fn readout(app: &App) -> String {
-    let at = |p: [f32; 3]| format!("{:.1}, {:.1}, {:.1}", p[0], p[1], p[2]);
-    let mut parts = Vec::new();
-    if let Some(pointer) = app.tool_options.pointer {
-        parts.push(format!("pointer {}", at(pointer)));
+pub(crate) fn selection_count(app: &App) -> usize {
+    if app.blockout.on {
+        return app.blockout_picked().len();
     }
-    parts.push(format!("camera {}", at(app.session.camera().eye())));
-    parts.push(format!("speed {:.1} u/s", app.fly_speed()));
-    parts.join(" \u{b7} ")
+    if app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry {
+        return usize::from(app.areas.selected.is_some());
+    }
+    app.session.selection().len()
+        + usize::from(app.session.selected_volume().is_some()
+            || app.session.selected_surface().is_some()
+            || app.session.selected_nav().is_some())
 }
 
-/// The footer over the bottom-left of the viewport's picture
-/// (`rect`: x, y, width, height): the readout as a plate
-/// (`theme::plate_text`) 8 pt in from the corner.
-pub(super) fn footer_plate(ui: &Ui, app: &App, rect: Option<[f32; 4]>, fonts: &theme::Fonts) {
-    let Some([x, y, _, h]) = rect else { return };
-    if !app.tool_options.readout {
+pub(crate) fn readout_eye(app: &App) -> Option<[f32; 3]> {
+    app.tool_options.shown.map_or_else(|| Some(app.session.camera().eye()), |v| v.eye)
+}
+
+/// The UI and tool.readout describe the same displayed picture.
+pub fn readout(app: &App) -> String {
+    let xyz = |point: Option<[f32; 3]>| point.map_or_else(
+        || "—".to_owned(),
+        |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"),
+    );
+    let shown = app.tool_options.shown;
+    let pointer = shown.filter(|_| app.tool_options.readout).and_then(|v| v.hit);
+    let dimensions = shown.map_or_else(|| "—".to_owned(), |v| {
+        let [w, h] = v.pixels;
+        format!("{w}×{h}")
+    });
+    format!(
+        "Pointer {}  ·  Camera {}  ·  Speed {:.1} wu/s  ·  {} selected  ·  {} px",
+        xyz(pointer), xyz(readout_eye(app)), app.fly_speed(), selection_count(app), dimensions,
+    )
+}
+
+pub(crate) fn footer_height(app: &App) -> f32 {
+    if app.tool_options.readout { 22.0 } else { 0.0 }
+}
+
+/// One compact text row in the reserved strip below the map. A narrow
+/// viewport keeps the full coordinates and counts available on hover.
+pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::frame::Rect) {
+    if !app.tool_options.readout || app.tool_options.shown.is_none() {
         return;
     }
-    let plate_h = theme::CAPTION_SIZE + 6.0;
-    theme::plate_text(&ui.get_window_draw_list(), fonts, [x + 8.0, y + h - 8.0 - plate_h], &readout(app));
+    let y = rect.pos[1] + rect.size[1] - footer_height(app);
+    let _font = ui.push_font(fonts.caption);
+    ui.set_cursor_screen_pos([rect.pos[0], y]);
+    ui.separator();
+    ui.set_cursor_screen_pos([rect.pos[0] + 6.0, y + 4.0]);
+    let line = readout(app);
+    let display = super::controls::fit_text(ui, &line, (rect.size[0] - 12.0).max(1.0));
+    super::controls::readout(ui, &display, None);
+    ui.set_item_tooltip(format!("{line}\nCoordinates in X, Y, Z order (world units)."));
 }

@@ -32,6 +32,14 @@ pub const DROP_LIFT: f32 = 0.5;
 /// not a floor: snap to normal leaves such an entry upright.
 const MIN_FLOOR_UP: f32 = 0.05;
 
+/// Measurements of the scenario picture from the latest UI frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewportSample {
+    pub pixels: [u32; 2],
+    pub eye: Option<Vec3>,
+    pub hit: Option<Vec3>,
+}
+
 /// The tool options, one set for the Level viewport.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToolOptions {
@@ -54,8 +62,9 @@ pub struct ToolOptions {
     pub readout: bool,
     /// The random turns' generator state (settable, so a run repeats).
     seed: u64,
-    /// Where the cursor last met the level, for the readout.
+    /// The last hovered placement point, respecting grid snap, for Paste.
     pub pointer: Option<Vec3>,
+    pub shown: Option<ViewportSample>,
 }
 
 impl Default for ToolOptions {
@@ -71,6 +80,7 @@ impl Default for ToolOptions {
             readout: true,
             seed: 0x9e37_79b9_7f4a_7c15,
             pointer: None,
+            shown: None,
         }
     }
 }

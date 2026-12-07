@@ -428,6 +428,7 @@ impl Studio {
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
         states::begin(self.fonts);
+        app.tool_options.shown = None;
         // What the frame before held back behind its notice.
         self.run_held(app);
         app.poll_new_map();
@@ -1478,6 +1479,7 @@ impl Studio {
                 ui.set_cursor_pos([0.0, below]);
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
+                    tool_options::footer(ui, app, &self.fonts, r);
                     return;
                 }
                 if map_visible {
@@ -1487,7 +1489,7 @@ impl Studio {
                         && ui.is_key_pressed(Key::Escape);
                     viewport.draw(ui, app, gpu, cancel, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
-                    tool_options::footer_plate(ui, app, viewport.shown().map(|(r, _)| r), &self.fonts);
+                    tool_options::footer(ui, app, &self.fonts, r);
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
