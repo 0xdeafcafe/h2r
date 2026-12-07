@@ -471,3 +471,42 @@ fn material_types_map_names_once_per_generation() {
     let d = lent(&[Some("hard_terrain_stone")], 0);
     assert_eq!(&*crate::seam::material_types(&d.view()), &[Some(STONE)]);
 }
+
+/// The route a vehicle in `format` takes under the sandbox's Gameplay
+/// (`model`, `own_game`) with Halo 1's step registered.
+fn vehicle_route(
+    model: sim_objects::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+) -> sim_objects::movement::Route {
+    use sim_objects::movement::{Data, Kind, route, vehicle_game};
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    crate::seam::register_in(&mut steps);
+    let game = vehicle_game(model, own_game, format);
+    let claim = steps.claim(game, Kind::Vehicle, format);
+    route(game, Kind::Vehicle, Data { claim, globals: false })
+}
+
+#[test]
+fn gameplay_picks_whether_halo_1s_step_moves_a_vehicle() {
+    use sim_objects::movement::MovementModel::{Halo1, Halo2, Halo3};
+    use sim_objects::movement::Route;
+    use sim_tags::formats::TagFormat;
+    // Halo 2: every vehicle runs Halo 2's update, a Halo 1 one too.
+    for format in TagFormat::ALL {
+        assert_eq!(vehicle_route(Halo2, false, format), Route::Halo2, "halo2 {format:?}");
+    }
+    // Halo 1: its step on its vehicles; the rest are Halo 2's, no gap.
+    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo1), Route::Registered(Halo1));
+    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo2), Route::Halo2);
+    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo3), Route::Halo2);
+    // Halo 3: Halo 1's step moves nothing.
+    for format in TagFormat::ALL {
+        assert_eq!(vehicle_route(Halo3, false, format), Route::Halo2, "halo3 {format:?}");
+    }
+    // Its own game: a Halo 1 vehicle runs Halo 1's step whatever the model.
+    for model in [Halo1, Halo2, Halo3] {
+        assert_eq!(vehicle_route(model, true, TagFormat::Halo1), Route::Registered(Halo1));
+        assert_eq!(vehicle_route(model, true, TagFormat::Halo2), Route::Halo2);
+    }
+}

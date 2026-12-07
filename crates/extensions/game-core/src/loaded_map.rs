@@ -30,8 +30,10 @@ pub fn republish(m: &dyn GuestMemory) {
 fn install_formats(name: &str) {
     let built = crate::sandbox::loaded(name);
     // The match's movement model: its sandbox's (docs/games/h1/physics.md,
-    // "Which objects"); Halo 2's for a disc map.
-    sim_bridge::tag_store::start_movement(built.as_ref().map_or("", |b| b.movement.as_str()));
+    // "Which objects"); Halo 2's for a disc map. Under the level's own
+    // Gameplay each vehicle runs the game of its format.
+    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get());
+    sim_bridge::tag_store::start_movement(built.as_ref().map_or("", |b| b.movement.as_str()), own_game);
     let table = built.map(|b| b.formats).unwrap_or_default();
     if !table.is_empty() {
         logging::info!(target: "sandbox", "{name}: {} tag(s) in Halo 1's or Halo 3's format", table.len());

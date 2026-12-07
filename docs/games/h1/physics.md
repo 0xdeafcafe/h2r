@@ -36,20 +36,32 @@ object creation each biped and vehicle looks for that model's data:
 
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
-| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a named gap, logged once per definition and listed by `check.run`; Halo 2's update |
+| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped: a named gap, logged once per definition and listed by `check.run`, then Halo 2's update; a vehicle: Halo 2's update, no gap |
 | `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
-| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only) | `h3_sim::biped::step`, on the object's numbers or the match's | as `halo1` |
+| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
+
+A vehicle asks with its own game (`movement::vehicle_game`): the match's
+model, or, when the sandbox's Gameplay is the level's own game ("Native";
+`game::sandbox::gameplay_is_native`, `movement::own_game`), the game of its
+definition's format. So under Gameplay Halo 2 every vehicle runs Halo 2's
+update, a converted one on the Halo 2 fields its converter writes; under
+Halo 1 or Halo 3 that game's step or behaviours run on its own vehicles and
+the rest run Halo 2's update quietly; under the level's own game each
+vehicle runs the game of its format. A rules override of the model sets the
+vehicles' game too.
 
 A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
 with Halo 1 gravity under `halo1` (see "Gravity").
 
 The dispatch is one place in `sim-objects` (`movement::route`, with
-`MovementModel`, `Data` and `Route`): the vehicle and biped updates ask it
-with the match's model and the data the definition has. `halo1` for a definition
-`h1-sim`'s registered step claims (`Halo1Movement`, `h1_sim::seam`, by the
-`TagFormat::Halo1` marker) runs that step; `halo1` for one it does not, or
-`halo3` for a biped with neither Halo 3's data nor a movement table in the globals, is the named gap; `halo3` vehicles run Halo 2's update (Halo
-3 vehicles are not that system); `halo2` never branches. The model is read
+`MovementModel`, `Data` and `Route`): the biped update asks it with the
+match's model, the vehicle update with the vehicle's game, and both with the
+data the definition has. `halo1` for a definition `h1-sim`'s registered step
+claims (`Halo1Movement`, `h1_sim::seam`, by the `TagFormat::Halo1` marker)
+runs that step; a biped it does not claim, or a `halo3` biped with neither
+Halo 3's data nor a movement table in the globals, is the named gap; a
+vehicle it does not claim runs Halo 2's update; `halo3` vehicles run Halo 2's
+update (Halo 3 vehicles are not that system); `halo2` never branches. The model is read
 from the sandbox at each game start and sealed by the first dispatch. A biped
 lacking the model's data takes the match's numbers where the globals carry
 them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
@@ -58,8 +70,8 @@ entry, and its biped step is not run through the seam
 (`h1_sim::biped::NO_FRAME`), so there are no per-biped numbers to move into
 the globals. A vehicle keeps its own numbers under every model. An object
 never borrows another game's numbers by role: on a Halo 1 map the sandbox's
-role swaps already place Halo 1's own vehicles, so a gap appears only under
-a script override or a mixed sandbox. A converted tag's identity is the
+role swaps already place Halo 1's own vehicles, so a biped gap appears only
+under a script override or a mixed sandbox. A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
 [source-formats.md](../../formats/tags/source-formats.md)); the `h1mv` tag
 reference stays as the data it names.

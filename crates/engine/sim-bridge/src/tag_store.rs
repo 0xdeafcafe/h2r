@@ -149,20 +149,26 @@ pub fn install_formats(table: sim_tags::formats::FormatTable) {
 
 /// Starts the match's movement model from the loaded map's sandbox word
 /// (`halo1`, `halo2`, `halo3`; empty or unknown is Halo 2's, the unknown
-/// one said): rules may override it before the first tick
-/// (`sim_objects::movement`, docs/games/h1/physics.md, "Which objects").
-pub fn start_movement(word: &str) {
-    let model = if word.trim().is_empty() {
-        sim_objects::movement::MovementModel::Halo2
-    } else {
-        sim_objects::movement::MovementModel::from_word(word).unwrap_or_else(|| {
-            logging::warn!(target: "sandbox", "movement model {word:?} is not halo1, halo2 or halo3; Halo 2's runs");
-            sim_objects::movement::MovementModel::Halo2
-        })
-    };
-    sim_objects::movement::start(model);
+/// one said), with `own_game` when the sandbox's Gameplay is the level's
+/// own game (each vehicle then runs the game of its format): rules may
+/// override it before the first tick (`sim_objects::movement`,
+/// docs/games/h1/physics.md, "Which objects").
+pub fn start_movement(word: &str, own_game: bool) {
+    sim_objects::movement::start(movement_model(word), own_game);
     // A new map: the game stores a registered step holds start empty.
     sim_objects::steps::reset_stores();
+}
+
+/// The model a sandbox word names; empty or unknown is Halo 2's, the
+/// unknown one said.
+fn movement_model(word: &str) -> sim_objects::movement::MovementModel {
+    if word.trim().is_empty() {
+        return sim_objects::movement::MovementModel::Halo2;
+    }
+    sim_objects::movement::MovementModel::from_word(word).unwrap_or_else(|| {
+        logging::warn!(target: "sandbox", "movement model {word:?} is not halo1, halo2 or halo3; Halo 2's runs");
+        sim_objects::movement::MovementModel::Halo2
+    })
 }
 
 /// The loaded map's tag `datum`'s source format ([`install_formats`]).
@@ -180,4 +186,73 @@ pub fn written(m: &dyn GuestMemory, tag: u32) {
             logging::info!(target: "tags", "tag {tag:#010x} did not decode after a write ({e:?}); the store is dropped");
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use sim_objects::movement::{MovementModel, vehicle_game};
+    use sim_objects::vehicle_behaviour::{Motion, Tick, VehicleBehaviour, VehicleBehaviours};
+    use sim_tags::formats::TagFormat;
+
+    /// A Halo 3 behaviour, as `h3-sim` registers: it claims Halo 3's format.
+    struct Halo3;
+
+    impl VehicleBehaviour for Halo3 {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo3
+        }
+        fn applies(&self, _: &dyn Fn(u32) -> u32) -> bool {
+            true
+        }
+        fn step(&self, _: &dyn Fn(u32) -> u32, m: Motion, _: Tick) -> Motion {
+            m
+        }
+    }
+
+    /// The game a vehicle in `format` runs under the loaded map's sandbox
+    /// word and Gameplay, and the behaviour the bridge's `game_behaviour`
+    /// picks for it.
+    fn pick(word: &str, own_game: bool, format: TagFormat) -> (MovementModel, Option<MovementModel>) {
+        let mut all = VehicleBehaviours::default();
+        all.register(Arc::new(Halo3));
+        let game = vehicle_game(super::movement_model(word), own_game, format);
+        (game, all.for_vehicle(game, format).map(|b| b.model()))
+    }
+
+    #[test]
+    fn gameplay_halo_2_and_a_disc_map_run_no_games_vehicle_behaviour() {
+        for word in ["halo2", ""] {
+            for format in TagFormat::ALL {
+                assert_eq!(pick(word, false, format), (MovementModel::Halo2, None), "{word:?} {format:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gameplay_halo_3_runs_its_behaviour_on_its_vehicles_only() {
+        assert_eq!(pick("halo3", false, TagFormat::Halo3).1, Some(MovementModel::Halo3));
+        assert_eq!(pick("halo3", false, TagFormat::Halo2).1, None);
+        assert_eq!(pick("halo3", false, TagFormat::Halo1).1, None);
+    }
+
+    #[test]
+    fn gameplay_halo_1_names_halo_1_and_runs_no_halo_3_behaviour() {
+        for format in TagFormat::ALL {
+            assert_eq!(pick("halo1", false, format), (MovementModel::Halo1, None), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn its_own_game_runs_each_vehicle_by_its_format() {
+        for word in ["halo1", "halo2", "halo3"] {
+            assert_eq!(pick(word, true, TagFormat::Halo1), (MovementModel::Halo1, None));
+            assert_eq!(pick(word, true, TagFormat::Halo2), (MovementModel::Halo2, None));
+            assert_eq!(pick(word, true, TagFormat::Halo3), (MovementModel::Halo3, Some(MovementModel::Halo3)));
+        }
+    }
 }

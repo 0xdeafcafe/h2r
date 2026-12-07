@@ -312,16 +312,29 @@ result is overwritten before use) and is not run.
 A `vehi` in Halo 3's format, with the engine extension
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi"),
 gets Halo 3 behaviours on top of its type's physics. `ground_path` calls
-`VehicleHost::game_behaviour` after `f6bd0`. The default does nothing; the
-live host (`sim_bridge::sim_vehicle`) asks the definition's format of the
-loaded map's format table (`sim_tags::formats::of`, by the definition's
-datum) and the `VehicleBehaviour` registry (`sim_objects::vehicle_behaviour`)
-for a behaviour that claims it; `h3-sim` registers `Halo3Vehicle`, which
-claims a Halo 3 definition and reads the extension
-(`h3_sim::vehicle::Extension::read`). For one with a behaviour bit set the
-host takes the root's linear and angular velocity (`ba1d0`), runs
-`h3_sim::vehicle::step` and sets both through `b77d0`. A Halo 2 or Halo 1 vehicle, and a Halo 3 one with neither bit,
-has the retail update.
+`VehicleHost::game_behaviour` after `f6bd0`, with the vehicle's game:
+`movement::vehicle_game` of the match's model (the sandbox's Gameplay), or
+the game of the definition's format when Gameplay is the level's own game
+(`movement::own_game`). The default does nothing; the live host
+(`sim_bridge::sim_vehicle`) asks the definition's format of the loaded
+map's format table (`sim_tags::formats::of`, by the definition's datum) and
+the `VehicleBehaviour` registry (`sim_objects::vehicle_behaviour`,
+`VehicleBehaviours::for_vehicle`) for that game's behaviour, when it claims
+the format; `h3-sim` registers `Halo3Vehicle`, which claims a Halo 3
+definition and reads the extension (`h3_sim::vehicle::Extension::read`).
+For one with a behaviour bit set the host takes the root's linear and
+angular velocity (`ba1d0`), runs `h3_sim::vehicle::step` and sets both
+through `b77d0`. The rest have the retail update:
+
+| Gameplay | A Halo 3 vehicle | A Halo 2 or Halo 1 vehicle |
+|---|---|---|
+| Halo 2 | the retail update on its converted Halo 2 fields | the retail update |
+| Halo 3 | the behaviours | the retail update |
+| Halo 1 | the retail update | Halo 1's step for a Halo 1 one ([physics.md](../../games/h1/physics.md), "Which objects"), else the retail update |
+| its own game | the behaviours | as the vehicle's own format |
+
+A Halo 3 vehicle with neither bit has the retail update under every
+Gameplay.
 
 | Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
 |---|---|---|---|
