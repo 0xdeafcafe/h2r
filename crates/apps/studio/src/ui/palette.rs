@@ -14,7 +14,7 @@ use studio_proto::method as m;
 
 use super::controls::fit_text;
 use super::map_list::MapListUi;
-use super::tag_preview::{Sound, Visual};
+use super::tags::preview::{Sound, Visual};
 use crate::api::Api;
 use crate::app::App;
 use crate::app::graph::Address;

@@ -261,12 +261,12 @@ struct Audio {
 }
 
 #[derive(Default)]
-pub(super) struct Sound {
+pub(crate) struct Sound {
     current: Option<(SoundKey, Result<Audio, String>)>,
 }
 
 impl Sound {
-    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
         let key = (
             app.shown_map_name().map(str::to_owned),
             id,

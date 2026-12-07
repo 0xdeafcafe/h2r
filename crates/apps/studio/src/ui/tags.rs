@@ -29,7 +29,7 @@ use crate::viewport::Gpu;
 #[path = "disc.rs"]
 mod disc;
 #[path = "tag_preview.rs"]
-pub(super) mod preview;
+pub(crate) mod preview;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;

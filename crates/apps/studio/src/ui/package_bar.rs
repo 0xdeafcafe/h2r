@@ -9,7 +9,7 @@
 //! reloaded, the bar says how many and offers **Reload map**.
 //!
 //! The reads and writes are `app::package_stack`'s; this file draws them.
-use crate::ui::controls::{self, MenuItem, MenuRow};
+use crate::ui::controls::{self, MenuItem};
 use dear_imgui_rs::Ui;
 
 use super::play::PlayUi;

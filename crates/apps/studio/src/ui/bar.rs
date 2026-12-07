@@ -201,7 +201,9 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ]
     });
     match picked {
-        Some("maps") => ui.open_popup(super::chain_row::MAPS_POPUP),
+        Some("maps") => {
+            ui.open_popup(super::chain_row::MAPS_POPUP);
+        }
         Some("games") => app.frame.home = true,
         Some("tags") => super::frame::show_repository(app),
         Some("map-tags") => super::frame::show_map_tags(app, false),
