@@ -703,13 +703,16 @@ fn bake_one(
             let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             drop(span);
+            let written = std::time::Instant::now();
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
-                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
+                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cache written in {:.1} s to {}",
                 t.trace.as_secs_f64(),
                 t.fit.as_secs_f64(),
+                written.elapsed().as_secs_f64(),
                 dir.display()
             );
+            println!("{name} BSP {bsp_index}: fit phases: {}", bake::fit_phases(&t.fitted));
             if let Some(phases) = &t.phases {
                 println!("{name} BSP {bsp_index}: transport phases: {phases}");
             }

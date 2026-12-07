@@ -172,6 +172,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
                 fit_time.as_secs_f64()
             ),
         ),
+        ("fit phases", fit_phases(&fitted)),
         (
             "trace phases",
             phases.map_or_else(|| "-".to_string(), |p| p.to_string()),
@@ -342,6 +343,15 @@ pub(super) fn trace_and_fit(
         fit: started.elapsed() - trace,
         phases,
     })
+}
+
+/// Where the fit's time went, for the bake's log line.
+pub(super) fn fit_phases(f: &fit::Fitted) -> String {
+    f.timings
+        .iter()
+        .map(|(what, d)| format!("{what} {:.2} s", d.as_secs_f64()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The trace of an earlier run in `dir` (`--from`), refused unless it is

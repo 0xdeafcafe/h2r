@@ -15,6 +15,8 @@ use super::{Group, Sources, V3, World, add, mul, scale};
 /// largest radiance, or this many passes.
 const TOLERANCE: f32 = 1e-5;
 const MAX_PASSES: usize = 200;
+/// Surfels a worker reduces at a time in [`converge`]'s convergence test.
+const REDUCE_CHUNK: usize = 8192;
 /// The bounce colour's ceiling, so a fitted gain cannot make it diverge.
 pub const MAX_REFLECTANCE: f32 = 0.95;
 
@@ -211,12 +213,22 @@ fn converge(
                 emission[i],
             )
         });
-        let top = next.iter().flatten().fold(0.0f32, |m, &x| m.max(x));
-        let change = next
-            .iter()
-            .zip(&r)
-            .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
-            .fold(0.0f32, f32::max);
+        // The largest radiance and change, by chunks in parallel: a max is
+        // the same in any order.
+        let (top, change) = par_map(n.div_ceil(REDUCE_CHUNK), |k| {
+            let range = k * REDUCE_CHUNK..((k + 1) * REDUCE_CHUNK).min(n);
+            let mut top = 0.0f32;
+            let mut change = 0.0f32;
+            for (a, b) in next[range.clone()].iter().zip(&r[range]) {
+                for c in 0..3 {
+                    top = top.max(a[c]);
+                    change = change.max((a[c] - b[c]).abs());
+                }
+            }
+            (top, change)
+        })
+        .into_iter()
+        .fold((0.0f32, 0.0f32), |(t, c), (a, b)| (t.max(a), c.max(b)));
         r = next;
         if change <= TOLERANCE * top.max(f32::MIN_POSITIVE) {
             return (r, pass);
