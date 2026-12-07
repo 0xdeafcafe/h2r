@@ -646,6 +646,8 @@ pub fn install_with(
         sound: &sound,
         visibility: &visibility,
         atmosphere: &[],
+        // A kit level has no vehicle floor or ceiling.
+        vehicle_limits: (0.0, 0.0),
     };
     let section = structure
         .write(set, sbsp, ltmp)

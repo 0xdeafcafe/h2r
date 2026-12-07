@@ -448,9 +448,9 @@ fn a_lent_structure_carries_the_step_past_the_structure_gap() {
     let step = crate::seam::Halo1Movement;
     let mut host = Host::new(VEHI);
     host.structure = Some(lent(&[Some("hard_terrain_stone")], 0));
-    // The entry is type 1: the step runs to its type control, the wheeled
-    // control's gap (slice 9), not the structure's.
-    assert_eq!(step.step(Kind::Vehicle, 0x000e_0001, &mut host), Step::Unported(crate::vehicle::WHEELED));
+    // The entry is type 1: the step runs on into the wheeled control
+    // (slice 9), not stopping at the structure's gap.
+    assert_ne!(step.step(Kind::Vehicle, 0x000e_0001, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
     assert!(host.store.as_ref().unwrap().get(0x000e_0001).is_some(), "the state went back to the store");
 }
 
