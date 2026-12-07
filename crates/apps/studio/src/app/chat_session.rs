@@ -263,12 +263,6 @@ pub fn open_args(id: &str) -> Vec<String> {
     ["open", short_id(id).as_str(), "--hosted", "--bare"].map(str::to_owned).into()
 }
 
-/// `rush session send`: `id`'s next message, its text on stdin. It goes into
-/// the turn under way, or starts one.
-pub fn send_args(id: &str) -> Vec<String> {
-    ["session", "send", short_id(id).as_str()].map(str::to_owned).into()
-}
-
 /// What Ask AI sends the Chat: one script definition, the owner's request,
 /// and how to make the edit through Studio's agent API so it lands in the
 /// open map with one undo step. `selection` is the text the owner has in
