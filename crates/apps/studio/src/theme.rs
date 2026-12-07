@@ -2917,6 +2917,70 @@ pub(crate) fn menu_rule(ui: &Ui, width: f32) {
     paint().add_line([x + MENU_PAD_X, mid], [x + width - MENU_PAD_X, mid], ink(RULE)).build();
 }
 
+/// A level card of the Open level picker (`ui::chain_row`): its width,
+/// its thumbnail's height and the room between cards.
+pub(crate) const MAP_CARD_W: f32 = 168.0;
+pub(crate) const MAP_CARD_THUMB_H: f32 = 84.0;
+pub(crate) const MAP_CARD_GAP: f32 = 8.0;
+
+/// A level kind's tint, on its card's glyph when it has no picture.
+pub(crate) fn level_tint(campaign: bool, multiplayer: bool) -> [f32; 4] {
+    match (campaign, multiplayer) {
+        (true, _) => ACCENT,
+        (_, true) => WARN,
+        _ => DIM,
+    }
+}
+
+/// A level card's height.
+pub(crate) fn map_card_h(ui: &Ui) -> f32 {
+    MAP_CARD_THUMB_H + 6.0 + ui.text_line_height() + 1.0 + caption_line(ui) + 8.0
+}
+
+/// What a level card shows: its picture (a texture and the UVs that crop
+/// it to the thumbnail) or a tinted glyph, its name, the small line and
+/// whether it is the level open.
+pub(crate) struct MapCardLook<'a> {
+    pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
+    pub glyph: (&'a str, [f32; 4]),
+    pub title: &'a str,
+    pub line: &'a str,
+    pub current: bool,
+}
+
+/// A level card at the cursor. `label` is its ID (and what the probe
+/// reads). Whether it was clicked.
+pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
+    let (w, h) = (MAP_CARD_W, map_card_h(ui));
+    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
+    let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
+    match card.picture {
+        Some((texture, uv0, uv1)) => {
+            ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
+        }
+        None => {
+            dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+            let _icon = icon_size(ui, 28.0);
+            let size = ui.calc_text_size(card.glyph.0);
+            let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
+            dl.add_text(at, ink(card.glyph.1), card.glyph.0);
+        }
+    }
+    let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    let left = x + 8.0;
+    let room = w - 16.0;
+    let top = y + MAP_CARD_THUMB_H + 6.0;
+    dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
+    caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
 /// A title: SemiBold 16.
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);

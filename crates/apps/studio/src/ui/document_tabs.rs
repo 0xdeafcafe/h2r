@@ -41,7 +41,15 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
 }
 
 /// Draw the homes, the tabs and the level menu. An empty Home has no strip.
-pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
+pub(super) fn draw(
+    ui: &Ui,
+    app: &mut App,
+    top: f32,
+    actions: &mut Vec<Action>,
+    picker: &mut chain_row::LevelPicker,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
+) -> f32 {
     if app.frame.home && app.tabs().is_empty() {
         return 0.0;
     }
@@ -256,7 +264,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         if !first {
             ui.same_line();
         }
-        chain_row::level_picker(ui, app);
+        chain_row::level_picker(ui, app, picker, pictures, gpu);
     });
     height
 }

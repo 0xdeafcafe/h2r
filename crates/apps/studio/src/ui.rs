@@ -246,6 +246,8 @@ pub struct Studio {
     pub chat: chat::ChatUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    /// The Open level picker's search and group.
+    level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
@@ -423,6 +425,7 @@ impl Studio {
             review: review::ReviewUi::default(),
             chat: chat::ChatUi::default(),
             map_list: map_list::MapListUi::default(),
+            level_picker: Default::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
@@ -530,7 +533,7 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
-        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
+        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions, &mut self.level_picker, &mut self.map_list, gpu);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
         }

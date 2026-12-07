@@ -63,6 +63,9 @@ thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
     static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
     static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
+    /// The width [`next_popup_size`] asked of the next popup, so it opens
+    /// clear of the window's right edge ([`anchor_below`]).
+    static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
     /// The labels [`fit_text`] cut this frame, while recording.
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
@@ -524,7 +527,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 fn anchor_below(ui: &Ui) {
     let [x, _] = ui.item_rect_min();
     let [_, y] = ui.item_rect_max();
-    let room = ui.io().display_size()[0] - 420.0;
+    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
+    let room = ui.io().display_size()[0] - wide;
     // SAFETY: sets the next window's position on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
@@ -538,6 +542,7 @@ fn anchor_below(ui: &Ui) {
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
+    NEXT_POPUP_W.with(|w| w.set(min[0]));
     // SAFETY: sets the next window's constraint on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
