@@ -125,8 +125,7 @@ impl Sun {
 
     /// The unit vector from the ground towards the sun.
     pub fn direction(&self) -> [f32; 3] {
-        let (az, el) = (self.azimuth.to_radians(), self.elevation.to_radians());
-        [el.cos() * az.cos(), el.cos() * az.sin(), el.sin()]
+        content_kit::stage::sky::direction(self.azimuth, self.elevation)
     }
 
     /// The template's sun as a mood's.

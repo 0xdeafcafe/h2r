@@ -999,6 +999,77 @@ pub fn json(app: &mut App, now: Instant) -> Value {
 mod tests {
     use super::*;
 
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    /// The sun at an hour is one vector (`sky_light::sun`'s convention,
+    /// towards the sun) for every consumer, and the shadow it casts falls
+    /// away from where the icon stands.
+    #[test]
+    fn the_icon_the_bar_the_preview_the_game_and_the_cascades_share_one_sun() {
+        let tag = sky_light::sun::to_sun((-50.0f32).to_radians(), 35.0f32.to_radians());
+        let night = Night::default();
+        let cam = frame_types::RenderCamera {
+            position: [3.0, -7.0, 2.0],
+            forward: [0.6, 0.8, -0.1],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.1,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.2,
+            far: 500.0,
+        };
+        for kind in [day_cycle::Kind::Planet, day_cycle::Kind::Ring] {
+            let world = World::of_kind(kind);
+            for hour in [7.5f32, 9.0, 12.0, 15.0, 16.5] {
+                let icon = sun_dir(&world, tag, SunAt::Hour(hour));
+                assert_eq!(icon, world.sun_at(tag, hour).0, "{kind:?} {hour}: the icon is the world's sun");
+                if icon[2] < 0.1 {
+                    continue;
+                }
+                // The viewport's handle and the Sun section's angles go through the shared conversion.
+                let [yaw, pitch] = angles_of(icon);
+                assert!(close(dir_of([yaw, pitch]), icon), "{kind:?} {hour}: {yaw} {pitch}");
+                assert!(close(sky_light::sun::to_sun(yaw.to_radians(), pitch.to_radians()), icon));
+                // Studio's daylight preview lights from it, and shades the wall facing it brighter.
+                let p = preview(&world, &night, tag, SunAt::Hour(hour), 1.0, None).expect("a time of day previews");
+                assert_eq!((p.to_sun, p.to_light), (icon, icon), "{kind:?} {hour}");
+                let day = scenario_edit::render::DayLight { to_light: p.to_light, light: p.light, tag_to_sun: tag, ambient: p.ambient, sky: p.sky };
+                let flat = [icon[0], icon[1], 0.0];
+                let len = flat[0].hypot(flat[1]);
+                if len > 0.1 {
+                    let toward = [flat[0] / len, flat[1] / len, 0.0];
+                    let away = toward.map(|c| -c);
+                    assert!(
+                        scenario_edit::render::day_ratio(&day, toward)[0] > scenario_edit::render::day_ratio(&day, away)[0],
+                        "{kind:?} {hour}: the wall facing the icon is the brighter"
+                    );
+                }
+                // The game's clock puts the same sun on the same hour, and its cascades cast away from it.
+                let mut live = native_render::sun_live::Live::new();
+                live.set_time_at(Some(hour), 0);
+                let light = live.light_at(tag, 0, &world, &night);
+                assert_eq!((light.to_sun, light.to_light), (icon, icon), "{kind:?} {hour}: the game's sun");
+                let c = native_render::sun_world::fit(&cam, light.to_light, 300.0)[0];
+                let w = {
+                    let r = c.rows[2];
+                    let l = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
+                    [r[0] / l, r[1] / l, r[2] / l]
+                };
+                // A post 10 high: the ground point along the light's depth axis from its top.
+                let top = [2.0f32, 3.0, 10.0];
+                let k = -top[2] / w[2];
+                let shadow = [top[0] + w[0] * k, top[1] + w[1] * k];
+                let off = [shadow[0] - top[0], shadow[1] - top[1]];
+                assert!(
+                    off[0] * icon[0] + off[1] * icon[1] < 0.0,
+                    "{kind:?} {hour}: the post's shadow {off:?} falls away from the icon {icon:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn plain_words_and_clocks_name_an_hour() {
         for (text, hour) in [

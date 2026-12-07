@@ -988,13 +988,21 @@ pub struct Atmosphere {
 }
 
 /// The direction toward a sky light from its yaw and pitch (radians, the
-/// light record's `+0x0c`, `+0x10`): z up, yaw about z from +x. A light
-/// whose vector points below the horizon is turned above it: the
-/// viewport's sun lights from above.
+/// light record's `+0x0c`, `+0x10`): z up, yaw about z from +x, the one
+/// conversion of [`sky_light::sun`] ([`to_sun`]). A light whose vector
+/// points below the horizon is turned above it: the viewport's sun lights
+/// from above.
 pub fn sun_direction(yaw: f32, pitch: f32) -> Vec3 {
-    let d = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+    let d = to_sun(yaw, pitch);
     let d = if d[2] < 0.0 { scale(d, -1.0) } else { d };
     normalize(d)
+}
+
+/// The direction toward a sun at `yaw` and `pitch` (radians), as retail
+/// builds it and as every sun in the engine is: [`sky_light::sun::to_sun`],
+/// the pitch used as given.
+pub fn to_sun(yaw: f32, pitch: f32) -> Vec3 {
+    sky_light::sun::to_sun(yaw, pitch)
 }
 
 /// The sun's colour scaled so its brightest channel is 1: the viewport
