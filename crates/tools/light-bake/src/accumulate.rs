@@ -3,14 +3,31 @@
 //! f32 into the layers a page stores.
 //!
 //! A sample is radiance `L` along a cosine-distributed direction `w` in
-//! the texel's tangent frame, so with `N` samples:
+//! the texel's tangent frame. The L2 SH of the radiance over the upper
+//! hemisphere, `c_k = pi * mean(L * Y_k(w) / max(w.z, FLOOR))` (the pdf is
+//! `w.z / pi`; the `FLOOR` bounds the weight of a grazing ray at a small
+//! bias), is convolved with the clamped cosine and projected by least
+//! squares onto `e0 + g . n` over the hemisphere ([`projector`]): `E(n) =
+//! e0 + g . n` is the layout's arm, `E(n) = ambient * (1 + dot(vec, n -
+//! z))`. The projection is linear, so a texel sums only what it reads: per
+//! channel the fit's gradient `g` (3 floats), and for the luminance the 4
+//! coefficients that, with `g`, give its 7 that matter ([`luminance_coeffs`]):
+//! 19 floats with the radiance, the counts and the variance's `m2`, as many
+//! as the device's row ([`SUMS_ROW`]).
 //!
-//! - `ambient_c = pi * mean(L_c)`, the irradiance on the flat normal;
-//! - `vec_c = g_c / ambient_c`, with `g_c = pi * mean(L_c * w / max(w.z, FLOOR))`,
-//!   the gradient of the irradiance in the normal's neighbourhood
-//!   (`E(n) = ambient * (1 + dot(vec, n - z))`, the layout's arm). The
-//!   `FLOOR` bounds the weight of a grazing ray at a small bias. Stored
-//!   `vec / SH_SCALE`, so snorm8 holds `|vec| <= SH_SCALE`; `w` is spare.
+//! - `ambient_c = pi * mean(L_c)`, the irradiance on the flat normal, as
+//!   it always was: unbiased, where the `1 / max(w.z, FLOOR)` weights are
+//!   low by a few percent;
+//! - `vec_c = g_c t rho / ambient_c`, stored `vec / SH_SCALE`, so snorm8
+//!   holds `|vec| <= SH_SCALE`; `w` is spare. `rho` takes the luminance's
+//!   fit to its exact `ambient` at the flat normal, and `t` is the Sloan
+//!   window ([`sloan`], Iwanicki and Sloan, CoD:IW 2017): where the
+//!   luminance's irradiance is negative somewhere on the hemisphere, the
+//!   smallest strength that makes it not, and 1 elsewhere. One window for
+//!   all three channels; the colours of a texel follow the luminance's.
+//!   The Halo 2 arm rebuilds the mean `e0 = ambient - g_z` from the stored
+//!   vector's `z` (`xps_lightmap_halo2_soft`), so the bundle holds no L0 of
+//!   its own.
 //!
 //! `N` counts only the valid samples: a sample whose first hit was a back
 //! face started inside a solid and is left out of every sum but the count
@@ -22,7 +39,8 @@
 //! texel is done.
 use crate::paths::{Sample, frame_of};
 use crate::receivers::{NONE, Page};
-use crate::{V3, add, dot, luminance, scale, unit};
+use crate::{V3, add, dot, luminance, scale, sub, unit};
+use std::sync::OnceLock;
 
 /// Least samples before a texel can be done.
 pub const MIN_SAMPLES: u32 = 4;
@@ -31,17 +49,27 @@ pub const COSINE_FLOOR: f32 = 0.1;
 /// The scale of the stored vectors: the layout's `s`.
 pub const SH_SCALE: f32 = 4.0;
 
+/// Coefficients of an L2 SH a channel.
+pub const SH9: usize = 9;
+
 /// A texel's samples summed.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sums {
     /// Samples taken, valid or not.
     n: u32,
     radiance: V3,
-    /// `L_c * w / max(w.z, FLOOR)` per channel.
-    flux: [V3; 3],
-    /// Sum and sum of squares of the irradiance sample's luminance.
-    lum: f64,
-    lum2: f64,
+    /// Per channel the least squares fit's gradient `g` (`x`, `y`, `z`) of
+    /// the whole L2 irradiance, unwindowed: `L_c * q(w)`, `q = P[1..4] .
+    /// Y(w) / max(w.z, FLOOR)` ([`projector`]).
+    grad: [V3; 3],
+    /// The luminance's `c0`, `c20`, `c2yz` and `c2xz` (`L * Y_k(w) /
+    /// max(w.z, FLOOR)`): with the luminance's `g` they give all the bands
+    /// the window needs ([`luminance_coeffs`]).
+    lum_sh: [f32; 4],
+    /// Squared deviations of the irradiance sample's luminance from its
+    /// running mean (Welford; the mean is `pi * luminance(radiance) /
+    /// valid`).
+    m2: f32,
     /// Samples whose first hit was a back face: in `n` and in no sum.
     back: u32,
 }
@@ -61,6 +89,10 @@ impl Sums {
 
 /// The bytes one texel's sums hold.
 pub(crate) const SUMS_BYTES: usize = std::mem::size_of::<Sums>();
+/// Floats of a texel's sums on the device (`gpu_sums.wgsl`'s `SUMS_ROW`):
+/// the same sums, so the same bytes.
+pub(crate) const SUMS_ROW: usize = 19;
+const _: () = assert!(SUMS_BYTES == SUMS_ROW * 4, "the device's row and the CPU's sums are one size");
 
 /// A page's texels as the paths come in.
 #[derive(Clone, Debug)]
@@ -191,10 +223,9 @@ impl Accumulator {
         if a.valid() < 2 {
             return f32::INFINITY;
         }
-        let n = a.valid() as f64;
-        let mean = a.lum / n;
-        let var = ((a.lum2 / n - mean * mean) * n / (n - 1.0)).max(0.0);
-        (var / n).sqrt() as f32
+        let n = a.valid() as f32;
+        let var = (a.m2 / (n - 1.0)).max(0.0);
+        (var / n).sqrt()
     }
 
     /// The variance of the mean irradiance luminance: the standard error
@@ -233,12 +264,17 @@ impl Accumulator {
             let a = self.sum(i);
             let ambient = self.ambient(i);
             out.ambient[i] = ambient;
+            if a.valid() == 0 || !ambient.iter().any(|v| *v > 1e-6) {
+                continue;
+            }
+            let k = std::f32::consts::PI / a.valid() as f32;
+            let g: [V3; 3] = std::array::from_fn(|c| scale(a.grad[c], k));
+            let (t, rho) = window_and_anchor(&g, a.lum_sh.map(|v| v * k), luminance(ambient));
             for c in 0..3 {
-                if a.valid() == 0 || !(ambient[c] > 1e-6) {
+                if !(ambient[c] > 1e-6) {
                     continue;
                 }
-                let g = scale(a.flux[c], std::f32::consts::PI / a.valid() as f32);
-                let v = scale(g, 1.0 / (ambient[c] * SH_SCALE));
+                let v = scale(g[c], t * rho / (ambient[c] * SH_SCALE));
                 out.sh[c][i] = [
                     v[0].clamp(-1.0, 1.0),
                     v[1].clamp(-1.0, 1.0),
@@ -272,6 +308,216 @@ pub fn sun_layer(page: &Page, s: SunInput) -> Vec<[f32; 4]> {
         .collect()
 }
 
+const Y0: f32 = 0.282_094_8;
+const Y1: f32 = 0.488_602_5;
+const Y2A: f32 = 1.092_548_4;
+const Y2B: f32 = 0.315_391_57;
+const Y2C: f32 = 0.546_274_2;
+/// The clamped cosine's weight on each band: `pi`, `2 pi / 3`, `pi / 4`.
+const BAND: [f32; 3] = [
+    std::f32::consts::PI,
+    2.0 * std::f32::consts::PI / 3.0,
+    std::f32::consts::FRAC_PI_4,
+];
+/// The band of each of the 9 coefficients.
+const BAND_OF: [usize; SH9] = [0, 1, 1, 1, 2, 2, 2, 2, 2];
+
+/// The 9 real SH basis functions at unit `d`, in the order `Y00`,
+/// `Y1(y, z, x)`, `Y2(xy, yz, 3 z^2 - 1, xz, x^2 - y^2)`.
+pub fn sh9(d: V3) -> [f32; SH9] {
+    let [x, y, z] = d;
+    [
+        Y0,
+        Y1 * y,
+        Y1 * z,
+        Y1 * x,
+        Y2A * x * y,
+        Y2A * y * z,
+        Y2B * (3.0 * z * z - 1.0),
+        Y2A * x * z,
+        Y2C * (x * x - y * y),
+    ]
+}
+
+/// The fit's basis `[1, x, y, z]` at unit `n`.
+fn flat_basis(n: V3) -> [f64; 4] {
+    [1.0, n[0] as f64, n[1] as f64, n[2] as f64]
+}
+
+/// `P`, 4 by 9: the least squares fit of `[1, n.x, n.y, n.z]` to each
+/// band-weighted basis function `A_l Y_k(n)` over the upper hemisphere,
+/// from a fixed midpoint quadrature (uniform in solid angle).
+pub(crate) fn projector() -> &'static [[f32; SH9]; 4] {
+    static P: OnceLock<[[f32; SH9]; 4]> = OnceLock::new();
+    P.get_or_init(|| {
+        const NU: usize = 256;
+        const NP: usize = 32;
+        let mut gram = [[0.0f64; 4]; 4];
+        let mut rhs = [[0.0f64; 4]; SH9];
+        for i in 0..NU {
+            let z = (i as f32 + 0.5) / NU as f32;
+            let r = (1.0 - z * z).sqrt();
+            for j in 0..NP {
+                let phi = (j as f32 + 0.5) / NP as f32 * std::f32::consts::TAU;
+                let n = [r * phi.cos(), r * phi.sin(), z];
+                let f = flat_basis(n);
+                let y = sh9(n);
+                for a in 0..4 {
+                    for b in 0..4 {
+                        gram[a][b] += f[a] * f[b];
+                    }
+                    for k in 0..SH9 {
+                        rhs[k][a] += f[a] * (BAND[BAND_OF[k]] * y[k]) as f64;
+                    }
+                }
+            }
+        }
+        let inv = invert4(gram);
+        let mut p = [[0.0f32; SH9]; 4];
+        for k in 0..SH9 {
+            for a in 0..4 {
+                p[a][k] = (0..4).map(|b| inv[a][b] * rhs[k][b]).sum::<f64>() as f32;
+            }
+        }
+        p
+    })
+}
+
+/// A 4 by 4 inverse by Gauss-Jordan (the Gram matrix is well conditioned).
+fn invert4(m: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+    let mut a = m;
+    let mut inv = [[0.0f64; 4]; 4];
+    for i in 0..4 {
+        inv[i][i] = 1.0;
+    }
+    for c in 0..4 {
+        let pivot = (c..4).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).unwrap();
+        a.swap(c, pivot);
+        inv.swap(c, pivot);
+        let d = a[c][c];
+        for k in 0..4 {
+            a[c][k] /= d;
+            inv[c][k] /= d;
+        }
+        for r in 0..4 {
+            if r != c {
+                let f = a[r][c];
+                for k in 0..4 {
+                    a[r][k] -= f * a[c][k];
+                    inv[r][k] -= f * inv[c][k];
+                }
+            }
+        }
+    }
+    inv
+}
+
+/// A channel's fit `[e0, gx, gy, gz]` of `coeffs` with the bands 1 and 2
+/// scaled by `w1` and `w2`.
+fn fit(coeffs: &[f32; SH9], w1: f32, w2: f32) -> [f32; 4] {
+    let p = projector();
+    let w = [1.0, w1, w1, w1, w2, w2, w2, w2, w2];
+    std::array::from_fn(|a| (0..SH9).map(|k| p[a][k] * w[k] * coeffs[k]).sum())
+}
+
+/// The least value `e0 + g . n` takes over the upper hemisphere of unit
+/// normals: `e0 - |g|` where `g` points down (the lowest normal is inside
+/// the hemisphere), else `e0 - |g_xy|` (on its rim).
+pub fn hemisphere_min(fit: [f32; 4]) -> f32 {
+    let [e0, gx, gy, gz] = fit;
+    if gz < 0.0 {
+        e0 - (gx * gx + gy * gy + gz * gz).sqrt()
+    } else {
+        e0 - (gx * gx + gy * gy).sqrt()
+    }
+}
+
+/// Sloan's window on band `l` for strength `lambda`:
+/// `1 / (1 + lambda l^2 (l + 1)^2)`.
+pub fn sloan(lambda: f32, l: u32) -> f32 {
+    let q = (l * (l + 1)) as f32;
+    1.0 / (1.0 + lambda * q * q)
+}
+
+/// The radiance coefficients `coeffs` of three channels as irradiance fits
+/// `[e0, gx, gy, gz]` (`E(n) = e0 + g . n`) over the upper hemisphere: the
+/// least squares projection of the L2 irradiance onto L1. Where any
+/// channel's fit goes negative on the hemisphere the bands 1 and 2 of all
+/// three take one Sloan window ([`sloan`]), the smallest strength that
+/// leaves none negative; elsewhere the window is 1.
+pub fn project(coeffs: &[[f32; SH9]; 3]) -> [[f32; 4]; 3] {
+    let lambda = window(coeffs);
+    let (w1, w2) = (sloan(lambda, 1), sloan(lambda, 2));
+    std::array::from_fn(|c| fit(&coeffs[c], w1, w2))
+}
+
+/// The smallest Sloan strength that leaves every channel of `coeffs`
+/// non-negative over the hemisphere; 0 where none is negative.
+pub fn window(coeffs: &[[f32; SH9]]) -> f32 {
+    let at = |lambda: f32| -> bool {
+        let (w1, w2) = (sloan(lambda, 1), sloan(lambda, 2));
+        coeffs.iter().all(|c| {
+            let f = fit(c, w1, w2);
+            hemisphere_min(f) >= -1e-5 * f[0].abs().max(1e-12)
+        })
+    };
+    if at(0.0) {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    while !at(hi) && hi < 1e7 {
+        lo = hi;
+        hi *= 4.0;
+    }
+    for _ in 0..24 {
+        let mid = 0.5 * (lo + hi);
+        if at(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// The luminance's 9 coefficients from its windowless gradient `g` and the
+/// four sums `[c0, c20, c2yz, c2xz]`: `g` is `P . c` and each of `g`'s axes
+/// takes one band 1 and one band 2 coefficient, so band 1 is what `g` has
+/// over band 2's share.
+pub fn luminance_coeffs(g: V3, lum: [f32; 4]) -> [f32; SH9] {
+    let p = projector();
+    let [c0, c20, c2yz, c2xz] = lum;
+    let mut c = [0.0; SH9];
+    c[0] = c0;
+    c[6] = c20;
+    c[5] = c2yz;
+    c[7] = c2xz;
+    c[1] = (g[1] - p[2][5] * c2yz) / p[2][1];
+    c[2] = (g[2] - p[3][6] * c20) / p[3][2];
+    c[3] = (g[0] - p[1][7] * c2xz) / p[1][3];
+    c
+}
+
+/// The texel's one window and anchor, from the luminance: `t` scales every
+/// channel's windowless gradient `g` (the windowed luminance gradient's
+/// length over the plain one's), and `rho = ambient / E_lum(z)` takes the
+/// fit to the exact luminance `ambient` (the `FLOOR`'s bias is common to the
+/// channels). `(1, 0)` where the luminance fit is not positive on the flat
+/// normal.
+pub fn window_and_anchor(g: &[V3; 3], lum: [f32; 4], ambient: f32) -> (f32, f32) {
+    let gl: V3 = std::array::from_fn(|k| luminance([g[0][k], g[1][k], g[2][k]]));
+    let cl = luminance_coeffs(gl, lum);
+    let lambda = window(&[cl]);
+    let f = fit(&cl, sloan(lambda, 1), sloan(lambda, 2));
+    let flat = f[0] + f[3];
+    if !(flat > 1e-6) || !(ambient > 1e-6) {
+        return (1.0, 0.0);
+    }
+    let plain = (gl[0] * gl[0] + gl[1] * gl[1] + gl[2] * gl[2]).sqrt();
+    let t = if plain > 1e-12 { ((f[1] * f[1] + f[2] * f[2] + f[3] * f[3]).sqrt() / plain).min(1.0) } else { 1.0 };
+    (t, ambient / flat)
+}
+
 /// Adds sample `s` to sums `a`: [`Accumulator::add`]'s step.
 pub(crate) fn add_to(a: &mut Sums, s: &Sample) {
     a.n += 1;
@@ -280,13 +526,28 @@ pub(crate) fn add_to(a: &mut Sums, s: &Sample) {
         return;
     }
     a.radiance = add(a.radiance, s.radiance);
-    let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
+    let y = sh9(s.dir);
+    let inv = 1.0 / s.dir[2].max(COSINE_FLOOR);
+    let p = projector();
+    let q: V3 = std::array::from_fn(|a| (0..SH9).map(|k| p[a + 1][k] * y[k]).sum::<f32>() * inv);
     for c in 0..3 {
-        a.flux[c] = add(a.flux[c], scale(w, s.radiance[c]));
+        a.grad[c] = add(a.grad[c], scale(q, s.radiance[c]));
     }
-    let e = (std::f32::consts::PI * luminance(s.radiance)) as f64;
-    a.lum += e;
-    a.lum2 += e * e;
+    let l = luminance(s.radiance) * inv;
+    a.lum_sh[0] += l * y[0];
+    a.lum_sh[1] += l * y[6];
+    a.lum_sh[2] += l * y[5];
+    a.lum_sh[3] += l * y[7];
+    // Welford on the irradiance's luminance, its mean taken from the sums.
+    let valid = (a.n - a.back) as f32;
+    let e = std::f32::consts::PI * luminance(s.radiance);
+    let before = if valid > 1.0 {
+        std::f32::consts::PI * luminance(sub(a.radiance, s.radiance)) / (valid - 1.0)
+    } else {
+        0.0
+    };
+    let after = std::f32::consts::PI * luminance(a.radiance) / valid;
+    a.m2 += (e - before) * (e - after);
 }
 
 #[cfg(test)]
@@ -299,6 +560,147 @@ mod tests {
             radiance: [radiance; 3],
             buried,
         }
+    }
+
+    fn near(a: f32, b: f32, tol: f32) -> bool {
+        (a - b).abs() <= tol * (1.0 + b.abs())
+    }
+
+    /// The coefficients whose irradiance is exactly `e0 + g . n`.
+    fn l1_field(e0: f32, g: V3) -> [f32; SH9] {
+        let mut c = [0.0; SH9];
+        c[0] = e0 / (BAND[0] * Y0);
+        c[1] = g[1] / (BAND[1] * Y1);
+        c[2] = g[2] / (BAND[1] * Y1);
+        c[3] = g[0] / (BAND[1] * Y1);
+        c
+    }
+
+    /// A known L1 field round-trips: the irradiance `e0 + g . n` comes
+    /// back as its own fit, with no window (it is positive on the
+    /// hemisphere).
+    #[test]
+    fn a_known_l1_field_round_trips() {
+        let fields = [(2.0, [0.3, -0.2, 0.5]), (1.0, [0.0, 0.0, 0.9]), (3.0, [-1.0, 0.4, -0.7])];
+        for (e0, g) in fields {
+            let c = l1_field(e0, g);
+            let fits = project(&[c, c, c]);
+            for f in fits {
+                assert!(near(f[0], e0, 1e-4), "{f:?} want {e0}");
+                for k in 0..3 {
+                    assert!(near(f[1 + k], g[k], 1e-4), "{f:?} want {g:?}");
+                }
+            }
+        }
+    }
+
+    /// A sharp lobe (radiance far over its mean in one direction) fits
+    /// negative over part of the hemisphere unwindowed; the window takes it
+    /// to none, one window for all three channels, and a field that needed
+    /// none is left as it was.
+    #[test]
+    fn a_sharp_lobe_gives_no_negative_irradiance_over_the_hemisphere() {
+        let sharp: [f32; SH9] = sh9([1.0, 0.0, 0.0]).map(|y| y * 40.0);
+        let mut weak = [0.0; SH9];
+        weak[0] = 3.0;
+        let plain = fit(&sharp, 1.0, 1.0);
+        assert!(hemisphere_min(plain) < 0.0, "the lobe rings negative unwindowed: {plain:?}");
+        let fits = project(&[sharp, weak, sharp]);
+        for f in fits {
+            assert!(hemisphere_min(f) >= -1e-4 * f[0].abs().max(1e-6), "{f:?}");
+            // By sampling the hemisphere, not only the formula.
+            for i in 0..64 {
+                let z = (i as f32 + 0.5) / 64.0;
+                for j in 0..16 {
+                    let phi = j as f32 / 16.0 * std::f32::consts::TAU;
+                    let r = (1.0 - z * z).sqrt();
+                    let n = [r * phi.cos(), r * phi.sin(), z];
+                    let e = f[0] + f[1] * n[0] + f[2] * n[1] + f[3] * n[2];
+                    assert!(e >= -1e-3 * f[0].abs().max(1e-6), "{e} at {n:?} for {f:?}");
+                }
+            }
+        }
+        // The channel with no bands 1 and 2 is its mean either way.
+        assert_eq!(fits[1], fit(&weak, 1.0, 1.0));
+        // A field that needs no window comes back as the plain fit.
+        let c = l1_field(2.0, [0.3, -0.2, 0.5]);
+        assert_eq!(project(&[c, c, c])[0], fit(&c, 1.0, 1.0));
+    }
+
+    /// A uniform hemisphere sky through the sample path: `E(n) = pi L (1 +
+    /// n.z) / 2`, so `ambient = pi L` (exact) and the stored vector is
+    /// `g / (ambient * SH_SCALE)`, `(0, 0, 1/2) / SH_SCALE`. Cosine-distributed
+    /// samples on a grid; the grazing floor biases the SH sums a little,
+    /// which the rescale to `ambient` takes out of the vector's ratio.
+    #[test]
+    fn a_uniform_sky_gives_its_irradiance_and_a_vertical_vector() {
+        let pi = std::f32::consts::PI;
+        let mut acc = Accumulator::new(1);
+        let (nr, np) = (64, 64);
+        for i in 0..nr {
+            let xi = (i as f32 + 0.5) / nr as f32;
+            let z = (1.0 - xi).sqrt();
+            let r = xi.sqrt();
+            for j in 0..np {
+                let phi = (j as f32 + 0.5) / np as f32 * std::f32::consts::TAU;
+                acc.add(0, &Sample { dir: [r * phi.cos(), r * phi.sin(), z], radiance: [2.0; 3], buried: false });
+            }
+        }
+        let page = Page {
+            index: 0,
+            size: [1, 1],
+            texels: vec![crate::receivers::Texel {
+                tri: 0,
+                chart: 0,
+                position: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+                flat: [0.0, 0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            }],
+            footprints: None,
+        };
+        let baked = acc.finish(&page, None);
+        assert!(near(baked.ambient[0][0], 2.0 * pi, 1e-4), "{:?}", baked.ambient[0]);
+        let v = baked.sh[0][0];
+        assert!(v[0].abs() < 0.01 && v[1].abs() < 0.01, "{v:?}");
+        // vec = g / (ambient * SH_SCALE) = 1/2 / SH_SCALE.
+        assert!(near(v[2], 0.5 / SH_SCALE, 0.05), "{v:?}");
+    }
+
+    /// The slim sums are the full L2's: the gradient of the fit over the 9
+    /// coefficients, and the luminance's coefficients rebuilt from `g` and
+    /// four sums, are what summing all 9 gives.
+    #[test]
+    fn the_slim_sums_give_the_full_l2_fit() {
+        let mut a = Sums::default();
+        let mut full = [0.0f32; SH9];
+        for i in 0..400 {
+            let xi = (i as f32 + 0.5) / 400.0;
+            let z = (1.0 - xi).sqrt();
+            let r = xi.sqrt();
+            let phi = i as f32 * 2.399_963;
+            let dir = [r * phi.cos(), r * phi.sin(), z];
+            let l = 0.5 + (i % 7) as f32 * 0.3 + 2.0 * dir[0].max(0.0);
+            add_to(&mut a, &Sample { dir, radiance: [l; 3], buried: false });
+            let y = sh9(dir);
+            for k in 0..SH9 {
+                full[k] += l * y[k] / z.max(COSINE_FLOOR);
+            }
+        }
+        let k = std::f32::consts::PI / 400.0;
+        let full = full.map(|v| v * k);
+        let want = fit(&full, 1.0, 1.0);
+        let g: V3 = scale(a.grad[0], k);
+        for j in 0..3 {
+            assert!(near(g[j], want[1 + j], 1e-3), "{g:?} {want:?}");
+        }
+        // The luminance of grey is the grey: its coefficients come back.
+        let cl = luminance_coeffs(g, a.lum_sh.map(|v| v * k));
+        for j in [0, 1, 2, 3, 5, 6, 7] {
+            assert!(near(cl[j], full[j], 1e-3), "coefficient {j}: {cl:?} {full:?}");
+        }
+        // Valid samples counted, and the variance of the mean is finite.
+        assert!(a.m2 >= 0.0);
     }
 
     /// Texel validity: a texel two of whose five samples started inside a

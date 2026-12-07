@@ -265,6 +265,10 @@ blocks, with Goals counting the netgame flags block. Starting points and
 Goals show their counts alone. A failed read shows **Unavailable** in its
 row. Each opening takes the latest published counts.
 
+Studio's Forge mode shows the same numbers: `forge::budget_of` is the function
+`Session::budget_for` calls, and Studio calls it over the open map's block
+counts (the object pool is the running game's).
+
 The budget is a count, as Halo 3's is a counter
 ([forge-editing.md](forge-editing.md), "The object menu"). Moving,
 turning and setting a field of an own entry costs nothing; removing
@@ -275,6 +279,12 @@ one gives its row back to the kind.
 **Save**, **Save as** and **Load** are rows of the Forge menu's Map
 variants tab ([forge-firefight-ui.md](forge-firefight-ui.md), "The
 screens"); they act on the variant store (`forge::files::variants`).
+
+Studio edits a map the same way: its Forge mode turns the open scenario into
+a map variant document and offers only what a variant holds (the items
+placed, moved, turned and deleted, the fields it writes, spawns, goals and the
+budget). **Save** writes a `map-variant` item and **Export** the variant file
+([studio-flow.md](../../apps/studio/studio-flow.md), "Forge mode").
 
 | Screen | Doc | Opened by | Is |
 |---|---|---|---|

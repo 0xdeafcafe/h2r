@@ -2865,17 +2865,39 @@ pub struct ProgramSet {
     families: Vec<Box<dyn crate::family::ShaderFamily>>,
     /// The level's water, bound by its game ([`ProgramSet::install_level_water`]).
     level_water: Option<crate::water::gpu::Water>,
+    /// The materials given to the set that did not upload, with why
+    /// ([`ProgramSet::dropped`]): their parts cannot draw.
+    dropped: HashMap<u16, String>,
 }
+
+/// The arms of [`BundleBatches::batches`]: the baked `V` and the linear
+/// vectors (Retail's Lighting, with the Lightmaps row's Rebaked), the
+/// cascades (Dynamic), the baked `V` with Evolved's look.
+const ARM_RETAIL: usize = 0;
+const ARM_DYNAMIC: usize = 1;
+const ARM_EVOLVED: usize = 2;
+
+/// Whether Evolved's and Dynamic's arm reads `ambient` with four bilinear
+/// taps (a B-spline, `xps_bicubic`). Off where the stereo draw runs
+/// ([`crate::stereo::active`], read each frame by
+/// [`ProgramSet::bundle_look_writes`]): the taps cost a draw twice in two
+/// eyes.
+const BICUBIC_AMBIENT: bool = true;
 
 /// What [`ProgramSet::install_bundle`] publishes.
 struct BundleBatches {
     /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
-    /// (Retail, Vibey) and by the cascades (Dynamic).
-    batches: [Vec<Option<BatchTextures>>; 2],
+    /// (Retail, Evolved), by the cascades (Dynamic), and by the baked `V`
+    /// with Evolved's look (Hazel's L1, the smooth `ambient`; [`ARM_EVOLVED`]).
+    batches: [Vec<Option<BatchTextures>>; 3],
     /// The layers of each retail page number the groups bind, and the
     /// page's two arm blocks in `batches`' order: each carries the page's
     /// `shade` crop ([`crate::bundle_world::page_block`]).
-    pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
+    pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 3])>,
+    /// Each page's chart remap ([`crate::bundle_world::upload_remap`]),
+    /// which both arms bind: the live layers lie on the bundle page's
+    /// layout as the baked ones do.
+    remaps: HashMap<u16, wgpu::TextureView>,
     /// The live `ambient` each page with live bounce gathers draws under
     /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
@@ -2896,6 +2918,17 @@ struct BundleBatches {
     /// writable): what the fade from the no-bake look mixes
     /// ([`ProgramSet::bundle_fade_writes`]).
     dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    /// Each page's Evolved block, rewritten when the stereo draw starts
+    /// or stops ([`ProgramSet::bundle_look_writes`]).
+    evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    /// Whether the blocks' `ambient` fetch is the four-tap one now.
+    bicubic: std::sync::atomic::AtomicBool,
+}
+
+/// Whether Evolved's and Dynamic's arm reads `ambient` with four taps now:
+/// not while the stereo draw runs ([`BICUBIC_AMBIENT`]).
+fn bicubic_now() -> bool {
+    BICUBIC_AMBIENT && !crate::stereo::active()
 }
 
 /// Where a layer an arm of the bundle binds comes from ([`layer_sources`]).
@@ -2955,7 +2988,8 @@ impl BundleBatches {
             LayerSource::Zero => self.dynamic.zero.clone(),
             LayerSource::LiveNormal => normal.cloned().unwrap_or_else(|| self.dynamic.zero.clone()),
         });
-        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
+        let remap = self.remaps.get(&page).cloned().unwrap_or_else(|| self.dynamic.remap.clone());
+        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone(), remap })
     }
 }
 
@@ -3046,6 +3080,31 @@ enum Planned {
         Option<Rigid>,
         Vec<(usize, Option<BatchTextures>)>,
     ),
+}
+
+/// A program's stages, shapes, signed channels and frame images, as
+/// [`upload_refusal`] reads them.
+type UploadStages = ([Stage; 4], [Option<TextureDim>; 4], [[bool; 4]; 4], [Vec<Stage>; 4]);
+
+/// Why [`material_gpu`] gave a program with `stages` no upload, read from
+/// the images it asked `images` for: the first sampled stage (or animated
+/// frame) whose image did not load, else its shader module or layout.
+fn upload_refusal(
+    (stages, dims, signed, frames): &UploadStages,
+    images: &HashMap<(map::TagId, u32, [bool; 4]), Option<wgpu::TextureView>>,
+) -> String {
+    let unloaded = |n: usize, stage: Stage| match stage {
+        Stage::Bitmap { bitmap, image } => images
+            .get(&(bitmap, image, signed[n]))
+            .is_some_and(Option::is_none)
+            .then(|| format!("stage {n}'s image (bitmap {:#010x} image {image}) did not load", bitmap.0)),
+        _ => None,
+    };
+    let sampled = (0..4).filter(|&n| stages[n].takes_image() && dims[n].is_some()).find_map(|n| unloaded(n, stages[n]));
+    let framed = || (0..4).find_map(|n| frames[n].iter().find_map(|&s| unloaded(n, s)));
+    sampled
+        .or_else(framed)
+        .unwrap_or_else(|| "its shader module or layout was refused".to_owned())
 }
 
 /// Uploads `program`, each stage's image decoded once per signed variant
@@ -4018,13 +4077,17 @@ impl ProgramSet {
         if programs.values().any(|p| p.pixel_options.lightmap_arm.is_some()) {
             crate::bundle_world::retail(device, queue);
         }
+        let mut dropped = HashMap::new();
         for (material, program) in programs {
+            let stages = (program.stages, program.dims, program.signed, program.frame_images.clone());
             let g = material_gpu(device, queue, program, stage_image, layered, &mut images);
             if let Some(g) = g {
                 if let Some(r) = Rigid::new(device, &g, world, material) {
                     rigid.insert(material, r);
                 }
                 materials.insert(material, g);
+            } else {
+                dropped.insert(material, upload_refusal(&stages, &images));
             }
         }
         // The pages the program batches sample, each uploaded once.
@@ -4054,6 +4117,7 @@ impl ProgramSet {
             filtering,
             families: Vec::new(),
             level_water: None,
+            dropped,
         }
     }
 
@@ -4194,7 +4258,7 @@ impl ProgramSet {
             }
         }
         if let Some(bundle) = &mut self.bundle {
-            for n in 0..2 {
+            for n in 0..3 {
                 let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
                 let mut batches = std::mem::take(&mut bundle.batches[n]);
                 for (batch, key) in batches.iter_mut().zip(keys) {
@@ -4417,18 +4481,21 @@ impl ProgramSet {
         let live_pages: HashMap<u32, &level_packs::live_bounce::Page> =
             live.map(|lb| lb.pages.iter().map(|p| (p.page, p)).collect()).unwrap_or_default();
         let mut out = BundleBatches {
-            batches: [Vec::new(), Vec::new()],
+            batches: [Vec::new(), Vec::new(), Vec::new()],
             pages: HashMap::new(),
+            remaps: HashMap::new(),
             live_ambient: HashMap::new(),
             live_normal: HashMap::new(),
             live: None,
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
             dynamic_blocks: HashMap::new(),
+            evolved_blocks: HashMap::new(),
+            bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         // Each page with gathers: its live `ambient` and what the passes read.
         let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
-        let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
+        let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 3]> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
             if !gpu.program.samples_lightmap() {
@@ -4459,24 +4526,32 @@ impl ProgramSet {
                 // Dynamic's arm takes the live sky term where the page has
                 // no live ambient ([`layer_sources`]).
                 let sky = !out.live_ambient.contains_key(&key.page);
-                let blocks = [false, true].map(|live| {
-                    let block = crate::bundle_world::page_block(page, base(live)).with_live_normal(live && smooth).with_sky_ambient(live && sky);
+                let bicubic = bicubic_now();
+                let blocks = [(false, false), (true, true), (false, true)].map(|(live, soft)| {
+                    let block = crate::bundle_world::page_block(page, base(live))
+                        .with_live_normal(live && smooth)
+                        .with_sky_ambient(live && sky)
+                        .with_look(soft, soft && bicubic);
                     if live {
                         // The fade from the no-bake look rewrites it.
                         out.dynamic_blocks.insert(key.page, block);
+                        crate::bundle_world::block_writable(device, block)
+                    } else if soft {
+                        out.evolved_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else {
                         crate::bundle_world::block(device, block)
                     }
                 });
+                out.remaps.insert(key.page, crate::bundle_world::upload_remap(device, queue, bundle, page));
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
                 Some(pair) => pair.clone(),
                 None => {
                     let page = self.pages.get(&key).and_then(Option::as_ref).ok_or("a retail lightmap page did not decode")?;
-                    let mut made = Vec::with_capacity(2);
-                    for n in 0..2 {
+                    let mut made = Vec::with_capacity(3);
+                    for n in 0..3 {
                         let layers = out.layers(key.page, n).ok_or("bundle page missing")?;
                         // An accumulating pass (a lighting pass over the
                         // colour its layer-1 pass left in the target) binds
@@ -4487,7 +4562,7 @@ impl ProgramSet {
                             BatchTextures::Resident(gpu.textures_bundle(device, Some(page), &layers).ok_or("bundle binding unavailable")?)
                         });
                     }
-                    let pair: [BatchTextures; 2] = made.try_into().map_err(|_| "bundle binding unavailable")?;
+                    let pair: [BatchTextures; 3] = made.try_into().map_err(|_| "bundle binding unavailable")?;
                     groups.insert((batch.material, key), pair.clone());
                     pair
                 }
@@ -4541,6 +4616,7 @@ impl ProgramSet {
         let layers = crate::bundle_world::BundleLayers {
             views: [d.ambient.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone()],
             block: buffer.clone(),
+            remap: d.remap.clone(),
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
         let mut groups: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
@@ -4606,9 +4682,32 @@ impl ProgramSet {
             .iter()
             .filter_map(|(page, block)| {
                 let (_, buffers) = b.pages.get(page)?;
-                Some((buffers[1].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
+                let block = block.with_look(true, bicubic_now());
+                Some((buffers[ARM_DYNAMIC].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
             })
             .collect()
+    }
+
+    /// The Evolved and Dynamic blocks again when the stereo draw has
+    /// started or stopped since they were written, with the four-tap
+    /// `ambient` off in it; empty otherwise (and with no bundle). A
+    /// Dynamic block mid-fade is rewritten as its page's own for a frame.
+    pub(crate) fn bundle_look_writes(&self) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
+        use std::sync::atomic::Ordering;
+        let Some(b) = self.bundle.as_ref() else { return Vec::new() };
+        let now = bicubic_now();
+        if b.bicubic.swap(now, Ordering::Relaxed) == now {
+            return Vec::new();
+        }
+        let mut writes = Vec::new();
+        for (arm, blocks) in [(ARM_EVOLVED, &b.evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
+            for (page, block) in blocks {
+                if let Some((_, buffers)) = b.pages.get(page) {
+                    writes.push((buffers[arm].clone(), 0, block.with_look(true, now).to_bytes()));
+                }
+            }
+        }
+        writes
     }
 
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
@@ -4650,7 +4749,7 @@ impl ProgramSet {
         // draws"), whatever the Lightmaps row or `lightmap.source` say: the
         // bundle's live arm, or with no bundle the live sky term.
         if lighting == crate::lighting::Lighting::Dynamic {
-            if let Some(batch) = self.bundle.as_ref().and_then(|b| b.batches[1].get(index)).and_then(Option::as_ref) {
+            if let Some(batch) = self.bundle.as_ref().and_then(|b| b.batches[ARM_DYNAMIC].get(index)).and_then(Option::as_ref) {
                 return Some((batch, LightmapSource::BundleLive));
             }
             if let Some(batch) = self.sky.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref) {
@@ -4659,11 +4758,13 @@ impl ProgramSet {
         }
         // The Lightmaps row's Rebaked: our bundle under Retail's and
         // Evolved's Lighting, its sun shaded by the baked `V`.
+        // Retail's vectors are linear; Evolved's are Hazel's (ARM_EVOLVED).
+        let arm = if lighting == crate::lighting::Lighting::Retail { ARM_RETAIL } else { ARM_EVOLVED };
         if crate::options::lightmaps_rebaked()
             && !lighting.is_relight()
             && lighting != crate::lighting::Lighting::Dynamic
             && let Some(bundle) = &self.bundle
-            && let Some(batch) = bundle.batches[0].get(index).and_then(Option::as_ref)
+            && let Some(batch) = bundle.batches[arm].get(index).and_then(Option::as_ref)
         {
             return Some((batch, LightmapSource::Bundle));
         }
@@ -4985,6 +5086,9 @@ impl ProgramSet {
         ready
     }
 
+    /// Makes the pipelines of the selected `materials` for these formats
+    /// and stencil; the materials that cannot draw, each with why, in
+    /// material order (empty: every one can).
     pub(crate) fn selected_pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -4993,32 +5097,48 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
         materials: &HashMap<u16, MaterialUse>,
         usage: PipelineUse,
-    ) -> bool {
-        let mut ready = true;
+    ) -> Vec<(u16, String)> {
+        let mut refused = Vec::new();
         for (&material, selected) in materials {
-            if let Some(g) = self.materials.get_mut(&material) {
-                let rigid = if selected.rigid {
-                    self.rigid.get_mut(&material)
-                } else {
-                    None
-                };
-                ready &= Self::material_pipelines(
-                    g,
-                    rigid,
-                    device,
-                    color,
-                    depth,
-                    stencil,
-                    self.cull,
-                    selected.cluster,
-                    selected.stippled,
-                    usage,
-                );
+            let Some(g) = self.materials.get_mut(&material) else {
+                let why = self.dropped.get(&material).map_or("it has no program here", String::as_str);
+                refused.push((material, why.to_owned()));
+                continue;
+            };
+            let rigid = if selected.rigid {
+                self.rigid.get_mut(&material)
             } else {
-                ready = false;
+                None
+            };
+            let ready = Self::material_pipelines(
+                g,
+                rigid,
+                device,
+                color,
+                depth,
+                stencil,
+                self.cull,
+                selected.cluster,
+                selected.stippled,
+                usage,
+            );
+            if !ready {
+                refused.push((material, match usage {
+                    PipelineUse::Direct => format!(
+                        "the device refused its pipeline for {color:?} and {depth:?} (the error is in the log, `gfx: GPU resource refused`)"
+                    ),
+                    PipelineUse::Preflight => "its pipeline is still compiling".to_owned(),
+                }));
             }
         }
-        ready
+        refused.sort_by_key(|(m, _)| *m);
+        refused
+    }
+
+    /// Why material `material`, given to this set, has no program in it
+    /// (its stage image or its shader module did not upload).
+    pub fn dropped(&self, material: u16) -> Option<&str> {
+        self.dropped.get(&material).map(String::as_str)
     }
 
     /// All selected programs see the same view bytes. Only the material constants
@@ -6165,14 +6285,10 @@ mod tests {
             },
         )]
         .into();
-        assert!(!set.selected_pipelines(
-            &ctx.device,
-            format,
-            depth,
-            &stencil,
-            &selected,
-            PipelineUse::Preflight
-        ));
+        assert_eq!(
+            set.selected_pipelines(&ctx.device, format, depth, &stencil, &selected, PipelineUse::Preflight),
+            vec![(1, "its pipeline is still compiling".to_owned())],
+        );
         assert!(pending.built_on().is_none());
         assert!(set.batch(3, 1, format, depth, &stencil).is_none());
         set.materials
@@ -6780,7 +6896,7 @@ mod tests {
             };
             assert!(page.is_some() && direct.is_none());
             let layers = layers.as_ref().expect("the bundle page's layers");
-            if n == 0 {
+            if n != ARM_DYNAMIC {
                 assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
             } else {
                 // Dynamic's arm binds no baked layer (`layer_sources`).
@@ -6788,7 +6904,8 @@ mod tests {
             }
             assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
         }
-        assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");
+        assert_ne!(installed.batches[ARM_RETAIL][0], installed.batches[ARM_DYNAMIC][0], "Retail and Dynamic bind their own blocks");
+        assert_ne!(installed.batches[ARM_RETAIL][0], installed.batches[ARM_EVOLVED][0], "Retail's vectors are linear, Evolved's are Hazel's");
         // Without the bundle the same program draws the retail page through
         // the black layers.
         let Some(BatchTextures::Accumulation { page, layers: None, .. }) = &set.batch_groups[0] else {
@@ -7132,6 +7249,69 @@ mod tests {
         assert_eq!((split.pixel_options.sun_stage, split.pixel_options.lightmap_arm), (Some(3), None));
         assert!(!split.wgsl.contains("xps_lm.k.w"));
         assert!(split.wgsl.contains("xps_sun_lit(xps_frag"));
+    }
+
+    /// One material whose program did not upload (its stage image did not
+    /// load) is named with why, and leaves out only its own parts: the
+    /// rest of the world draws (`level_world::GameWorldDraw::encoded`).
+    #[test]
+    fn a_material_that_did_not_upload_leaves_out_only_its_own_parts() {
+        use crate::gpu::GpuWorld;
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        use psh::bits::{CHAN_ALPHA, REG_T0, TEX_PROJECT2D, texture_modes};
+        use wgpu::TextureFormat as F;
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let wall = |x: f32, material| SectionInput {
+            positions: vec![[x, 2.0, -2.0], [x, -2.0, -2.0], [x, 2.0, 2.0], [x, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall(10.0, 0), &Placement::IDENTITY, None);
+        b.add_section(Owner::Cluster(1), &wall(12.0, 1), &Placement::IDENTITY, None);
+        let world = b.finish();
+        let shader = PixelShaderDef {
+            final_inputs_abcd: u32::from(REG_T0),
+            final_inputs_efg: u32::from(REG_T0 | CHAN_ALPHA) << 8,
+            texture_modes: texture_modes([TEX_PROJECT2D, 0, 0, 0]),
+            ..Default::default()
+        };
+        let look = |bitmap| PassLook {
+            textures: [Stage::Bitmap { bitmap: map::TagId(bitmap), image: 0 }, Stage::Empty, Stage::Empty, Stage::Empty],
+            pixel_shader: shader.to_bytes(),
+            ..plain_look()
+        };
+        let loads = compile(&look(0xe000_0010), &plain_program()).unwrap();
+        let unloaded = compile(&look(0xe000_0011), &plain_program()).unwrap();
+        let set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, loads), (1, unloaded)].into(),
+            &mut |s| matches!(s, Stage::Bitmap { bitmap: map::TagId(0xe000_0010), .. }).then(|| Image::solid([200, 100, 50, 255])),
+            &mut |_| None,
+        );
+        let why = "stage 0's image (bitmap 0xe0000011 image 0) did not load";
+        assert_eq!(set.dropped(0), None);
+        assert_eq!(set.dropped(1), Some(why));
+        let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
+        let (color, depth) = (F::Rgba8Unorm, F::Depth24PlusStencil8);
+        let parts = [(Owner::Cluster(0), 0), (Owner::Cluster(1), 0)];
+        let all = gpu.select_unculled(&parts).expect("both parts are resident");
+        // The whole selection is refused, the material and why named.
+        assert_eq!(
+            gpu.prepare_refusal(&ctx.device, color, depth, &all).as_deref(),
+            Some(format!("material 1's pipeline: {why}").as_str()),
+        );
+        let unready = gpu.unready_materials(&ctx.device, color, depth, &all);
+        assert_eq!(unready, vec![(1, why.to_owned())]);
+        // Without material 1's part, material 0's draws.
+        let kept = gpu.without_materials(&parts, &unready);
+        assert_eq!(kept, vec![(Owner::Cluster(0), 0)]);
+        let rest = gpu.select_unculled(&kept).expect("its part is resident");
+        assert_eq!(gpu.prepare_refusal(&ctx.device, color, depth, &rest), None);
     }
 
     fn draw_world_samples(accumulation: bool) {

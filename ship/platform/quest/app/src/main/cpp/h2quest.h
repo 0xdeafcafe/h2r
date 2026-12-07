@@ -46,6 +46,13 @@ extern struct app g;
 int codec_start(JNIEnv *env, GLuint tex);
 /// Logs the device's avc and hevc decoder limits (limits.c), once at start.
 void codec_log_limits(JNIEnv *env);
+/// 1 when a hevc decoder lists Main10, 0 when none does, -1 before the probe ran.
+int codec_hevc_main10(void);
+/// The decoder could not run the stream's HEVC Main10 profile: the next
+/// /eyes request asks for 8-bit (`ten=0`), and the stream reader drops
+/// the connection once ([`codec_take_reconnect`]) to make that request.
+bool codec_wants_eight_bit(void);
+bool codec_take_reconnect(void);
 void codec_stop(void);
 /// One Annex-B access unit in. Owned by the caller only for the call;
 /// the HUD SEI is cut out of it in place before the decoder sees it.
@@ -91,6 +98,10 @@ bool stream_panel(float out[12]);
 bool stream_answered(void);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
+/// Without a /eyes connection, tells the game a controller was pressed
+/// (one short POST /knock to 127.0.0.1:8772; at most one per 3 s, off the
+/// calling thread). With /eyes live it does nothing.
+void stream_knock(void);
 
 // audio.c - the /audio reader, played through AAudio (low latency).
 int audio_start(void);

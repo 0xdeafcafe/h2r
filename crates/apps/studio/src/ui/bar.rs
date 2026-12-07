@@ -303,7 +303,7 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(who) => {
             ui.text(format!("{} Signed in to Live as {who}", icon::USERS));
             if controls::action_off(ui, "Sign out", "bar-live-sign-out", busy) {
-                actions.push(Action::Forge(crate::app::forge_variants::ForgeAction::LiveSignOut));
+                actions.push(Action::Live(crate::app::live_account::LiveAction::SignOut));
             }
             ui.set_item_tooltip("Forget this sign-in on this Mac");
         }
@@ -317,7 +317,7 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 .hint("Sign-in code")
                 .build();
             if controls::action_off(ui, "Sign in", "bar-live-sign-in", busy) {
-                actions.push(Action::Forge(crate::app::forge_variants::ForgeAction::LiveSignIn {
+                actions.push(Action::Live(crate::app::live_account::LiveAction::SignIn {
                     gamertag: app.live_account.gamertag_draft.clone(),
                     code: app.live_account.code_draft.clone(),
                 }));

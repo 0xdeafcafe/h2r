@@ -106,6 +106,14 @@ impl Lighting {
         Self::ALL.into_iter().find(|l| l.id() == id)
     }
 
+    /// Whether this is one of the editor's own debug looks (Flat, Lightmap
+    /// only, Collision): Studio's stand-ins, not the game's picture. A
+    /// render view draws none of them (docs/apps/studio/frame.md, "One
+    /// World").
+    pub const fn is_debug(self) -> bool {
+        !matches!(self, Self::Game)
+    }
+
     /// A material's base map as this mode draws it.
     pub fn base(self, image: &Image) -> Image {
         match self {
@@ -591,6 +599,14 @@ impl NativeLoad {
         self.game().filter(|g| lighting == Lighting::Game && !g.programs.is_empty())
     }
 
+    /// The render view's gap for this BSP (docs/apps/studio/frame.md, "One
+    /// World"): the game's world draws nothing of it, so the render view
+    /// shows nothing there and names why. `None` when the game's world
+    /// draws it.
+    pub fn render_gap(&self) -> Option<String> {
+        self.game_drawn(Lighting::Game).is_none().then(|| no_game_world(self.bsp))
+    }
+
     /// The parts the viewport's world leaves out on the GPU, as `layer N:
     /// material M: cause` with how many parts: a part its set did not
     /// bind, and one the draw skips (`FogSet::refused`). Empty until a
@@ -971,6 +987,10 @@ pub struct NativeWorld {
     /// The game's world's parts, when this world draws it
     /// (`level_world::GameWorldDraw`); `None` draws the base look.
     game_parts: Option<Vec<(Owner, u8)>>,
+    /// The game's renderer only (Studio's render view,
+    /// [`Self::set_game_only`]): a world that cannot draw the game's
+    /// world draws nothing, named by [`Self::gap`], never the base look.
+    game_only: bool,
 }
 
 /// Each part's bounds centre, the layered draws' and the transparents',
@@ -1181,6 +1201,12 @@ fn unbound_parts(
     out
 }
 
+/// The render view's gap for a BSP the game's world cannot draw
+/// ([`NativeLoad::render_gap`], [`NativeWorld::gap`]).
+fn no_game_world(bsp: TagId) -> String {
+    format!("BSP {:#x}: the game's world compiles no material here, so nothing of it is drawn (no stand-in look)", bsp.0)
+}
+
 /// Adds `more` to the counts in `into`.
 fn add_counts(into: &mut BTreeMap<String, usize>, more: impl IntoIterator<Item = (String, usize)>) {
     for (why, n) in more {
@@ -1311,6 +1337,7 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts,
+            game_only: false,
         }
     }
 
@@ -1341,6 +1368,7 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts: Some(game.parts.clone()),
+            game_only: false,
         }
     }
 
@@ -1348,6 +1376,37 @@ impl NativeWorld {
     /// of a map whose materials compile).
     pub fn draws_game_world(&self) -> bool {
         self.game_parts.is_some()
+    }
+
+    /// Draw the game's renderer only, from the next record on: with `on`,
+    /// a world that does not draw the game's world (a debug look, or the
+    /// Game mode of a world none of whose materials compile) records
+    /// nothing at all (no base look, no layers, no `world.wgsl`) and
+    /// [`Self::gap`] says why. Studio's render view sets it
+    /// (docs/apps/studio/frame.md, "One World").
+    pub fn set_game_only(&mut self, on: bool) {
+        self.game_only = on;
+    }
+
+    /// Why this world draws nothing under [`Self::set_game_only`]: the
+    /// game's renderer cannot draw it, and no stand-in is drawn in its
+    /// place. `None` when it draws the game's world, or stand-ins are
+    /// allowed.
+    pub fn gap(&self) -> Option<String> {
+        if !self.stands_in() {
+            return None;
+        }
+        Some(if self.lighting.is_debug() {
+            format!("BSP {:#x}: the {} look is a debug view, not the game's renderer", self.bsp.0, self.lighting.id())
+        } else {
+            no_game_world(self.bsp)
+        })
+    }
+
+    /// Whether this world would draw a stand-in that the render view
+    /// forbids ([`Self::set_game_only`]).
+    fn stands_in(&self) -> bool {
+        self.game_only && self.game_parts.is_none()
     }
 
     /// Whether some material's base map came from `bitmap`.
@@ -1434,6 +1493,9 @@ impl NativeWorld {
         eye: [f32; 3],
         stencil: &PassStencil,
     ) -> usize {
+        if self.stands_in() {
+            return 0;
+        }
         let Some(l) = self.layers.iter().find(|l| l.layer == layer) else { return 0 };
         self.gpu.encode_layer_stencil(
             layer, device, encoder, color, color_format, depth, depth_format,
@@ -1743,12 +1805,24 @@ impl NativeWorld {
                 let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
                 let inputs = inputs_of(world);
                 match draw.encoded(&mut world.gpu, &on, (color_format, depth_format), lighting, &inputs, texaccum) {
-                    Ok(encoded) => (encoded.commands)(encoder),
+                    Ok(drawn) => {
+                        // A material that cannot draw leaves out its own
+                        // parts: named, with how many, in `view.stats`.
+                        let mut refused = world.refused.lock().unwrap_or_else(|e| e.into_inner());
+                        for (material, why, parts) in &drawn.dropped {
+                            refused.insert(format!("layer 3: material {material} draws nothing ({why})"), *parts);
+                        }
+                        drop(refused);
+                        (drawn.encoded.commands)(encoder);
+                    }
                     Err(why) => {
                         *world.refused.lock().unwrap_or_else(|e| e.into_inner())
                             .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;
                     }
                 }
+            } else if world.stands_in() {
+                // The render view: the gap is named (`NativeWorld::gap`),
+                // nothing stands in for the game's world.
             } else if let Some(b) = &world.base {
                 world.gpu.encode_layer_stencil(BASE_LAYER, device, encoder, color, color_format,
                     depth, depth_format, extent, &b.selected, &b.constants, &structure);

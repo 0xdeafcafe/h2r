@@ -5,9 +5,11 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
+use ratatui::crossterm::terminal;
+
 use cli_help::Help;
 
-use crate::{Kind, Scan, Status, scan, ui};
+use crate::{Kind, Scan, Status, log, scan, ui};
 
 /// Where an installed source stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,21 @@ pub trait Installer {
         picks: &[Kind],
         progress: &mut dyn FnMut(Event),
     ) -> Result<Vec<String>, String>;
+    /// Where the full log of a run goes (`<data>/logs`); none: no file.
+    fn log_dir(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// The log line an event makes, if any: the same on the screen, in a
+/// plain terminal and in the full log.
+pub fn event_line(e: &Event) -> Option<String> {
+    match e {
+        Event::Log(l) => Some(l.clone()),
+        Event::Start(k) => Some(format!("{}: installing", k.label())),
+        Event::Done(k) => Some(format!("{}: done", k.label())),
+        Event::Progress(..) => None,
+    }
 }
 
 /// What the words after `import` mean.
@@ -168,16 +185,36 @@ pub fn run(
             println!("nothing to import in {}", dir.display());
             return Ok(());
         }
-        let lines = inst.install(&picks, &mut |e| match e {
-            Event::Log(l) => println!("{l}"),
-            Event::Start(k) => println!("{}: installing", k.label()),
-            Event::Done(k) => println!("{}: done", k.label()),
-            Event::Progress(..) => {}
-        })?;
-        for l in lines {
-            println!("{l}");
+        // The same rows as the screen's log, wrapped to the terminal when
+        // there is one; the full log keeps every line whole.
+        let width = tty.then(|| terminal::size().ok()).flatten().map(|(w, _)| w as usize);
+        let mut full = inst.log_dir().and_then(|d| log::Full::open(&d).ok());
+        let mut say = |l: &str| {
+            if let Some((_, f)) = full.as_mut() {
+                f.line(l);
+            }
+            for row in log::plain(l, width) {
+                println!("{row}");
+            }
+        };
+        let r = inst.install(&picks, &mut |e| {
+            if let Some(l) = event_line(&e) {
+                say(&l);
+            }
+        });
+        match &r {
+            Ok(lines) => lines.iter().for_each(|l| say(l.as_str())),
+            // The error is the command's to print; the file keeps it too.
+            Err(e) => {
+                if let Some((_, f)) = full.as_mut() {
+                    f.line(&format!("failed: {e}"));
+                }
+            }
         }
-        return Ok(());
+        if let Some((path, _)) = &full {
+            println!("full log: {}", path.display());
+        }
+        return r.map(|_| ());
     }
     if a.list || !tty {
         println!("{}", dir.display());

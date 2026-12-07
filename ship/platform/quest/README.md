@@ -18,6 +18,15 @@ It is a plain client of the game's pose server
 - `POST /pose` - `{"dyaw", "dpitch"}` motions (the page's form: the
   window's edge spends them turn by turn) and `{"recenter":true}` on
   either controller's trigger.
+- `POST /knock` to `127.0.0.1:8772` - the app is open and a controller
+  button or trigger was pressed while `/eyes` is not connected
+  (`stream_knock` in `stream.c`, called from the frame loop in `xr.c`): one
+  short request, at most one per 3 s, nothing shown in the headset. With a
+  headset plugged in and VR off, `h2 play` listens on 8772 behind
+  `adb reverse tcp:8772 tcp:8772` and answers by asking "Switch to VR?" on
+  the monitor (`vr.on_headset`); plugging in alone asks nothing. Nobody
+  listening means the request just fails. With `/eyes` live the app does
+  not knock.
 
 Rendering is OpenXR (the vendored Khronos loader in `third_party/openxr`
 finds the Quest's runtime): one projection layer with both eyes drawn
@@ -32,6 +41,18 @@ new SurfaceTexture timestamps per elapsed second. Its `last` and
 `max complete` gaps measure completed intervals between fresh textures.
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
+
+The stream is HEVC Main10 by default (the game's VR tuning
+`stream.ten_bit`). `codec.c` reads the profile from each key unit's SPS
+and configures `video/hevc` with `profile` 2 for Main10, rebuilding the
+decoder when the profile changes mid-stream. Log lines to look for:
+`decoder ...: HEVC Main10 listed` (limits probe at start),
+`codec: running HEVC Main10 (10-bit, P010 decode)`, and
+`codec: output colour-format ... profile 2 (HEVC Main10)`. When the device
+lists no Main10 decoder, or configure, start or the input queue fails on a
+Main10 stream, the app logs `codec: HEVC Main10 cannot be decoded here`
+and reconnects with `/eyes?profile=immersive&feedback=1&ten=0`, which the
+game answers with 8-bit Main until a headset connects without it.
 
 ## Building
 

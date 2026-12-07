@@ -116,6 +116,7 @@ impl Converter for Fake {
         _: &Input,
         _: &ConvertSpec,
         todo: &[Unit],
+        _: &mut dyn FnMut(String),
         done: &mut dyn FnMut(&str, Result<(), String>),
     ) {
         for (n, u) in todo.iter().enumerate() {

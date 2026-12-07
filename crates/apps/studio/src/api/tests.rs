@@ -54,6 +54,7 @@ mod areas_tests;
 mod bsp_mesh_tests;
 mod bsp_whole_tests;
 mod interact_tests;
+mod forge_mode_tests;
 mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
@@ -298,11 +299,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FORGE_VARIANT_SAVE
         | m::FORGE_VARIANT_PLACE
         | m::FORGE_VARIANT_MOVE
+        | m::FORGE_VARIANT_ROTATE
         | m::FORGE_VARIANT_DELETE
         | m::FORGE_UPLOAD => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
+        // The mode on over the invented map: its variant is open to export.
+        m::FORGE_EXPORT => c(m::FORGE_MODE, json!({"on": true})),
         m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
             forge_tests::open_castle(api, app);
             app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());
@@ -2407,17 +2411,39 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");
+    assert_eq!(read["view"], "render", "the render view is the default");
     assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
-    let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "lightmap"}));
-    assert_eq!(set["mode"], "lightmap");
+    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
+    // The render view refuses the editor's debug looks and keeps the game's.
+    for look in ["flat", "lightmap", "collision"] {
+        let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"mode": look}));
+        assert_eq!(code_of(reply), code::REFUSED, "{look}");
+        assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Game);
+        assert_eq!(app.world_view, crate::app::world_view::WorldView::Render);
+    }
+    let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "lightmap"}));
+    assert_eq!((set["view"].as_str(), set["mode"].as_str()), (Some("edit"), Some("lightmap")));
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
     for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
+    let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "lit"}));
+    assert_eq!(code_of(reply), code::INVALID_PARAMS);
     let stats = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
     assert_eq!(stats["native"]["lighting"], "lightmap");
+    assert_eq!(stats["native"]["view"], "edit");
+    assert_eq!(stats["native"]["gaps"], json!([]), "the edit view has no gaps: its base look stands in");
+    // Back to the render view: the game's look again, and each BSP's gap
+    // (none drawn by the game's world) listed, never a stand-in.
+    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "render"}));
+    assert_eq!((back["view"].as_str(), back["mode"].as_str()), (Some("render"), Some("game")));
+    let render = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
+    assert_eq!(render["native"]["view"], "render");
+    let gaps = render["native"]["bsps"].as_array().unwrap().iter().filter(|b| b["gap"].is_string()).count();
+    assert_eq!(render["native"]["gaps"].as_array().unwrap().len(), gaps);
+    let _ = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "lightmap"}));
     assert!(stats["native"]["bsps"].as_array().is_some());
     assert!(stats["native"]["errors"].as_array().is_some());
     // Each BSP's base look: translated, or the named fallback with its

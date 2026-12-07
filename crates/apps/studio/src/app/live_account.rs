@@ -456,7 +456,27 @@ pub fn check_picture(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// What the bar's Live menu and the Forge window's **Sign in to Live** do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LiveAction {
+    /// Sign in with a gamertag and a sign-in code.
+    SignIn { gamertag: String, code: String },
+    /// Forget the sign-in.
+    SignOut,
+    /// Open the bar's Live menu.
+    Menu,
+}
+
 impl App {
+    /// [`super::Action::Live`].
+    pub(super) fn run_live(&mut self, action: LiveAction) {
+        match action {
+            LiveAction::SignIn { gamertag, code } => self.live_sign_in_start(&gamertag, &code),
+            LiveAction::SignOut => self.live_sign_out(),
+            LiveAction::Menu => self.live_menu_open(),
+        }
+    }
+
     /// The signed-in gamertag, reading the Keychain the first time.
     pub fn live_gamertag(&mut self) -> Option<String> {
         self.live_account.gamertag()

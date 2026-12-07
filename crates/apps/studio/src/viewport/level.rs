@@ -41,11 +41,14 @@ pub(crate) struct Inputs {
     pub tag_sun: Option<[f32; 3]>,
     pub clouds: Option<sky_clouds::SkyClouds>,
     pub lighting: native_render::Lighting,
+    /// The render view: the game's renderer only, no stand-in look for a
+    /// world it cannot draw (`NativeWorld::set_game_only`), the gap named.
+    pub game_only: bool,
 }
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic }
+        Self { sun: Sun::Own, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, game_only: true }
     }
 }
 
@@ -71,7 +74,7 @@ impl Inputs {
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
         };
-        Self { sun, tag_sun, clouds, lighting }
+        Self { sun, tag_sun, clouds, lighting, game_only: app.world_view.game_only() }
     }
 }
 
@@ -90,6 +93,23 @@ pub(crate) struct Drawn {
     /// Whether the worlds drew the game's world programs
     /// (`level_world::GameWorldDraw`), not the base look.
     pub game_world: bool,
+    /// The render view's gaps: what the game's renderer could not draw and
+    /// nothing stood in for (`NativeWorld::gap`), each named; shown over the
+    /// picture and in `view.stats`. Empty in the edit view.
+    pub gaps: Vec<String>,
+    /// Whether the frame was the render view's (the game's renderer only).
+    pub game_only: bool,
+}
+
+impl Drawn {
+    /// The gaps line the viewport shows over the picture, `None` with none.
+    pub(crate) fn gap_line(&self) -> Option<String> {
+        match self.gaps.as_slice() {
+            [] => None,
+            [one] => Some(format!("Not drawn by the game's renderer: {one}")),
+            [first, rest @ ..] => Some(format!("Not drawn by the game's renderer: {first} (and {} more, see view.stats)", rest.len())),
+        }
+    }
 }
 
 /// The renderer and the stages Studio's level feeds it.
@@ -179,10 +199,11 @@ impl LevelLayer for ObjectStage {
 
 impl LevelView {
     /// Whether the viewport's picture comes from the game's renderer: the
-    /// map has a native world (and the caller has a device context). Every
-    /// Lighting value draws through it: Game is the game's world, and the
-    /// editor's Flat, Lightmap only and Collision swap the images the world
-    /// draws, under the same frame (one view, no render mode).
+    /// map has a native world (and the caller has a device context). The
+    /// render view draws the game's world only (a world it cannot draw is
+    /// a named gap, `Drawn::gaps`); in the edit view the editor's Flat,
+    /// Lightmap only and Collision swap the images the world draws, under
+    /// the same frame.
     pub(crate) fn applies(vp: &Viewport) -> bool {
         vp.has_native()
     }
@@ -205,8 +226,11 @@ impl LevelView {
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
         let (worlds, objects) = vp.native_shared();
+        let mut gaps = Vec::new();
         for world in lock(&worlds).iter_mut() {
             world.set_transparent_geometry(layers.transparent_geometry);
+            world.set_game_only(inputs.game_only);
+            gaps.extend(world.gap());
         }
 
         let mut opaque: Vec<Shared> = Vec::new();
@@ -251,6 +275,8 @@ impl LevelView {
             ms: started.elapsed().as_secs_f32() * 1000.0,
             names,
             game_world,
+            gaps,
+            game_only: inputs.game_only,
         });
         self.frame = Some(hosted);
         self.frame.as_ref()
@@ -259,5 +285,46 @@ impl LevelView {
     /// Whether the level has drawn through the game's renderer.
     pub(crate) fn drew(&self) -> bool {
         self.drawn.is_some()
+    }
+}
+
+/// The render view's gaps over the picture at `rect` (origin and size): one
+/// line at the bottom left, warning-coloured, naming what the game's
+/// renderer did not draw ([`Drawn::gap_line`]). Nothing with no gap.
+pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [f32; 4]) {
+    let Some(text) = drawn.and_then(Drawn::gap_line) else { return };
+    let dl = ui.get_window_draw_list();
+    let [w, h] = ui.calc_text_size(&text);
+    let a = [rect[0] + 10.0, rect[1] + rect[3] - h - 34.0];
+    dl.add_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0], crate::theme::faded(crate::theme::SHADOW, 0.85))
+        .rounding(crate::theme::CONTROL_R)
+        .filled(true)
+        .build();
+    dl.add_text(a, crate::theme::WARN, &text);
+    crate::ui::controls::record_overlay(&text, a, [w, h]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gap is shown, named, in place of a stand-in look; with none the
+    /// picture has no line.
+    #[test]
+    fn the_render_views_gaps_are_named_over_the_picture() {
+        let mut drawn = Drawn { game_only: true, ..Drawn::default() };
+        assert_eq!(drawn.gap_line(), None);
+        drawn.gaps.push("BSP 0x7: the game's world compiles no material here".into());
+        let line = drawn.gap_line().unwrap();
+        assert!(line.starts_with("Not drawn by the game's renderer: BSP 0x7"), "{line}");
+        drawn.gaps.push("BSP 0x8: the same".into());
+        assert!(drawn.gap_line().unwrap().ends_with("(and 1 more, see view.stats)"));
+    }
+
+    /// The render view is the default: the frame's inputs ask for the
+    /// game's renderer only until the edit view is chosen.
+    #[test]
+    fn the_inputs_default_to_the_render_view() {
+        assert!(Inputs::default().game_only);
     }
 }

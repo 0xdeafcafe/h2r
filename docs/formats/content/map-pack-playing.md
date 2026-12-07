@@ -148,7 +148,9 @@ same code; the update adds checks, but they only make it stricter than
   and walks that element's block at `+0x10`: the multiplayer levels, elements
   of `0xc64` bytes. In the disc's `mainmenu.map` that block has **50 slots:
   12 retail maps and 38 empty ones**. Each empty slot has map id `-1` and its
-  own preview bitmap already assigned (V). The element's other blocks
+  own preview bitmap already assigned (V). Our game serves the block grown
+  for the installed offers ([the slot list](../../extensions/game/map-select.md#the-slot-list)).
+  The element's other blocks
   (`+0x0`, 4 elements, and `+0x8`, 20 elements; the campaign lists, S) are
   never touched by the patch path (E).
 - Loading (E): `0x214db0` builds the map file name from a slot's path. A

@@ -903,6 +903,13 @@ impl GpuWorld {
     /// floor once it has set), and the painted sky takes its tint. Nothing
     /// casts: the light is noted for `render.sun` alone. Answers the light.
     pub fn sky_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> crate::day_cycle::Light {
+        // The bundle's Evolved and Dynamic blocks follow the stereo draw
+        // (the four-tap `ambient` is off in it).
+        if let Some(programs) = self.programs.as_ref() {
+            for (buffer, offset, bytes) in programs.bundle_look_writes() {
+                queue.write_buffer(&buffer, offset, &bytes);
+            }
+        }
         let tag = crate::sun_live::noted_tag().unwrap_or(crate::sky_visibility::STAND_IN_SUN);
         let light = crate::sun_live::light(tag);
         crate::sun_live::note_light(Some(light));
@@ -2358,38 +2365,66 @@ impl GpuWorld {
     /// `None` when the selection's bindings are all there.
     pub fn prepare_refusal(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, selection: &WorldSelection,
-    ) -> Option<&'static str> {
+    ) -> Option<String> {
         self.selection_refusal(device, color, depth, selection, PipelineUse::Direct)
+    }
+
+    /// The selection's materials that cannot draw on this attachment pair
+    /// and stencil, each with why (a program that did not upload, a
+    /// pipeline the device refused), in material order: what
+    /// [`Self::without_materials`] leaves out so the rest of the world
+    /// draws. Empty for a world with no material programs.
+    pub fn unready_materials(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, selection: &WorldSelection,
+    ) -> Vec<(u16, String)> {
+        let Some(p) = &mut self.programs else { return Vec::new() };
+        p.refilter(device);
+        p.selected_pipelines(device, color, depth, &self.stencil.state, &selection.materials, PipelineUse::Direct)
+    }
+
+    /// `parts` without those drawn with one of `materials` (at level 0,
+    /// [`Self::part_material`]), in order.
+    pub fn without_materials(&self, parts: &[(Owner, u8)], materials: &[(u16, String)]) -> Vec<(Owner, u8)> {
+        parts
+            .iter()
+            .copied()
+            .filter(|&part| self.part_material(part).is_none_or(|m| !materials.iter().any(|(r, _)| *r == m)))
+            .collect()
     }
 
     fn selection_refusal(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         selection: &WorldSelection, usage: PipelineUse,
-    ) -> Option<&'static str> {
+    ) -> Option<String> {
         let Some(p) = &mut self.programs else {
             return (!self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage))
-                .then_some("the fixed stage's pipelines");
+                .then(|| "the fixed stage's pipelines".to_owned());
         };
         // A change of the Texture Filtering row binds the groups again.
         p.refilter(device);
         let state = &self.stencil.state;
-        if !p.selected_pipelines(device, color, depth, state, &selection.materials, usage) {
-            return Some("a material's pipeline");
+        let refused = p.selected_pipelines(device, color, depth, state, &selection.materials, usage);
+        if let Some((material, why)) = refused.first() {
+            let more = match refused.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {n} more)"),
+            };
+            return Some(format!("material {material}'s pipeline: {why}{more}"));
         }
         if !p.family_pipelines(device, color, depth, state) {
-            return Some("the halo 1 and halo 3 pipelines");
+            return Some("the halo 1 and halo 3 pipelines".to_owned());
         }
         if !selection.spans.iter().all(|&(batch, _, _)| p.has_family_batch(batch) || p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
-            return Some("a lightmap batch's binding");
+            return Some("a lightmap batch's binding".to_owned());
         }
         if selection.texaccum.is_none() && selection.materials.keys().any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())) {
-            return Some("the texaccum target");
+            return Some("the texaccum target".to_owned());
         }
         let vertices = selection.vertices.iter().all(|&(material, instance)| match instance {
             Some(n) => p.rigid(material, n, color, depth, state).is_some(),
             None => p.cluster(material, color, depth, state).is_some(),
         });
-        (!vertices).then_some("a part's vertex binding")
+        (!vertices).then(|| "a part's vertex binding".to_owned())
     }
 
     /// Samples the selection's animated layer-3 materials at `time` (the

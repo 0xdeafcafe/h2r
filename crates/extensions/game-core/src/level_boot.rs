@@ -110,6 +110,8 @@ const MATG_CAMPAIGN: usize = 0x170;
 const LEVEL_SIZE: usize = 0x108;
 const LEVEL_PATH: usize = 8;
 const MAX_LEVELS: u32 = 256;
+/// The multiplayer list's own bound ([`content::map_list::MAX_SLOTS`]).
+const MAX_MP_LEVELS: u32 = content::map_list::MAX_SLOTS as u32;
 /// The multiplayer level list (`0x19c5f0`; `h2 live` reads it too):
 /// `matg +0x178` element 0, block at `+0x10` of `0xc64`-byte levels, `+0`
 /// map id, `+0xb4c` scenario path.
@@ -357,7 +359,7 @@ pub fn multiplayer_levels(matg: &[u8], read: &mut dyn FnMut(u32, u32) -> Option<
     let (Some(count), Some(at)) = (le(&head, MP_BLOCK), le(&head, MP_BLOCK + 4)) else {
         return Vec::new();
     };
-    if count == 0 || count > MAX_LEVELS {
+    if count == 0 || count > MAX_MP_LEVELS {
         return Vec::new();
     }
     let Some(all) = read(at, count * MP_LEVEL_SIZE as u32) else {

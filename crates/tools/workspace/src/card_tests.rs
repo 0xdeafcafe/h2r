@@ -138,8 +138,9 @@ fn card_pictures_go_to_the_campaign_cards_and_the_packages() {
     assert_eq!(CARD_SIZE, [4 * 220, 4 * 207]);
 }
 
-/// Every disc level (10 campaign, 13 multiplayer) and the six Custom
-/// Edition maps has a card in the halo1 package, each an item that checks.
+/// Every disc level (10 campaign, 13 multiplayer), the six Halo PC maps
+/// and the community Yoyorast Island V2 have a card in the halo1 package,
+/// each an item that checks.
 #[test]
 fn card_shipped_cards_cover_every_halo1_level() {
     use crate::builders::{Job, builder};
@@ -154,6 +155,7 @@ fn card_shipped_cards_cover_every_halo1_level() {
         "beavercreek", "bloodgulch", "boardingaction", "carousel", "chillout", "damnation",
         "hangemhigh", "longest", "prisoner", "putput", "ratrace", "sidewinder", "wizard",
         "dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland",
+        "yoyorast_island_v2",
     ];
     want.sort();
     assert_eq!(levels, want);

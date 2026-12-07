@@ -1,7 +1,8 @@
 //! The lighting arm's evaluator (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The evaluator"): `LIGHTMAP_WGSL` validates, and on the GPU it gives what
 //! the CPU reference `level_packs::lightmap_bundle::Sample::irradiance` gives,
-//! for both bases.
+//! for both bases, and Halo 2's vectors both linear (Retail) and
+//! as Hazel's non-linear L1 (Evolved, Dynamic).
 
 mod common;
 
@@ -16,7 +17,7 @@ fn harness(@builtin(global_invocation_id) id: vec3u) {
     let b = id.x * 8u;
     let k = hin[b + 7u];
     let e = xps_lightmap_irradiance(u32(hin[b].x), hin[b + 1u], hin[b + 2u], hin[b + 3u], hin[b + 4u],
-        hin[b + 5u].xyz, hin[b + 6u], k.xyz, k.w);
+        hin[b + 5u].xyz, hin[b + 6u], k.xyz, k.w, hin[b].y > 0.5);
     hout[id.x] = vec4f(e, 0.0);
 }
 "#;
@@ -46,6 +47,8 @@ fn gpu_matches_the_cpu_reference_in_both_bases() {
     let (mut input, mut want) = (Vec::new(), Vec::new());
     for i in 0..256 {
         let halo3 = i % 2 == 1;
+        // Half the Halo 2 texels take Hazel's evaluator (Evolved, Dynamic).
+        let soft = !halo3 && i % 4 == 2;
         let t: [[f32; 4]; 4] = std::array::from_fn(|k| {
             std::array::from_fn(|c| match (halo3, k) {
                 (false, 0) => rng.f(0.0, 8.0),
@@ -71,8 +74,8 @@ fn gpu_matches_the_cpu_reference_in_both_bases() {
                 suns: vec![sun],
             }
         };
-        want.push(sample.irradiance(n, &[k]));
-        input.extend([f32::from(u8::from(halo3)), 0.0, 0.0, 0.0]);
+        want.push(sample.irradiance_look(n, &[k], soft));
+        input.extend([f32::from(u8::from(halo3)), f32::from(u8::from(soft)), 0.0, 0.0]);
         for v in t {
             input.extend(v);
         }

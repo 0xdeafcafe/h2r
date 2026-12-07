@@ -8,6 +8,7 @@
 //! without a GPU.
 use crate::bvh::{Bvh, Hit};
 use crate::mask::{self, Masks};
+use crate::wide::{self, WideNode};
 use crate::{Tri, V3, cross, dot, sub};
 use bytemuck::{Pod, Zeroable};
 
@@ -152,7 +153,13 @@ impl Record {
 /// The flattened scene.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
+    /// The binary tree, the reference walk's ([`Scene::closest`]).
     pub nodes: Vec<Node>,
+    /// The same tree collapsed 4-wide: what the device walks
+    /// ([`Scene::closest_wide`]).
+    pub wide: Vec<WideNode>,
+    /// The entries the wide walk's stack holds at most.
+    pub stack: u32,
     pub tris: Vec<Triangle>,
     pub uvs: Vec<Uvs>,
     /// [`Masks::materials`].
@@ -166,6 +173,7 @@ impl Scene {
     pub fn new(tris: &[Tri], bvh: &Bvh, masks: &Masks) -> Self {
         assert!(tris.len() < LEAF as usize, "under 2 G triangles");
         let (nodes, order) = bvh.parts();
+        let (wide, stack) = wide::build(tris, nodes, order);
         let nodes = nodes
             .iter()
             .map(|n| {
@@ -202,6 +210,8 @@ impl Scene {
             .unzip();
         Self {
             nodes,
+            wide,
+            stack,
             tris: flat,
             uvs,
             materials: masks.materials().to_vec(),
@@ -213,6 +223,7 @@ impl Scene {
     pub fn bytes(&self) -> usize {
         use std::mem::size_of_val;
         size_of_val(self.nodes.as_slice())
+            + size_of_val(self.wide.as_slice())
             + size_of_val(self.tris.as_slice())
             + size_of_val(self.uvs.as_slice())
             + size_of_val(self.materials.as_slice())
@@ -230,6 +241,52 @@ impl Scene {
                 self.words[(bit / 32) as usize] & (1 << (bit % 32)) != 0
             }
             _ => false,
+        }
+    }
+
+    /// The triangles `first..first + count`: each covered hit in
+    /// `(after, far]` nearer than `best` (or as near, on a lower input
+    /// index) becomes `best`, and `far` its distance.
+    #[allow(clippy::too_many_arguments)]
+    fn leaf(&self, first: u32, count: u32, o: V3, d: V3, after: f32, far: &mut f32, best: &mut Record) {
+        for k in first..first + count {
+            let tri = &self.tris[k as usize];
+            let p = cross(d, tri.f);
+            let det = dot(tri.e, p);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let r = 1.0 / det;
+            let s = sub(o, tri.a);
+            let u = dot(s, p) * r;
+            if !(0.0..=1.0).contains(&u) {
+                continue;
+            }
+            let q = cross(s, tri.e);
+            let v = dot(d, q) * r;
+            if v < 0.0 || u + v > 1.0 {
+                continue;
+            }
+            let t = dot(tri.f, q) * r;
+            if t <= after || t > *far {
+                continue;
+            }
+            // `best.tri` is MISS (above every index) until a hit.
+            if !(t < *far || tri.index < best.tri & !FRONT || best.tri == MISS) {
+                continue;
+            }
+            let [ua, ub, uc] = self.uvs[k as usize].uv;
+            let w = 1.0 - u - v;
+            let uv = std::array::from_fn(|j| ua[j] * w + ub[j] * u + uc[j] * v);
+            if !self.covers(tri.material, uv) {
+                continue;
+            }
+            *far = t;
+            *best = Record {
+                tri: tri.index | if det > 0.0 { FRONT } else { 0 },
+                t,
+                uv: [u, v],
+            };
         }
     }
 
@@ -253,45 +310,7 @@ impl Scene {
                 continue;
             }
             if n.b & LEAF != 0 {
-                for k in n.a..n.a + (n.b & !LEAF) {
-                    let tri = &self.tris[k as usize];
-                    let p = cross(d, tri.f);
-                    let det = dot(tri.e, p);
-                    if det.abs() < 1e-12 {
-                        continue;
-                    }
-                    let r = 1.0 / det;
-                    let s = sub(o, tri.a);
-                    let u = dot(s, p) * r;
-                    if !(0.0..=1.0).contains(&u) {
-                        continue;
-                    }
-                    let q = cross(s, tri.e);
-                    let v = dot(d, q) * r;
-                    if v < 0.0 || u + v > 1.0 {
-                        continue;
-                    }
-                    let t = dot(tri.f, q) * r;
-                    if t <= after || t > far {
-                        continue;
-                    }
-                    // `best.tri` is MISS (above every index) until a hit.
-                    if !(t < far || tri.index < best.tri & !FRONT || best.tri == MISS) {
-                        continue;
-                    }
-                    let [ua, ub, uc] = self.uvs[k as usize].uv;
-                    let w = 1.0 - u - v;
-                    let uv = std::array::from_fn(|j| ua[j] * w + ub[j] * u + uc[j] * v);
-                    if !self.covers(tri.material, uv) {
-                        continue;
-                    }
-                    far = t;
-                    best = Record {
-                        tri: tri.index | if det > 0.0 { FRONT } else { 0 },
-                        t,
-                        uv: [u, v],
-                    };
-                }
+                self.leaf(n.a, n.b & !LEAF, o, d, after, &mut far, &mut best);
             } else {
                 let ta = slab(&self.nodes[n.a as usize], o, d, inv, far);
                 let tb = slab(&self.nodes[n.b as usize], o, d, inv, far);
@@ -304,6 +323,55 @@ impl Scene {
                     (false, false) => {}
                 }
             }
+        }
+        best
+    }
+
+    /// `trace.wgsl`'s walk on the CPU, over the wide nodes: the nearest
+    /// covered hit in `(after, limit]`, ties to the lower input index.
+    /// Each node's children are tested at its pop and the hit ones walked
+    /// nearest first, so it hits what [`Scene::closest`] hits.
+    pub fn closest_wide(&self, ray: &Ray) -> Record {
+        if self.wide.is_empty() {
+            return Record::MISS;
+        }
+        let (o, d) = (ray.origin, ray.dir);
+        let inv = d.map(|x| 1.0 / x);
+        let mut best = Record::MISS;
+        let mut far = ray.limit;
+        let after = ray.start();
+        // Each entry's distance in: passed over at its pop when the
+        // nearest hit has come nearer than it.
+        let mut stack: Vec<(u32, f32)> = vec![(0, 0.0)];
+        while let Some((r, near)) = stack.pop() {
+            if near > far {
+                continue;
+            }
+            if r & wide::LEAF != 0 {
+                let (first, count) = wide::leaf(r);
+                self.leaf(first, count, o, d, after, &mut far, &mut best);
+                continue;
+            }
+            let n = &self.wide[r as usize];
+            let mut hit = [(0.0f32, wide::EMPTY); wide::WIDTH];
+            let mut m = 0;
+            for k in 0..wide::WIDTH {
+                if n.child[k] == wide::EMPTY {
+                    continue;
+                }
+                let (lo, hi) = n.child_box(k);
+                let t = slab(&Node { lo, a: 0, hi, b: 0 }, o, d, inv, far);
+                if t >= 0.0 {
+                    hit[m] = (t, n.child[k]);
+                    m += 1;
+                }
+            }
+            // The farthest goes on first, so the nearest is walked first.
+            hit[..m].sort_by(|a, b| b.0.total_cmp(&a.0));
+            for &(t, c) in &hit[..m] {
+                stack.push((c, t));
+            }
+            debug_assert!(stack.len() <= self.stack as usize, "{} of {}", stack.len(), self.stack);
         }
         best
     }

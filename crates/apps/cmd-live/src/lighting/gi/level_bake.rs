@@ -276,6 +276,9 @@ pub(super) fn bake(
         mesh: &laid.mesh,
         level: receiver_level,
         state_hash,
+        // The level's own pages are on its own layout (`world_pages`).
+        packed: &[],
+        scale: 1,
     };
     let live_line = live_bounce_line(&live, name, bsp_index);
     let bytes = std::fs::metadata(&path)?.len();

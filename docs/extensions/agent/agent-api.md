@@ -179,7 +179,7 @@ rebuilds only the crates that use that group:
 
 | Crate | Holds | Used by |
 |---|---|---|
-| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` types, `vr.grip*` names | everything that speaks the API |
+| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` and `vr.headset.knock` types, `vr.grip*` names | everything that speaks the API |
 | `crates/extensions/agent-proto-render` | `render.*` and `profile.gpu` types and names (`method`), `frame_graph`, `compare` (the PNG compare behind `render.compare`) | `game-render`, `game-vr`, `game`, `cmd-dev`, `cmd-live`, `studio` |
 | `crates/extensions/agent-proto-vr` | `vr.*` types and names (`method`), `vr_record` | `game-vr`, `studio`, `h2-lab` |
 
@@ -793,7 +793,7 @@ coming; the no-bake path stays) or `off`.
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
-                      "calibrate": "retail", "tier": "final"},
+                      "calibrate": "retail", "tier": "final", "texels_per_metre": null},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null, "live_bounce_refused": null}],
  "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},

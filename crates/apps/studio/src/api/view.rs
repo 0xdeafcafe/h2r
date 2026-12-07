@@ -458,6 +458,8 @@ fn picture_json(drawn: Option<&crate::viewport::level::Drawn>) -> Value {
             "stages": d.names,
             "sky": d.names.contains(&"sky"),
             "game_world": d.game_world,
+            "view": if d.game_only { "render" } else { "edit" },
+            "gaps": d.gaps,
             "graph_stages": d.stages,
             "draws": d.draws,
             "passes": d.passes,
@@ -551,25 +553,57 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
     }
 }
 
-/// `view.lighting`: the viewport's Lighting mode, set by `mode` (an id
-/// of [`Lighting`]) when given.
+/// `view.lighting`: the World's view (`view`: `render`, the game's
+/// renderer only, or `edit`; `app::world_view`) and its Lighting mode
+/// (`mode`, an id of [`Lighting`]), each set when given, the view first.
+/// The render view refuses a debug look (`flat`, `lightmap`, `collision`)
+/// with REFUSED and keeps `game`; `debug_modes` lists them.
 pub fn lighting(app: &mut App, p: &P) -> Reply {
+    use crate::app::world_view::WorldView;
     let _ = m::VIEW_LIGHTING;
-    if let Some(id) = p.opt_str("mode")? {
-        let mode = Lighting::from_id(id).ok_or_else(|| {
+    let view = match p.opt_str("view")? {
+        Some(id) => Some(WorldView::from_id(id).ok_or_else(|| {
+            let ids: Vec<_> = WorldView::ALL.iter().map(|v| v.id()).collect();
+            err(code::INVALID_PARAMS, format!("view: one of {}, not {id}", ids.join(", ")))
+        })?),
+        None => None,
+    };
+    let mode = match p.opt_str("mode")? {
+        Some(id) => Some(Lighting::from_id(id).ok_or_else(|| {
             let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
-            err(
-                code::INVALID_PARAMS,
-                format!("mode: one of {}, not {id}", ids.join(", ")),
-            )
-        })?;
-        app.perform(Action::SetLighting(mode), false)
-            .map_err(super::scenario::refused)?;
+            err(code::INVALID_PARAMS, format!("mode: one of {}, not {id}", ids.join(", ")))
+        })?),
+        None => None,
+    };
+    // Checked before anything changes: a refused look leaves the view too.
+    if let Some(mode) = mode {
+        view.unwrap_or(app.world_view).allows(mode).map_err(|why| err(code::REFUSED, why))?;
+    }
+    if let Some(view) = view.filter(|v| *v != app.world_view) {
+        app.perform(Action::SetWorldView(view), false).map_err(super::scenario::refused)?;
+    }
+    if let Some(mode) = mode {
+        app.perform(Action::SetLighting(mode), false).map_err(super::scenario::refused)?;
     }
     Ok(json!({
+        "view": app.world_view.id(),
         "mode": app.lighting.id(),
+        "views": WorldView::ALL.map(WorldView::id),
         "modes": Lighting::ALL.map(Lighting::id),
+        "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
     }))
+}
+
+/// Sets the edit view while a capture draws the debug look `lighting`, and
+/// answers the view to put back after it (`None`: nothing changed). The
+/// reference tool's and the cards' recipes that name a debug look use it.
+pub(crate) fn edit_view_for(app: &mut App, lighting: Lighting) -> Option<crate::app::world_view::WorldView> {
+    use crate::app::world_view::WorldView;
+    let before = app.world_view;
+    (lighting.is_debug() && before.game_only()).then(|| {
+        app.world_view = WorldView::Edit;
+        before
+    })
 }
 
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
@@ -740,6 +774,7 @@ pub fn native_stats(app: &App) -> Value {
                 "pageless": s.pageless,
                 "failed_sections": s.failed_sections,
                 "parts_refused": l.parts_refused(),
+                "gap": l.render_gap(),
                 "lightmap_error": l.lightmap_error,
                 "base_look": base_look_stats(l),
                 "bake": bake_stats(l),
@@ -767,8 +802,17 @@ pub fn native_stats(app: &App) -> Value {
             .collect();
         json!({ "models": models.len(), "placed": placed, "errors": refused })
     });
+    // The render view's gaps: what the game's renderer draws nothing of
+    // (no stand-in look is drawn there). The edit view has none.
+    let gaps: Vec<Value> = if app.world_view.game_only() {
+        bsps.iter().filter_map(|b| b["gap"].as_str().map(|g| json!(g))).collect()
+    } else {
+        Vec::new()
+    };
     json!({
+        "view": app.world_view.id(),
         "lighting": app.lighting.id(),
+        "gaps": gaps,
         "bsps": bsps,
         "errors": errors,
         "objects": objects,
