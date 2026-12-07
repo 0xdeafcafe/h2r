@@ -1,10 +1,12 @@
 # h2 ark
 
-Status: Built. Detection, the full-screen picker and the installs; the Halo 3 install has no converter yet.
-Code: `crates/extensions/game-core/src/ark_stamp.rs` (the stamp), `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
+Status: Built. Detection, the full-screen picker, the installs, and the same scan and installs in Studio's Home.
+Code: `crates/extensions/game-core/src/ark_stamp.rs` (the stamp), `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`, `Kind::slug`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/ark-install/src/lib.rs` (`Ark`, the finishing steps) and `prepare.rs` (the converters); the command and the look before a launch in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`, `crates/apps/ark-install/src/lib.rs`.
 Switch: `H2_DISC` names the default folder.
 
-`h2 ark` installs what is in the disc folder. `scan(dir)` lists every source in
+`h2 ark` installs what is in the disc folder. Studio's Home shows the same
+scan, one section per game, and installs from it with the same installer
+([home.md](../studio/home.md)). `scan(dir)` lists every source in
 `dir` and its immediate subfolders by contents, never by file name, so a disc
 renamed `halo3.iso` is still the Halo 1 disc. `Scan::fingerprint()` hashes each
 source's kind, path, size and mtime (FNV-1a, stable across runs), so `h2 play`
@@ -59,19 +61,26 @@ when the item is done.
 
 ## Installs
 
-`cmd_ark::Installer` (`state`, `install`) is what the `h2` crate implements
-(`ark_cmd.rs`), because the installs link the disc readers. `ark_cmd::opts_for`
-maps the picks to `package_prepare::Opts`: Halo 1 Xbox, PC and CE run the Halo 1
-import (`halo1`), the Map Pack runs the Map Pack install (`map_pack`), and the
-Halo 2 disc runs the store extract first. Status comes from a dry run of each
-converter (`package_prepare::look`): converted and unchanged is `up to date`,
-converted and changed is `stale`, otherwise `new`. A pick with no converter
-(Halo 3, the h2x DLC) is reported as not installed yet.
+`cmd_ark::Installer` (`state`, `install`) is implemented by
+`ark_install::Ark`, a crate of its own because the installs link the disc
+readers: `h2 ark`, `h2 package prepare` (its converters,
+`ark_install::prepare`) and Studio's Home (the `install-content` job) all run
+it. `ark_install::opts_for` maps the picks to `prepare::Opts`: Halo 1 Xbox, PC
+and CE run the Halo 1 import (`halo1`), the Map Pack runs the Map Pack install
+(`map_pack`), Halo 3 the Halo 3 import (`halo3`), and the Halo 2 disc and the
+h2x DLC run the store extract first.
+
+Status comes from a dry run of each
+converter (`prepare::look`): converted and unchanged is `up to date`,
+converted and changed is `stale`, otherwise `new`. The Halo 2 disc and DLC
+read the store's plan (`store_prepare::plan_only`): nothing to extract over
+an extracted store is `up to date`, a plan over one is `stale`, no store is
+`new`. The three Halo 1 kinds share one status.
 
 ## Finishing
 
 After an install succeeds, ark runs the work that depends only on the disc
-imports, so a launch does not (`ark_cmd::finish`). Each step stores its
+imports, so a launch does not (`ark_install::finish`). Each step stores its
 result where the launch reads it, and the stamp `<data>/ark-stamp.toml`
 (`game_core::ark_stamp`) holds the inputs hash each step was built from.
 

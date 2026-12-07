@@ -85,6 +85,8 @@ mod image_gen;
 mod textures;
 mod variants;
 mod vr_grip;
+/// Home's content sections: the disc folder's sources and their maps.
+mod content_home;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).

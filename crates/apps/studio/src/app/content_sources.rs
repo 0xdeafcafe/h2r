@@ -191,7 +191,10 @@ impl App {
         }
         if let Some(w) = &self.content.watch {
             while let Ok(look) = w.found.try_recv() {
-                self.content.found = Some(Arc::new(look));
+                // A look at the folder before a switch is dropped.
+                if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
+                    self.content.found = Some(Arc::new(look));
+                }
             }
         }
         let ended = self.content.install.as_ref().and_then(|p| {
@@ -214,15 +217,17 @@ impl App {
         if self.content.found.is_some() {
             return true;
         }
-        let Some(w) = &self.content.watch else { return false };
-        match w.found.recv_timeout(timeout) {
-            Ok(look) => {
+        let deadline = std::time::Instant::now() + timeout;
+        while let Some(w) = &self.content.watch {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let Ok(look) = w.found.recv_timeout(left) else { return false };
+            if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                 self.content.found = Some(Arc::new(look));
                 self.poll_content();
-                true
+                return true;
             }
-            Err(_) => false,
         }
+        false
     }
 
     /// The source `id` names: a [`source_id`], or a kind's slug when the

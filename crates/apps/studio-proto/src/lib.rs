@@ -97,6 +97,12 @@ pub mod method {
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
 
+    /// The disc folder's sources (`h2 ark`'s scan) with their install
+    /// state and maps (Home's content sections).
+    pub const CONTENT_SOURCES: &str = "content.sources";
+    /// Install one of them as a console job (`install-content`).
+    pub const CONTENT_INSTALL: &str = "content.install";
+
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
     pub const DOC_SAVE: &str = "doc.save";

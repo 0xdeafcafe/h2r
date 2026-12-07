@@ -126,6 +126,8 @@ pub fn register(api: &mut Api) {
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
     api.register(Box::new(super::jobs::JobApi));
+    // Home's content: the disc folder's sources and their installs.
+    api.register(Box::new(super::content::ContentApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // The World's source, a gizmo move as a level patch, and the Engine bench.

@@ -19,6 +19,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `session` | `status`, `methods`, `log`, `bind {token}` (the agent socket only: [The agent socket](agent-api.md#the-agent-socket)) |
 | `host` | `memory {report?}`, `memory.history {since_ms?}`, `memory.heap {top?}`, `memory.gpu`, `memory.diff {from_ms}`, `memory.postmortem {pid?}`: the editor process's watchdog and flight recorder, answered on the connection thread as the game answers them ([Finding a leak after the fact](../../../extensions/agent/agent-api-host.md#finding-a-leak-after-the-fact)) |
 | `source` | `open {path}`, `maps` |
+| `content` | `sources {folder?, wait?}`, `install {source}`: the disc folder's sources by contents and their installs ([The disc folder](agent-api-workspace.md#the-disc-folder)) |
 | `workspace` | `status`, `extract {disc?, maps?, verify?, root?}`, `prune {dry_run?}` ([The tag workspace](agent-api-workspace.md#the-tag-workspace)); `import {map \| path, name}` (planned) |
 | `project` | `list`, `read {project, closure?}`, `build {project}`: projects over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `edits` | `list`, `check {project}`, `set {file, tag, path, value, project?}`: edit files over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |

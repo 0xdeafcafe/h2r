@@ -53,6 +53,8 @@ pub struct Ark {
     /// The Halo 2 disc image (or where it would be).
     disc: PathBuf,
     data: PathBuf,
+    /// The Halo 2 store extract's (the disc and its DLC).
+    halo2: Install,
     halo1: Install,
     map_pack: Install,
     halo3: Install,
@@ -64,6 +66,21 @@ fn look(disc: &Path, data: &Path, o: Opts) -> Install {
     match r {
         Ok(c) if c.to_convert > 0 && c.held > 0 => Install::Stale,
         Ok(c) if c.to_convert == 0 && c.held > 0 => Install::UpToDate,
+        _ => Install::New,
+    }
+}
+
+/// Where the Halo 2 store stands for the disc, by its plan: nothing to
+/// extract is up to date, a plan over an extracted store is stale,
+/// otherwise new.
+fn store_state(disc: &Path, data: &Path) -> Install {
+    if !disc.is_file() {
+        return Install::New;
+    }
+    let extracted = ark_stamp::store_revision(data) != "none";
+    match catch_unwind(AssertUnwindSafe(|| cmd_dev::store_prepare::plan_only(disc, data))) {
+        Ok(Ok(None)) if extracted => Install::UpToDate,
+        Ok(Ok(Some(_))) if extracted => Install::Stale,
         _ => Install::New,
     }
 }
@@ -83,12 +100,14 @@ impl Ark {
             .into_iter()
             .find(|s| s.kind == Kind::Halo2Xbox)
             .map_or_else(|| folder.join("halo2.iso"), |s| s.path);
+        let halo2 = store_state(&disc, &data);
         let halo1 = look(&disc, &data, opts_for(&[Kind::Halo1Xbox], false));
         let map_pack = look(&disc, &data, opts_for(&[Kind::MapPack], false));
         let halo3 = look(&disc, &data, opts_for(&[Kind::Halo3Xbox], false));
         Ark {
             disc,
             data,
+            halo2,
             halo1,
             map_pack,
             halo3,
@@ -99,6 +118,7 @@ impl Ark {
 impl Installer for Ark {
     fn state(&self, kind: Kind) -> Install {
         match kind {
+            Kind::Halo2Xbox | Kind::Halo2XboxDlc => self.halo2,
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => self.halo1,
             Kind::MapPack => self.map_pack,
             Kind::Halo3Xbox => self.halo3,
