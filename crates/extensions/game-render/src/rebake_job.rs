@@ -47,7 +47,7 @@ pub(crate) use level_light::rebake_job::{BAKING_WHY, Exit, Job, Plan, State};
 /// The bake's niceness: below the game's threads, so the game keeps its
 /// frame rate while the bake takes the rest of the CPU.
 pub(crate) const NICE: &str = "10";
-const NICE_BIN: &str = "/usr/bin/nice";
+pub(crate) const NICE_BIN: &str = "/usr/bin/nice";
 /// The variable naming the pressure file (`light_bake::pace::PRESSURE_ENV`).
 pub(crate) const PRESSURE_ENV: &str = "H2_BAKE_PRESSURE";
 /// How often the pressure file is written.

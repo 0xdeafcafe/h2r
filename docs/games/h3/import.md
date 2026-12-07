@@ -189,13 +189,14 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run] [--lightmaps-only]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
+| `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it and the shared maps its `play` tag names (`h3_map::disc::open_set`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |

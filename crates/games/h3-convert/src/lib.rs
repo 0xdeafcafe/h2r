@@ -11,6 +11,9 @@
 //! - [`bake`]: Halo 3's side of the light bake's level seam: our bake of a
 //!   converted level, fitted to its import (docs/games/h3/lighting.md, "Our
 //!   bake").
+//! - [`rebuild`]: Halo 3's side of the launch rebuild's import seam: which
+//!   converted levels' import bundles are current, and the command that
+//!   imports them again (docs/games/h3/lighting.md, "The bundle").
 //! - [`materials`]: Halo 3 collision materials as Halo 2 global materials.
 //! - [`acoustics`]: a structure BSP's acoustics palette as Halo 2's
 //!   background sound and sound environment palettes, cluster by cluster
@@ -81,6 +84,7 @@ pub mod particles;
 pub mod physics_shapes;
 pub mod player_globals;
 pub mod readback;
+pub mod rebuild;
 pub mod scenario;
 pub mod shader;
 pub mod sound_scenery;
