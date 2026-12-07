@@ -298,6 +298,9 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
+    // New lines: a character's clone says a line the disc lacks, the Chat
+    // writes it, Keep adds it to the package (app::new_line).
+    api.register(Box::new(super::voice_newline::VoiceNewLine));
     // map.new: File > New map, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));

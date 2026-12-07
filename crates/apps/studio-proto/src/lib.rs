@@ -423,6 +423,20 @@ pub mod method {
     pub const VOICE_BATCH_STATUS: &str = "voice.batch.status";
     pub const VOICE_BATCH_RUN: &str = "voice.batch.run";
     pub const VOICE_BATCH_SAVE: &str = "voice.batch.save";
+    // New lines: a character says a line the disc does not have
+    // (api/voice_newline.rs).
+    pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
+    pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
+    pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
+    pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
+    pub const VOICE_NEWLINE_PICK: &str = "voice.newline.pick";
+    pub const VOICE_NEWLINE_GENERATE: &str = "voice.newline.generate";
+    pub const VOICE_NEWLINE_STATUS: &str = "voice.newline.status";
+    pub const VOICE_NEWLINE_PLAY: &str = "voice.newline.play";
+    pub const VOICE_NEWLINE_KEEP: &str = "voice.newline.keep";
+    pub const VOICE_NEWLINE_BATCH: &str = "voice.newline.batch";
+    pub const VOICE_NEWLINE_DISCARD: &str = "voice.newline.discard";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";

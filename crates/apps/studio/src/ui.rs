@@ -10,7 +10,7 @@ mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
 mod document_tabs;
-mod console;
+pub(crate) mod console;
 pub mod interact;
 pub mod forge_variant;
 pub(crate) mod forge_palette;
@@ -486,6 +486,7 @@ impl Studio {
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
+        app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_ground();
         app.poll_disc_values();

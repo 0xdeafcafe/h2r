@@ -176,6 +176,13 @@ impl App {
                 return;
             }
             Action::SaveVoiceClip { file, clip } => self.save_voice_item(&target, &file, &clip, None),
+            Action::KeepNewLine { draft, take } => {
+                match self.new_line_keep(draft, take, None, None, Some(&target)) {
+                    Ok(kept) => self.info(format!("kept {} in {target}", kept.tag)),
+                    Err(why) => self.error(why),
+                }
+                return;
+            }
             _ => unreachable!("not a package save action"),
         };
         match result {

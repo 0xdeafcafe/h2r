@@ -502,13 +502,13 @@ and **Save** in the header writes the voice's done lines to the edit
 target. Buttons that are off say why.
 
 A line for one sound is also made from the sound itself. A dialogue
-sound's editor ends with a **Lines** pane: **New line** adds a line that
-replaces that sound, said by the voice its path maps to. Type what is
-said and press **Say**; the said line's waveform draws under the sound's
-own on the same time axis, with its loudness beside it, so the two are
-easy to compare. **Save** makes the line a `sound` item of the edit
-target. A voice that is not set up says so on the row, and **Open its
-Setup** opens the voice on **Setup**.
+sound's editor ends with a **Lines** pane: **New line** starts a line this
+character never said. Pick the voice (each is listed as not trained,
+training or ready; a voice that is not set up has a one-time **Set up**
+that runs on this Mac and shows its progress), type the line or press
+**Write with Chat** with a scene and pick one of the Chat's variants, then
+**Generate**: three takes, each with its waveform, to **Play**. **Keep**
+makes the take a `sound` item of the edit target, with its subtitle.
 
 The first time, open the voice's **Setup**: the model picker, then **Build dataset** reads that
 character's lines from your disc, cuts them into clean clips and pairs each

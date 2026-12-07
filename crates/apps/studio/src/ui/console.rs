@@ -3,7 +3,7 @@
 //! The Chat (`chat`) is a second PTY in the same pane, closed until
 //! View > Chat opens it (docs/apps/studio/studio-chat.md).
 
-mod chat;
+pub(crate) mod chat;
 mod completion;
 mod form;
 mod log;

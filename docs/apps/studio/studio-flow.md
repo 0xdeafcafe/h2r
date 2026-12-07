@@ -214,9 +214,11 @@ Voices are assets, and making a line is part of editing a sound.
 - **A dialogue sound has a Lines pane.** The sound document is the
   waveform and the mouth curve with a **Lines** pane under the face
   preview (`ui/voices/lines.rs` `sound_pane`). The pane is the batch's
-  rows whose target is this sound (`App::sound_lines`). **New line** adds
-  a row with the sound as its target and the voice the sound's path maps
-  to (`App::sound_new_line`, one row per sound); **Say** says it; the
+  rows whose target is this sound (`App::sound_lines`) and, above them, the
+  **New line** draft (`ui/voices/new_line.rs`, [voice-cloning.md](voice-cloning.md),
+  "New lines"): voice picker with states, setup progress, the scene, **Write
+  with Chat**, **Generate** (three takes), **Play**, **Keep**. A row with the
+  sound as its target (`App::sound_new_line`, one row per sound) **Say**s; the
   said line draws its waveform under the original's on the same axis
   (`app::voice_batch::axis_columns`: the original fills the pane, a longer
   line is cut where the axis ends) with its levels in words. A voice that
@@ -311,8 +313,9 @@ changed document to the target. The package document builds and
 publishes it.
 
 **An announcer line in a cloned voice.** Browser > Sounds > the line.
-**New line** in its Lines pane; type the text; **Say**; compare the two
-waveforms; **Save**; **In game**. A voice that is not set up says so in
+**New line** in its Lines pane; pick the voice (set it up once); type the
+text or **Write with Chat**; **Generate**; **Play** the takes; **Keep** one;
+**In game**. A voice that is not set up says so in
 the row, and its link opens the voice document's Setup.
 
 **A game type.** Browser > Game types > **New script...** opens the

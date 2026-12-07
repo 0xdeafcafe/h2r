@@ -131,6 +131,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
+pub mod new_line;
 pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -273,6 +274,8 @@ pub enum Action {
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
     SaveVoiceClip { file: PathBuf, clip: String },
+    /// **Keep** on a take of a new line: its sound goes to the edit target.
+    KeepNewLine { draft: u64, take: usize },
     /// **Export map...**: write the edited map as a whole `.map` file.
     SaveMapAs(PathBuf),
     /// The answer to the first-edit picker.
@@ -1641,7 +1644,7 @@ impl App {
                 self.save_to_target(action);
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
-            | Action::SaveVoiceClip { .. } => self.save_to_target(action),
+            | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),

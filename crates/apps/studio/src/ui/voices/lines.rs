@@ -317,17 +317,8 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
 /// words. **Save** keeps a line as a `sound` item of the edit target.
 pub(crate) fn sound_pane(ui: &Ui, app: &mut App, tag: &str, original_ms: Option<u64>) {
     ui.separator_with_text("Lines");
+    super::new_line::pane(ui, app, tag);
     let ids: Vec<u64> = app.sound_lines(tag).iter().map(|r| r.id).collect();
-    let has_line = !ids.is_empty();
-    if action(
-        ui,
-        "New line##sound-line-new",
-        has_line.then_some("This sound has a line already"),
-    ) {
-        app.sound_new_line(tag);
-    }
-    ui.same_line();
-    ui.text_disabled("A new take of this sound, said by the voice its path maps to");
     for id in ids {
         let _id = ui.push_id(id as usize);
         let Some(i) = app.voices.batch.rows.iter().position(|r| r.id == id) else {
