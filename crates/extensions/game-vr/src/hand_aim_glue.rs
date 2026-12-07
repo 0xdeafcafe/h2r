@@ -488,8 +488,16 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // Admit the tick's poses and count motion detections for diagnostics.
     // A hand holding a world interaction (a weapon pickup or toss, the Grunt
     // carry, the shield) fires no gesture: the one hand authority's owned().
-    let adm: Admitted = st.admit.step_masked(tick, input_hands::hand_admit::drain(0), crate::hand_authority::owned());
-    input_hands::headset::Headset::global().note_gestures(tick, adm.fired);
+    let mut adm: Admitted = st.admit.step_masked(tick, input_hands::hand_admit::drain(0), crate::hand_authority::owned());
+    let pad = input_hands::headset::Headset::global();
+    pad.note_gestures(tick, adm.fired);
+    // The left grip is a grab only for a squeeze that began in reach of
+    // something to grab; one that began away is the grenade or the left
+    // weapon (`input_hands::grip_role`). The right grip stays raw here (a
+    // toss holds it ahead of a swap); the Grunt carry gates its own.
+    let left_grabs = pad.grabs(input_hands::grip_role::Hand::Left);
+    adm.left_grip &= left_grabs;
+    adm.left_tap &= left_grabs;
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
     let rig = immersive::rig();

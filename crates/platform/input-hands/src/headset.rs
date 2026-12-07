@@ -13,8 +13,9 @@
 //!   once ([`HostBackend::state_read`], called after `XInputGetState`).
 //! * The grips are the game's triggers (analog); the index triggers are
 //!   buttons. Face buttons and the rest follow the headset controller layout documented
-//!   in docs/platform/input/input.md. The simulator can reserve the right
-//!   grip (the fire trigger) for a Grunt carry before it reads as fire.
+//!   in docs/platform/input/input.md. A grip is a grab or a trigger,
+//!   decided once per squeeze at the press ([`crate::grip_role`]): within
+//!   reach of a grab target it is a grab and reads released to the game.
 //! * Haptics: [`HostBackend::set_rumble`] keeps the motors for the pose
 //!   server's answer (`x-h2-rumble`), which the headset applies.
 
@@ -26,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use input::HostBackend;
 use input::gamepad::Rumble;
 use crate::gestures::Fired;
+use crate::grip_role::{Hand, SOURCES, Source, Squeeze};
 use crate::hands::HELD_FOR;
 use input::host::{HostButton, HostPad, HostPadId, HostPadState};
 use input::layouts::{Action, Button, Layout};
@@ -103,10 +105,10 @@ const fn row(input: Input, touch: &'static str, action: Action, game: &'static s
 pub const BINDINGS: &[Binding] = &[
     row(Input::Bit(bit::A), "A", Action::Jump, "jump"),
     row(Input::Bit(bit::B), "B", Action::ActionReload, "reload, use or pick up"),
-    row(Input::RightGripAnalog, "Right grip", Action::Fire, "fire"),
+    row(Input::RightGripAnalog, "Right grip", Action::Fire, "fire; a grab instead when the hand is within reach of a Grunt"),
     row(Input::Bit(bit::RIGHT_TRIGGER), "Right trigger", Action::Melee, "melee"),
     row(Input::Bit(bit::RIGHT_STICK), "Right stick click", Action::Zoom, "zoom"),
-    row(Input::LeftGripAnalog, "Left grip", Action::Grenade, "throw grenade or fire the left weapon while dual wielding"),
+    row(Input::LeftGripAnalog, "Left grip", Action::Grenade, "throw grenade or fire the left weapon while dual wielding; a grab instead when the hand is within reach of a weapon, shield or Grunt"),
     row(Input::Bit(bit::LEFT_TRIGGER), "Left trigger", Action::SwitchWeapon, "switch weapons, hold to pick up a second weapon or take a shield"),
     row(Input::Bit(bit::X), "X", Action::Flashlight, "flashlight or active camo in campaign"),
     row(Input::Bit(bit::Y), "Y", Action::SwitchGrenades, "change grenade type"),
@@ -213,9 +215,10 @@ struct Inner {
     /// The game tick the sim last admitted inputs on.
     tick: u64,
     gesture_counts: [u64; 2],
-    grunt_grip: bool,
-    grunt_claimed: bool,
-    grunt_held: bool,
+    /// Each hand's squeeze, decided at its press ([`Squeeze::decide`]).
+    squeeze: [Squeeze; 2],
+    /// Per hand, per source: the hand is within reach of a grab target.
+    near: [[bool; SOURCES]; 2],
     /// Before which tick the sim holds the pickup (Xbox X held), for a
     /// hand grab the retail action takes ([`Headset::hold_pickup`]).
     pickup_until: u64,
@@ -262,14 +265,11 @@ impl Headset {
         s.pending |= sample.edge;
         if latest {
             s.sample = Some((sample, now));
-            if sample.b & bit::RIGHT_GRIP == 0 {
-                s.grunt_claimed = false;
-            } else if s.grunt_grip {
-                s.grunt_claimed = true;
+            let grips = [(bit::LEFT_GRIP, sample.lg), (bit::RIGHT_GRIP, sample.rg)];
+            for (i, (mask, analog)) in grips.into_iter().enumerate() {
+                let near = s.near[i].iter().any(|&n| n);
+                s.squeeze[i] = s.squeeze[i].decide(sample.b & mask != 0, analog, near);
             }
-        }
-        if s.grunt_grip || s.grunt_claimed {
-            s.pending &= !bit::RIGHT_GRIP;
         }
     }
 
@@ -286,16 +286,18 @@ impl Headset {
         }
     }
 
-    /// Reserves the right grip (the fire trigger) for a reachable or held
-    /// Grunt: it reads released until the grip is let go.
-    pub fn set_grunt_hand(&self, reserved: bool, held: bool) {
-        let mut s = self.inner();
-        s.grunt_grip = reserved || held;
-        s.grunt_held = held;
-        if s.grunt_grip {
-            s.grunt_claimed |= s.sample.is_some_and(|(pad, _)| pad.b & bit::RIGHT_GRIP != 0);
-            s.pending &= !bit::RIGHT_GRIP;
-        }
+    /// Says whether `hand` is within reach of something `source` lets it
+    /// grab. A squeeze that starts while any source says so is a grab
+    /// ([`Squeeze::decide`]); the grip then reads released to the game until
+    /// it is let go, and [`Headset::grabs`] is true for the grab paths.
+    pub fn set_near(&self, source: Source, hand: Hand, near: bool) {
+        self.inner().near[hand.index()][source.index()] = near;
+    }
+
+    /// Whether `hand`'s squeeze in progress is a grab: the grab paths read
+    /// the grip only then.
+    pub fn grabs(&self, hand: Hand) -> bool {
+        self.inner().squeeze[hand.index()].grabs()
     }
 
     /// Holds the retail pickup button (Xbox X, held) through the pad reads
@@ -389,9 +391,10 @@ impl Headset {
         };
         s.reported = s.pending;
         let pulses = Pulses {
-            grunt_grip: s.grunt_grip || s.grunt_claimed,
+            left_off: !s.squeeze[0].acts(),
+            right_off: !s.squeeze[1].acts(),
             pickup: s.tick < s.pickup_until,
-            no_fire: s.grunt_held || s.tick < s.fire_off_until,
+            no_fire: s.tick < s.fire_off_until,
             layout: Layout::from_preset(s.layout),
         };
         let state = state_with(&sample, s.pending, pulses);
@@ -405,9 +408,8 @@ impl Headset {
         s.read_at = None;
         s.pending = 0;
         s.reported = 0;
-        s.grunt_grip = false;
-        s.grunt_claimed = false;
-        s.grunt_held = false;
+        s.squeeze = [Squeeze::Open; 2];
+        s.near = [[false; SOURCES]; 2];
         s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
@@ -434,8 +436,11 @@ fn neutral() -> HostPadState {
 /// The sim’s contextual button overrides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pulses {
-    /// The nearby or held Grunt takes the right grip instead of reload.
-    pub grunt_grip: bool,
+    /// The left grip is not a trigger squeeze (a grab, or not squeezed):
+    /// grenade and the left weapon read released.
+    pub left_off: bool,
+    /// The right grip likewise: fire reads released.
+    pub right_off: bool,
     /// A hand grab's pickup: the action button, held.
     pub pickup: bool,
     /// The fire trigger (the right grip) reads released.
@@ -465,9 +470,9 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     };
     for r in BINDINGS {
         let v = match r.input {
-            Input::RightGripAnalog if pulses.grunt_grip => 0.0,
-            Input::RightGripAnalog if pulses.no_fire => 0.0,
+            Input::RightGripAnalog if pulses.right_off || pulses.no_fire => 0.0,
             Input::RightGripAnalog => sample.rg.clamp(0.0, 1.0),
+            Input::LeftGripAnalog if pulses.left_off => 0.0,
             Input::LeftGripAnalog => sample.lg.clamp(0.0, 1.0),
             Input::Bit(b) => if bits & b != 0 { 1.0 } else { 0.0 },
         };
@@ -935,63 +940,96 @@ mod tests {
         assert_eq!(shared.gesture_counts(), [0, 0]);
     }
 
-    #[test]
-    fn grunt_grip_consumes_the_press_until_release() {
+    /// The three grip outputs of one squeeze:
+    /// (X, right trigger, left trigger).
+    fn buttons(h: &mut HeadsetPads, t: Instant) -> (u8, u8, u8) {
         use AnalogButton::{LeftTrigger, RightTrigger, X};
-
-        let shared = Headset::new();
-        let mut h = HeadsetPads::new(shared.clone());
-        let t = Instant::now();
-        let squeeze = PadSample {
-            b: bit::RIGHT_GRIP, edge: bit::RIGHT_GRIP, rg: 1.0, lg: 1.0, ..PadSample::default()
-        };
-        // The right grip is the fire trigger; the Grunt takes it.
-        let buttons = |h: &mut HeadsetPads| {
-            let g = pad(h, t);
-            (g.analog(X), g.analog(RightTrigger), g.analog(LeftTrigger))
-        };
-
-        shared.set_grunt_hand(true, false);
-        shared.push(squeeze, t, true);
-        assert_eq!(buttons(&mut h), (0, 0, 255), "reserved: no fire, grenade kept");
-        shared.set_grunt_hand(false, true);
-        assert_eq!(buttons(&mut h), (0, 0, 255), "held: no fire");
-        shared.set_grunt_hand(false, false);
-        assert_eq!(buttons(&mut h), (0, 0, 255), "claimed squeeze stays off until released");
-        shared.push(PadSample::default(), t, true);
-        assert_eq!(buttons(&mut h), (0, 0, 0));
-        shared.push(squeeze, t, true);
-        assert_eq!(buttons(&mut h), (0, 255, 255), "a fresh squeeze fires again");
+        let g = pad(h, t);
+        (g.analog(X), g.analog(RightTrigger), g.analog(LeftTrigger))
     }
 
-    /// A squeeze already held when the hand enters reach is claimed and
-    /// stays claimed if reach is lost mid-hold; only a release frees the
-    /// grip, and a fresh squeeze in reach is claimed again.
-    #[test]
-    fn grunt_grip_claims_a_held_squeeze_and_frees_it_only_on_release() {
-        use AnalogButton::RightTrigger as X;
+    fn squeeze(right: bool, left: bool) -> PadSample {
+        let (mut b, mut rg, mut lg) = (0, 0.0, 0.0);
+        if right {
+            b |= bit::RIGHT_GRIP;
+            rg = 1.0;
+        }
+        if left {
+            b |= bit::LEFT_GRIP;
+            lg = 1.0;
+        }
+        PadSample { b, rg, lg, ..PadSample::default() }
+    }
 
+    #[test]
+    fn a_squeeze_near_a_grab_target_grabs_without_firing() {
         let shared = Headset::new();
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
-        let squeeze = PadSample { b: bit::RIGHT_GRIP, edge: bit::RIGHT_GRIP, rg: 1.0, ..PadSample::default() };
-        let held = PadSample { b: bit::RIGHT_GRIP, rg: 1.0, ..PadSample::default() };
-        let x = |h: &mut HeadsetPads| pad(h, t).analog(X);
+        shared.set_near(Source::Grunt, Hand::Right, true);
+        shared.push(squeeze(true, false), t, true);
+        assert!(shared.grabs(Hand::Right));
+        assert_eq!(buttons(&mut h, t), (0, 0, 0), "no fire");
+        shared.set_near(Source::Grunt, Hand::Right, false);
+        assert_eq!(buttons(&mut h, t), (0, 0, 0), "reach lost mid-squeeze: still a grab");
+        shared.push(PadSample::default(), t, true);
+        assert!(!shared.grabs(Hand::Right));
+        shared.push(squeeze(true, false), t, true);
+        assert_eq!(buttons(&mut h, t), (0, 255, 0), "a fresh squeeze away fires");
+        assert!(!shared.grabs(Hand::Right));
+    }
 
-        shared.push(squeeze, t, true);
-        assert_eq!(x(&mut h), 255, "out of reach: the grip is fire");
-        shared.set_grunt_hand(true, false);
-        assert_eq!(x(&mut h), 0, "hand enters reach mid-squeeze: claimed");
-        shared.set_grunt_hand(false, false);
-        shared.push(held, t, true);
-        assert_eq!(x(&mut h), 0, "reach lost, still held: stays claimed");
+    #[test]
+    fn walking_into_reach_mid_fire_keeps_firing() {
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        shared.push(squeeze(true, false), t, true);
+        assert_eq!(buttons(&mut h, t), (0, 255, 0));
+        shared.set_near(Source::Pickup, Hand::Right, true);
+        shared.push(squeeze(true, false), t, true);
+        assert_eq!(buttons(&mut h, t), (0, 255, 0), "still fire");
+        assert!(!shared.grabs(Hand::Right));
         shared.push(PadSample::default(), t, true);
-        assert_eq!(x(&mut h), 0, "released");
-        shared.push(squeeze, t, true);
-        assert_eq!(x(&mut h), 255, "fresh squeeze out of reach: fire again");
+        shared.push(squeeze(true, false), t, true);
+        assert!(shared.grabs(Hand::Right), "released, then squeezed in reach: a grab");
+        assert_eq!(buttons(&mut h, t), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_left_grip_grabs_or_throws_the_same_way() {
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        // Near a weapon on the floor: a grab, no grenade or left weapon.
+        shared.set_near(Source::Pickup, Hand::Left, true);
+        shared.push(squeeze(false, true), t, true);
+        assert!(shared.grabs(Hand::Left));
+        assert_eq!(buttons(&mut h, t), (0, 0, 0));
         shared.push(PadSample::default(), t, true);
-        shared.set_grunt_hand(true, false);
-        shared.push(squeeze, t, true);
-        assert_eq!(x(&mut h), 0, "reacquired: a squeeze in reach is claimed");
+        // Away: the grenade (the left weapon when dual wielding).
+        shared.set_near(Source::Pickup, Hand::Left, false);
+        shared.push(squeeze(false, true), t, true);
+        assert!(!shared.grabs(Hand::Left));
+        assert_eq!(buttons(&mut h, t), (0, 0, 255));
+        // The right hand is its own: a left grab leaves fire alone.
+        shared.push(PadSample::default(), t, true);
+        shared.set_near(Source::Pickup, Hand::Left, true);
+        shared.push(squeeze(true, true), t, true);
+        assert!(shared.grabs(Hand::Left) && !shared.grabs(Hand::Right));
+        assert_eq!(buttons(&mut h, t), (0, 255, 0), "left grabs, right fires");
+    }
+
+    #[test]
+    fn clear_forgets_the_squeeze_and_the_reach() {
+        let shared = Headset::new();
+        let t = Instant::now();
+        shared.set_near(Source::Grunt, Hand::Right, true);
+        shared.push(squeeze(true, false), t, true);
+        assert!(shared.grabs(Hand::Right));
+        shared.clear();
+        assert!(!shared.grabs(Hand::Right));
+        shared.push(squeeze(true, false), t, true);
+        assert!(!shared.grabs(Hand::Right), "the reach went with the clear");
     }
 }
