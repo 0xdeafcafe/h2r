@@ -331,7 +331,10 @@ A world material's layer-3 pass is what `tags_material` resolves. On 03a the opa
 | A matching first lightmap group, other placements | 1 |
 | No matching group | 3, for both |
 
-The native loader follows the same rule as `world_walk::Plan::lighting`. Two parts that share a BSP material but select different implementations get separate layer-3 program slots.
+The game and Studio share `layers_load::Layer3Materials` for the
+`world_walk::Plan::lighting` rule. Parts that share a BSP material
+but select different implementations get separate layer-3 program slots.
+The other layers retain the original BSP material index.
 
 The pass's vertex program comes from its `vrtx` tag's geometry classification. Classification 0 is world space (S: its program reads `v0` as a world position and applies no model transform). For the per-pixel `tex_detail` program it reads:
 
@@ -409,6 +412,18 @@ After all BSPs draw layer 1, layer 3 draws into scene colour
 target 1 through `0x000195b2` and `0x00014f60`. Both cluster and
 placement programs sample its array view and take texture-size constants
 from its guest dimensions.
+
+The first shader draw at `0x0001bbf0` calls
+`0x003f53d0` and `0x003f5450` with `0x900` for clockwise culling and
+clockwise front faces. Studio resolves an unset layer-3 cull with
+`fog_gpu::layer_cull_primitive`, as it does at the start of layer 1.
+On Ascension's cliff passes the same faces must write layer-1 depth
+and pass layer 3's equality test.
+
+Studio admits a part that samples target 1 when the same part has a
+bound layer-1 colour writer. A layer-3 EQUAL test also requires a
+layer-1 depth write. A missing producer leaves the part to the base
+look. A pass that only reads the target dimensions needs no producer.
 
 The physical colour and depth-stencil
 attachments follow the editor viewport size. Projection follows the

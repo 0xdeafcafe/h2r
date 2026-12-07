@@ -587,10 +587,22 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   passes that animate them. A part only layer 3 draws (no base map) counts in
   the BSP's `draws` and is picked in the Game mode only: what is
   picked and counted is what the mode shows
-  (`NativeLoad::triangles`, `NativeLoad::stats`). A pass that leaves `CULLMODE` unset
-  culls as the D3D device's default (CCW;
-  `layers_load::device_default_cull`). Flat, Lightmap only and Collision
-  draw the base look alone.
+  (`NativeLoad::triangles`, `NativeLoad::stats`). Flat, Lightmap only
+  and Collision draw the base look alone.
+
+  The Game view selects the lighting implementation per part. A
+  vertex-lit placement uses its baked vertex colours. A part missing a
+  required stream falls back to the base look.
+
+  A part that samples target 1 needs its own layer-1 colour writer. If layer 3
+  tests for equal depth, the same part must write depth in layer 1.
+  Layers 1 and 3 use
+  the retail layer-entry cull (`fog_gpu::layer_cull`) for passes that
+  inherit it.
+
+  The completed Game view has opaque alpha for the ImGui viewport and
+  PNG capture. Materials keep their framebuffer alpha through the final
+  scene pass and antialiasing.
 
   Studio reads the scene palette from the open source's retail
   `default.xbe`. The startup call at `0x00012608` supplies 256 ARGB
