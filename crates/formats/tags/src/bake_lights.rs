@@ -190,3 +190,47 @@ mod tests {
         assert_ne!(light_part(&a), light_part(&f));
     }
 }
+
+/// The header word a map keeps its checksum in.
+const HEADER_CHECKSUM: usize = 0x2d0;
+
+/// The checksum a lightmap bundle names a map by: the native map's header
+/// checksum, as the store kept the header (`<data_root>/tags/maps/<map>.header`),
+/// whatever sandbox the image in hand was built for. A sandbox image is
+/// rebuilt from the store and carries its own checksum, which is its
+/// identity for a netgame's map match and a film's; a bundle is the level's
+/// own lighting and takes the native one, so a bake under one sandbox and a
+/// game under a mix take the same bundle. Where the store holds no header
+/// for `map` (no store, a level imported from another game) it is `served`,
+/// the checksum of the image in hand. The BSP's structure checksum is read
+/// as it is and a mix must not change it (unverified).
+/// `h2 lighting lightmaps`, the game's loader, the launch rebuild and
+/// Studio all take it here.
+pub fn native_map_checksum(data_root: &std::path::Path, map: &str, served: u32) -> u32 {
+    let path = data_root.join("tags").join("maps").join(format!("{}.header", map.to_ascii_lowercase()));
+    std::fs::read(path)
+        .ok()
+        .and_then(|h| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
+        .unwrap_or(served)
+}
+
+#[cfg(test)]
+mod native_checksum_tests {
+    use super::native_map_checksum;
+
+    #[test]
+    fn the_native_header_names_the_map_whatever_image_is_served() {
+        let root = std::env::temp_dir().join(format!("h2-native-checksum-{}", std::process::id()));
+        let dir = root.join("tags").join("maps");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut header = vec![0u8; 0x800];
+        header[0x2d0..0x2d4].copy_from_slice(&0xfeed_beef_u32.to_le_bytes());
+        std::fs::write(dir.join("coagulation.header"), header).unwrap();
+        // Native and a mix serve different checksums; both name the native one.
+        assert_eq!(native_map_checksum(&root, "Coagulation", 0x1111), 0xfeed_beef);
+        assert_eq!(native_map_checksum(&root, "coagulation", 0x2222), 0xfeed_beef);
+        // No header kept: the image's own.
+        assert_eq!(native_map_checksum(&root, "other", 0x3333), 0x3333);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
