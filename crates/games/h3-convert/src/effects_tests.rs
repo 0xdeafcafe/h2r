@@ -256,6 +256,7 @@ fn flash_spec(key: &TagKey) -> crate::particles::SystemSpec {
         size: [0.0625; 2],
         scale: [1.0; 2],
         alpha: 1.0,
+        ..Default::default()
     };
     crate::particles::spec(&emitter, key, 3, 0.0, 0).unwrap()
 }

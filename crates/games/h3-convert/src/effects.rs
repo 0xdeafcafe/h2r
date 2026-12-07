@@ -170,7 +170,8 @@ pub fn convert_with(
                     match one {
                         Ok(spec) => {
                             let id = refs.id(&spec.prt3);
-                            systems.push(particles::system_record(spec, id, duration).map_err(|e| invalid(format!("effe particle system: {e}")))?);
+                            let movement = spec.movement.as_ref().map(|k| refs.id(k));
+                            systems.push(particles::system_record(spec, id, movement, duration).map_err(|e| invalid(format!("effe particle system: {e}")))?);
                         }
                         Err(why) => losses.push(format!("event {i}: particle system {j} left out: {why}")),
                     }
