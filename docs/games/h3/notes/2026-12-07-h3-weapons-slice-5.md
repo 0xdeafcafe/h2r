@@ -1,6 +1,6 @@
 # Halo 3 weapons, slice 5: lock-on (2026-12-07)
 
-Source: the Halo 3 XEX in the Ghidra project `disc/ghidra/h3`, read with `H3Probe.java` (`dec`, `dis`, `xrefs`, `words`), as in [the slice 4 note](2026-12-06-h3-weapons-slice-4.md). Design: [h3-weapons.md](../h3-weapons.md#lock-on). Code: `crates/games/h3-sim/src/weapon/trigger.rs`, `state.rs`, `def.rs`; `crates/engine/sim-objects/src/weapon_steps.rs`.
+Source: the Halo 3 XEX in the Ghidra project `disc/ghidra/h3`, read with `H3Probe.java` (`dec`, `dis`, `xrefs`, `words`), as in [the slice 4 note](2026-12-06-h3-weapons-slice-4.md). Design: [h3-weapons.md](../weapon-sim.md#lock-on). Code: `crates/games/h3-sim/src/weapon/trigger.rs`, `state.rs`, `def.rs`; `crates/engine/sim-objects/src/weapon_steps.rs`.
 
 ## Addresses
 
