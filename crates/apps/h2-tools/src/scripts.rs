@@ -1,16 +1,30 @@
 //! Disc-backed HaloScript inspection. Decompiled source goes to stdout only.
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use std::{
     fs::File,
     io::{self, BufReader, Write},
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: h2 hs <map-name-or-file> [--script name] [--disc disc.iso] [--builtins]\n\
-       h2 hs --all [--disc disc.iso]\n\
-       h2 hs lsp   (the language server for Studio's .hsc working copies)\n\
---builtins prints reached builtin signatures; --all checks every disc map\n\
-(codec symmetry plus a source node-count check; no source is printed)";
+pub(crate) static HELP: Help = Help {
+    name: "h2 hs",
+    usage: &["h2 hs MAP [--script <NAME>] [--builtins] [--disc <PATH>]", "h2 hs --all [--disc <PATH>]", "h2 hs lsp"],
+    summary: "Print a map's HaloScript as source, or check every disc map's scripts.",
+    commands: &[
+        ("MAP", "decompile the scripts of a map, by name or file, to standard output"),
+        ("lsp", "serve the language server for Studio's .hsc working copies"),
+    ],
+    options: &[
+        ("--script <NAME>", "only this script"),
+        ("--builtins", "print the builtin signatures the scripts reach, instead of source"),
+        ("--all", "check every disc map: codec symmetry and a source node count; prints no source"),
+        ("--disc <PATH>", "the disc to read (default: the default disc)"),
+    ],
+    sections: &[],
+    examples: &["h2 hs lockout", "h2 hs 01a_tutorial --script cinematic_intro --builtins", "h2 hs --all"],
+    see: &[],
+};
 
 #[derive(Debug, Default)]
 struct Options {
@@ -38,16 +52,21 @@ impl Options {
                 "--builtins" if !result.builtins => result.builtins = true,
                 "--all" if !result.all => result.all = true,
                 "--help" | "-h" => result.help = true,
-                a if a.starts_with('-') => bail!("unknown or repeated option {a}\n{USAGE}"),
+                a if HELP.flags().contains(a) => {
+                    return Err(HELP.error(format!("{a} given twice")));
+                }
+                a if a.starts_with('-') => return Err(HELP.unknown(a)),
                 _ if result.map.is_none() => result.map = Some(arg),
-                _ => bail!("{USAGE}"),
+                _ => return Err(HELP.unknown(&arg)),
             }
         }
         if !result.help
             && (result.all && (result.map.is_some() || result.script.is_some() || result.builtins)
                 || !result.all && result.map.is_none())
         {
-            bail!("{USAGE}");
+            return Err(HELP.error(
+                "name one map, or use --all alone (--all takes no map, --script or --builtins)",
+            ));
         }
         Ok(result)
     }
@@ -73,7 +92,7 @@ fn finish_output(result: Result<()>) -> Result<()> {
 }
 fn run_to(options: Options, out: &mut impl Write) -> Result<()> {
     if options.help {
-        writeln!(out, "{USAGE}")?;
+        write!(out, "{}", HELP.render())?;
         return Ok(());
     }
     let disc = options.disc.map(Ok).unwrap_or_else(super::default_disc)?;
@@ -83,7 +102,7 @@ fn run_to(options: Options, out: &mut impl Write) -> Result<()> {
     if options.all {
         return check_all(&disc, &mut catalog, out);
     }
-    let name = options.map.context(USAGE)?;
+    let name = options.map.ok_or_else(|| HELP.error("name a map, or use --all"))?;
     let mut map = super::maps::load_map(&name, Some(disc))?;
     let scenario = hs::Scenario::read(&mut map)?;
     catalog.observe(&scenario)?;
@@ -209,11 +228,8 @@ mod tests {
         assert!(Options::parse(vec!["--all".into()]).unwrap().all);
     }
     #[test]
-    fn usage_documents_all_options() {
-        for flag in ["--all", "--builtins", "--disc", "--script"] {
-            assert!(USAGE.contains(flag));
-            assert!(super::super::USAGE.contains(flag));
-        }
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
     }
     struct FailedWriter(io::ErrorKind);
     impl Write for FailedWriter {

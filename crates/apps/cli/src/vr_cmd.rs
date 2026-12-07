@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agent_proto::{CallError, Client, method};
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use serde_json::{Value, json};
 
 mod range;
@@ -21,25 +22,53 @@ mod range_map;
 
 use range::{Lying, Pose, Slot, Squad, TagRow};
 
-const USAGE: &str = "usage:
-  h2 vr [<disc.iso>] [--level MAP] [--range] [--no-adb] [<h2 play arguments>...]
-
-Starts VR play: `h2 play` with --data ~/Library/Application Support/h2recomp/data-vr,
-H2_HEAD_POSE=8765, H2_HEAD_POSE_ADB=1 (adb reverse for tcp:8765 and tcp:8771, the
-Quest app's port) and H2_AGENT=<cache>/agent.sock. A variable already set, or a
---data given, wins. The disc is found as `h2 play` finds it (an argument, then
-$H2_DISC). Needs `adb` and a headset on USB with debugging allowed (--no-adb
-skips the check and the route). The motion recording is saved on exit and on
-Ctrl-C (vr.record.save, vr-recordings/ in the cache directory).
-
---level MAP   boots straight into a level
---range       weapon range: a multiplayer test map built from the `range` template
-              into <data>/range-map when it is missing or stale (it needs the
-              disc): a waist-high bench of every multiplayer weapon two units
-              ahead of the spawn, 0.6 apart, and target walls and pillars at 10,
-              25 and 45 units. With --level MAP the range is that level instead:
-              its weapons on the floor in a row ahead of the player and a few
-              enemies 15 to 25 units ahead.";
+static HELP: Help = Help {
+    name: "h2 vr",
+    usage: &["h2 vr [DISC] [--level <MAP>] [--range] [--no-adb] [PLAY OPTIONS]"],
+    summary: "Play in VR: `h2 play` with the VR data folder, head pose server and agent socket set up.",
+    commands: &[],
+    options: &[
+        ("--level <MAP>", "boot straight into this level"),
+        ("--range", "play the weapon range map (see RANGE)"),
+        ("--no-adb", "skip the headset check and the adb route"),
+        ("--data <PATH>", "the data folder (default: data-vr beside the data root)"),
+        ("--game-variant <PATH>", "the game variant to play (passed to `h2 play`; wins over the range's)"),
+    ],
+    sections: &[
+        (
+            "PLAY OPTIONS",
+            &[("any other option", "passed on to `h2 play` (see `h2 play --help`), with the disc")],
+        ),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the disc, when none is given"),
+                ("H2_HEAD_POSE", "the head pose server port (default: 8765)"),
+                ("H2_HEAD_POSE_ADB", "route the headset's ports over adb (default: 1)"),
+                ("H2_AGENT", "the agent socket (default: agent.sock in the cache folder)"),
+            ],
+        ),
+        (
+            "RANGE",
+            &[
+                ("--range", "a multiplayer test map built from the `range` template, needs the disc"),
+                ("bench", "every multiplayer weapon at waist height, 2 units ahead of the spawn"),
+                ("targets", "walls and pillars at 10, 25 and 45 units"),
+                ("--range --level MAP", "the weapons on the floor ahead of you and enemies 15 to 25 units out"),
+            ],
+        ),
+        (
+            "NOTES",
+            &[
+                ("headset", "needs adb and a headset on USB with debugging allowed"),
+                ("recording", "the motion recording is saved on exit and on Ctrl-C"),
+                ("set by you", "a variable already set, or a --data given, wins"),
+            ],
+        ),
+    ],
+    examples: &["h2 vr", "h2 vr disc/halo2.iso --level 01a_tutorial", "h2 vr --range", "h2 vr --no-adb --range --level 06b_floodzone"],
+    see: &["docs/extensions/game/vr-head-look.md"],
+};
 
 /// The level `--range` falls back to when the range map cannot be built: of
 /// the campaign maps, the one whose tag list (`<data>/tags/maps/*.txt`)
@@ -80,15 +109,15 @@ impl Options {
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
             match a.as_str() {
-                "-h" | "--help" => bail!("{USAGE}"),
+                "-h" | "--help" => HELP.exit(),
                 "--range" => o.range = true,
                 "--no-adb" => o.no_adb = true,
                 "--level" => {
-                    o.level = Some(it.next().with_context(|| format!("--level needs a value\n\n{USAGE}"))?)
+                    o.level = Some(it.next().ok_or_else(|| HELP.error("--level needs a value"))?)
                 }
                 "--data" => {
                     o.data = Some(PathBuf::from(
-                        it.next().with_context(|| format!("--data needs a value\n\n{USAGE}"))?,
+                        it.next().ok_or_else(|| HELP.error("--data needs a value"))?,
                     ))
                 }
                 _ => o.play.push(a),
@@ -548,6 +577,11 @@ fn build_range(socket: &Path) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn args(s: &[&str]) -> Vec<String> {

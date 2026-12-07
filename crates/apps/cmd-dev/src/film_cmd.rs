@@ -4,22 +4,47 @@
 //! `h2 film stat --fields FILE...`: how often each field of the 92-byte
 //! action changes in the films' tick tracks, and what each predictor of the
 //! column encoder stores it in (docs/live/film/input-film.md, "The encoding").
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
+use cli_help::Help;
 use std::{
     fmt::Write as _,
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: h2 film stat FILE | h2 film stat --fields FILE...";
+static HELP: Help = Help {
+    name: "h2 film",
+    usage: &["h2 film stat FILE", "h2 film stat --fields FILE..."],
+    summary: "Show what a film's stats container stores: its keyframes, or how its input fields change.",
+    commands: &[
+        ("stat FILE", "print the header and keyframes (FILE: a .h2film, or a stats container)"),
+        ("stat --fields FILE...", "print how often each input field changes, and what each predictor stores"),
+    ],
+    options: &[
+        ("--fields", "stat: report over the tick tracks of one or more films"),
+    ],
+    sections: &[],
+    examples: &["h2 film stat match.h2film", "h2 film stat --fields a.h2film b.h2film"],
+    see: &["docs/live/film/input-film.md"],
+};
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
     let mut args = args.into_iter();
     let verb = args.next();
-    ensure!(verb.as_deref() == Some("stat"), "{USAGE}");
-    let first = args.next().context(USAGE)?;
+    if verb.as_deref() != Some("stat") {
+        return Err(HELP.error("expected `stat`"));
+    }
+    let first = args.next().ok_or_else(|| HELP.error("`stat` needs a FILE"))?;
     if first == "--fields" {
         let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
-        ensure!(!paths.is_empty(), "{USAGE}");
+        if paths.is_empty() {
+            return Err(HELP.error("`stat --fields` needs at least one FILE"));
+        }
+        if let Some(flag) = paths.iter().find(|p| p.to_str().is_some_and(|s| s.starts_with('-'))) {
+            return Err(HELP.unknown(&flag.to_string_lossy()));
+        }
         let mut tracks = Vec::new();
         for path in &paths {
             tracks.push(
@@ -30,8 +55,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
         print!("{}", field_table(tracks)?);
         return Ok(());
     }
+    if first.starts_with('-') {
+        return Err(HELP.unknown(&first));
+    }
     let path = PathBuf::from(first);
-    ensure!(args.next().is_none(), "{USAGE}");
+    if let Some(extra) = args.next() {
+        return Err(HELP.error(format!("unexpected argument `{extra}`; `stat` takes one FILE")));
+    }
     print!("{}", stat(&path)?);
     Ok(())
 }
@@ -236,3 +266,11 @@ fn scan_keyframes(reader: &mut film::Reader<std::fs::File>) -> Result<Vec<Row>> 
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+}

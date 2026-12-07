@@ -1,20 +1,36 @@
 //! Stage the complete private comparison, then publish it under the caller's name.
 use super::OutDir;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use std::fs;
 use std::path::{Path, PathBuf};
 use super::solver::{self as split, LightId};
 
-const USAGE: &str = "usage: h2 lighting split <map> [--bsp N] [--light ID] [--disc ISO] --out DIR
-       h2 lighting split <map> [--bsp N] --list-lamps [--disc ISO]
-       h2 lighting split <map> [--bsp N] --light (placed:N | ID) --install [--disc ISO]
-BSP and light default to 0. A number selects a sky light in BSP sky order.
-placed:N selects spherical lamp placement N in the scenario. Indices start at zero.
---list-lamps lists the supported baked spheres and refusals, with placement IDs.
---install of a placed lamp uses the relighting directory under the current data root;
---install of a sky light writes the live sun's pages to the sunlight directory there,
-one per map and BSP, which the Lighting row's Dynamic value reads.
-DIR must be new or empty and outside Git. Open DIR/index.html to judge the fit.";
+static HELP: Help = Help {
+    name: "h2 lighting split",
+    usage: &[
+        "h2 lighting split MAP [--bsp N] [--light ID] [--disc ISO] --out DIR",
+        "h2 lighting split MAP [--bsp N] --list-lamps [--disc ISO]",
+        "h2 lighting split MAP [--bsp N] --light <placed:N|ID> --install [--disc ISO]",
+    ],
+    summary: "Compare one light's baked share of a BSP with the retail lightmap, as a page you open in a browser.",
+    commands: &[],
+    options: &[
+        ("--bsp <N>", "scenario BSP, counted from zero (default 0)"),
+        ("--light <placed:N|ID>", "sky light ID, or spherical lamp placement N (default sky light 0)"),
+        ("--out <DIR>", "where to write the comparison; new or empty, outside Git"),
+        ("--list-lamps", "list the supported baked spheres and refusals, with placement IDs"),
+        ("--install", "write the light's pages into the data root instead of --out"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+    ],
+    sections: &[("NOTES", &[
+        ("--out", "open DIR/index.html to judge the fit"),
+        ("--install placed:N", "writes to the relighting folder of the data root"),
+        ("--install ID", "writes the sun's pages to the sunlight folder, one per map and BSP"),
+    ])],
+    examples: &["h2 lighting split lockout --out /tmp/split", "h2 lighting split lockout --bsp 1 --list-lamps", "h2 lighting split lockout --light placed:2 --install"],
+    see: &["docs/engine/native-render/lighting/lighting-tiers.md"],
+};
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let (mut map, mut disc, mut bsp, mut light, mut out) = (None, None, None, None, None);
@@ -23,8 +39,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit();
             }
             "--list-lamps" if !list => list = true,
             "--install" if !install => install = true,
@@ -46,10 +61,11 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?))
             }
             s if !s.starts_with('-') && map.is_none() => map = Some(arg),
-            _ => bail!("unexpected argument {arg}\n{USAGE}"),
+            _ if HELP.flags().contains(arg.as_str()) => return Err(HELP.error(format!("{arg} given twice"))),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
-    let name = map.context(USAGE)?;
+    let name = map.ok_or_else(|| HELP.error("needs a MAP"))?;
     let bsp = bsp.unwrap_or(0);
     if list {
         ensure!(!install && out.is_none() && light.is_none(),
@@ -68,7 +84,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 .join(level_packs::relight::sun_directory(&name, u16::try_from(bsp)?)),
         }
     } else {
-        out.context(USAGE)?
+        out.ok_or_else(|| HELP.error("needs --out DIR (or --install, or --list-lamps)"))?
     };
     let (mut map, mut files) = crate::bitmap::open(&name, disc.clone())?;
     let palette = crate::lighting::scene_palette(disc);
@@ -150,6 +166,12 @@ pub(super) fn publish<T>(out: &Path, work: impl FnOnce(&Path) -> Result<T>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::bail;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     #[test]
     fn install_requires_a_light_and_a_single_destination() {

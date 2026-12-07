@@ -4,11 +4,24 @@
 //! (crates/apps/h2-tools/src/maps.rs, docs/apps/h2-tools/cli-tools.md).
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
+use cli_help::Help;
 
 pub(crate) use cli_common::{disc_map, load_map};
 
-const USAGE: &str = "usage: h2 maps install [--data DIR] [--disc disc.iso]";
+static HELP: Help = Help {
+    name: "h2 maps install",
+    usage: &["h2 maps install [--data <PATH>] [--disc <PATH>]"],
+    summary: "Install the map packages as content offers and list them in the game's map list.",
+    commands: &[],
+    options: &[
+        ("--data <PATH>", "the data folder to install into (default: the data root)"),
+        ("--disc <PATH>", "the Halo 2 disc (default: the repo disc)"),
+    ],
+    sections: &[],
+    examples: &["h2 maps install", "h2 maps install --disc disc/halo2.iso --data /tmp/h2data"],
+    see: &["docs/apps/h2-tools/cli-tools.md"],
+};
 
 /// `h2 maps install` writes content offers for installed map packages.
 /// The boot reconstructs the same offers and mounts their map paths.
@@ -19,19 +32,16 @@ pub(super) fn install(args: &[String]) -> Result<()> {
         match a.as_str() {
             "--data" => {
                 data = Some(PathBuf::from(
-                    it.next().context("--data needs a directory")?,
+                    it.next().ok_or_else(|| HELP.error("--data needs a directory"))?,
                 ))
             }
             "--disc" => {
                 disc = Some(PathBuf::from(
-                    it.next().context("--disc needs an ISO path")?,
+                    it.next().ok_or_else(|| HELP.error("--disc needs an ISO path"))?,
                 ))
             }
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            _ => bail!("unexpected argument {a}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            _ => return Err(HELP.unknown(a)),
         }
     }
     let data = data.unwrap_or_else(content::store::default_data_root);
@@ -66,4 +76,12 @@ pub(super) fn install(args: &[String]) -> Result<()> {
         println!("{} mods not shown, list full", r.overflow);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 agent-proto = { path = "../../extensions/agent-proto" }
 anyhow.workspace = true
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 serde_json.workspace = true
 
 [lints]

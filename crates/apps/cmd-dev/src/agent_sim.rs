@@ -9,42 +9,6 @@ use agent_proto::sim::{self, Rpc, method};
 use agent_proto::{RpcError, code};
 use serde_json::{Map, Value, json};
 
-pub const USAGE: &str = "  sim add phantom [script|recording|brain] xuid=X gamertag=G
-        [team=N] [steps=JSON] [recording=NAME]
-                         sim.player.add (default source: brain); a phantom's
-                         xuid comes from the local embedded Live server
-  sim remove <sim.N|all> sim.player.remove
-  sim list               sim.player.list
-  sim pad <sim.N> <JSON steps> [append]  sim.player.pad
-  sim set <player.N|sim.N> key=JSON...  sim.state.set: pos=[x,y,z] (the
-                         game's own teleport, answered after the next tick)
-                         yaw=DEG [pitch=DEG] or facing=[x,y,z] (or forward=,
-                         as world.query names it; turns the
-                         unit and the player's view) team=N health=0..1
-                         shield=0..3 grenades={\"frag\":N}
-                         ammo={\"loaded\":N,\"reserve\":N}; host only, never
-                         in a co-op session
-  sim give <player.N|sim.N> <weap tag> [loaded=N] [reserve=N] [keep]
-                         sim.give: the game makes the weapon and the unit
-                         holds it (keep: added beside its weapons instead);
-                         the tag is a datum or a name, / or \\ (edit tags weap),
-                         looked for among weap tags; group:name gives the group
-  sim spawn <tag> pos=[x,y,z] [yaw=DEG]
-                         sim.spawn: the game makes the object (vehi, weap,
-                         eqip, scen, bipd, ...) there; a name is looked for
-                         among object groups (vehi:name to pick one)
-  sim view [root...]     sim.view: at session ui player object count sim input
-  sim expect <pointer> <op> [JSON]  sim.expect, judged in the game at one tick
-                         (several: one quoted expectation per argument)
-  sim until <ticks> <pointer> <op> [JSON]  sim.expect every 5 ticks until it
-                         passes; fails with the last verdict after <ticks>
-  sim session            sim.session: the session kind and whether writes are allowed
-  sim lobby mode <campaign|xbox_live|split_screen|system_link>
-  sim lobby host live_coop | invite [ROW] | start | press <b[+b...]> [JSON expect]
-                         menu steps on player one's pad, checked on ui.screen
-                         (H2_UI_WATCH=1)
-  sim run <script|->     h2 agent run, then sim.player.remove for what it added";
-
 fn bad(msg: impl Into<String>) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, msg)
 }

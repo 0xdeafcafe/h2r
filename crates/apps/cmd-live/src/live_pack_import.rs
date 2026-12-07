@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
 use live_proto::maps::{ModPackAdvisory, ModPackDocument, mod_pack_id_for};
 
 use crate::live_cmd::{Args, Client, accounts_path, call, pick_account, status_of};
@@ -15,10 +16,29 @@ use crate::live_mod_import::{ImportOptions, Imported, InputKind, ModInfo, import
 mod source;
 mod whole_build;
 
-const USAGE: &str =
-    "usage: h2 live mods import DIR_OR_ARCHIVE --pack NAME --author NAME ... --source-url URL
-    [--year YYYY] [--cheating-pack | --not-for-online] [--description TEXT] [--version VERSION]
-    [--disc ISO_OR_DIR] [--mappack ISO] [--server URL] [--as GAMERTAG]";
+pub(crate) static HELP: Help = Help {
+    name: "h2 live mods import",
+    usage: &["h2 live mods import DIR_OR_ARCHIVE --pack NAME --author NAME --source-url URL [OPTIONS]"],
+    summary: "Import a community map release over your own retail maps and publish it as a mod pack.",
+    commands: &[],
+    options: &[
+        ("--pack <NAME>", "the pack's name"),
+        ("--author <NAME>", "an author; repeat for each (at least one)"),
+        ("--source-url <URL>", "where the release came from"),
+        ("--year <YYYY>", "the release's year"),
+        ("--cheating-pack", "mark the pack as one that cheats"),
+        ("--not-for-online", "mark the pack as not for online play"),
+        ("--description <TEXT>", "a description of the pack"),
+        ("--version <VERSION>", "the release's version"),
+        ("--disc <ISO_OR_DIR>", "the retail disc (default: the repo disc)"),
+        ("--mappack <ISO>", "the Map Pack disc (default: found beside the disc)"),
+        ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--as <GAMERTAG>", "the local account to publish as"),
+    ],
+    sections: &[],
+    examples: &["h2 live mods import ~/Downloads/release.zip --pack \"Example Pack\" --author Alpha --source-url https://example.com/release"],
+    see: &[],
+};
 
 struct Candidate {
     logical: PathBuf,
@@ -178,7 +198,7 @@ fn required(args: &mut Args, flag: &str) -> Result<String> {
     args.take(flag)?
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .with_context(|| format!("import needs {flag}\n\n{USAGE}"))
+        .ok_or_else(|| HELP.error(format!("import needs {flag}")))
 }
 
 fn metadata(args: &mut Args) -> Result<ModPackDocument> {
@@ -213,7 +233,7 @@ fn metadata(args: &mut Args) -> Result<ModPackDocument> {
 
 pub fn run(mut args: Args) -> Result<()> {
     if args.flag("--help") || args.flag("-h") {
-        bail!("{USAGE}");
+        HELP.exit();
     }
     let mut doc = metadata(&mut args)?;
     let disc = args
@@ -227,9 +247,9 @@ pub fn run(mut args: Args) -> Result<()> {
     let server = args.take("--server")?;
     let as_tag = args.take("--as")?;
     let [input] = args
-        .positional_for(USAGE)?
+        .positional_for(&HELP)?
         .try_into()
-        .map_err(|_| anyhow!("import takes one directory or archive\n\n{USAGE}"))?;
+        .map_err(|_| HELP.error("import takes one directory or archive"))?;
 
     let scratch = Scratch::new()?;
     let entries = source::discover(Path::new(&input), &scratch.0)?;
@@ -303,3 +323,11 @@ fn publish_pack(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+}

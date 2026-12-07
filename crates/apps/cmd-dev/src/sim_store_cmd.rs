@@ -14,24 +14,43 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use vfs::sim_store::{self, BuildError};
 
-const USAGE: &str = "usage:
-  h2 sim store build <map|all> --disc ISO --out DIR --reads FILE
-
-Packs the recorded byte ranges of each named map — every range the guest
-read of it through the VFS during a run with H2_SIM_STORE_RECORD=<FILE>
-(runs merge, so different seeds add coverage) — into <DIR>/<map>.h2store,
-verified byte for byte against the disc. A sim or light host with
-H2_SIM_STORE=<DIR> then serves the map from the store, never the disc;
-a read of unrecorded bytes is an error naming the range. `all` builds
-every map the recording holds (docs/live/sim-bench/sim.md, \"Sim stores\").";
+static HELP: Help = Help {
+    name: "h2 sim store",
+    usage: &["h2 sim store build <MAP|all> --disc <ISO> --out <DIR> --reads <FILE>"],
+    summary: "Pack the disc bytes a sim run read into per-map stores a sim or light host serves instead of the disc.",
+    commands: &[
+        ("build <MAP|all>", "write DIR/MAP.h2store for a map (all: every map the recording holds)"),
+    ],
+    options: &[
+        ("--disc <PATH>", "the disc the stores are checked against, byte for byte"),
+        ("--out <DIR>", "where to write the stores"),
+        ("--reads <FILE>", "the recording of byte ranges the sim read"),
+    ],
+    sections: &[
+        ("ENVIRONMENT", &[
+            ("H2_SIM_STORE_RECORD", "FILE: a sim run writes the ranges it reads there (runs merge)"),
+            ("H2_SIM_STORE", "DIR: a sim or light host serves maps from these stores, never the disc"),
+        ]),
+    ],
+    examples: &[
+        "h2 sim store build lockout --disc halo2.iso --out /tmp/stores --reads /tmp/reads.txt",
+        "h2 sim store build all --disc halo2.iso --out /tmp/stores --reads /tmp/reads.txt",
+    ],
+    see: &["docs/live/sim-bench/sim.md"],
+};
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
     let mut it = args.into_iter();
     match it.next().as_deref() {
         Some("build") => build(it.collect()),
-        _ => bail!("{USAGE}"),
+        Some(other) => Err(HELP.error(format!("unknown command `{other}`; expected `build`"))),
+        None => Err(HELP.error("expected `build`")),
     }
 }
 
@@ -47,15 +66,15 @@ fn build(args: Vec<String>) -> Result<()> {
             "--disc" => disc = Some(PathBuf::from(val()?)),
             "--out" => out = Some(PathBuf::from(val()?)),
             "--reads" => reads_file = Some(PathBuf::from(val()?)),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if which.is_none() && !a.starts_with('-') => which = Some(a),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    let which = which.context(USAGE)?;
-    let disc = disc.context(format!("--disc names the ISO\n\n{USAGE}"))?;
-    let out = out.context(format!("--out names the store directory\n\n{USAGE}"))?;
-    let reads_file = reads_file.context(format!("--reads names the recording\n\n{USAGE}"))?;
+    let which = which.ok_or_else(|| HELP.error("name a map, or `all`"))?;
+    let disc = disc.ok_or_else(|| HELP.error("--disc names the ISO"))?;
+    let out = out.ok_or_else(|| HELP.error("--out names the store directory"))?;
+    let reads_file = reads_file.ok_or_else(|| HELP.error("--reads names the recording"))?;
     let reads = read_recording(&reads_file)?;
     let maps = match which.as_str() {
         "all" => {
@@ -103,4 +122,12 @@ fn read_recording(path: &Path) -> Result<BTreeMap<String, Vec<(u64, u64)>>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     sim_store::parse_reads(BufReader::new(file))
         .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

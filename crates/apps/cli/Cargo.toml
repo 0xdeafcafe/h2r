@@ -10,6 +10,8 @@ path = "src/main.rs"
 required-features = ["host"]
 
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 mem-watch.workspace = true
 film = { path = "../../live/film" }
 # The disc and output helpers h2-tools shares (docs/apps/h2-tools/cli-tools.md).

@@ -29,90 +29,116 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use serde_json::{Value, json};
 
 mod cache_template;
 mod cloud;
 
-const USAGE: &str = "usage:
-  h2 sim run <match.toml> [--disc ISO] [--out DIR] [--data DIR] [--report FILE]
-                          [--socket PATH] [--tier auto|bridge|fast|clang] [--pace PACE]
-                          [--upload [--as GAMERTAG] [--server URL]]
-  h2 sim store build <map|all> --disc ISO --out DIR --reads FILE
-  h2 sim batch <batch.toml> [--provider local] [--dry-run] [--keep-data]
-                          [--max-parallel N | --parallel N] [--budget-usd X]
-                          [--disc ISO] [--out DIR] [--data DIR] [--tier ...] [--pace PACE]
-                          [--upload [--as GAMERTAG] [--server URL]]
-  h2 sim batch <batch.toml> --provider cloud [--live URL] [--token T] [--as GAMERTAG]
-                          [--max-parallel N] [--budget-usd X] [--dry-run]
-  h2 sim compare <results dir>
-  h2 sim sweep <sweep.toml> [--dry-run] [batch flags: --parallel N --disc ISO --out DIR ...]
-  h2 sim harvest <results dir> [--data DIR] [--dry-run]
-  h2 sim train <train.toml> [--map NAME]... [--budget N] [--status | --dry-run]
-                          [--reopen] [--no-merge] [--keep-data] [--parallel N]
-                          [--disc ISO] [--out DIR] [--data DIR] [--tier ...] [--pace PACE]
-  h2 sim drops <drops.toml> [--parallel N] [--dry-run] [--merge] [--keep-data]
-                          [--disc ISO] [--out DIR] [--data DIR] [--tier ...] [--pace PACE]
-  h2 sim bounces <bounces.toml> [--parallel N] [--dry-run] [--merge] [--keep-data]
-                          [--disc ISO] [--out DIR] [--data DIR] [--tier ...] [--pace PACE]
-  h2 sim diff <report a.json> <report b.json> [--sound]
-  h2 sim blind [--ticks N] [--no-arena] <name=file>...
-  h2 sim spatial <spatial.bin | run dir | results dir>...
-  h2 sim audit-merge OUTPUT INPUT [INPUT ...]
-  h2 sim audit-coverage OUTPUT AUDIT [AUDIT ...]
-
-A match file names the map, the game type, the limits, the seed and up to 15
-phantom bots with their skill, team and tuning. The host occupies the sixteenth
-peer slot (docs/live/sim-bench/sim.md, \"Match file\").
-`run` boots headless with no rendering, no keyboard and the match's bots,
-and writes a JSON report (--report, default $TMPDIR/h2sim/<match>.report.json).
-It never builds: build the image first with `h2 build` (same H2_OPT).
---socket turns the agent API on (match.status, match.report, match.stop).
---upload sends a private recording and report to Live's Clanker Training.
-Choose a stored admin account with --as, or leave it off if there is only one.
---data defaults to h2's data root; its bots/ must hold the map's nav mesh
-(`h2 bots nav <map>`): sim mode never builds one.
-
-`batch` runs maps x game_types x skills x seeds (x arms with mode = \"separate\") as
-child processes, --parallel at once (default: half the cores), each with its own
-data directory under <out>/runs/<id>/ (removed after unless --keep-data;
-its bots/ linked to --data's), and writes <out>/compare.json and
-compare.txt. With mode = \"arm_swap\" each plays twice with the arms exchanged, so both
-arms play every seat. skills = [...] adds a run per skill with every bot
-at it, and a table per skill.
---provider local is the default. --max-parallel also works for local batches.
---provider cloud runs unpaced on dedicated hosts through Live.
---dry-run lists the runs.
-A run whose match has [rules] script = \"superbounce\" plays on its own copy of each map's
-verified and ghosts files, kept in <out>/runs/<id>/harvest/{start,end}
-(docs/live/sim-bench/sim.md, \"Bounce practice\").
-
-`sweep` plays the sweep file's batch once per candidate bounce tuning, each in
-<out>/candidates/<id>/, and ranks them by bounce rate, then launch height
-(docs/live/sim-bench/sim.md, \"Sweeping the bounce tuning\"). Flags after the file
-go to each `h2 sim batch`.
-`harvest` merges what each run of a results directory proved and the ghost
-runs it kept into --data's bots/ (--dry-run: what it would add).
-`train` plays the train file's match as `shards` runs a map, each searching the
-bounce knobs of its shard's sites on its own copy of the map's .learned, then
-merges the runs' files into --data's bots/ (--no-merge: left in the runs'
-harvest/end for `harvest`) and writes <out>/train.json and train.md
-(docs/live/sim-bench/sim.md, \"Training the bounce sites\"). --budget and --map go over
-the file's values; --status prints the table from the running runs' files;
---dry-run lists the runs and each shard's sites; --reopen first turns the
-dead and blocked sites back to open.
-`drops` drops every seat of a match file with a [drops] table onto points of
-candidate collision edges (targets = \"scan\": every bounce candidate of the map's
-.spots in --data's bots/), the pair word held at -3, after a control drop on a
-known seam; the targets are split over --parallel match processes (default: half
-the cores), each on its own copy of the map's verified file. It writes
-<out>/drops.json and drops.md, and exits with an error if a run's control did not
-bounce. --merge merges the proven targets into --data's bots/ (else `h2 sim
-harvest <out>`); --dry-run lists the runs (docs/live/sim-bench/sim.md, \"Seam drops\").";
+static HELP: Help = Help {
+    name: "h2 sim",
+    usage: &[
+        "h2 sim run MATCH.toml [OPTIONS]",
+        "h2 sim batch BATCH.toml [OPTIONS]",
+        "h2 sim compare RESULTS_DIR",
+        "h2 sim sweep SWEEP.toml [--dry-run] [BATCH OPTIONS]",
+        "h2 sim harvest RESULTS_DIR [--data DIR] [--dry-run]",
+        "h2 sim train TRAIN.toml [OPTIONS]",
+        "h2 sim drops|bounces FILE.toml [OPTIONS]",
+        "h2 sim diff REPORT_A.json REPORT_B.json [--sound]",
+        "h2 sim blind [--ticks N] [--no-arena] NAME=FILE...",
+        "h2 sim spatial TRACE|DIR...",
+        "h2 sim audit-merge OUTPUT INPUT...",
+        "h2 sim audit-coverage OUTPUT AUDIT...",
+    ],
+    summary: "Play bot matches headless, with no rendering, and compare how they went.",
+    commands: &[
+        ("run <match>", "one match in this process; write a JSON report"),
+        ("batch <batch>", "many matches as child processes or on dedicated hosts, then the A/B comparison"),
+        ("compare <dir>", "print a batch's comparison again"),
+        ("sweep <sweep>", "one batch per candidate bounce tuning, ranked"),
+        ("harvest <dir>", "merge the bounce files a batch's runs kept into the shared bots folder"),
+        ("train <train>", "search the bounce knobs of each map's sites, then merge what was learned"),
+        ("drops <file>", "drop every seat onto candidate collision edges; pool the report"),
+        ("bounces <file>", "the forked bounce search over the sites; ranked report"),
+        ("diff <a> <b>", "the first state where two reports differ"),
+        ("blind <arm=file>...", "the render-blind gate: one tape's hash series across arms"),
+        ("spatial <trace>...", "the measures of spatial traces"),
+        ("audit-merge, audit-coverage", "merge host audit reports; check what they cover"),
+        ("store ...", "the store of map reads (`h2 sim store --help`)"),
+    ],
+    options: &[
+        ("--disc <ISO>", "the disc (default: $H2_DISC)"),
+        ("--out <DIR>", "where results go (default: $TMPDIR/h2boot)"),
+        ("--data <DIR>", "the data root; its bots/ must hold each map's nav mesh (default: h2's)"),
+        ("--tier <TIER>", "auto|bridge|fast|clang"),
+        ("--pace <PACE>", "unpaced|realtime|x<factor> (default: the match's)"),
+        ("--upload", "send a private recording and report to Live's Clanker Training"),
+        ("--as <GAMERTAG>", "the stored Live account to upload as (needs --upload)"),
+        ("--server <URL>", "the Live server to upload to (needs --upload)"),
+        ("--dry-run", "batch, sweep, harvest, train, drops, bounces: list what would run"),
+        ("--keep-data", "batch, train, drops, bounces: keep each run's data folder"),
+        ("--parallel <N>", "runs at once (default: half the cores)"),
+        ("--max-parallel <N>", "same as --parallel (batch, train, drops, bounces)"),
+    ],
+    sections: &[
+        (
+            "RUN OPTIONS",
+            &[
+                ("--report <FILE>", "the report to write (default: $TMPDIR/h2sim/<match>.report.json)"),
+                ("--socket <PATH>", "turn the agent API on (match.status, match.report, match.stop)"),
+            ],
+        ),
+        (
+            "BATCH OPTIONS",
+            &[
+                ("--provider <WHERE>", "local|cloud: cloud runs unpaced on dedicated hosts (default local)"),
+                ("--budget-usd <X>", "cloud: spend limit; runs that would pass it are not started"),
+                ("--live <URL>", "cloud: the Live server"),
+                ("--token <T>", "cloud: the access token"),
+                ("--fork", "refused: each phantom bot run needs a fresh System Link session"),
+            ],
+        ),
+        (
+            "TRAIN OPTIONS",
+            &[
+                ("--map <NAME>", "train this map, over the file's list (repeatable)"),
+                ("--budget <N>", "tries a site gets, over the file's value"),
+                ("--status", "print the table from the running runs' files; changes nothing"),
+                ("--reopen", "first turn dead and blocked sites back to open"),
+                ("--no-merge", "leave the learned files in each run's harvest/end"),
+            ],
+        ),
+        (
+            "DROPS AND BOUNCES OPTIONS",
+            &[("--merge", "merge the proven targets into the bots folder (else `h2 sim harvest`)")],
+        ),
+        ("DIFF OPTIONS", &[("--sound", "compare sound parity (needs evidence for every tick)")]),
+        (
+            "BLIND OPTIONS",
+            &[
+                ("--ticks <N>", "fewest ticks every arm must have"),
+                ("--no-arena", "do not require the arena hash in every row"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 sim run matches/slayer.toml --report /tmp/slayer.json",
+        "h2 sim batch batches/skills.toml --parallel 4 --out /tmp/skills",
+        "h2 sim batch batches/skills.toml --provider cloud --budget-usd 5",
+        "h2 sim compare /tmp/skills",
+    ],
+    see: &["docs/live/sim-bench/sim.md"],
+};
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    // `store` has its own help.
+    if args.first().is_none_or(|v| v != "store") && args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
     let mut it = args.into_iter();
     match it.next().as_deref() {
+        Some("-h" | "--help") => HELP.exit(),
         Some("run") => run_one(it.collect()),
         Some("host-run") => run_host_child(it.collect()),
         Some("store") => crate::sim_store_cmd::run(it.collect()),
@@ -123,7 +149,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         Some("drops") => drops(it.collect()),
         Some("bounces") => bounces(it.collect()),
         Some("compare") => {
-            let dir = it.next().context(USAGE)?;
+            let dir = it.next().ok_or_else(|| HELP.error("compare needs a results folder"))?;
             let c = compare_dir(Path::new(&dir))?;
             print!("{}", c.table());
             Ok(())
@@ -131,10 +157,15 @@ pub fn run(args: Vec<String>) -> Result<()> {
         Some("spatial") => spatial(it.collect()),
         Some("blind") => blind(it.collect()),
         Some("diff") => {
-            let a = it.next().context(USAGE)?;
-            let b = it.next().context(USAGE)?;
+            let a = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
+            let b = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
             let option = it.next();
-            anyhow::ensure!(option.as_deref().is_none_or(|s| s == "--sound") && it.next().is_none(), "{USAGE}");
+            if let Some(o) = option.as_deref().filter(|s| *s != "--sound") {
+                return Err(HELP.unknown(o));
+            }
+            if let Some(extra) = it.next() {
+                return Err(HELP.unknown(&extra));
+            }
             let read = |path: &str| -> Result<sim_bench::metrics::Report> {
                 let file = File::open(path).with_context(|| format!("opening {path}"))?;
                 serde_json::from_reader(std::io::BufReader::new(file))
@@ -152,7 +183,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             Ok(())
         }
         Some("audit-coverage") => {
-            let output = it.next().context(USAGE)?;
+            let output = it.next().ok_or_else(|| HELP.error("audit-coverage needs an output file"))?;
             let mut report = boot::host_audit::Report::default();
             for input in it {
                 let file = File::open(&input).with_context(|| format!("opening {input}"))?;
@@ -165,7 +196,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             report.coverage()?.write(Path::new(&output))
         }
         Some("audit-merge") => {
-            let output = it.next().context(USAGE)?;
+            let output = it.next().ok_or_else(|| HELP.error("audit-merge needs an output file"))?;
             let mut report = boot::host_audit::Report::default();
             for input in it {
                 let file = File::open(&input).with_context(|| format!("opening {input}"))?;
@@ -176,7 +207,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
             anyhow::ensure!(report.runs != 0, "no completed audit runs");
             report.write(Path::new(&output))
         }
-        _ => bail!("{USAGE}"),
+        Some(other) => Err(HELP.error(format!("unknown sim command `{other}`"))),
+        None => Err(HELP.error("expected a command")),
     }
 }
 
@@ -190,10 +222,12 @@ fn blind(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--ticks" => needs.ticks = it.next().context(USAGE)?.parse().context("--ticks")?,
+            "--ticks" => needs.ticks = it.next().context("--ticks needs a number")?.parse().context("--ticks")?,
             "--no-arena" => needs.arena = false,
+            "-h" | "--help" => HELP.exit(),
+            f if f.starts_with('-') => return Err(HELP.unknown(f)),
             _ => {
-                let (name, path) = a.split_once('=').with_context(|| format!("{a}: want name=file\n{USAGE}"))?;
+                let (name, path) = a.split_once('=').ok_or_else(|| HELP.error(format!("{a}: want NAME=FILE")))?;
                 let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
                 let rows = sim_bench::blind::rows(&text).map_err(anyhow::Error::msg).with_context(|| path.to_owned())?;
                 arms.push(sim_bench::blind::Arm { name: name.to_owned(), rows });
@@ -388,12 +422,12 @@ fn run_one(args: Vec<String>) -> Result<()> {
         match a.as_str() {
             "--report" => report = Some(PathBuf::from(val()?)),
             "--socket" => socket = Some(PathBuf::from(val()?)),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    let file = file.context(USAGE)?;
+    let file = file.ok_or_else(|| HELP.error("run needs a match file"))?;
     let file = std::path::absolute(&file)?;
     // Checked here, with every problem listed, before anything boots.
     let mut m = sim_bench::config::load_match(&file)
@@ -629,7 +663,15 @@ fn sim_options(disc: PathBuf, data_root: PathBuf) -> boot::RunOpts {
 /// (every `runs/*/spatial.bin`), together (docs/live/sim-bench/sim.md, "The
 /// spatial trace").
 fn spatial(args: Vec<String>) -> Result<()> {
-    anyhow::ensure!(!args.is_empty() && !args.iter().any(|a| a.starts_with('-')), "{USAGE}");
+    if let Some(f) = args.iter().find(|a| a.starts_with('-')) {
+        if matches!(f.as_str(), "-h" | "--help") {
+            HELP.exit();
+        }
+        return Err(HELP.unknown(f));
+    }
+    if args.is_empty() {
+        return Err(HELP.error("spatial needs a trace or folder"));
+    }
     let mut files = Vec::new();
     for a in &args {
         files.extend(spatial_files(Path::new(a))?);
@@ -916,12 +958,12 @@ fn batch(args: Vec<String>) -> Result<()> {
                 let usd = val()?.parse::<f64>()?;
                 budget = Some(sim_bench::batch::budget_microusd(usd).map_err(anyhow::Error::msg)?);
             }
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    let file = std::path::absolute(file.context(USAGE)?)?;
+    let file = std::path::absolute(file.ok_or_else(|| HELP.error("batch needs a batch file"))?)?;
     let mut b = sim_bench::config::load_batch(&file)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let audit = b.config.audit;
@@ -1171,12 +1213,12 @@ fn sweep(args: Vec<String>) -> Result<()> {
     for a in args {
         match a.as_str() {
             "--dry-run" => dry = true,
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
             _ => pass.push(a),
         }
     }
-    let file = std::path::absolute(file.context(USAGE)?)?;
+    let file = std::path::absolute(file.ok_or_else(|| HELP.error("sweep needs a sweep file"))?)?;
     let s = sw::load_sweep(&file).map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let checked = sim_bench::config::load_batch(&s.batch)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", s.batch.display()))?;
@@ -1321,12 +1363,14 @@ fn parse_train_args(args: Vec<String>) -> Result<TrainArgs> {
             "--parallel" | "--max-parallel" => {
                 t.parallel = Some(val()?.parse::<std::num::NonZeroUsize>()?.get())
             }
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if t.file.is_none() && !a.starts_with('-') => t.file = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    anyhow::ensure!(t.file.is_some(), "{USAGE}");
+    if t.file.is_none() {
+        return Err(HELP.error("train needs a train file"));
+    }
     anyhow::ensure!(
         !(t.status && (t.dry || t.reopen || t.no_merge)),
         "--status only reads: it takes no --dry-run, --reopen or --no-merge"
@@ -1436,7 +1480,7 @@ fn reopen_learned(shared: &Path, maps: &[String]) -> Result<usize> {
 /// (docs/live/sim-bench/sim.md, "Training the bounce sites").
 fn train(args: Vec<String>) -> Result<()> {
     let mut t = parse_train_args(args)?;
-    let file = std::path::absolute(t.file.take().context(USAGE)?)?;
+    let file = std::path::absolute(t.file.take().ok_or_else(|| HELP.error("train needs a train file"))?)?;
     let plan = sim_bench::train::load(&file, &t.over)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let shared = t.common.data();
@@ -1579,12 +1623,14 @@ fn parse_drops_args(args: Vec<String>) -> Result<DropsArgs> {
             "--parallel" | "--max-parallel" => {
                 d.parallel = Some(val()?.parse::<std::num::NonZeroUsize>()?.get())
             }
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if d.file.is_none() && !a.starts_with('-') => d.file = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    anyhow::ensure!(d.file.is_some(), "{USAGE}");
+    if d.file.is_none() {
+        return Err(HELP.error("expected a drops or bounces file"));
+    }
     Ok(d)
 }
 
@@ -1626,7 +1672,7 @@ fn scan_targets(
 fn drops(args: Vec<String>) -> Result<()> {
     use sim_bench::drops::{Target, Targets, drops_per_target, shard_targets};
     let mut a = parse_drops_args(args)?;
-    let file = std::path::absolute(a.file.take().context(USAGE)?)?;
+    let file = std::path::absolute(a.file.take().ok_or_else(|| HELP.error("drops needs a drops file"))?)?;
     let m = sim_bench::config::load_match(&file)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let Some(table) = m.config.drops.clone() else {
@@ -1806,7 +1852,7 @@ fn bounces(args: Vec<String>) -> Result<()> {
     use sim_bench::bounces::Site;
     use sim_bench::drops::{Target, Targets, shard_targets};
     let mut a = parse_drops_args(args)?;
-    let file = std::path::absolute(a.file.take().context(USAGE)?)?;
+    let file = std::path::absolute(a.file.take().ok_or_else(|| HELP.error("bounces needs a bounces file"))?)?;
     let m = sim_bench::config::load_match(&file)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let Some(table) = m.config.bounces.clone() else {
@@ -1998,12 +2044,12 @@ fn harvest(args: Vec<String>) -> Result<()> {
         match a.as_str() {
             "--dry-run" => dry = true,
             "--data" => data = Some(PathBuf::from(it.next().context("--data needs a value")?)),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if dir.is_none() && !a.starts_with('-') => dir = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
-    let dir = dir.context(USAGE)?;
+    let dir = dir.ok_or_else(|| HELP.error("harvest needs a results folder"))?;
     let into = bots::cache::dir(&data.unwrap_or_else(content::store::default_data_root));
     let runs = harvest_runs(&dir)?;
     anyhow::ensure!(
@@ -2185,6 +2231,11 @@ fn compare_dir(dir: &Path) -> Result<sim_bench::compare::Comparison> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     #[test]

@@ -6,8 +6,43 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 
 use super::proto::{self, BtArm, BtCase, BuildtimeReq};
+
+pub(crate) static HELP_BUILDTIME: Help = Help {
+    name: "h2 lab buildtime",
+    usage: &["h2 lab buildtime --name <TEXT> (--branch <NAME> | --rev <REV>)... [OPTIONS]"],
+    summary: "Time Rust edit-loop builds on the host, one arm per revision.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label (required)"),
+        ("--branch <NAME>", "an arm built from this branch, synced first (repeatable)"),
+        ("--rev <REV>", "an arm built from this commit, which the host has (repeatable)"),
+        ("--profile <P>", "the cargo profile (default: play)"),
+        ("--case <NAME:FILE[;FILE]:ANCHOR>", "a one-line edit after ANCHOR in the first FILE that exists, then a timed build (repeatable)"),
+        ("--note <TEXT>", "a note kept in the run's metadata"),
+        ("--no-sync", "use the host's last synced lab/<branch> without syncing"),
+        ("--wait", "wait, fetch the run and print buildtime.tsv"),
+        ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[
+        (
+            "EACH ARM",
+            &[
+                ("settle", "switch to the commit and build, untimed"),
+                ("no-op", "a timed build with nothing changed"),
+                ("case", "per --case: edit, timed build, restore, settle"),
+            ],
+        ),
+        ("CONNECTION", crate::client::CONNECT),
+    ],
+    examples: &[
+        "h2 lab buildtime --host mac --name base --branch master --branch lane/x --wait",
+        "h2 lab buildtime --host mac --name edit --rev abc1234 --case engine:crates/engine/src/lib.rs:fn main --wait",
+    ],
+    see: &["docs/apps/cli/lab.md"],
+};
 
 /// The result table a job writes into its run directory.
 pub const TSV: &str = "buildtime.tsv";
@@ -74,13 +109,12 @@ pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
             "--no-sync" => no_sync = true,
             "--wait" => wait = true,
             "--to" => to = Some(PathBuf::from(val()?)),
-            _ => bail!("unexpected {a}\n\n{}", super::USAGE),
+            _ => return Err(HELP_BUILDTIME.unknown(&a)),
         }
     }
-    ensure!(
-        !revs.is_empty(),
-        "usage: h2 lab buildtime --name TEXT (--branch NAME | --rev REV)... [options]"
-    );
+    if revs.is_empty() {
+        return Err(HELP_BUILDTIME.error("give at least one --branch or --rev"));
+    }
     ensure!(
         to.is_none() || wait,
         "--to goes with --wait (else `h2 lab fetch <id> --to DIR`)"
@@ -176,6 +210,12 @@ pub fn summary_lines(tsv: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --host and --socket are read by client.rs (`remote`).
+        cli_help::assert_help_documented!(super::HELP_BUILDTIME, &["--host", "--socket"]);
+    }
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {
@@ -224,11 +264,11 @@ mod tests {
     #[test]
     fn arguments_refuse_what_cannot_run() {
         let err = |a: &[&str]| parse_args(args(a)).unwrap_err().to_string();
-        assert!(err(&["--name", "n"]).contains("usage: h2 lab buildtime"));
+        assert!(err(&["--name", "n"]).contains("at least one --branch or --rev"));
         assert!(err(&["--rev", "abc"]).contains("--name"));
         assert!(err(&["--name", "n", "--rev", "a", "--to", "d"]).contains("--wait"));
         assert!(err(&["--name", "n", "--rev"]).contains("needs a value"));
-        assert!(err(&["--name", "n", "--rev", "a", "--wat"]).contains("unexpected --wat"));
+        assert!(err(&["--name", "n", "--rev", "a", "--wat"]).contains("unknown option `--wat`"));
         assert!(err(&["--name", "n", "--rev", "a", "--case", "xr:file.rs"]).contains("NAME:FILE"));
     }
 

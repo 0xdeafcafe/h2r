@@ -9,7 +9,7 @@ use map::{FourCC, Map};
 use tags::anim::{Animation, AnimationGraph};
 use tags::anim_sample::{AnimationClip, Codec, Pose};
 
-use crate::anim_usage::USAGE;
+use crate::anim_usage::HELP;
 use crate::safe_out::OutDir;
 use crate::sound::{Resources, open};
 
@@ -31,10 +31,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with("--") => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with("--") => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -54,7 +53,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             force,
             actions,
         ),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG, or --all [MAP]")),
     }
 }
 
@@ -626,6 +625,11 @@ fn validate_disc(disc: Option<PathBuf>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     use tags::anim::{AnimationType, DataSizes};
     use tags::wire::StringId;

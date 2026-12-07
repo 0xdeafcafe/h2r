@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use rules::caps::{self, Kind, Status};
 use rules::ir::Scope;
 use rules::scenario::{self, Scenario};
@@ -14,59 +15,72 @@ use rules::sim;
 use rules::vm::TICK_BUDGET;
 use rules::{Ir, Report, builtin};
 
-const USAGE: &str = "usage: h2 rules check <file.rules>
-       h2 rules build <file.rules> -o <out.rir>
-       h2 rules run <file.rules> --scenario <scenario.json> [--trace]
-       h2 rules sim <file.rules> [--players N] [--teams N] [--seed S]
-                    [--matches N] [--length SECONDS] [--score-limit N]
-                    [--json] [-o <scenario.json>]
-       h2 rules settings <file.rules>
-       h2 rules caps
-       h2 rules builtin [name]
-       h2 rules lsp
-       h2 rules editors [status|install [vscode|zed] [--build]]
-  check compiles and verifies; errors print as file:line:col: message and
-  the exit status is 1. The report gives the worst-tick estimate against
-  the budget, the IR size, the slots, what the script can do, and any
-  entries a host cannot make; a script over the budget or the IR cap, or
-  whose settings make a record the game would not keep, prints the report
-  with a refusal and exits 1 too.
-  build writes the verified IR blob and prints its SHA-256. It writes
-  nothing for a script check refuses.
-  run steps the script over a JSON scenario on a fake game and prints the
-  calls made each tick and the final scores (--trace adds each event and
-  call).
-  sim plays a generated match of the script on the fake game until the
-  game ends: made-up players, the events the script handles, the same
-  match for the same seed. --matches plays that many seeds and sums them
-  up (who wins, how games end, the worst tick, warnings). -o writes the
-  match as a scenario file for run.
-  settings prints the record of the script's own variant: every setting
-  of its record's game a script may name, with its value and whether the script
-  or the stock record set it, then the record's settings no script names.
-  It exits 1 for a script check refuses or a record the game would not
-  keep.
-  caps lists the capabilities and the engine API entries with their status.
-  builtin lists the built-in scripts (the engine ports) and the example
-  scripts, or prints one by name, engine index or example key.
-  lsp serves the Language Server Protocol on stdin and stdout, for an
-  editor: diagnostics, completion, hover, signatures, definitions,
-  references, highlights, rename, quick fixes, semantic tokens, folding,
-  the outline and formatting.
-  editors installs the VS Code extension and prints the Zed steps
-  (install), or says what is installed and whether lsp starts (status).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 rules",
+    usage: &[
+        "h2 rules check FILE.rules",
+        "h2 rules build FILE.rules -o OUT.rir",
+        "h2 rules run FILE.rules --scenario SCENARIO.json [--trace]",
+        "h2 rules sim FILE.rules [SIM OPTIONS]",
+        "h2 rules settings FILE.rules",
+        "h2 rules caps",
+        "h2 rules builtin [NAME]",
+        "h2 rules lsp",
+        "h2 rules editors [status|install [vscode|zed] [--build]]",
+    ],
+    summary: "Check, build, run and simulate game type scripts (.rules), and serve them to editors.",
+    commands: &[
+        ("check FILE", "compile and verify; print the budget report (exit 1 on errors or a refusal)"),
+        ("build FILE", "write the verified IR blob and print its SHA-256"),
+        ("run FILE", "step the script over a JSON scenario on a fake game"),
+        ("sim FILE", "play generated matches of the script on the fake game"),
+        ("settings FILE", "print each game setting the script sets, against the stock record"),
+        ("caps", "list the capabilities and engine API entries with their status"),
+        ("builtin [NAME]", "list the built-in and example scripts, or print one by name, index or key"),
+        ("lsp", "serve the Language Server Protocol on stdin and stdout"),
+        ("editors", "install the VS Code extension and print the Zed steps (see h2 rules editors --help)"),
+    ],
+    options: &[
+        ("-o, --out <PATH>", "build: the .rir to write (required); sim: write the match as a scenario"),
+    ],
+    sections: &[
+        (
+            "RUN OPTIONS",
+            &[
+                ("--scenario <PATH>", "the JSON scenario to step (required)"),
+                ("--trace", "also print each event and call"),
+            ],
+        ),
+        (
+            "SIM OPTIONS",
+            &[
+                ("--players <N>", "made-up players in the match"),
+                ("--teams <N>", "teams they are split into"),
+                ("--seed <N>", "the seed; the same seed plays the same match"),
+                ("--matches <N>", "play this many seeds and sum them up (default 1)"),
+                ("--length <SECONDS>", "stop a match at this length"),
+                ("--score-limit <N>", "end a match at this score"),
+                ("--json", "print the summary as JSON"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 rules check slayer.rules",
+        "h2 rules build slayer.rules -o slayer.rir",
+        "h2 rules sim slayer.rules --players 8 --matches 20",
+        "h2 rules builtin",
+    ],
+    see: &["docs/formats/rules/rules-engine.md"],
+};
 
 pub fn run(words: Vec<String>) -> Result<()> {
     let mut it = words.into_iter();
     let Some(sub) = it.next() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("expected a command"));
     };
     let rest: Vec<String> = it.collect();
     match sub.as_str() {
-        "-h" | "--help" => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        "-h" | "--help" => HELP.exit(),
         "check" => check(&rest),
         "build" => build(&rest),
         "run" => run_scenario(&rest),
@@ -85,7 +99,7 @@ pub fn run(words: Vec<String>) -> Result<()> {
             }
             Err(message) => bail!("{message}"),
         },
-        _ => bail!("{USAGE}"),
+        other => Err(HELP.error(format!("unknown command `{other}`"))),
     }
 }
 
@@ -118,12 +132,13 @@ fn parse(words: &[String]) -> Result<Parsed> {
                 ));
             }
             "--trace" => trace = true,
+            "-h" | "--help" => HELP.exit(),
             f if !f.starts_with('-') && file.is_none() => file = Some(PathBuf::from(f)),
-            _ => bail!("{USAGE}"),
+            other => return Err(HELP.unknown(other)),
         }
     }
     Ok(Parsed {
-        file: file.context(USAGE)?,
+        file: file.ok_or_else(|| HELP.error("expected a FILE.rules"))?,
         out,
         scenario,
         trace,
@@ -240,11 +255,12 @@ fn parse_sim(words: &[String]) -> Result<(PathBuf, SimArgs, Option<PathBuf>)> {
             "-o" | "--out" => {
                 out = Some(PathBuf::from(it.next().context("-o requires a path")?));
             }
+            "-h" | "--help" => HELP.exit(),
             f if !f.starts_with('-') && file.is_none() => file = Some(PathBuf::from(f)),
-            _ => bail!("{USAGE}"),
+            other => return Err(HELP.unknown(other)),
         }
     }
-    Ok((file.context(USAGE)?, args, out))
+    Ok((file.ok_or_else(|| HELP.error("expected a FILE.rules"))?, args, out))
 }
 
 fn simulate(words: &[String]) -> Result<()> {
@@ -865,6 +881,11 @@ pub fn builtin_text(which: Option<&str>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     const GOOD: &str = r#"

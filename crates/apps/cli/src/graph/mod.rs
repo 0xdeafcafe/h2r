@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use cli_common::{load_xbe, repo_root};
+use cli_help::Help;
 
 pub mod analysis;
 pub mod brief;
@@ -22,30 +23,76 @@ pub mod model;
 pub mod query;
 pub mod ran;
 
-#[cfg(test)]
-mod tests;
-
 use model::{Model, Side};
 use query::{Report, SideFilter};
 
-const USAGE: &str = "usage:
-  h2 graph build <xbe|iso> [--db <file>] [--no-symbols] [--symbols-db <dir>] [--no-locations]
-  h2 graph callers|callees <fn> [--depth N] [--direct] [--json] [--db <file>]
-  h2 graph path <a> <b> [--direct] [--json]
-  h2 graph reach <fn> [--limit N] [--direct] [--json]
-  h2 graph touches <region|addr> [--span BYTES] [--json]
-  h2 graph regions [<filter>] [--json]
-  h2 graph boundary <@owned|file|a,b,c> [--json]
-  h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
-  h2 graph dead [--root <fn>] [--top N] [--json]
-  h2 graph grade [--limit N] [--ledger <file>] [--json] [--db <file>]
-  h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
-  h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
-  h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
-  h2 graph brief <cluster id|fn> | --island <entry> [--image <xbe|iso>] [--limit N] [--json]
-  h2 graph islands [--limit N] [--ledger <file>] [--json] [--db <file>]
-  h2 graph unused [--min-sessions N] [--limit N] [--ledger <file>] [--json] [--db <file>]
-<fn> is a hex address (inside a function counts) or a point or library name";
+static HELP: Help = Help {
+    name: "h2 graph",
+    usage: &["h2 graph build XBE_OR_ISO [OPTIONS]", "h2 graph COMMAND [ARGS] [OPTIONS]"],
+    summary: "Build and query the database of the retail image's functions, calls and data.",
+    commands: &[
+        ("build <xbe|iso>", "analyse the image and write the database"),
+        ("callers <fn>", "who calls a function (--depth N levels)"),
+        ("callees <fn>", "what a function calls (--depth N levels)"),
+        ("path <a> <b>", "a call path from one function to another"),
+        ("reach <fn>", "everything a function reaches"),
+        ("touches <region|addr>", "the functions that touch a region or address"),
+        ("regions [filter]", "the named data regions"),
+        ("boundary <set>", "the calls that cross the edge of a set"),
+        ("vital", "the functions the tick cannot do without"),
+        ("dead", "functions nothing reaches"),
+        ("grade", "grade the functions by how ready they are to port"),
+        ("clusters", "group the functions into clusters"),
+        ("core", "the core functions by k-core and betweenness"),
+        ("cut <set>", "what porting a set would cut"),
+        ("brief <cluster|fn>", "a porting brief for a cluster or function"),
+        ("islands", "the islands of lifted code"),
+        ("unused", "functions the coverage ledger never saw run"),
+    ],
+    options: &[
+        ("--db <FILE>", "the database (default: ~/Library/Caches/h2recomp/graph/h2.db)"),
+        ("--json", "print JSON instead of text"),
+        ("--direct", "follow direct calls only"),
+        ("--depth <N>", "callers, callees: levels to follow (default 1)"),
+        ("--limit <N>", "reach, grade, islands, unused, brief: rows to show"),
+        ("--top <N>", "vital, dead, clusters, core: rows to show"),
+        ("--root <FN>", "vital, dead, core: start from this function (default: the tick)"),
+        ("--side <SIDE>", "vital: lifted|rust|dropped|all (default lifted)"),
+        ("--span <BYTES>", "touches: bytes after the address to include (default 0)"),
+        ("--min <N>", "clusters: smallest cluster to list (default 2)"),
+        ("--resolution <G>", "clusters: grouping resolution (default 1.0)"),
+        ("--max-size <N>", "clusters: largest cluster (default 300)"),
+        ("--samples <N>", "core: betweenness samples (default 256)"),
+        ("--island <FN>", "brief: brief the island with this entry function"),
+        ("--image <FILE>", "brief: the xbe or iso to disassemble (default: the build's)"),
+        ("--ledger <FILE>", "grade, islands, unused: the coverage ledger"),
+        ("--min-sessions <N>", "unused: runs a function must be missing from (default 1)"),
+    ],
+    sections: &[
+        (
+            "BUILD OPTIONS",
+            &[
+                ("--no-symbols", "skip naming library functions"),
+                ("--symbols-db <DIR>", "the library symbol database (default: the repo's)"),
+                ("--no-locations", "skip the per-function call sites"),
+            ],
+        ),
+        (
+            "ARGUMENTS",
+            &[
+                ("<fn>", "a hex address (inside a function counts), a point or a library name"),
+                ("<set>", "@owned, a file of names, or a,b,c (cut: cluster ids)"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 graph build disc/default.xbe",
+        "h2 graph callers 0x0012a3c0 --depth 2",
+        "h2 graph vital --top 20 --side lifted",
+        "h2 graph clusters --top 10 --json",
+    ],
+    see: &["docs/apps/cli/graph.md"],
+};
 
 #[derive(Debug, Default)]
 struct Args {
@@ -100,7 +147,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--direct" => a.direct = true,
             "--no-symbols" => a.no_symbols = true,
             "--no-locations" => a.no_locations = true,
-            f if f.starts_with("--") => bail!("unknown option {f}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            f if f.starts_with("--") => return Err(HELP.unknown(f)),
             _ => a.pos.push(s),
         }
     }
@@ -109,7 +157,12 @@ fn parse(args: Vec<String>) -> Result<Args> {
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
-    let Some(cmd) = it.next() else { bail!("{USAGE}") };
+    let Some(cmd) = it.next() else {
+        return Err(HELP.error("expected a command"));
+    };
+    if matches!(cmd.as_str(), "-h" | "--help") {
+        HELP.exit();
+    }
     let a = parse(it.collect())?;
     if cmd == "build" {
         return run_build(&a);
@@ -207,7 +260,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             let code: Option<brief::CodeBytes<'_>> = if x.is_some() { Some(&read) } else { None };
             brief::brief(&m, &s, code, a.limit.unwrap_or(brief::DEFAULT_MAX_INSNS))
         }
-        _ => bail!("unknown graph command {cmd}\n{USAGE}"),
+        _ => return Err(HELP.error(format!("unknown graph command {cmd}"))),
     };
     if a.json {
         println!("{}", serde_json::to_string_pretty(&report.json)?);
@@ -218,7 +271,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 }
 
 fn positional<'a>(a: &'a Args, n: usize, cmd: &str, what: &str) -> Result<&'a str> {
-    a.pos.get(n).map(String::as_str).with_context(|| format!("{cmd} needs {what}\n{USAGE}"))
+    a.pos.get(n).map(String::as_str).ok_or_else(|| HELP.error(format!("{cmd} needs {what}")))
 }
 
 fn run_build(a: &Args) -> Result<()> {
@@ -276,4 +329,15 @@ fn run_build(a: &Args) -> Result<()> {
         m.live_in.len(),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

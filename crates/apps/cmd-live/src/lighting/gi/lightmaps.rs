@@ -10,7 +10,8 @@
 //! (`crates/apps/cli/src/lightmap_bake.rs`).
 use super::{bake, disc, fit};
 use super::receivers_mesh::{self, PageInfo, ReceiversInput};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
 use light_bake::page_fill::PageFill;
@@ -22,46 +23,58 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
-const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|preview|standard|final]
-           [--memory low|balanced|high] [--gpu-share full|low] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
-       h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
-       h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
-Bakes BSP 0 of each map named (--bsp N that BSP, --all every BSP) into its
-lightmap bundle under the data root, lightmaps/<map>-bsp<N>/<state hash>.h2lm,
-one BSP at a time. --all with no map bakes every map on the disc. The map is
-read as the game serves it: h2 boots the game (the image under --out, as
-h2 play --out) to its files, so the package set's items over the disc are in
-the bytes baked, and exits before the game runs. Each BSP prints a line as
-it starts and one with its tier, status, seconds and bytes as it ends.
-The recipe is every `lightmap` item that takes the map, over content/lighting
-and the packages under the data root; the state hash is the recipe, the
-scenario's skies and light fixtures, the checksums and the bake's version.
-The tier sets the page density (1x, 1x, 1x, the recipe's), the sun's rays a
-texel and the path samples; the default is the recipe's tier. preview is
-progressive: its bundle (8 samples, filtered) is written in about a second,
-then the standard bake of the state is written over it. --memory is
-how much a bake holds at once: low keeps one 384 MiB page group and runs its
-steps in turn, balanced (the default, or the lighting.bake_memory setting)
-and high hold larger groups and run a group's shade and finish beside the
-next group's paths, for a faster bake; every profile writes the same bundle.
---gpu-share is how much of the GPU the bake takes: full (the default) all of
-it; low, which the game's rebake runs, submits small pieces of about 1.5 ms
-with a rest after each so the bake holds 12% of the device, waits while the
-game's frame time (the file $H2_BAKE_PRESSURE names) is over budget, traces
-small batches on the CPU and prints `lightmaps: progress P%, about S s left`.
-Each BSP's line is followed by one with the time of each step. A bundle of a
-higher tier of the same state is kept; with --resume one of the same tier is
-kept too, so a stopped run carries on where it was. --summary writes a TSV,
-a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
-none: no lightmap, failed). The paths end in the solve of the BSP's
-transport.h2gi beside the bundle, which the verb traces, fits and writes
-there when it has none; an escaping ray takes the fitted radiance of its
-sky's nearest bin, times the recipe's sky_gain; each texel's ambient takes
-the fit's fill, the light retail holds that the fitted sources leave out,
-times the recipe's fill. --data is the data root
-(default the game's), --disc the disc (default $H2_DISC, then disc/).
---census reads the BSP from the disc into the bake's inputs, prints a census
-and bakes nothing.";
+static HELP: Help = Help {
+    name: "h2 lighting lightmaps",
+    usage: &[
+        "h2 lighting lightmaps MAP... [--bsp N | --all] [OPTIONS]",
+        "h2 lighting lightmaps --all [OPTIONS]",
+        "h2 lighting lightmaps MAP [--bsp N | --all] --census [--disc ISO]",
+    ],
+    summary: "Bake the lightmaps of a map's BSPs into .h2lm bundles under the data root, one BSP at a time.",
+    commands: &[],
+    options: &[
+        ("--bsp <N>", "bake only this BSP of the one map (default 0)"),
+        ("--all", "bake every BSP of each map; with no MAP, every map on the disc"),
+        ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
+        ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
+        ("--gpu-share <full|low>", "how much of the GPU the bake takes (default full)"),
+        ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
+        ("--summary <FILE>", "write a TSV row per BSP: map, bsp, tier, seconds, bytes, status"),
+        ("--data <DIR>", "the data root (default: the game's)"),
+        ("--out <DIR>", "the game image the bake boots to read the maps (default: $H2_IMAGE, then the temp folder)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, then disc/)"),
+        ("--census", "count the bake's inputs from the disc and bake nothing"),
+    ],
+    sections: &[
+        ("TIERS", &[
+            ("draft, standard, final", "page density 1x, 1x, 1x; more sun rays and path samples each"),
+            ("preview", "writes a fast filtered bundle first, then the standard bake over it"),
+        ]),
+        ("MEMORY AND GPU", &[
+            ("low", "one 384 MiB page group at a time"),
+            ("balanced, high", "larger groups, shading beside the next group's paths"),
+            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU; prints progress"),
+        ]),
+        ("STATUS", &[
+            ("baked", "a bundle was written"),
+            ("kept", "a bundle of the same state and a tier at least as high was already there"),
+            ("none", "the BSP has no lightmap"),
+            ("failed", "the bake failed"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_DISC", "the disc to read (default: disc/)"),
+            ("H2_IMAGE", "the game image directory when --out is not given"),
+            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low waits while it is over budget"),
+        ]),
+    ],
+    examples: &[
+        "h2 lighting lightmaps lockout",
+        "h2 lighting lightmaps lockout --bsp 1 --tier final",
+        "h2 lighting lightmaps --all --resume --summary /tmp/bake.tsv",
+        "h2 lighting lightmaps lockout --census",
+    ],
+    see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],
+};
 
 /// The maps on the disc that hold only shared resources and no scenario.
 const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
@@ -112,7 +125,7 @@ impl LightmapArgs {
             };
             match arg.as_str() {
                 "--help" | "-h" => {
-                    println!("{USAGE}");
+                    print!("{}", HELP.render());
                     return Ok(None);
                 }
                 "--all" if !o.all => o.all = true,
@@ -143,16 +156,22 @@ impl LightmapArgs {
                 "--data" if o.data.is_none() => o.data = Some(value("DIR")?.into()),
                 "--out" if o.out.is_none() => o.out = Some(value("DIR")?.into()),
                 s if !s.starts_with('-') => o.maps.push(map_stem(s)),
-                _ => bail!("unexpected or repeated argument {arg}\n{USAGE}"),
+                _ if HELP.flags().contains(arg.as_str()) => return Err(HELP.error(format!("{arg} given twice"))),
+                _ => return Err(HELP.unknown(&arg)),
             }
         }
-        ensure!(o.all || !o.maps.is_empty(), "{USAGE}");
-        ensure!(!(o.all && o.bsp.is_some()), "--all and --bsp together\n{USAGE}");
-        ensure!(o.bsp.is_none() || o.maps.len() == 1, "--bsp takes one map\n{USAGE}");
-        ensure!(
-            !(o.census && (o.resume || o.summary.is_some())),
-            "--census bakes nothing: no --resume or --summary\n{USAGE}"
-        );
+        if !o.all && o.maps.is_empty() {
+            return Err(HELP.error("name a MAP or pass --all"));
+        }
+        if o.all && o.bsp.is_some() {
+            return Err(HELP.error("--all and --bsp together"));
+        }
+        if o.bsp.is_some() && o.maps.len() != 1 {
+            return Err(HELP.error("--bsp takes one map"));
+        }
+        if o.census && (o.resume || o.summary.is_some()) {
+            return Err(HELP.error("--census bakes nothing: no --resume or --summary"));
+        }
         Ok(Some(o))
     }
 
@@ -1034,6 +1053,12 @@ pub(super) fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::bail;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     #[test]
     fn a_sun_the_fit_has_none_of_is_left_out_with_a_gap() {

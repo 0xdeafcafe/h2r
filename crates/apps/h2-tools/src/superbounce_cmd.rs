@@ -5,19 +5,32 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use superbounce::{Kind, Spot};
 
-const USAGE: &str = "usage: h2 superbounce scan <map-name-or-file> [--bsp N] [--json] [--disc disc.iso] [--near x,y,z[,r]] [--explain x,y,z[,r]]\n\nScans one structure BSP (default 0) of the map, with its instanced\ngeometry, for superbounce slots and forced-crouch ceilings, and prints\nthem best first: a heuristic over the collision geometry, not a game\nrun. --json prints them as a JSON array. --near prints, instead, the\ncollision polygons with a vertex or centroid within r (default 0.6)\nof the point: what a scanned spot is checked against. --explain prints,\ninstead, every forced-crouch region with a sample within r (default 1.0)\nof the point, how each filter judged it and each crouch rule's verdict\n(in play, by a strip, spread out, proven, stand at the way out), then\nevery concave floor crease within r judged as a single-crease bounce\ncandidate, and the bounce spots there.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 superbounce",
+    usage: &["h2 superbounce scan MAP [--bsp <N>] [--json] [--near <X,Y,Z[,R]>] [--explain <X,Y,Z[,R]>] [--disc <ISO>]"],
+    summary: "Scan a map's collision for superbounce slots and forced-crouch ceilings.",
+    commands: &[("scan MAP", "list the spots, best first (a heuristic over the geometry, not a game run)")],
+    options: &[
+        ("--bsp <N>", "the structure BSP to scan (default 0)"),
+        ("--json", "print the spots as a JSON array"),
+        ("--near <X,Y,Z[,R]>", "print the collision polygons within R of the point (default R 0.6)"),
+        ("--explain <X,Y,Z[,R]>", "print how each filter judged the crouch regions and bounce spots within R (default R 1.0)"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &["h2 superbounce scan ascension", "h2 superbounce scan ascension --json --bsp 1", "h2 superbounce scan ascension --near 1,2,3,0.6"],
+    see: &["docs/live/superbounce/superbounce.md"],
+};
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("scan") => {}
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            return Ok(());
-        }
-        Some(other) => bail!("unknown superbounce command {other}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => return Err(HELP.error(format!("unknown superbounce command {other}"))),
     }
     let (mut positional, mut disc, mut bsp, mut json) = (Vec::new(), None, 0usize, false);
     let mut near: Option<([f32; 3], f32)> = None;
@@ -45,15 +58,14 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
     let [name] = positional.as_slice() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("scan needs exactly one MAP"));
     };
     let mut map = crate::maps::load_map(name, disc)?;
     if let Some((at, r)) = near {
@@ -348,6 +360,11 @@ fn to_json(s: &Spot) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn spot(kind: Kind) -> Spot {

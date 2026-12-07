@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 
 use super::host::{Meta, is_final, load_meta, now};
 use super::{cache_dir, service};
@@ -20,7 +20,7 @@ pub(super) fn local(args: &[String]) -> Result<()> {
     let root = match args {
         [] => cache_dir().join("lab"),
         [flag, root] if flag == "--root" => PathBuf::from(root),
-        _ => bail!("usage: h2 lab host watch [--root DIR]"),
+        _ => return Err(super::HELP_HOST.error("watch takes only an optional --root <DIR>")),
     };
     let mut watch = Watch::new(&root, None)?;
     let stdout = io::stdout();

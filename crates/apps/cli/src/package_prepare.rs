@@ -19,24 +19,39 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use cli_help::Help;
 use workspace::{Converted, Converter, GameSet};
 
 use crate::h1_import::package::Halo1;
 use crate::h3_store_import::package::Halo3;
 use crate::mappack_cmd::package::MapPack;
 
-const USAGE: &str = "usage: h2 package prepare [--disc <halo2.iso>] [--data DIR] [--force] [--no-halo1] [--no-halo3] [--no-mappack]
-
-Runs the convert items of the game's packages: the Halo 1 import into the
-tag store (`h2 import halo1`: the Halo 1 disc beside the game disc and the
-Custom Edition folders beside it), the Halo 3 import (`h2 import halo3`: the
-halo3.iso beside the game disc, the default maps), and the Map Pack from the
-Map Pack disc beside it. Each converts once; one whose disc or converter changed, or whose
-output is gone, converts again, and a run that stopped carries on where it
-was. The Halo 1 import skips each map the store already has, and waits for
-Halo 2 to be extracted into the store. --force converts everything again.
---no-halo1 (or H2_HALO1=0) skips the Halo 1 import, --no-halo3 (or
-H2_HALO3=0) the Halo 3 import, --no-mappack (or H2_MAPPACK=0) the Map Pack. h2 play, run and serve do this before they boot.";
+static HELP: Help = Help {
+    name: "h2 package prepare",
+    usage: &["h2 package prepare [--disc <PATH>] [--data <PATH>] [--force] [--no-halo1] [--no-halo3] [--no-mappack]"],
+    summary: "Run the convert items of the game's packages: the Halo 1, Halo 3 and Map Pack imports.",
+    commands: &[],
+    options: &[
+        ("--disc <PATH>", "the Halo 2 disc (default: $H2_DISC, else disc/halo2.iso)"),
+        ("--data <PATH>", "the data folder to convert into (default: the data root)"),
+        ("--force", "convert everything again, and retry what failed before"),
+        ("--no-halo1", "skip the Halo 1 import (or set H2_HALO1=0)"),
+        ("--no-halo3", "skip the Halo 3 import (or set H2_HALO3=0)"),
+        ("--no-mappack", "skip the Map Pack install (or set H2_MAPPACK=0)"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("each item", "converts once; again when its disc, converter or output changed"),
+            ("Halo 1", "needs the Halo 1 disc beside the game disc and Halo 2 extracted"),
+            ("Halo 3", "needs halo3.iso beside the game disc"),
+            ("Map Pack", "needs the Map Pack disc beside the game disc"),
+            ("play, run, serve", "do this before they boot"),
+        ],
+    )],
+    examples: &["h2 package prepare", "h2 package prepare --disc disc/halo2.iso --no-halo3", "h2 package prepare --force"],
+    see: &["docs/apps/studio/studio-redesign.md"],
+};
 
 /// Which converters run, and whether the stamps are forgotten.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,7 +174,7 @@ struct Args {
     no_mappack: bool,
 }
 
-fn parse(args: &[String]) -> Result<Args, String> {
+fn parse(args: &[String]) -> Result<Args> {
     let mut out = Args::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -167,7 +182,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             it.next()
                 .filter(|v| !v.starts_with("--"))
                 .map(PathBuf::from)
-                .ok_or_else(|| format!("{what} needs a path"))
+                .ok_or_else(|| HELP.error(format!("{what} needs a path")))
         };
         match a.as_str() {
             "--disc" => out.disc = Some(value("--disc")?),
@@ -176,7 +191,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--no-halo1" => out.no_halo1 = true,
             "--no-halo3" => out.no_halo3 = true,
             "--no-mappack" => out.no_mappack = true,
-            other => return Err(format!("unexpected argument {other}")),
+            other => return Err(HELP.unknown(other)),
         }
     }
     Ok(out)
@@ -185,10 +200,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
 /// `h2 package prepare ...` (the words after `prepare`).
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
-    let a = parse(&args).map_err(|e| anyhow::anyhow!("{e}\n\n{USAGE}"))?;
+    let a = parse(&args)?;
     let disc = a
         .disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
@@ -225,6 +239,11 @@ mod tests {
     use super::*;
     use workspace::{ConvertFailed, InputOff, Ran};
 
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     fn words(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
     }
@@ -236,8 +255,8 @@ mod tests {
         assert!(a.force && a.no_halo1 && a.no_halo3 && !a.no_mappack);
         let b = parse(&words(&["--force"])).unwrap();
         assert!(!b.no_halo3);
-        assert!(parse(&words(&["--data"])).unwrap_err().contains("--data"));
-        assert!(parse(&words(&["--what"])).unwrap_err().contains("--what"));
+        assert!(parse(&words(&["--data"])).unwrap_err().to_string().contains("--data"));
+        assert!(parse(&words(&["--what"])).unwrap_err().to_string().contains("--what"));
     }
 
     #[test]

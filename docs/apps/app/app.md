@@ -106,6 +106,10 @@ CARGO_TARGET_DIR=$TMPDIR/app-play-target cargo build --release -p cli
 $TMPDIR/app-play-target/release/h2 play /abs/path/to/disc/halo2.iso
 ```
 
+`h2 play --help` lists every flag in groups (window, speed, level, import, Live,
+editor, follow, keys) and the environment variables behind them
+([help.md](../cli/help.md)); the sections below explain the behaviour.
+
 The default `--tier auto` uses a matching clang module from `--out`
 (default `$TMPDIR/h2boot`). When the module is missing or its build stamp
 differs, `crates/runtime/recomp/src/tier.rs` builds it before the window

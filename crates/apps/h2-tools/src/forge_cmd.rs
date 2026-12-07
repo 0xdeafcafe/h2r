@@ -6,12 +6,32 @@
 use std::{fs::File, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use content::store::default_data_root;
 use scenario_edit::MapSource;
 
-const USAGE: &str = "usage: h2 forge build <doc.h2forge> [--disc <iso>] [--maps <dir>]
-       h2 forge check <doc.h2forge> [--disc <iso>]
-       h2 forge looks [--disc <iso>] [--json]";
+pub(crate) static HELP: Help = Help {
+    name: "h2 forge",
+    usage: &[
+        "h2 forge build DOC.h2forge [--disc <PATH>] [--maps <DIR>]",
+        "h2 forge check DOC.h2forge [--disc <PATH>]",
+        "h2 forge looks [--disc <PATH>] [--json]",
+    ],
+    summary: "Build a Forge document against the disc, check it, or list the looks it can use.",
+    commands: &[
+        ("build DOC", "print the document's tier and compared prints, then write the local map package"),
+        ("check DOC", "the same, without writing the package"),
+        ("looks", "list the looks the disc gives (runs in h2 itself)"),
+    ],
+    options: &[
+        ("--disc <PATH>", "the disc to read (default: the default disc)"),
+        ("--maps <DIR>", "build: where to write the package (default: <data>/maps)"),
+        ("--json", "looks: print the list as JSON"),
+    ],
+    sections: &[],
+    examples: &["h2 forge check draft.h2forge", "h2 forge build draft.h2forge --disc disc/halo2.iso"],
+    see: &[],
+};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -32,15 +52,21 @@ fn parse(args: Vec<String>) -> Result<Args> {
     let action = match args.next().as_deref() {
         Some("build") => Action::Build,
         Some("check") => Action::Check,
-        _ => bail!("{USAGE}"),
+        _ => return Err(HELP.error("expected `build` or `check`")),
     };
-    let document = args.next().filter(|s| !s.starts_with('-')).context(USAGE)?;
+    let document = args
+        .next()
+        .filter(|s| !s.starts_with('-'))
+        .ok_or_else(|| HELP.error("expected a DOC.h2forge"))?;
     let (mut disc, mut maps) = (None, None);
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--disc" if disc.is_none() => &mut disc,
             "--maps" if maps.is_none() && action == Action::Build => &mut maps,
-            _ => bail!("unexpected argument {arg:?}\n{USAGE}"),
+            "--disc" | "--maps" => {
+                return Err(HELP.error(format!("{arg} is given twice, or does not apply to this command")));
+            }
+            _ => return Err(HELP.unknown(&arg)),
         };
         *slot = Some(PathBuf::from(
             args.next()
@@ -57,8 +83,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
-    if matches!(args.as_slice(), [arg] if matches!(arg.as_str(), "-h" | "--help")) {
-        println!("{USAGE}");
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{}", HELP.render());
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("looks") {
@@ -116,6 +142,12 @@ fn print_lines(prints: &[forge_build::Printed]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --json belongs to `looks`, which runs in h2 (cmd-live forge_looks.rs)
+        cli_help::assert_help_documented!(super::HELP, &["--json"]);
+    }
+
     use super::*;
 
     fn args(words: &str) -> Vec<String> {

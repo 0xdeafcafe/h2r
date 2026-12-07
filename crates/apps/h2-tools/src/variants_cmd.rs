@@ -10,54 +10,55 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use rules::ir::OptionValue;
 use variants::portable::{self, Bundle, PortScript};
 use variants::record::GameVariant;
 
-const USAGE: &str = "usage: h2 variants port <input>... [--script builtin|<file.rules|file.rir>]
-                        [--name <name>] [--description <text>] [--option <key>=<value>]... [-o <dir>]
-       h2 variants port --all-builtins [disc] [--script builtin] [--option <key>=<value>]... [-o <dir>]
-       h2 variants from-script <file.rules> [--option <key>=<value>]... [-o <dir>]
-  port writes one version-2 .h2variant per input, named by the variant's
-  name, and prints each file's id (the SHA-256 of its canonical bytes) and
-  path. An input is a raw 0x130-byte record, a saved-variant file (the
-  record and its signature), a hopper record slot (0x37c bytes) or a
-  .h2variant of either version.
-  --script builtin (the default) attaches the built-in script of the
-  record's engine; a .rules file is compiled and travels with its source,
-  a .rir blob travels alone. Every ported variant names a script. The
-  script's settings are the only extras the record carries: the input's
-  own `hx` extras are not kept. The same input and script give the same id.
-  --name and --description replace the variant's name and description;
-  they take one input. --option sets a script option by name (an int,
-  true or false, or an enum value's name), checked against the attached
-  script's options; it repeats, and an option left out takes its default.
-  --all-builtins writes every retail built-in variant. It needs the disc:
-  the built-ins are read from mainmenu.map's goof tag. [disc] is an .iso;
-  without it, $H2_DISC or the .iso in disc/. Community variants are added
-  by the game at boot and are not ported here.
-  from-script writes the .h2variant of the script's own variant: the stock
-  record of its game with the script's settings, named by the script,
-  with its about line as the description and the script and its source
-  attached. It prints the file's id and path; the same script and options
-  give the same id. --option is as for port. A script check refuses, or
-  whose record the game would not keep, writes nothing.
-  -o is the output directory (default: the current one).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 variants",
+    usage: &[
+        "h2 variants port INPUT... [--script <builtin|FILE>] [OPTIONS]",
+        "h2 variants port --all-builtins [DISC] [--script builtin] [OPTIONS]",
+        "h2 variants from-script FILE.rules [--option <KEY=VALUE>]... [-o <DIR>]",
+    ],
+    summary: "Write self-contained .h2variant files from saved variants, the retail built-ins, or a rules script.",
+    commands: &[
+        ("port INPUT...", "write one .h2variant per input; print each file's id and path"),
+        ("from-script FILE.rules", "write the .h2variant of the script's own variant, with its source attached"),
+    ],
+    options: &[
+        ("-o, --out <DIR>", "where to write the files (default: .)"),
+        ("--option <KEY=VALUE>", "set a script option (int, true, false or an enum name); repeats"),
+    ],
+    sections: &[(
+        "PORT OPTIONS",
+        &[
+            ("--script <builtin|FILE>", "the script to attach: builtin, a .rules file or a .rir blob (default builtin)"),
+            ("--name <NAME>", "replace the variant's name (one input only)"),
+            ("--description <TEXT>", "replace the variant's description (one input only)"),
+            ("--all-builtins", "port every retail built-in variant, read from the disc's mainmenu.map"),
+        ],
+    )],
+    examples: &[
+        "h2 variants port slayer.bin --name \"My Slayer\" -o variants",
+        "h2 variants port --all-builtins disc/halo2.iso -o variants",
+        "h2 variants from-script slayer.rules --option score_to_win=25",
+    ],
+    see: &["docs/formats/variants/variants.md"],
+};
 
 pub fn run(words: Vec<String>) -> Result<()> {
     let mut it = words.into_iter();
     let Some(sub) = it.next() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("expected `port` or `from-script`"));
     };
     let rest: Vec<String> = it.collect();
     match sub.as_str() {
-        "-h" | "--help" => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        "-h" | "--help" => HELP.exit(),
         "port" => port_cmd(&rest),
         "from-script" => from_script_cmd(&rest),
-        _ => bail!("{USAGE}"),
+        other => Err(HELP.error(format!("unknown command `{other}`"))),
     }
 }
 
@@ -70,7 +71,7 @@ fn parse_from_script(words: &[String]) -> Result<Parsed> {
         || p.name.is_some()
         || p.description.is_some()
     {
-        bail!("{USAGE}");
+        return Err(HELP.error("from-script takes one FILE.rules, with only --option and -o"));
     }
     Ok(p)
 }
@@ -156,13 +157,13 @@ fn parse(words: &[String]) -> Result<Parsed> {
                     .with_context(|| format!("--option takes <key>=<value>, not {kv:?}"))?;
                 p.options.push((k.to_string(), v.to_string()));
             }
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             f if !f.starts_with('-') => p.inputs.push(PathBuf::from(f)),
-            _ => bail!("{USAGE}"),
+            other => return Err(HELP.unknown(other)),
         }
     }
     if p.inputs.is_empty() && !p.all_builtins {
-        bail!("{USAGE}");
+        return Err(HELP.error("expected an INPUT, or --all-builtins"));
     }
     if (p.name.is_some() || p.description.is_some()) && (p.all_builtins || p.inputs.len() > 1) {
         bail!("--name and --description take one input");
@@ -302,6 +303,11 @@ fn retail_builtins(disc: Option<&Path>) -> Result<Vec<(String, GameVariant)>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     use variants::record::GameType;
 

@@ -34,7 +34,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--db" => a.options.db = Some(it.next().context("--db needs a directory")?.into()),
             "--no-symbols" => a.options.no_symbols = true,
             "--verbose" => a.verbose = true,
-            other => bail!("unknown option {other}"),
+            "-h" | "--help" => super::HELP.exit(),
+            other => return Err(super::HELP.unknown(other)),
         }
     }
     Ok(a)
@@ -184,4 +185,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
     print!("{}", fs::read_to_string(&counts)?);
     println!("wrote {} ({} bytes)", gzf.display(), fs::metadata(&gzf)?.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --out belongs to `export`, which mod.rs reads; -v is java_home's.
+        cli_help::assert_help_documented!(super::super::HELP, &["--out", "-v"]);
+    }
 }

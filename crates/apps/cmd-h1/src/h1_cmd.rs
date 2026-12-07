@@ -9,93 +9,126 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use h1_map::disc::{self, Disc};
 use h1_map::{Group, H1Map, HEADER_LEN};
 use xiso::{Entry, Xiso};
 
 use crate::safe_out::OutDir;
 
-const H1_USAGE: &str = "usage: h2 h1 info <iso|map> [map]
-       h2 h1 tags <iso|map> [map] [--group G]
-       h2 h1 bitmap <iso|map> [map] <tag> --out DIR [--mips] [--force]
-       h2 h1 sound <iso|map> [map] <tag> --out DIR [--force]
-       h2 h1 store status|errors [--data DIR]
-       h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH] | --init <iso|map>...
+static HELP: Help = Help {
+    name: "h2 h1",
+    usage: &[
+        "h2 h1 info ISO|MAP [MAP]",
+        "h2 h1 tags ISO|MAP [MAP] [--group G]",
+        "h2 h1 bitmap ISO|MAP [MAP] TAG --out DIR [--mips] [--force]",
+        "h2 h1 sound ISO|MAP [MAP] TAG --out DIR [--force]",
+        "h2 h1 store status|errors [--data DIR]",
+        "h2 h1 cards [OPTIONS]",
+    ],
+    summary: "Look inside the Halo 1 disc and its cache files.",
+    commands: &[
+        ("info", "a disc's title and each map's header; or a map's header, tag index and tag counts"),
+        ("tags", "every tag of a map, or one group's: ID, group, data range, name"),
+        ("bitmap", "decode one bitmap tag to PNGs, one per image, cube face and volume slice"),
+        ("sound", "decode one sound tag's permutations to 16-bit PCM WAV files"),
+        ("store", "what the tag store holds of Halo 1 (`h2 h1 store --help`)"),
+        ("cards", "render each level's menu picture (`h2 h1 cards --help`)"),
+    ],
+    options: &[
+        ("--group <G>", "tags: only this tag group, such as scnr"),
+        ("--out <DIR>", "bitmap, sound: where to write the files (required)"),
+        ("--mips", "bitmap: also write every mip level"),
+        ("--force", "bitmap, sound: replace files that already exist"),
+    ],
+    sections: &[(
+        "ARGUMENTS",
+        &[
+            ("ISO|MAP", "a Halo 1 disc, or a .map file"),
+            ("MAP", "a map name on the disc, such as a30"),
+            ("TAG", "a tag's path, as `h2 h1 tags --group bitm` prints it (snd! for sound)"),
+        ],
+    )],
+    examples: &[
+        "h2 h1 info disc/halo1.iso",
+        "h2 h1 tags disc/halo1.iso a30 --group bitm",
+        "h2 h1 tags disc/halo1.iso a30 --group snd!",
+        "h2 h1 store status",
+    ],
+    see: &[
+        "docs/games/h1/assets/map-format.md",
+        "docs/games/h1/assets/bitmaps.md",
+        "docs/games/h1/assets/sounds.md",
+        "docs/games/h1/asset-store.md",
+    ],
+};
 
-info: with a disc and no map, the disc's title and each map's header; with a
-map (a .map file, or a disc and a map name such as a30), its header, tag index
-and tag counts by group. tags: every tag, or one group's: ID, group, data
-range and name. See docs/games/h1/assets/map-format.md.
+static HELP_IMPORT: Help = Help {
+    name: "h2 import halo1",
+    usage: &["h2 import halo1 [HALO1_ISO] [OPTIONS]"],
+    summary: "Import Halo: Combat Evolved into the tag store.",
+    commands: &[],
+    options: &[
+        ("--ce <DIR>", "a folder of Custom Edition maps (version 609); repeatable"),
+        ("--data <DIR>", "the data root, as for `h2 play`"),
+        ("--disc <ISO>", "the Halo 2 disc it builds on (default: $H2_DISC, else beside the Halo 1 disc, else disc/halo2.iso)"),
+        ("--only <LEVEL>", "import only this level, such as a30; repeatable"),
+        ("--force", "convert every source again, even one already imported"),
+        ("--dry-run", "say what would be imported; write nothing"),
+        ("--no-halo2-check", "import without Halo 2 extracted into the store (no level is then listed)"),
+        ("--no-cards", "do not render the levels' menu pictures afterwards"),
+        ("--verify-memo", "convert memoised items anyway; name each difference, exit non-zero on one"),
+    ],
+    sections: &[
+        (
+            "ARGUMENTS",
+            &[("HALO1_ISO", "the Halo 1 disc (default: disc/halo1.iso; may be absent with --ce)")],
+        ),
+        (
+            "SOURCES",
+            &[
+                ("disc", "its maps: campaign in level order, then multiplayer by name"),
+                ("--ce", "default: h1pc/ then h1pcce/ beside the Halo 2 disc, those that exist"),
+                ("official levels", "dangercanyon, deathisland, gephyrophobia, icefields, infinity, timberland: need bitmaps.map and sounds.map"),
+                ("community maps", "need every resource map their tags use; a missing one is named"),
+            ],
+        ),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the Halo 2 disc"),
+                ("H2_HALO1=0", "`h2 play`, `h2 run` and `h2 serve` skip this import (like --no-halo1)"),
+            ],
+        ),
+        ("EXIT STATUS", &[("0", "every level imported and listed"), ("1", "a level is not listed, or a step failed")]),
+    ],
+    examples: &[
+        "h2 import halo1",
+        "h2 import halo1 --only a30 --dry-run",
+        "h2 import halo1 --ce ~/halo/ce-maps --force",
+    ],
+    see: &["docs/games/h1/asset-store.md"],
+};
 
-bitmap: one bitm tag (its path, as `h2 h1 tags --group bitm` prints it):
-each image's format, type and size, decoded to PNGs in DIR (one per image,
-cube face and volume slice; every mip level with --mips). See
-docs/games/h1/assets/bitmaps.md.
-
-sound: one snd! tag (its path, as `h2 h1 tags --group snd!` prints it): its
-class, rate, channels and codec, and each playable permutation decoded to a
-16-bit PCM WAV in DIR, named <tag>.r<range>p<permutation>.wav. See
-docs/games/h1/assets/sounds.md.
-
-store: what the tag store holds of Halo 1 (status) and the conversion errors
-it recorded (errors). See docs/games/h1/asset-store.md.
-
-cards: each level's menu picture rendered from its card camera at 880x828
-(`h2 h1 cards --help`, docs/games/h1/level-cards.md).";
-
-const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--data DIR] [--disc halo2.iso]
-                        [--force] [--only LEVEL]... [--dry-run] [--no-halo2-check]
-                        [--no-cards] [--verify-memo]
-
-Imports Halo: Combat Evolved into the tag store (<data>/tags): every asset
-once under halo1\\, and each level as a scenario with its BSPs. Per source,
-in order (the disc's maps: campaign in level order, then multiplayer by name;
-then Halo PC's levels, then community Custom Edition maps, each by name), it
-converts the assets, the objects, then
-the level, and prints a line per map: the keys new, reused, variant and
-skipped for the disc's, the conversion errors, and whether the level is
-listed. A level whose closure reaches a tag that did not convert is not
-listed and the error is named (`h2 h1 store errors`); the other levels
-import. A Custom Edition map whose level the disc has is skipped. The exit
-status is non-zero when a level is not listed.
-
---ce DIR is a folder of maps in Custom Edition's format (version 609) with
-the resource maps they use beside them (or in its maps/ folder); it may be
-given more than once. A map reads only its own folder's resource maps. Halo
-PC's own levels (dangercanyon, deathisland, gephyrophobia, icefields,
-infinity, timberland) are official and need bitmaps.map and sounds.map; their
-text tags are read from loc.map only if a conversion reads one. Any other map
-is the community's and needs every resource map its tags use; a missing one
-is named. Default: h1pc/ then h1pcce/ beside the Halo 2 disc, those that are
-there.
-A map's stem is its file name in lower case with spaces and other marks as _. The disc defaults to disc/halo1.iso and may
-be absent when --ce is given. Halo 2 must be extracted into the store first
-(`h2 tags extract`); --no-halo2-check imports without it, and no level is then
-listed. --disc is the Halo 2 disc (the bases): $H2_DISC, else halo2.iso beside
-the Halo 1 disc, else disc/halo2.iso. A source whose SHA-256 is recorded
-under the current converters is skipped; --force converts every source
-again; --only converts the named levels. --data is the data root, as for
-`h2 play`. After the import, each listed level's menu picture is rendered
-from its card camera (`h2 h1 cards`, which needs a GPU); --no-cards skips it.
-
-Each map also prints the time, keys and memo use of its three steps. A
-shader or object whose source fingerprint the memo knows is put again
-without converting; --verify-memo converts those anyway, compares what they
-put with the memo, names each difference and exits non-zero when there is
-one.
-
-`h2 play`, `h2 run` and `h2 serve` run this import by themselves (the halo1
-package's convert item) when halo1.iso is next to the Halo 2 disc; a source
-already imported is skipped, and --no-halo1 or H2_HALO1=0 skips it. See
-docs/games/h1/asset-store.md.";
+/// The error for a failed parse: an unknown flag gets the closest
+/// suggestion, anything else the usage line.
+pub(crate) fn parse_failed(help: &Help, e: String) -> anyhow::Error {
+    match e.strip_prefix("unknown option ") {
+        Some(flag) => help.unknown(flag),
+        None => help.error(e),
+    }
+}
 
 /// A compressed Halo 1 map is tens of MB; refuse to buffer anything absurd.
 const MAP_MAX: u32 = 512 << 20;
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let Some((sub, rest)) = args.split_first() else {
-        bail!("{H1_USAGE}")
+        return Err(HELP.error("expected a command"));
     };
+    if matches!(sub.as_str(), "info" | "tags" | "bitmap" | "sound") && rest.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
     match sub.as_str() {
         "info" => info(rest),
         "tags" => tags(rest),
@@ -103,11 +136,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
         "sound" => sound(rest),
         "store" => crate::h1_store_import::run_store(rest),
         "cards" => crate::h1_cards::run(rest),
-        "-h" | "--help" => {
-            println!("{H1_USAGE}");
-            Ok(())
-        }
-        other => bail!("unknown h1 command {other}\n\n{H1_USAGE}"),
+        "-h" | "--help" => HELP.exit(),
+        other => Err(HELP.error(format!("unknown h1 command {other}"))),
     }
 }
 
@@ -121,10 +151,7 @@ pub fn run_import(args: Vec<String>) -> Result<()> {
                 "unknown import {what}: `h2 import halo1`, `h2 import halo3`, or `h2 import-mappack` for the map pack"
             )
         }
-        _ => {
-            println!("{IMPORT_USAGE}");
-            Ok(())
-        }
+        _ => HELP_IMPORT.exit(),
     }
 }
 
@@ -218,7 +245,7 @@ fn read_header<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry) -> Result<h1_map::H
 }
 
 fn info(args: &[String]) -> Result<()> {
-    let a = parse_view(args, false).map_err(|e| anyhow::anyhow!("{e}\n\n{H1_USAGE}"))?;
+    let a = parse_view(args, false).map_err(|e| parse_failed(&HELP, e))?;
     match open_source(&a.path, a.map.as_deref())? {
         Source::Disc(d, mut iso) => {
             println!(
@@ -290,7 +317,7 @@ fn print_map(name: &str, m: &H1Map) -> Result<()> {
 }
 
 fn tags(args: &[String]) -> Result<()> {
-    let a = parse_view(args, true).map_err(|e| anyhow::anyhow!("{e}\n\n{H1_USAGE}"))?;
+    let a = parse_view(args, true).map_err(|e| parse_failed(&HELP, e))?;
     let m = match open_source(&a.path, a.map.as_deref())? {
         Source::Map(_, m) => m,
         Source::Disc(d, _) => {
@@ -355,7 +382,7 @@ pub fn parse_bitmap(args: &[String]) -> Result<BitmapArgs, String> {
 fn bitmap(args: &[String]) -> Result<()> {
     use h1_assets::bitmaps::BitmapExt;
     use h1_map::bitmap::{BITM, Bitmap};
-    let a = parse_bitmap(args).map_err(|e| anyhow::anyhow!("{e}\n\n{H1_USAGE}"))?;
+    let a = parse_bitmap(args).map_err(|e| parse_failed(&HELP, e))?;
     let m = match open_source(&a.path, a.map.as_deref())? {
         Source::Map(_, m) => m,
         Source::Disc(..) => bail!("name a map on the disc, then the bitmap"),
@@ -432,7 +459,7 @@ pub fn parse_sound(args: &[String]) -> Result<BitmapArgs, String> {
 
 fn sound(args: &[String]) -> Result<()> {
     use h1_assets::sounds::h1::{SND, Sound};
-    let a = parse_sound(args).map_err(|e| anyhow::anyhow!("{e}\n\n{H1_USAGE}"))?;
+    let a = parse_sound(args).map_err(|e| parse_failed(&HELP, e))?;
     let m = match open_source(&a.path, a.map.as_deref())? {
         Source::Map(_, m) => m,
         Source::Disc(..) => bail!("name a map on the disc, then the sound"),
@@ -546,12 +573,10 @@ pub fn import_h2_disc(a: &ImportArgs, env: Option<PathBuf>, repo_disc: PathBuf) 
 
 fn import(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{IMPORT_USAGE}");
-        return Ok(());
+        HELP_IMPORT.exit();
     }
     let default_iso = crate::repo_root().join("disc").join("halo1.iso");
-    let a =
-        parse_import(args, default_iso).map_err(|e| anyhow::anyhow!("{e}\n\n{IMPORT_USAGE}"))?;
+    let a = parse_import(args, default_iso).map_err(|e| parse_failed(&HELP_IMPORT, e))?;
     let data = a
         .data
         .clone()
@@ -709,6 +734,12 @@ pub fn campaign_options(scripts: Option<&h1_campaign::Scripting>) -> h1_campaign
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP, super::HELP_IMPORT], &[]);
+    }
+
+
     use super::*;
 
     fn s(v: &[&str]) -> Vec<String> {

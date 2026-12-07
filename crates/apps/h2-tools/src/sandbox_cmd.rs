@@ -11,23 +11,26 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use tags::repo::TagKey;
 use vfs::level_map::{Mix, NATIVE};
 use workspace::facets;
 use workspace::sandbox::{Sandbox, Store, resolve};
 
-const USAGE: &str = "usage: h2 sandbox explain <sandbox|mix> [--content DIR] [--store DIR] [--campaign]
-
-Prints the role ladder of a sandbox or a mix (mix:hud=A,weapons=B,...): for
-each player unit, Elite and weapon, each ladder facet (unit.hud, weapon.hud)
-with its rung (1 own, 2 role, 3 alias, 4 donor, 5 bound, none-row), role and
-donor, then the gaps a level build would fail on, then the facets still
-given by an axis's own tables. --content is the folder of packages whose
-sandboxes/ hold the files (default: content/); --store resolves them against
-a tag store, dropping rows whose tag it lacks, as a build does (default:
-every named tag present). native names the sandbox with no prefix. A
-multiplayer build is explained (the Elite included) unless --campaign.
-Exits 1 when there is a gap.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 sandbox",
+    usage: &["h2 sandbox explain TARGET [--content <DIR>] [--store <DIR>] [--campaign]"],
+    summary: "Print the role ladder of a sandbox or a mix, and the gaps a level build would fail on.",
+    commands: &[("explain TARGET", "TARGET is a sandbox id, `native`, or a mix (mix:hud=A,weapons=B,...)")],
+    options: &[
+        ("--content <DIR>", "the packages whose sandboxes/ hold the files (default: content)"),
+        ("--store <DIR>", "resolve against a tag store, dropping rows whose tag it lacks (default: every tag present)"),
+        ("--campaign", "explain a campaign build (default: a multiplayer build, the Elite included)"),
+    ],
+    sections: &[("EXIT STATUS", &[("1", "the ladder has a gap")])],
+    examples: &["h2 sandbox explain native", "h2 sandbox explain mix:hud=halo1,weapons=native --campaign"],
+    see: &["docs/dev/cross-game-data.md"],
+};
 
 /// A store that holds every key: the files explained as written.
 struct Every;
@@ -45,11 +48,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("explain") => explain(args.collect()),
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        Some(other) => bail!("unknown sandbox command {other:?}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => Err(HELP.error(format!("unknown sandbox command {other:?}"))),
     }
 }
 
@@ -90,16 +90,13 @@ fn explain(args: Vec<String>) -> Result<()> {
             "--content" => content = it.next().context("--content needs a folder")?.into(),
             "--store" => store = Some(PathBuf::from(it.next().context("--store needs a folder")?)),
             "--campaign" => campaign = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
-            _ if target.is_some() => bail!("one sandbox or mix\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
+            _ if target.is_some() => return Err(HELP.error("explain takes one sandbox or mix")),
             _ => target = Some(a),
         }
     }
-    let target = target.context(USAGE)?;
+    let target = target.ok_or_else(|| HELP.error("explain needs a sandbox or mix"))?;
     let files = read_files(&content)?;
     let set = match &store {
         Some(dir) => {
@@ -148,4 +145,12 @@ fn explain(args: Vec<String>) -> Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }
