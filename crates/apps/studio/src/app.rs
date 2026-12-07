@@ -54,6 +54,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
+pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;
 pub mod concepts;
@@ -1400,10 +1401,13 @@ impl App {
         }
     }
     /// An error line. The same text twice in a row (a background step that
-    /// retries and meets the same refusal) is one line, not many.
+    /// retries and meets the same refusal) is one line, not many. The
+    /// repeat still counts as logged, so [`Self::perform`] sees the
+    /// refusal of an action that meets the same one twice.
     pub fn error(&mut self, msg: impl Into<String>) {
         let status = Status::Error(msg.into());
         if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
+            self.logged += 1;
             return;
         }
         self.push(status, false);
@@ -2087,8 +2091,9 @@ impl App {
         if tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout_undo_redo(undo);
         }
-        // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
-        if tool == ToolKind::Scenario && self.modeling.session.active.is_some() {
+        // A target in edit mode, or the whole BSP open, takes the map's undo
+        // (docs/tools/mesh-edit/modeling.md, docs/apps/studio/bsp-editing.md).
+        if tool == ToolKind::Scenario && (self.modeling.session.active.is_some() || self.bsp.whole.is_some()) {
             return self.run_model(if undo {
                 modeling::ModelAction::Undo
             } else {

@@ -196,7 +196,8 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     };
     let n = weapons(&app);
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    // Full block, growth off: refused with the reason.
+    // Full block, growth off (it is on by default): refused with the reason.
+    app.dispatch(Action::SetAllowGrowth(false));
     app.dispatch(Action::Duplicate);
     assert!(matches!(app.status(), Some(Status::Error(_))));
     assert_eq!(weapons(&app), n);

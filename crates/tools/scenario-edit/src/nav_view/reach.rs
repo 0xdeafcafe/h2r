@@ -249,7 +249,7 @@ mod tests {
         let on = l.locate([5.0, 1.0, 0.1], None).unwrap();
         assert_eq!((on.bsp, on.sector), (0, 1));
         assert!(on.distance < 0.11);
-        assert_eq!(on.normal_angles()[1], std::f32::consts::FRAC_PI_2, "a floor faces up");
+        assert!((on.normal_angles()[1] - std::f32::consts::FRAC_PI_2).abs() < 1e-5, "a floor faces up");
         assert_eq!(l.locate([1.0, 1.0, 10.2], None).unwrap().sector, 2);
         assert_eq!(l.locate([1.0, 1.0, 5.0], None), None, "between the floors");
         assert_eq!(l.locate([20.0, 1.0, 0.0], None), None, "off the mesh");

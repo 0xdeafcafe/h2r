@@ -221,6 +221,11 @@ pub(crate) fn opened_with_registry(
     app.session.build_scenes = false;
     app.tags = TagDoc::new(registry);
     app.dispatch(Action::OpenSource(path.clone()));
+    // These fixtures are full blocks: growing is on by default in the
+    // editor, so the tests that look at a full block turn it off (and the
+    // ones that grow turn it on).
+    app.session.set_allow_growth(false);
+    app.tags.allow_growth = false;
     (app, path, src)
 }
 

@@ -43,8 +43,7 @@ const CARD_MIN_W: f32 = 236.0;
 const CARD_GAP: f32 = 14.0;
 /// The transport's height under the player's picture.
 const TRANSPORT_H: f32 = 96.0;
-/// The picture's background: near black, as a player's.
-const STAGE: [f32; 4] = [0.055, 0.055, 0.06, 1.0];
+use theme::STAGE;
 
 /// What the window keeps between frames.
 #[derive(Default)]
@@ -94,14 +93,13 @@ fn page(ui: &Ui) -> ([f32; 2], [f32; 2]) {
 
 /// A child pane at `at` of `size`, with no padding of its own unless `pad`.
 fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], pad: f32, scroll: bool, body: impl FnOnce()) {
-    ui.set_cursor_screen_pos(at);
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([pad, pad]));
     let mut flags = dear_imgui_rs::WindowFlags::empty();
     if !scroll {
         flags |= dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
     }
     let child_flags = if pad > 0.0 { dear_imgui_rs::ChildFlags::ALWAYS_USE_WINDOW_PADDING } else { dear_imgui_rs::ChildFlags::NONE };
-    ui.child_window(id).size(size).flags(flags).child_flags(child_flags).build(ui, body);
+    theme::placed_pane(ui, id, at, size, flags, child_flags, body);
 }
 
 /// The inspector's panel: its fill and the hairline at its left.
@@ -170,8 +168,8 @@ fn poster(ui: &Ui, a: [f32; 2], b: [f32; 2], seed: &str, rounding: f32) {
     dl.add_rect_filled_multicolor([a[0], a[1] + rounding], [b[0], b[1] - rounding], top, top, bottom, bottom);
     let c = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
     let r = ((b[1] - a[1]) * 0.16).clamp(10.0, 40.0);
-    dl.add_circle(c, r, [1.0, 1.0, 1.0, 0.14]).filled(true).build();
-    play_mark(&dl, c, r * 0.5, [1.0, 1.0, 1.0, 0.85]);
+    dl.add_circle(c, r, theme::white(0.14)).filled(true).build();
+    play_mark(&dl, c, r * 0.5, theme::white(0.85));
 }
 
 fn hsv(h: f32, s: f32, v: f32) -> [f32; 4] {
@@ -210,8 +208,8 @@ fn pill(ui: &Ui, fonts: &Fonts, right_bottom: [f32; 2], text: &str) {
     let [w, h] = ui.calc_text_size(text);
     let a = [right_bottom[0] - w - 12.0, right_bottom[1] - h - 6.0];
     let dl = ui.get_window_draw_list();
-    dl.add_rect(a, right_bottom, [0.0, 0.0, 0.0, 0.72]).rounding(4.0).filled(true).build();
-    dl.add_text([a[0] + 6.0, a[1] + 3.0], [1.0, 1.0, 1.0, 0.95], text);
+    dl.add_rect(a, right_bottom, theme::black(0.72)).rounding(4.0).filled(true).build();
+    dl.add_text([a[0] + 6.0, a[1] + 3.0], theme::white(0.95), text);
 }
 
 /// A transport button: a bare face with a drawn mark. Whether it was
@@ -553,7 +551,7 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
     match (tex, item) {
         (Some((t, px)), _) => {
             ui.get_window_draw_list().add_rect(ta, tb, STAGE).rounding(4.0).filled(true).build();
-            cover(ui, t, px, ta, tb, [1.0, 1.0, 1.0, 1.0]);
+            cover(ui, t, px, ta, tb, theme::white(1.0));
         }
         (None, OwnedItem::Film(film)) => poster(ui, ta, tb, &film.map, 4.0),
         (None, OwnedItem::Shot(_)) => {
@@ -567,8 +565,8 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
             {
                 let dl = ui.get_window_draw_list();
                 let c = [ta[0] + 15.0, ta[1] + 15.0];
-                dl.add_circle(c, 10.0, [0.0, 0.0, 0.0, 0.6]).filled(true).build();
-                play_mark(&dl, c, 4.5, [1.0, 1.0, 1.0, 0.95]);
+                dl.add_circle(c, 10.0, theme::black(0.6)).filled(true).build();
+                play_mark(&dl, c, 4.5, theme::white(0.95));
             }
             pill(ui, fonts, [tb[0] - 6.0, tb[1] - 6.0], &films::clock(film.seconds()));
         }
@@ -638,7 +636,7 @@ fn preview(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, pic: Option<(St
     match pic.and_then(|(key, p)| texture(gpu, pictures, &key, &p).map(|t| (t, [p.width, p.height]))) {
         Some((t, px)) => {
             ui.get_window_draw_list().add_rect(a, b, STAGE).rounding(6.0).filled(true).build();
-            cover(ui, t, px, a, b, [1.0, 1.0, 1.0, 1.0]);
+            cover(ui, t, px, a, b, theme::white(1.0));
         }
         None => poster(ui, a, b, seed, 6.0),
     }
@@ -901,7 +899,7 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
             let scale = (size[0] / w).min(size[1] / h);
             let (dw, dh) = (w * scale, h * scale);
             let a = [at[0] + (size[0] - dw) * 0.5, at[1] + (size[1] - dh) * 0.5];
-            ui.get_window_draw_list().add_image(tex, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], [1.0, 1.0, 1.0, 1.0]);
+            ui.get_window_draw_list().add_image(tex, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0));
             drawn = true;
         }
     }
@@ -911,7 +909,7 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
         let pic = film_picture(app, film);
         let tex = pic.and_then(|(key, p)| texture(gpu, pictures, &key, &p).map(|t| (t, [p.width, p.height])));
         match tex {
-            Some((t, px)) => cover(ui, t, px, at, b, [0.35, 0.35, 0.35, 1.0]),
+            Some((t, px)) => cover(ui, t, px, at, b, theme::PICTURE_DIM),
             None => poster(ui, at, b, &film.map, 8.0),
         }
         let (title, hint) = match &player.phase {
@@ -933,10 +931,10 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
         let a = [at[0] + (size[0] - w) * 0.5, at[1] + 18.0];
         let bb = [a[0] + w, a[1] + 54.0];
         let dl = ui.get_window_draw_list();
-        dl.add_rect(a, bb, [0.08, 0.08, 0.09, 0.88]).rounding(8.0).filled(true).build();
+        dl.add_rect(a, bb, theme::PICTURE_BAR).rounding(8.0).filled(true).build();
         dl.add_text([a[0] + 20.0, a[1] + 11.0], theme::TEXT, &text);
         let (ba, bw) = ([a[0] + 20.0, a[1] + 36.0], w - 40.0);
-        dl.add_rect(ba, [ba[0] + bw, ba[1] + 4.0], [1.0, 1.0, 1.0, 0.15]).rounding(2.0).filled(true).build();
+        dl.add_rect(ba, [ba[0] + bw, ba[1] + 4.0], theme::white(0.15)).rounding(2.0).filled(true).build();
         dl.add_rect(ba, [ba[0] + bw * seek.progress, ba[1] + 4.0], theme::ACCENT).rounding(2.0).filled(true).build();
     }
     // The camera's name at the top left of the picture.
@@ -950,8 +948,8 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
         let _font = ui.push_font(fonts.caption);
         let w = ui.calc_text_size(&name)[0];
         let dl = ui.get_window_draw_list();
-        dl.add_rect([at[0] + 12.0, at[1] + 12.0], [at[0] + 28.0 + w, at[1] + 34.0], [0.0, 0.0, 0.0, 0.6]).rounding(4.0).filled(true).build();
-        dl.add_text([at[0] + 20.0, at[1] + 16.0], [1.0, 1.0, 1.0, 0.92], &name);
+        dl.add_rect([at[0] + 12.0, at[1] + 12.0], [at[0] + 28.0 + w, at[1] + 34.0], theme::black(0.6)).rounding(4.0).filled(true).build();
+        dl.add_text([at[0] + 20.0, at[1] + 16.0], theme::white(0.92), &name);
     }
     // The free camera: drag to look, W A S D to move, Q and E to rise.
     let free = player.state.as_ref().is_some_and(|s| matches!(s.camera, CameraMode::Free));
@@ -980,8 +978,8 @@ fn centre_card(ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], title: &str
     let a = [at[0] + (size[0] - w) * 0.5, at[1] + (size[1] - h) * 0.5];
     let b = [a[0] + w, a[1] + h];
     let dl = ui.get_window_draw_list();
-    dl.add_rect(a, b, [0.07, 0.07, 0.08, 0.86]).rounding(10.0).filled(true).build();
-    dl.add_rect(a, b, [1.0, 1.0, 1.0, 0.08]).rounding(10.0).build();
+    dl.add_rect(a, b, theme::PICTURE_CARD).rounding(10.0).filled(true).build();
+    dl.add_rect(a, b, theme::white(0.08)).rounding(10.0).build();
     {
         let _f = ui.push_font(fonts.title);
         dl.add_text([a[0] + (w - tw) * 0.5, a[1] + 20.0], theme::TEXT, title);
@@ -993,7 +991,7 @@ fn centre_card(ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], title: &str
     if busy {
         let bw = w - 80.0;
         let ba = [a[0] + 40.0, b[1] - 18.0];
-        dl.add_rect(ba, [ba[0] + bw, ba[1] + 3.0], [1.0, 1.0, 1.0, 0.12]).rounding(1.5).filled(true).build();
+        dl.add_rect(ba, [ba[0] + bw, ba[1] + 3.0], theme::white(0.12)).rounding(1.5).filled(true).build();
         let t = (ui.time() as f32 * 0.6).fract();
         let seg = bw * 0.28;
         let x0 = ba[0] + (bw + seg) * t - seg;
@@ -1055,13 +1053,13 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
         let dl = ui.get_window_draw_list();
         let h = if hovered || active { 6.0 } else { 4.0 };
         let y = bar_y - h * 0.5;
-        dl.add_rect([bx, y], [bx + bw, y + h], [1.0, 1.0, 1.0, 0.16]).rounding(h * 0.5).filled(true).build();
+        dl.add_rect([bx, y], [bx + bw, y + h], theme::white(0.16)).rounding(h * 0.5).filled(true).build();
         dl.add_rect([bx, y], [bx + bw * shown, y + h], if live { theme::ACCENT } else { theme::FAINT }).rounding(h * 0.5).filled(true).build();
         // Kills, as small marks over the bar.
         if let Some(state) = &player.state {
             for k in &state.kills {
                 let x = bx + bw * (*k as f32 / length.max(1) as f32).clamp(0.0, 1.0);
-                dl.add_rect([x - 0.75, y - 5.0], [x + 0.75, y - 1.5], [1.0, 1.0, 1.0, 0.55]).filled(true).build();
+                dl.add_rect([x - 0.75, y - 5.0], [x + 0.75, y - 1.5], theme::white(0.55)).filled(true).build();
             }
         }
         if let Some(t) = target_tick {
@@ -1076,7 +1074,7 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
             let _font = ui.push_font(fonts.caption);
             let w = ui.calc_text_size(&label)[0];
             let x = (bx + bw * under - w * 0.5 - 6.0).clamp(bx, bx + bw - w - 12.0);
-            dl.add_rect([x, bar_y - 34.0], [x + w + 12.0, bar_y - 14.0], [0.05, 0.05, 0.06, 0.92]).rounding(4.0).filled(true).build();
+            dl.add_rect([x, bar_y - 34.0], [x + w + 12.0, bar_y - 14.0], theme::PICTURE_TIP).rounding(4.0).filled(true).build();
             dl.add_text([x + 6.0, bar_y - 31.0], theme::TEXT, &label);
         }
     }
@@ -1362,7 +1360,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
         Some(t) => {
             let dl = ui.get_window_draw_list();
             let _clip = dl.push_clip_rect(pic_at, b, true);
-            dl.add_image(t, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], [1.0, 1.0, 1.0, 1.0]);
+            dl.add_image(t, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0));
         }
         None => match &full {
             Some(Err(why)) => centre_card(ui, fonts, pic_at, pic_size, "The picture could not be read", why, false),

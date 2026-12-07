@@ -547,8 +547,10 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
     // by name (docs/apps/studio/studio-flow.md, "One way in").
     for (surface, name) in Surface::EDITORS {
         let label = format!("Open editor: {name}");
-        if words_match(query, &label, OPEN_DETAIL) {
-            results.add(Kind::Command, label, OPEN_DETAIL, Action::Show(surface));
+        // The scenario's editor is still found by "map".
+        let detail = if surface == Surface::Scene { OPEN_SCENE_DETAIL } else { OPEN_DETAIL };
+        if words_match(query, &label, detail) {
+            results.add(Kind::Command, label, detail, Action::Show(surface));
         }
     }
     for command in MenuCommand::ALL {
@@ -564,6 +566,9 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
 
 /// The detail line of the palette's editor entries.
 const OPEN_DETAIL: &str = "Open an editor";
+
+/// [`OPEN_DETAIL`] for the scenario's editor: the map's placements.
+const OPEN_SCENE_DETAIL: &str = "Open an editor: the map's placements";
 
 /// One playlist edit, applied to the working copy as one undo step. The
 /// playlist table's row buttons and weight drags, and `playlist.*` calls,

@@ -16,6 +16,7 @@ pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
+pub(crate) mod bsp_whole;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod placing;
@@ -408,6 +409,8 @@ pub struct ViewportView {
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
     sculpt: sculpt::SculptBrush,
+    /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
+    pub(crate) whole: bsp_whole::WholeInput,
     /// Edit mode's pointer, hover and gizmo drag.
     mesh: mesh_tool::MeshInput,
     /// Where the last frame showed the image: origin and size in points.
@@ -491,6 +494,7 @@ impl ViewportView {
             sky_hover: None,
             area: Default::default(),
             sculpt: Default::default(),
+            whole: Default::default(),
             mesh: Default::default(),
             shown: None,
             holds: GizmoHolds::default(),
@@ -835,6 +839,10 @@ impl ViewportView {
         let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
         // The sculpt brush, while Modeling's brush is on.
         let (over_brush, using_brush) = self.sculpt.run(ui, app, origin, size, aspect);
+        // The whole BSP: its selection gestures, drags and paint
+        // (viewport/bsp_whole.rs).
+        let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, aspect, hovered && !over_gizmo && !using_gizmo);
+        let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
         let drawn_by = *app.session.camera();
         self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
@@ -918,7 +926,7 @@ impl ViewportView {
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying).
-        if hovered && ui.is_mouse_clicked(MouseButton::Right) {
+        if hovered && !self.whole.ate_right() && ui.is_mouse_clicked(MouseButton::Right) {
             self.flying = true;
         }
         if !ui.is_mouse_down(MouseButton::Right) {
@@ -961,7 +969,7 @@ impl ViewportView {
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if hovered || self.flying {
+            wheel: if (hovered || self.flying) && !self.whole.ate_wheel() {
                 io.mouse_wheel()
             } else {
                 0.0
@@ -1278,6 +1286,53 @@ impl ViewportView {
                         matrix,
                     })));
                 }
+            }
+            return (over, using);
+        }
+        // The whole BSP: the gizmo on the whole selection's centre. Its
+        // drag is a live one (`WholeAction::Drag`): each frame sends the
+        // whole change since it began, the surround following by the
+        // proportional falloff, and the release keeps it.
+        if app.bsp.whole.is_some() && at.surface == GizmoSurface::Viewport {
+            let (mut over, mut using) = (false, false);
+            let centre = match self.whole.gizmo {
+                Some((_, now)) => Some([now[12], now[13], now[14]]),
+                None => app.whole_frame().1,
+            };
+            if let Some(centre) = centre {
+                let before = self.whole.gizmo.map_or_else(|| crate::app::mesh_tool::gizmo_model(centre), |g| g.1);
+                let mut model = before;
+                let mut config = gizmo
+                    .manipulate_config(&view, &proj, &mut model)
+                    .operation(volume_gizmo_operation(self.op))
+                    .mode(mode);
+                if let Some(snap) = gizmo_snap(self.op, &snap) {
+                    config = config.snap(snap);
+                }
+                let changed = config.build();
+                (over, using) = (gizmo.is_over(), gizmo.is_using());
+                self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
+                let start = self.whole.gizmo.map_or(before, |g| g.0);
+                if using {
+                    self.whole.gizmo = Some((start, model));
+                }
+                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&start, &model) {
+                    let tools = &app.bsp.whole_tools;
+                    let shape = crate::app::bsp_whole::WholeShape::Transform {
+                        matrix: delta,
+                        pivot: None,
+                        radius: tools.drag_radius(),
+                        falloff: tools.falloff,
+                    };
+                    app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::Drag(shape))));
+                }
+            }
+            if !using && self.whole.gizmo.take().is_some() {
+                app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::DragEnd { cancel: false })));
+            }
+            self.holds.set(at.surface, using);
+            if !using {
+                self.drag[at.surface.index()] = None;
             }
             return (over, using);
         }

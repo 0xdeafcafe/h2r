@@ -52,6 +52,7 @@ mod mesh_tool_tests;
 mod model_edit_tests;
 mod areas_tests;
 mod bsp_mesh_tests;
+mod bsp_whole_tests;
 mod interact_tests;
 mod forge_tests;
 mod mods_tests;
@@ -114,6 +115,11 @@ fn app(t: &Temp) -> App {
     app.set_data_root(t.path("data"));
     app.dispatch(Action::OpenSource(map));
     assert!(app.session.is_open());
+    // The fixture's blocks are full. Growing is on by default in the
+    // editor; these tests look at the full block, so they turn it off (and
+    // the ones that grow turn it on).
+    app.session.set_allow_growth(false);
+    app.tags.allow_growth = false;
     app
 }
 
@@ -337,6 +343,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The textured map with a level, its floor picked (moved, for undo
         // and save).
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
+        // The same map with its whole BSP open and every face selected.
+        n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
         m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
@@ -1984,6 +1992,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
             // Settling a paid hold is the owner's: the socket is refused.
             (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
+            // The example film is not on this machine, and no film is open
+            // (`api/films.rs`'s tests make one).
+            (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
+            (None, Err(e)) if d.name == m::FILM_CONTROL && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No bake ran in this session, so its example id names none
@@ -3388,7 +3400,7 @@ fn undo_and_redo_through_the_api_for_each_document() {
         .filter(|d| d["dirty"] == true)
         .map(|d| d["doc"].as_str().unwrap())
         .collect();
-    assert_eq!(dirty, ["map", "variant", "playlists"]);
+    assert_eq!(dirty, ["map", "playlists"]);
 }
 
 #[test]

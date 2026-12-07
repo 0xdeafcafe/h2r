@@ -272,6 +272,7 @@ mod tests {
         fixture::block(&mut bytes, 0x210, 2, 0x350);
         let mut editor = open(bytes, "bsp-link");
         let link = volumes::BspSwitch { volume: 0, from: 1, to: 0 };
+        editor.set_allow_growth(false);
         assert!(editor.link_bsp(link).is_err(), "growth is required for a new entry");
         editor.set_allow_growth(true);
         assert!(editor.link_bsp(volumes::BspSwitch { to: 2, ..link }).is_err());

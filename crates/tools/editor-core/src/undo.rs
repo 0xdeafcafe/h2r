@@ -82,6 +82,18 @@ impl<T> UndoStack<T> {
         true
     }
 
+    /// Puts `current` back to the last undo step and forgets the change,
+    /// leaving nothing to redo: a cancelled drag, or a live drag's frame
+    /// about to be replaced by the next. False when there is no step.
+    pub fn take_back(&mut self, current: &mut T) -> bool {
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
+        *current = prev;
+        self.coalesce = None;
+        true
+    }
+
     /// Swaps `current` for the last undone state; false when there is none.
     pub fn redo(&mut self, current: &mut T) -> bool {
         let Some(next) = self.redo.pop() else {
@@ -146,6 +158,20 @@ mod tests {
         assert!(s.redo(&mut v));
         assert_eq!(v, 3);
         assert!(!s.redo(&mut v));
+    }
+
+    #[test]
+    fn a_step_taken_back_leaves_nothing_to_redo() {
+        let mut s = UndoStack::default();
+        let mut v = 1;
+        s.record_coalesced(v, 9);
+        v = 2;
+        assert!(s.take_back(&mut v));
+        assert_eq!(v, 1);
+        assert!(!s.can_redo() && !s.can_undo());
+        // The next frame of the drag is a new step, not merged into a lost one.
+        s.record_coalesced(v, 9);
+        assert!(s.can_undo());
     }
 
     #[test]

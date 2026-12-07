@@ -666,7 +666,7 @@ impl Studio {
     /// focused panel's, else the level's.
     fn key_context(&self, app: &App) -> Context {
         let map = app.surface().is_map();
-        if map && crate::viewport::mesh_tool::mesh_target(app).is_some() {
+        if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
         if map && self.viewport.hovered() {
@@ -995,6 +995,11 @@ impl Studio {
         if self.viewport.mesh_keys(ui, app, actions) {
             return;
         }
+        // The whole BSP has them while it is open (viewport/bsp_whole.rs).
+        let hovered = self.viewport.hovered();
+        if !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, actions) {
+            return;
+        }
         // The nudge keys, under the mouse.
         let cmd = io.key_ctrl() || io.key_super();
         if !cmd
@@ -1116,7 +1121,7 @@ impl Studio {
             );
             if ui.is_item_hovered() {
                 ui.tooltip_text(
-                    "Let a full block grow past what the map had, out of the map's tag memory. On by default.",
+                    "Let a full block grow past what the map had, out of the map's tag memory (on by default)",
                 );
             }
             menu_action(
