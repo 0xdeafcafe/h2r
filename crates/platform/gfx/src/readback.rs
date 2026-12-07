@@ -57,6 +57,21 @@ pub fn copy_nv12(mapped: &[u8], size: (u32, u32), luma: &mut [u8], luma_stride: 
     copy_strided(uv, w, chroma, chroma_stride, w, h / 2)
 }
 
+/// [`copy_nv12`] for a P010 picture: two bytes a sample, so each row is
+/// twice as long and the chroma plane has the same number of rows.
+pub fn copy_p010(mapped: &[u8], size: (u32, u32), luma: &mut [u8], luma_stride: usize, chroma: &mut [u8], chroma_stride: usize) -> Result<(), String> {
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
+        return Err(format!("P010 of {w}x{h}"));
+    }
+    if mapped.len() < w * h * 3 {
+        return Err(format!("{} P010 bytes for {w}x{h}", mapped.len()));
+    }
+    let (y, uv) = mapped.split_at(w * h * 2);
+    copy_strided(y, w * 2, luma, luma_stride, w * 2, h)?;
+    copy_strided(uv, w * 2, chroma, chroma_stride, w * 2, h / 2)
+}
+
 /// Copies one aspect of a 2D texture's base level to the CPU as tightly
 /// packed rows of `bytes_per_pixel` bytes.
 ///
@@ -647,6 +662,17 @@ mod pipelined_tests {
         assert_eq!(chroma, [9, 10, 11, 12, 0, 0]);
         assert!(copy_nv12(&mapped[..11], (4, 2), &mut luma, 6, &mut chroma, 6).is_err());
         assert!(copy_nv12(&mapped, (3, 2), &mut luma, 6, &mut chroma, 6).is_err());
+    }
+
+    /// A P010 picture (two bytes a sample) lands the same way, rows twice as long.
+    #[test]
+    fn p010_lands_in_planes_with_their_strides() {
+        let mapped: Vec<u8> = (1..=24).collect(); // 4x2: luma 16 bytes, chroma 8
+        let (mut luma, mut chroma) = ([0u8; 20], [0u8; 10]);
+        copy_p010(&mapped, (4, 2), &mut luma, 10, &mut chroma, 10).unwrap();
+        assert_eq!(luma, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 9, 10, 11, 12, 13, 14, 15, 16, 0, 0]);
+        assert_eq!(chroma, [17, 18, 19, 20, 21, 22, 23, 24, 0, 0]);
+        assert!(copy_p010(&mapped[..23], (4, 2), &mut luma, 10, &mut chroma, 10).is_err());
     }
 }
 

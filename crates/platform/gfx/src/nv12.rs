@@ -25,6 +25,32 @@ use crate::foveation::Warp;
 const KR: f32 = 0.2126;
 const KB: f32 = 0.0722;
 
+/// The sample depth of the planar 4:2:0 frame the pass writes: `Eight` is
+/// NV12 (one byte a sample, Y 16..235, UV 16..240), `Ten` is P010 (a
+/// little-endian `u16` a sample with the 10-bit code in its top bits: Y
+/// 64..940 and UV 64..960, then `<< 6`), the Main10 stream's input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Depth {
+    #[default]
+    Eight,
+    Ten,
+}
+
+impl Depth {
+    pub const fn bytes_per_sample(self) -> usize {
+        match self {
+            Depth::Eight => 1,
+            Depth::Ten => 2,
+        }
+    }
+}
+
+/// The bytes of a frame `size` pixels wide and high (both even) at
+/// `depth`: [`nv12_len`] for eight bits, twice that for ten.
+pub const fn frame_len(size: (u32, u32), depth: Depth) -> usize {
+    nv12_len(size) * depth.bytes_per_sample()
+}
+
 /// The bytes of an NV12 frame `size` pixels wide and high (both even):
 /// the plane of luma, then the interleaved chroma at half the width and
 /// height.
@@ -36,20 +62,21 @@ fn luma(p: [f32; 3]) -> f32 {
     KR * p[0] + (1.0 - KR - KB) * p[1] + KB * p[2]
 }
 
-fn code(v: f32, lo: f32, hi: f32) -> u8 {
-    (v + 0.5).floor().clamp(lo, hi) as u8
-}
-
 /// `rgba` (tightly packed rows, `size` pixels) as NV12 of its even
 /// top-left part, `(w & !1, h & !1)`, which is what 4:2:0 needs.
 pub fn reference(size: (u32, u32), rgba: &[u8]) -> Vec<u8> {
+    reference_at(size, rgba, Depth::Eight)
+}
+
+/// [`reference`] at `depth` (P010 for [`Depth::Ten`]).
+pub fn reference_at(size: (u32, u32), rgba: &[u8], depth: Depth) -> Vec<u8> {
     let (w, h) = (size.0 as usize, size.1 as usize);
     assert!(rgba.len() >= w * h * 4, "nv12::reference: {} bytes for {w}x{h}", rgba.len());
     let px = |x: u32, y: u32| {
         let at = (y as usize * w + x as usize) * 4;
         [rgba[at] as f32 / 255.0, rgba[at + 1] as f32 / 255.0, rgba[at + 2] as f32 / 255.0]
     };
-    convert((size.0 & !1, size.1 & !1), px)
+    convert((size.0 & !1, size.1 & !1), depth, px)
 }
 
 /// `rgba`, the drawn side-by-side frame of [`Warp::src_size`], warped to
@@ -57,17 +84,35 @@ pub fn reference(size: (u32, u32), rgba: &[u8]) -> Vec<u8> {
 /// what the compute pass makes of it, and the encoder's route for an
 /// immersive frame read as RGBA.
 pub fn reference_warped(warp: &Warp, rgba: &[u8]) -> Vec<u8> {
+    reference_warped_at(warp, rgba, Depth::Eight)
+}
+
+/// [`reference_warped`] at `depth`.
+pub fn reference_warped_at(warp: &Warp, rgba: &[u8], depth: Depth) -> Vec<u8> {
     let (w, h) = warp.src_size();
     assert!(rgba.len() >= (w * h * 4) as usize, "nv12::reference_warped: {} bytes for {w}x{h}", rgba.len());
     let out = warp.out_size();
-    convert((out.0 & !1, out.1 & !1), |x, y| warp.sample(rgba, x, y))
+    convert((out.0 & !1, out.1 & !1), depth, |x, y| warp.sample(rgba, x, y))
 }
 
-/// NV12 of an `(ow, oh)` frame (both even) whose pixel `(x, y)` is
-/// `px(x, y)`, 0..1 per channel.
-fn convert(size: (u32, u32), px: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u8> {
+/// The frame of an `(ow, oh)` picture (both even) whose pixel `(x, y)` is
+/// `px(x, y)`, 0..1 per channel, at `depth`. The ten-bit codes are the
+/// eight-bit ranges times four (Y 64..940, UV 64..960), written as
+/// `code << 6` in a little-endian `u16`.
+fn convert(size: (u32, u32), depth: Depth, px: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u8> {
     let (ow, oh) = (size.0 as usize, size.1 as usize);
-    let mut out = vec![0u8; ow * oh * 3 / 2];
+    let scale = match depth {
+        Depth::Eight => 1.0f32,
+        Depth::Ten => 4.0,
+    };
+    let put = |out: &mut [u8], at: usize, v: f32, lo: f32, hi: f32| {
+        let code = (v * scale + 0.5).floor().clamp(lo * scale, hi * scale);
+        match depth {
+            Depth::Eight => out[at] = code as u8,
+            Depth::Ten => out[at * 2..at * 2 + 2].copy_from_slice(&((code as u16) << 6).to_le_bytes()),
+        }
+    };
+    let mut out = vec![0u8; frame_len((ow as u32, oh as u32), depth)];
     let mut rows = vec![[0.0f32; 3]; ow * 2];
     for by in 0..oh / 2 {
         for dy in 0..2 {
@@ -75,7 +120,7 @@ fn convert(size: (u32, u32), px: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u8> {
             for x in 0..ow {
                 let p = px(x as u32, y as u32);
                 rows[dy * ow + x] = p;
-                out[y * ow + x] = code(16.0 + 219.0 * luma(p), 16.0, 235.0);
+                put(&mut out, y * ow + x, 16.0 + 219.0 * luma(p), 16.0, 235.0);
             }
         }
         for bx in 0..ow / 2 {
@@ -89,8 +134,8 @@ fn convert(size: (u32, u32), px: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u8> {
             let mean = mean.map(|v| v * 0.25);
             let y = luma(mean);
             let at = ow * oh + by * ow + bx * 2;
-            out[at] = code(128.0 + 224.0 * (mean[2] - y) / (2.0 * (1.0 - KB)), 16.0, 240.0);
-            out[at + 1] = code(128.0 + 224.0 * (mean[0] - y) / (2.0 * (1.0 - KR)), 16.0, 240.0);
+            put(&mut out, at, 128.0 + 224.0 * (mean[2] - y) / (2.0 * (1.0 - KB)), 16.0, 240.0);
+            put(&mut out, at + 1, 128.0 + 224.0 * (mean[0] - y) / (2.0 * (1.0 - KR)), 16.0, 240.0);
         }
     }
     out
@@ -139,6 +184,7 @@ impl Nv12Pass {
         ctx: &crate::GfxContext,
         src: &wgpu::Texture,
         warp: &Warp,
+        depth: Depth,
     ) -> Result<(&wgpu::Buffer, u64), String> {
         let even = warp.out_size();
         if !Self::supports(even) || even.1 % 2 != 0 {
@@ -149,8 +195,10 @@ impl Nv12Pass {
             return Err(format!("the warp reads {}x{} of a {}x{} texture", need.0, need.1, have.0, have.1));
         }
         let device = &ctx.device;
-        let bytes = nv12_len(even) as u64;
-        let uniform = warp.uniform();
+        let bytes = frame_len(even, depth) as u64;
+        let mut uniform = warp.uniform();
+        // `Params.pad0`: 1 writes P010.
+        uniform[24..28].copy_from_slice(&u32::from(depth == Depth::Ten).to_le_bytes());
         if self.params.as_ref().is_none_or(|(u, _)| *u != uniform) {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("eye NV12 warp"),
@@ -282,7 +330,7 @@ mod tests {
     /// GPU tests need an adapter (`GfxContext::headless`); without one they
     /// return early, as the readback tests do.
     #[cfg(feature = "gpu")]
-    fn gpu_pass(ctx: &crate::GfxContext, size: (u32, u32), rgba: &[u8], warp: &Warp) -> Vec<u8> {
+    fn gpu_pass(ctx: &crate::GfxContext, size: (u32, u32), rgba: &[u8], warp: &Warp, depth: Depth) -> Vec<u8> {
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("nv12 test"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -300,7 +348,7 @@ mod tests {
             wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
         let mut pass = Nv12Pass::new(&ctx.device);
-        let (buffer, bytes) = pass.convert(ctx, &texture, warp).expect("converts");
+        let (buffer, bytes) = pass.convert(ctx, &texture, warp, depth).expect("converts");
         let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nv12 test read"),
             size: bytes,
@@ -322,7 +370,7 @@ mod tests {
         // An odd height to crop.
         let size = (68u32, 37u32);
         let rgba = noisy(size);
-        let got = gpu_pass(&ctx, size, &rgba, &Warp::none(size));
+        let got = gpu_pass(&ctx, size, &rgba, &Warp::none(size), Depth::Eight);
         let want = reference(size, &rgba);
         assert_eq!(got.len(), want.len());
         let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
@@ -338,11 +386,78 @@ mod tests {
         let warp = Warp::new((rw, rh), encoded);
         assert!(!warp.foveation.is_none());
         let rgba = noisy(warp.src_size());
-        let got = gpu_pass(&ctx, warp.src_size(), &rgba, &warp);
+        let got = gpu_pass(&ctx, warp.src_size(), &rgba, &warp, Depth::Eight);
         let want = reference_warped(&warp, &rgba);
         assert_eq!(got.len(), want.len());
         let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 1, "the GPU's warped NV12 is {worst} codes from the reference");
-    }
+
 }
 
+    fn samples(bytes: &[u8]) -> Vec<u16> {
+        bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
+    }
+
+    /// P010 is the same frame at four times the codes in the top ten bits
+    /// of each u16: black, white and the chroma extremes land on 64, 940
+    /// and 960, and each 10-bit code is within 2 of four times the 8-bit one.
+    #[test]
+    fn the_ten_bit_reference_is_p010_of_the_same_colours() {
+        let size = (68u32, 36u32);
+        let rgba = noisy(size);
+        let eight = reference(size, &rgba);
+        let ten = reference_at(size, &rgba, Depth::Ten);
+        assert_eq!(ten.len(), frame_len(size, Depth::Ten));
+        assert_eq!(ten.len(), eight.len() * 2);
+        for (i, (&t, &e)) in samples(&ten).iter().zip(&eight).enumerate() {
+            assert_eq!(t & 0x3f, 0, "sample {i}: the low six bits are zero in P010");
+            let code = i32::from(t >> 6);
+            assert!((code - 4 * i32::from(e)).abs() <= 2, "sample {i}: {code} against 4 x {e}");
+        }
+        // (rgb, [Y, U, V]) in 10-bit codes.
+        for (rgb, want) in [([0, 0, 0], [64, 512, 512]), ([255, 255, 255], [940, 512, 512]), ([0, 0, 255], [127, 960, 471])] {
+            let out = samples(&reference_at((4, 2), &flat((4, 2), rgb), Depth::Ten));
+            assert_eq!(out[0] >> 6, want[0], "luma of {rgb:?}");
+            assert_eq!([out[8] >> 6, out[9] >> 6], [want[1], want[2]], "chroma of {rgb:?}");
+        }
+    }
+
+    /// The point of ten bits: the 32 darkest greys, which 8-bit limited
+    /// range squeezes onto fewer codes (bands), keep all their steps.
+    #[test]
+    fn a_dark_ramp_keeps_every_step_in_ten_bits() {
+        let size = (32u32, 2u32);
+        let rgba: Vec<u8> = (0..size.0 * size.1).flat_map(|i| [(i % 32) as u8; 3].into_iter().chain([255])).collect();
+        let distinct = |mut v: Vec<u16>| {
+            v.dedup();
+            v.len()
+        };
+        let eight = distinct(reference(size, &rgba)[..32].iter().map(|&b| u16::from(b)).collect());
+        let ten = distinct(samples(&reference_at(size, &rgba, Depth::Ten))[..32].to_vec());
+        assert!(eight < 32, "{eight} codes for 32 greys in 8-bit limited range");
+        assert_eq!(ten, 32);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_gpu_pass_in_ten_bits_matches_the_reference_within_two_codes() {
+        let Ok(ctx) = crate::GfxContext::headless() else { return };
+        let size = (68u32, 37u32);
+        let rgba = noisy(size);
+        let got = samples(&gpu_pass(&ctx, size, &rgba, &Warp::none(size), Depth::Ten));
+        let want = samples(&reference_at(size, &rgba, Depth::Ten));
+        assert_eq!(got.len(), want.len());
+        let worst = got.iter().zip(&want).map(|(a, b)| (a >> 6).abs_diff(b >> 6)).max().unwrap();
+        assert!(worst <= 2, "the GPU's P010 is {worst} codes from the reference");
+        assert!(got.iter().all(|s| s & 0x3f == 0), "the low six bits are zero");
+        let encoded = (100u32, 72u32);
+        let [rw, rh] = crate::foveation::render_extent([encoded.0, encoded.1]);
+        let warp = Warp::new((rw, rh), encoded);
+        let rgba = noisy(warp.src_size());
+        let got = samples(&gpu_pass(&ctx, warp.src_size(), &rgba, &warp, Depth::Ten));
+        let want = samples(&reference_warped_at(&warp, &rgba, Depth::Ten));
+        assert_eq!(got.len(), want.len());
+        let worst = got.iter().zip(&want).map(|(a, b)| (a >> 6).abs_diff(b >> 6)).max().unwrap();
+        assert!(worst <= 2, "the GPU's warped P010 is {worst} codes from the reference");
+    }
+}

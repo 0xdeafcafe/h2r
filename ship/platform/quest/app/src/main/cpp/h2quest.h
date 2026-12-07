@@ -46,6 +46,13 @@ extern struct app g;
 int codec_start(JNIEnv *env, GLuint tex);
 /// Logs the device's avc and hevc decoder limits (limits.c), once at start.
 void codec_log_limits(JNIEnv *env);
+/// 1 when a hevc decoder lists Main10, 0 when none does, -1 before the probe ran.
+int codec_hevc_main10(void);
+/// The decoder could not run the stream's HEVC Main10 profile: the next
+/// /eyes request asks for 8-bit (`ten=0`), and the stream reader drops
+/// the connection once ([`codec_take_reconnect`]) to make that request.
+bool codec_wants_eight_bit(void);
+bool codec_take_reconnect(void);
 void codec_stop(void);
 /// One Annex-B access unit in. Owned by the caller only for the call;
 /// the HUD SEI is cut out of it in place before the decoder sees it.

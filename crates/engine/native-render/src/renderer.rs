@@ -550,8 +550,8 @@ impl Renderer {
         // (foveated encoding, `gfx::foveation`); RGBA rows stay as drawn.
         let eye = (size.0 / 2, size.1);
         let warp = self.eye_draw.map_or_else(|| gfx::foveation::Warp::none(size), |d| crate::immersive::stream_warp(&d.sample, eye));
-        let format = if want == EyeFormat::Nv12 && gfx::nv12::Nv12Pass::supports(warp.out_size()) && warp.out_size().1 % 2 == 0 {
-            EyeFormat::Nv12
+        let format = if want.planar_depth().is_some() && gfx::nv12::Nv12Pass::supports(warp.out_size()) && warp.out_size().1 % 2 == 0 {
+            want
         } else {
             EyeFormat::Rgba
         };
@@ -560,9 +560,9 @@ impl Renderer {
         // an older pose's picture is dropped once a newer one is handed over.
         let pose_tag = drawn.map_or(0, |d| d.sample.local_pose.id);
         if let Some(d) = drawn.as_mut() {
-            d.warped = (format == EyeFormat::Nv12).then_some(warp.foveation);
+            d.warped = format.planar_depth().is_some().then_some(warp.foveation);
         }
-        let read_size = if format == EyeFormat::Nv12 { warp.out_size() } else { size };
+        let read_size = if format.planar_depth().is_some() { warp.out_size() } else { size };
         // A frame with the HUD on its layer reads the layer's target too,
         // and the answer carries both ([`Join`]).
         let want_hud = self.eye_hud;
@@ -588,9 +588,9 @@ impl Renderer {
         let arrive = Box::new(move |rows: Result<Vec<u8>, String>| {
             Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (read_size, bytes))));
         });
-        if format == EyeFormat::Nv12 {
+        if let Some(depth) = format.planar_depth() {
             let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
-            match pass.convert(&self.ctx, stream, &warp) {
+            match pass.convert(&self.ctx, stream, &warp, depth) {
                 Ok((buffer, bytes)) => reader.start_buffer_into(&self.ctx, buffer, bytes, pose_tag, sink.map(|s| (s, read_size)), arrive),
                 Err(e) => arrive(Err(e)),
             }
