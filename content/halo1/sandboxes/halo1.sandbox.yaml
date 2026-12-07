@@ -28,6 +28,11 @@ player:
     vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
     unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
+    # The cyborg's converted Halo 1 unit HUD (shield, health, motion
+    # sensor, grenades), in every HUD interface of the Elite: `elite_mp`'s
+    # own is Halo 2's Arbiter HUD. Without it in the store the row is
+    # dropped by name and the Elite keeps Halo 2's.
+    hud:       { group: nhdt, path: 'halo1\ui\hud\cyborg_h1_hud' }
   # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),
   # as the import stores them: one sheet per Halo 1 unit HUD.
   alarms:

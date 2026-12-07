@@ -41,6 +41,22 @@ mapping](../objects/models.md#first-person-graphs). A store without the
 arms or the unit drops the Elite by name and element 3 is the cyborg
 ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
 
+**The Elite's HUD (Built: `player.elite.hud`).** `elite_mp` names Halo 2's
+`ui\hud\dervish` in both HUD interfaces (`unit +0x1a0`). The Halo 1
+sandbox's Elite row names the cyborg's converted unit HUD,
+`halo1\ui\hud\cyborg_h1_hud`. A multiplayer build writes it into every
+HUD interface of the Elite biped (`workspace::sandbox_source`,
+`elite_biped`), so both species draw Halo 1's unit HUD. Weapon HUDs
+belong to the weapon, so the Elite draws the cyborg's weapon panels.
+
+Halo 2 draws a sequence's second sprite or image for an Elite player
+(`hud_kit_core::walk::pick`, the player state `0x0022acb4`). Each static
+and meter widget of the converted unit and weapon HUDs draws a sequence
+of one sprite or one image (V: the owner's store), so the Elite draws
+what the cyborg does. A store without the HUD drops the row by name, and
+the Elite keeps Halo 2's. `level_sandbox_the_elite_draws_the_sandboxs_unit_hud`
+(`crates/tools/workspace/src/level_sandbox_tests.rs`) checks a built map.
+
 A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
 
 That cyborg is the unit the Halo 1 globals' multiplayer information names (`matg +0x164`, element 0's reference at `+0x10`; `convert::halo1::player_biped`), found by datum: Halo 1's spawn (`0x000f6b20`) creates that unit in a multiplayer game, with no fallback to the player information's (`matg +0x170`), so a map whose globals name none is refused (`the globals' multiplayer information names no unit`). On Halo PC's `dangercanyon` and `infinity` it is `characters\cyborg_mp\cyborg_mp` (`globals::h1_multiplayer_unit`).
@@ -159,7 +175,8 @@ evidence](text.md#multiplayer-pickup-text).
 | Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
 | Island solve | "LIFO block does not fit" | sim-havok |
 | First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
-| Elite's HUD | `elite_mp` draws Halo 2's Elite HUD, which has no Halo 1 health meter widget (the cyborg's HUD has it) | `h1_objects::health_hud` |
+| Elite's first-person arms | Reported broken in play. A store build names `halo1\characters\elite\fp\fp` in element 3, and the stored model matches the cyborg's arms in node names, section layout, raws and shader template. The cause is in the running game, unread | `native_first_person`, the pose gather `0x00165f16` |
+| Elite's motion sensor tint | the sensor's wash takes Halo 2's Elite colour (`HUD_COLOUR[1]`, `0x0022acb4`) under Halo 1's widgets | `render_bridge::native_hud::sensor` |
 | Elite's third-person melee and stun | Halo 2's graph has a `melee` action and no `stunned_*` actions; the cyborg's weapon-specific melee overlays and stuns are not drawn on the Elite | the `objects\characters\elite\elite` graph |
 | Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |
 | Glass background tint and lit diffuse | `one_alpha_env` draws the diffuse map unlit over the cube; Halo 1's background tint (multiply) and `sat(2 × diffuse × detail) × light` pass are not drawn | `h1_convert::shad::read_h1` `sgla` |
