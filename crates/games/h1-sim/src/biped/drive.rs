@@ -16,13 +16,12 @@
 //! | move | `0x4c4ab` | `0x49600` |
 //! | after | `0x4c4b0` to `0x4c96d` | position, velocity, ground surface and plane, flags written back; landing `0x47520`, `0x4b330`, the riding object (`0x40ef0`), `0x4b720`, `0x4b820`, the rest flag |
 //!
-//! [`block`] ports the head to the move. The after part waits for the
-//! move's collide part ([`super::walk::MOVE`]).
+//! [`block`] ports the head to the move, [`writeback`] the after part.
 
 use sim_core::det::X87;
 
 use super::walk::{self, Move};
-use super::{Biped, Definition, Globals, Requests, Stages, definition_flag, flag, orient};
+use super::{Biped, Definition, Globals, Requests, Stages, definition_flag, flag, land, orient};
 use crate::physics::single::rotate;
 use crate::physics::{cmp, ld, st};
 
@@ -47,12 +46,8 @@ pub const LEDGE_TICKS: i8 = 0x16;
 
 /// An entry whose `biped` or `unit` part lacks a word the move reads.
 pub const NO_TAG: &str = "the h1mv entry's biped and unit parts lack the move's words (docs/games/h1/physics.md, slice 14)";
-/// `0x4b9d0` met the speed variance's random draw (`0xfaed0`).
-pub const RANDOM: &str = "the Halo 1 biped speed variance draws the game's random (0xfaed0), which the host does not offer (docs/games/h1/physics.md, slice 14)";
 /// `0x4b9d0` met the actor test `0x14ae40`.
 pub const ACTOR: &str = "the Halo 1 actor test 0x14ae40 of an airborne biped is the host's (docs/games/h1/physics.md, slice 14)";
-/// The root motion's turn met the desired facing and calls `0x40880`.
-pub const ROOT_SNAP: &str = "the Halo 1 root motion turn's snap to the desired facing (0x40880) is not ported (docs/games/h1/physics.md, slice 14)";
 
 /// The `bipd` flag bits `0x4b9d0` and `0x487e0` read, besides
 /// [`definition_flag`].
@@ -94,6 +89,10 @@ pub struct Tag {
     /// The unit's `+0x240` (**S**): above 0, a biped whose `+0xa8` is above
     /// it makes the hurt move request.
     pub hurt: f32,
+    /// `+0x3d4`, `+0x3d8`: the soft and hard landing times (seconds);
+    /// `+0x3dc`, `+0x3e0`, `+0x3e4`: the soft, hard and hardest landing
+    /// speeds (a second's) ([`land::landing`]).
+    pub landing: [f32; 5],
 }
 
 impl Tag {
@@ -110,6 +109,7 @@ impl Tag {
             collision: b.collision,
             crouch_transition: w(0x4cc)?,
             hurt: unit.word(0x240 - h1_contract::physics::unit::START)?,
+            landing: [w(0x3d4)?, w(0x3d8)?, w(0x3dc)?, w(0x3e0)?, w(0x3e4)?],
         })
     }
 
@@ -162,11 +162,11 @@ fn move_request(b: &Biped, tag: &Tag) -> u8 {
 /// `0x4bd4a` to `0x4bf9a`: the root motion `root` scaled by `k` is the
 /// desired velocity; its yaw turns forward about up, and the biped is
 /// oriented again.
-fn root_motion(b: &mut Biped, def: &Definition, root: super::Root, k: f32) -> Result<[f32; 3], &'static str> {
+fn root_motion(b: &mut Biped, def: &Definition, root: super::Root, k: f32, stages: &mut dyn Stages) -> [f32; 3] {
     let d = root.motion.map(|c| st(ld(c) * ld(k)));
     // `0x4be5c`: a yaw under 1e-4 turns nothing.
     if ld(root.yaw).abs() < super::vector::TINY {
-        return Ok(d);
+        return d;
     }
     let x = X87::new(CONTROL);
     let yaw = x.load32(root.yaw.to_bits());
@@ -181,17 +181,20 @@ fn root_motion(b: &mut Biped, def: &Definition, root: super::Root, k: f32) -> Re
             let a = super::vector::cross(f.desired_facing, f.forward).map(ld);
             let c = super::vector::cross(f.desired_facing, turned).map(ld);
             let side = ((a[1] * u[1] + a[2] * u[2]) + a[0] * u[0]) * ((c[1] * u[1] + c[2] * u[2]) + c[0] * u[0]);
-            !cmp::gt(side, 0.0)
+            // `0x4bf5a`: `jp` past the snap when greater or unordered.
+            side <= 0.0
         }
     };
     if snaps {
-        // The turn passed the desired facing: forward takes it and
-        // `0x40880` runs on the unit.
-        return Err(ROOT_SNAP);
+        // `0x4bf5c`: the turn passed the desired facing: forward takes it
+        // and `0x40880` runs on the unit with 0.
+        b.frame.forward = b.frame.desired_facing;
+        stages.root_snap(b);
+    } else {
+        b.frame.forward = turned;
     }
-    b.frame.forward = turned;
     orient::orient(b, def);
-    Ok(d)
+    d
 }
 
 /// `0x4bfb9` to `0x4c126`: a flying biped's desired velocity and limits.
@@ -350,7 +353,8 @@ pub fn block(
     }
     let mut k = 1.0f32;
     if def.flags & tag_flag::RANDOM_SPEED != 0 && !b.frame.variance_off {
-        let r = stages.random()?;
+        // `0xfaed0` with 8: the difficulty table's speed variance scale.
+        let r = f64::from(super::difficulty_value(globals.speed_variance, globals.difficulty));
         k = st(f64::from(handle % 137) * ld(VARIANCE) * r + 1.0);
     }
     let flies = def.flags & definition_flag::FLYING != 0 && !b.frame.limp;
@@ -361,7 +365,7 @@ pub fn block(
     }
     if let Some(root) = b.frame.root {
         if (b.frame.limp || def.flags & definition_flag::FLYING == 0) && !b.frame.held {
-            m.desired = root_motion(b, def, root, k)?;
+            m.desired = root_motion(b, def, root, k, stages);
             // `0x4bf95`: the block keeps the forward it read before.
         }
     }
@@ -381,4 +385,92 @@ pub fn block(
     }
     crouch(&mut m, b, def, tag, requests);
     Ok(Some(m))
+}
+
+/// The unit flag (`+0x1b4` bit 24, **S**) that holds the biped where it
+/// was: no move, no velocity (`0x4c4e9`).
+pub const UNIT_FROZEN: u32 = 1 << 24;
+/// The `bipd` flag bit 5 the biped flags' bit 4 copies (`0x4c661`).
+const COPIED: u32 = 1 << 5;
+/// `0x1f0b08`: the squared speed under which a grounded biped rests.
+const REST: f64 = 9.999_999_747_378_752e-5;
+
+/// `0x4c4b0` to `0x4c96d`: what `0x49600` left, written back to the biped:
+/// the riding unit's timer (`+0x42b`, `+0x42c`), the position (the
+/// sphere's centre less the radius unless the `bipd` is centred, also
+/// kept at `+0x438`) and velocity, the ground surface, plane normal and
+/// distance, the airborne and falling bits, the crouch request a blocked
+/// head forces; then the landing `0x47520` ([`land::landing`]), the stand
+/// `0x4b330` ([`land::stand`]), the ride through `+0x44c`
+/// ([`Stages::ride`]), the object underfoot `0x4b720` ([`land::bump`]), the
+/// fall `0x4b820` ([`land::fall`]), and the ground and rest bits of the
+/// object flags. The object's cluster reconnect (`0x8c9d0`, `0x8e970`) is
+/// the host placing the object at the position.
+#[allow(clippy::too_many_arguments)]
+pub fn writeback(
+    b: &mut Biped,
+    def: &Definition,
+    tag: &Tag,
+    globals: &Globals,
+    m: &Move,
+    moved: &walk::Moved,
+    requests: &mut Requests,
+    stages: &mut dyn Stages,
+) {
+    // `0x4c4b0`: a ride keeps its unit 60 ticks.
+    if moved.ride != u32::MAX {
+        b.frame.ride_ticks = land::RIDE_TICKS;
+        b.frame.ride_unit = moved.ride;
+    } else if b.frame.ride_ticks > 0 {
+        b.frame.ride_ticks -= 1;
+    } else {
+        b.frame.ride_unit = u32::MAX;
+    }
+    let mut flags = moved.flags;
+    // `0x4c4e9`: a frozen unit stays, with no velocity, and bumps with none.
+    let (moved_to, velocity, start_velocity) = if b.frame.unit_flags & UNIT_FROZEN != 0 {
+        flags &= !walk::moved::NO_GROUND;
+        (m.position, [0.0; 3], [0.0; 3])
+    } else {
+        (moved.position, moved.velocity, m.velocity)
+    };
+    let mut position = moved_to;
+    if def.flags & tag_flag::CENTRED == 0 {
+        position[2] = st(ld(position[2]) - ld(m.radius));
+    }
+    b.frame.position = position;
+    b.frame.velocity = velocity;
+    b.frame.last_position = position;
+    b.state.ground = moved.ground;
+    b.frame.ground_object = u32::MAX;
+    if requests[1] == 0 && flags & walk::moved::HEAD_BLOCKED != 0 {
+        requests[1] = 1;
+    }
+    let s = &mut b.state;
+    s.flags = (s.flags & !(flag::AIRBORNE | flag::SECOND | 0x10))
+        | u32::from(flags & walk::moved::NO_GROUND)
+        | u32::from(flags & walk::out::FALLS)
+        | if def.flags & COPIED != 0 { 0x10 } else { 0 };
+    s.normal = [moved.plane[0], moved.plane[1], moved.plane[2]];
+    b.frame.ground_d = moved.plane[3];
+    // `0x4c6bf`: a landing deeper than 0.
+    if moved.depth > 0.0 {
+        land::landing(b, tag, moved.depth);
+    }
+    if flags & walk::moved::HEAD_BLOCKED == 0 {
+        land::stand(b, def, globals, stages);
+    }
+    // `0x4c6fa`: in unit mode 3, the move through the object ridden.
+    if b.frame.unit_mode == 3 && b.frame.riding != u32::MAX {
+        stages.ride(b, b.frame.riding, m.position, moved_to);
+    }
+    land::bump(b, moved.object, start_velocity, globals, stages);
+    land::fall(b, def, globals, moved.depth, stages);
+    // `0x4c8d5`: the object's ground and rest bits.
+    let grounded = m.flags & walk::flag::FLYING == 0 && b.state.flags & flag::AIRBORNE == 0;
+    let v = b.frame.velocity.map(ld);
+    b.frame.at_rest = grounded && flags & walk::moved::TOUCHED == 0 && (v[0] * v[0] + v[1] * v[1]) + v[2] * v[2] < REST;
+    if grounded {
+        b.frame.angular = [0.0; 3];
+    }
 }

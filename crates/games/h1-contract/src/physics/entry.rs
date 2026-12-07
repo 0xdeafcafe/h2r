@@ -15,6 +15,7 @@
 //! | `+0x14` data | `unit` |
 //! | `+0x1c` data | `materials` |
 //! | `+0x24` data | `nodes` |
+//! | `+0x2c` data | `player` (empty when the `matg` holds no player information) |
 //!
 //! The converted object names its entry in the spare word pair at
 //! `obje +0xa4` ([`MARK_AT`]): the four characters `H1MV`, then the entry's
@@ -25,7 +26,7 @@
 
 use map::build::Block;
 
-use super::{Error, Result, biped, materials, nodes, phys, unit, vehicle};
+use super::{Error, Result, biped, materials, nodes, phys, player, unit, vehicle};
 
 /// The entry's group.
 pub const GROUP: [u8; 4] = *b"h1mv";
@@ -37,15 +38,15 @@ pub const MARK_AT: usize = 0xa4;
 pub const ID_AT: usize = 0xa8;
 
 /// The root's layout version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// Root bytes.
-pub const ROOT_LEN: usize = 0x2c;
+pub const ROOT_LEN: usize = 0x34;
 /// `u16`: [`Kind`].
 pub const KIND: usize = 0x00;
 /// `u16`: [`VERSION`].
 pub const VERSION_AT: usize = 0x02;
-/// The five data fields, in part order.
-pub const PARTS: [usize; 5] = [0x04, 0x0c, 0x14, 0x1c, 0x24];
+/// The six data fields, in part order.
+pub const PARTS: [usize; 6] = [0x04, 0x0c, 0x14, 0x1c, 0x24, 0x2c];
 /// Bytes of a data field.
 pub const DATA_LEN: usize = 8;
 
@@ -67,7 +68,7 @@ impl Kind {
     }
 }
 
-/// An `h1mv` entry: its kind and its five parts' bytes.
+/// An `h1mv` entry: its kind and its six parts' bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub kind: Kind,
@@ -77,6 +78,8 @@ pub struct Entry {
     pub unit: Vec<u8>,
     pub materials: Vec<u8>,
     pub nodes: Vec<u8>,
+    /// The `matg` player information's head ([`player`]); empty for none.
+    pub player: Vec<u8>,
 }
 
 /// An entry's parts, read.
@@ -88,6 +91,7 @@ pub struct Read {
     pub unit: unit::Unit,
     pub materials: Vec<materials::Terrain>,
     pub nodes: Vec<String>,
+    pub player: Option<player::Player>,
 }
 
 impl Entry {
@@ -108,11 +112,12 @@ impl Entry {
             unit: unit::Unit::read(&self.unit)?,
             materials: materials::read(&self.materials)?,
             nodes: nodes::read(&self.nodes)?,
+            player: player::read(&self.player)?,
         })
     }
 
-    fn parts(&self) -> [&[u8]; 5] {
-        [&self.phys, &self.words, &self.unit, &self.materials, &self.nodes]
+    fn parts(&self) -> [&[u8]; 6] {
+        [&self.phys, &self.words, &self.unit, &self.materials, &self.nodes, &self.player]
     }
 
     /// The root's bytes: kind, version, and each data field's length (its
@@ -162,7 +167,7 @@ impl Entry {
                 _ => Err(Error::Entry("a part's data does not resolve")),
             }
         });
-        let mut next = || parts.next().expect("five parts");
+        let mut next = || parts.next().expect("six parts");
         Ok(Entry {
             kind,
             phys: next()?,
@@ -170,6 +175,7 @@ impl Entry {
             unit: next()?,
             materials: next()?,
             nodes: next()?,
+            player: next()?,
         })
     }
 }
@@ -200,6 +206,7 @@ pub fn from_halo1(kind: Kind, s: &Sources<'_>, resolve: &super::Resolve<'_>) -> 
         unit: unit::part(s.object)?,
         materials: materials::part(s.matg, resolve)?,
         nodes: s.model.map(|m| nodes::part(m, resolve)).transpose()?.unwrap_or_default(),
+        player: player::part(s.matg, resolve)?,
     };
     e.read()?;
     Ok(e)
