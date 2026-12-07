@@ -259,7 +259,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   and the window sends the view at its next frame. `eye`, `yaw` and
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
-  game of its own. `game.status` reports the choice as `camera`.
+  game of its own. `game.status` reports the choice as `camera`. Editor
+  is the default; outside Play the Render view takes Player back to
+  Editor at the next frame ([game-view.md](../game-view.md), "Cameras").
   `game.placement {to: "docked" | "window"}` pops the Game panel's
   picture out into Studio's Game window or snaps it back
   ([game-view.md](../game-view.md), "Pop out"). It answers
@@ -640,7 +642,13 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
   are not used: the game's refusal or the surface Studio could not open;
   null on the surfaces) ([game-view.md](../game-view.md#frames)).
-  Reading it takes the newest frame, as `game.status` does.
+  Reading it takes the newest frame, as `game.status` does. `world` is
+  the World's `view` (`render` or `edit`), its `source` (`game` in the
+  Render view whatever happened to the game; `draft` in Edit), `why` no
+  new game frame comes, and `exited {code, signal, why, log, restarts}`
+  (null until the own game exits without Studio ending it) with
+  `restarts`, as `game.status` gives them
+  ([game-view.md](../game-view.md#when-the-game-exits)).
 - **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
   debug_modes}`. `view` is `render` (the default: the game's frame
   alone) or `edit` (the same frame with the editor's overlays). `mode` is

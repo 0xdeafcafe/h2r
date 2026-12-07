@@ -751,22 +751,49 @@ with the game's renderer on Studio's device, no game running (Draft).
 game in the background with the simulation unmounted, and the Render
 view shows that game's frames, on the editor camera
 ([game-view.md](game-view.md#the-game-at-rest)). Play mounts the
-simulation in that game; Stop unmounts it and the picture goes on. Opening geometry
-or entering Block-out brings the local editor forward while the test keeps
-running. **Play here** in Block-out brings the test forward at the camera's
+simulation in that game; Stop unmounts it and the picture goes on.
+**Play here** in Block-out brings the test forward at the camera's
 ground point.
 
 The World has two views, chosen in the View menu (`app/world_view.rs`,
-`view.lighting`'s `view`). Choosing one sets `world.source`
-(`Source::of_view`):
+`view.lighting`'s `view`). The view alone sets what the World asks for
+(`App::set_world_view`, `Source::of_view`), and Play: no other code writes
+it (`world.source` is for tests). A mode that draws in Studio's own frame,
+Block-out (its drafts) and the BSP's geometry (edits before they are
+saved), moves the picker to **Edit** and gives the view it had back when
+it ends (`App::world_mode_sync`). Choosing **Render** during such a mode
+shows the game, and it stays Render after.
+
+| Mode | On | Off |
+|---|---|---|
+| Block-out, the BSP's geometry | the view is kept; the picker goes to Edit | the kept view comes back, unless the owner chose another meanwhile |
 
 | View | The level | Over it |
 |---|---|---|
 | **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); Studio's captions, gizmo and selection label with the Free or Editor camera ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
-With `game.settings {live_world: false}` no game starts and Render draws
-Studio's own frame, as Edit does, with no overlays.
+The Render view never draws Studio's frame in the game's place. While no
+game picture of this level is shown (booting, an exit, the restart, a game
+on another level) it keeps the game's last frame of the level, greyed,
+under one line: why (the exit code or signal and the game's last log
+line), `<reason>. Restarting…`, or `Preparing the live view of <level>…`,
+with **Restart** after a failure (`PlayUi::render_wait`,
+[game-view.md](game-view.md#when-the-game-exits)). `world.get` and
+`view.stats`' `world` answer `source: game` with the `why`.
+
+With `game.settings {live_world: false}` (tests) no game starts, so there
+is no game to show: Render draws Studio's own frame, as Edit does, with no
+overlays.
+
+**One editor camera.** Studio's viewport camera is the only editor
+camera. Edit draws from it and the Render view sends the same pose and
+lens to the game on the Editor camera, every frame it changes, in either
+view; so a switch finds the game already on the pose, and nothing on a
+switch moves, resets or reframes the camera. Flying over the game's
+picture moves this camera, and Edit stands where Render was left. Play and
+Stop do not move it: after Stop the World is where the camera was before
+Play.
 
 The Lighting looks are the game renderer's own views, pickable in both
 views (`scenario_edit::native_view::Lighting::debug_mode`, put in force

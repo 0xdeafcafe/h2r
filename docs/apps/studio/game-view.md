@@ -315,13 +315,19 @@ the panel shows "Preparing the live view of <level>…" while the level loads. T
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**Cameras.** The panel's toolbar picks one:
+**Cameras.** The panel's toolbar picks one. **Editor** is the default,
+and outside Play (the simulation unmounted) the Render view is always on
+it: choosing Render, Stop and a game at rest leave Player for Editor
+(`Sync::editor_at_rest`), so the camera moves the game's picture. During
+Play the Spartan's camera (Player) is the default, and Free and Editor
+stay pickable.
 
-- **Player**: the game's own first-person view, with the HUD.
+- **Player**: the game's own first-person view, with the HUD and the
+  game's own lens.
 - **Free**: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
-  eye, or at the `eye` `game.camera` gives, and left there. The player
-  stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
+  eye, or at the `eye` `game.camera` gives, and left there; it takes the
+  editor's lens when that changes. The player stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
 - **Editor**: the free view driven by Studio's viewport camera every
   frame, so the viewport and the Game panel show the same eye. The eye
   is sent at most once a frame, and only when it changed. Choosing
@@ -422,7 +428,8 @@ booted.
 | Step | What happens |
 |---|---|
 | Open a map | the game starts at rest; the Render view shows `Preparing the live view of <level>…`, then the game's picture |
-| The game cannot start | the Render view shows one line, the reason, and **Retry** (`Play::retry_rest`) |
+| The game cannot start | the Render view shows one line, the reason, and **Restart** (`Play::retry_rest`) |
+| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
 | **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
 
@@ -434,6 +441,25 @@ The picture reaches Studio through the game's shared GPU surfaces, drawn
 with no copy at the game's own size and rate, else through the
 shared-memory ring, one CPU copy a frame ([Frames](#frames)).
 `view.stats`' `render_view` reads which, and the frames a second.
+
+### When the game exits
+
+An own game that exits without Studio ending it (`Play::child_exited`,
+`play/exit.rs`):
+
+```
+exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
+  at rest, not restarted yet ─> started again after 2 s (restarts = 1)
+  at rest, restarted already  ─> stop: the reason and Restart
+  playing (simulation mounted) ─> stop: the reason and Restart
+```
+
+| Part | What |
+|---|---|
+| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
+| The Render view | the game's last frame of the level, greyed, under the reason (`<reason>. Restarting…` while the restart is due); never Studio's own frame ([frame.md](frame.md#one-world)) |
+| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
+| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
 
 ### Play and the warm game
 
