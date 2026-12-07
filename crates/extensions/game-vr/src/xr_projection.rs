@@ -119,7 +119,9 @@ fn module_dir() -> Option<&'static Path> {
 struct Projection {
     active: Policy,
     previous: Policy,
-    degrees: f32,
+    /// `vr.projection.set`'s margin; `None` follows the VR tuning's
+    /// `stream.overscan_deg`.
+    degrees: Option<f32>,
     error: Option<String>,
     request: u64,
 }
@@ -127,10 +129,15 @@ struct Projection {
 static PROJECTION: Mutex<Projection> = Mutex::new(Projection {
     active: Policy::Stock,
     previous: Policy::Stock,
-    degrees: OVERSCAN_DEGREES,
+    degrees: None,
     error: None,
     request: 0,
 });
+
+/// The margin in force: the session's override, else the tuning's.
+fn degrees_of(current: &Projection) -> f32 {
+    current.degrees.unwrap_or_else(|| ::vr_tuning::get().stream.overscan_deg)
+}
 
 fn state() -> std::sync::MutexGuard<'static, Projection> {
     PROJECTION.lock().unwrap_or_else(|error| error.into_inner())
@@ -158,7 +165,7 @@ impl Projected {
         let mut current = state();
         if current.request != rejected.request
             || current.active.generation() != rejected.generation
-            || current.degrees != rejected.degrees
+            || degrees_of(&current) != rejected.degrees
         {
             return;
         }
@@ -181,7 +188,7 @@ pub fn project(input: EyeFovs) -> Projected {
         (
             current.active.clone(),
             current.previous.clone(),
-            current.degrees,
+            degrees_of(&current),
             current.request,
         )
     };
@@ -222,7 +229,7 @@ pub fn status() -> VrProjectionReply {
     let current = state();
     let applied = native_render::immersive::sample_projection();
     VrProjectionReply {
-        overscan_degrees: current.degrees,
+        overscan_degrees: degrees_of(&current),
         active_generation: current.active.generation(),
         previous_generation: current.previous.generation(),
         applied_generation: applied.map(|(generation, _)| generation),
@@ -241,8 +248,13 @@ pub fn set(degrees: f32) -> Result<(), String> {
             "overscan_degrees must be from 0 to {MAX_OVERSCAN_DEGREES}"
         ));
     }
-    state().degrees = degrees;
+    state().degrees = Some(degrees);
     Ok(())
+}
+
+/// Back to the VR tuning's margin.
+pub fn reset() {
+    state().degrees = None;
 }
 
 #[cfg(target_os = "macos")]
@@ -262,7 +274,7 @@ pub fn reload(generation: u32) -> Result<(), String> {
     };
     let candidate = (|| {
         let candidate = Policy::Module(Arc::new(Module::open(dir, generation)?));
-        let degrees = state().degrees;
+        let degrees = degrees_of(&state());
         candidate
             .project(
                 [[-0.8, 0.65, 0.76, -0.83], [-0.65, 0.8, 0.76, -0.83]],
@@ -320,5 +332,20 @@ mod tests {
         assert_eq!(generation, 0);
         assert_eq!(eyes, math::project(input, OVERSCAN_DEGREES));
         assert_ne!(eyes[0], input[0]);
+    }
+
+    #[test]
+    fn the_margin_follows_the_vr_tuning_until_a_session_overrides_it() {
+        assert_eq!(status().overscan_degrees, 20.0);
+        assert_eq!(OVERSCAN_DEGREES, ::vr_tuning::Stream::default().overscan_deg);
+        let mut tuning = ::vr_tuning::get();
+        tuning.stream.overscan_deg = 14.0;
+        ::vr_tuning::set(tuning);
+        assert_eq!(status().overscan_degrees, 14.0);
+        set(8.0).unwrap();
+        assert_eq!(status().overscan_degrees, 8.0);
+        reset();
+        assert_eq!(status().overscan_degrees, 14.0);
+        ::vr_tuning::reset();
     }
 }

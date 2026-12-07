@@ -709,12 +709,11 @@ fn install_projection_methods(agent: &agent::Agent) {
     agent.add_method(method::VR_PROJECTION, agent::Access::Read, |_| projection_status());
     agent.add_method(method::VR_PROJECTION_SET, agent::Access::Act, |params| {
         let params = serde_json::from_value::<VrProjectionSetParams>(params).map_err(|err| invalid(err.to_string()))?;
-        let degrees = match (params.overscan_degrees, params.reset) {
-            (Some(degrees), false) => degrees,
-            (None, true) => ::xr_projection::OVERSCAN_DEGREES,
+        match (params.overscan_degrees, params.reset) {
+            (Some(degrees), false) => xr_projection::set(degrees).map_err(invalid)?,
+            (None, true) => xr_projection::reset(),
             _ => return Err(invalid("give `overscan_degrees` or `reset: true`")),
-        };
-        xr_projection::set(degrees).map_err(invalid)?;
+        }
         projection_status()
     });
     #[cfg(target_os = "macos")]
