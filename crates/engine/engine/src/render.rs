@@ -42,6 +42,10 @@ pub mod object_lighting;
 /// the game crates' claims (docs/dev/multi-game.md, "Seams").
 pub mod live_cubes;
 
+/// Which loaded levels light their objects themselves, by the game
+/// crates' sources (docs/dev/multi-game.md, "Seams").
+pub mod level_light;
+
 /// An object's two LOD fades by camera distance (`0x0004baf0`).
 pub mod object_fade;
 
