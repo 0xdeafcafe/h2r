@@ -129,6 +129,18 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 
 Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `terrain`.
 
+## In Studio
+
+Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). A level the store holds opens the way the game builds it: `app::store_levels` asks `boot::store_status::level_map_bytes` for the Halo 2 map image of `halo3_<stem>` under the level's own game (`vfs::level_map::NATIVE`, the same `workspace::level_sandbox` build `h2 play` runs on load), on the open's worker, and reads it as any Halo 2 map. The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
+
+| Card | When | Click |
+|---|---|---|
+| level | `<store>/halo3/levels/<stem>.toml` exists | opens the level |
+| **import to open** | the store has no entry for it | runs the source's install job, then opens the level when it ends; a failed import says why and opens nothing |
+| **importing** (dimmed, tooltip says so) | that install is running | nothing |
+
+An opened level is a new map for Studio: Save writes a package and never changes the store. A build that cannot run (no Halo 2 shared map in the store, a missing tag) is one line in the status bar naming the cause.
+
 ## Sources
 
 | Source | Use |

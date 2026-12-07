@@ -14,7 +14,9 @@ use std::time::Duration;
 use cmd_import::{Install, Installer, Kind, Scan, Source, Status};
 use serde_json::{Value, json};
 
+use super::level_catalog::OpenWith;
 use super::map_pack::Picture;
+use super::store_levels::{self, FromStore, StoreLevels};
 use super::{Action, App};
 
 /// How often the worker looks at the folder again.
@@ -95,6 +97,11 @@ pub struct ContentSources {
     pictures: HashMap<(PathBuf, String), Option<Arc<Picture>>>,
     /// The picture reader's results, while it runs.
     pictures_in: Option<Receiver<((PathBuf, String), Option<Arc<Picture>>)>>,
+    /// The tag store's levels (`app::store_levels`); the game's own builder
+    /// until a test gives another.
+    store: Option<Arc<dyn StoreLevels>>,
+    /// A level whose source is installing: it opens when the install ends.
+    open_after: Option<OpenWith>,
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -121,7 +128,9 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
         Kind::Halo1Pc => Err(
             "Studio reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
         ),
-        Kind::Halo3Xbox => Err("Studio has no Halo 3 map reader; Install converts the disc's maps for the game"),
+        // Opened from the imported store, as the game builds it
+        // (`app::store_levels`); a level not imported says so on its card.
+        Kind::Halo3Xbox => Ok(()),
         Kind::Halo2Pc => Err("Halo 2 Vista maps are not supported"),
     }
 }
@@ -242,6 +251,13 @@ impl App {
         });
         if let Some((source, result)) = ended {
             self.content.install = None;
+            let after = self.content.open_after.take();
+            if let Some(open) = after {
+                match &result {
+                    Ok(_) => self.run_action(open.action()),
+                    Err(why) => self.error(format!("{source}: the import failed ({why}), so the level did not open")),
+                }
+            }
             self.content.last = Some((source, result.map(|_| ())));
             if let Some(w) = &self.content.watch {
                 let _ = w.ask.send(Ask::Rescan);
@@ -456,6 +472,10 @@ impl App {
                     None => self.error(format!("{} has no map {map}", path.display())),
                 }
             }
+            Kind::Halo3Xbox => match store_levels::store_game(kind) {
+                Some(game) => self.open_store_level(game, map),
+                None => self.error(format!("{map}: not a store level")),
+            },
             Kind::MapPack => {
                 if self.source().is_none() {
                     let disc = self.content().and_then(|f| {
@@ -487,3 +507,70 @@ impl App {
         }
     }
 }
+
+impl App {
+    /// The tag store's levels: the game's own builder unless a test gave
+    /// another.
+    pub fn store_levels(&self) -> Arc<dyn StoreLevels> {
+        self.content.store.clone().unwrap_or_else(|| Arc::new(FromStore))
+    }
+
+    /// Use `levels` for the tag store's levels (tests).
+    #[cfg(test)]
+    pub(crate) fn set_store_levels(&mut self, levels: Arc<dyn StoreLevels>) {
+        self.content.store = Some(levels);
+    }
+
+    /// An install of `source` in flight (`finished` None) or just ended with
+    /// `finished` (tests).
+    #[cfg(test)]
+    pub(crate) fn install_for_test(&mut self, source: &str, finished: Option<Result<Vec<String>, String>>) {
+        self.content.install = Some(Arc::new(Mutex::new(Progress { source: source.to_owned(), finished, ..Progress::default() })));
+    }
+
+    /// Whether the tag store holds `game`'s level `stem`.
+    pub fn store_holds(&self, game: h1_store::key::Game, stem: &str) -> bool {
+        self.store_levels().holds(&self.data_root(), game, stem)
+    }
+
+    /// Open the level of the tag store the game plays: built from the store
+    /// as the game builds it, on the open's worker, and read as a Halo 2
+    /// map. It stands on the Halo 2 disc's shared maps, so that disc opens
+    /// first when no Halo 2 source is open.
+    pub(super) fn open_store_level(&mut self, game: h1_store::key::Game, stem: &str) {
+        let name = store_levels::label(game);
+        if !self.store_holds(game, stem) {
+            return self.error(format!("{name} {stem} is not imported yet: use its Import card"));
+        }
+        if self.source().is_none() {
+            let disc = self.content().and_then(|f| {
+                f.scan.sources.iter().find(|s| s.kind == Kind::Halo2Xbox).map(|s| s.path.clone())
+            });
+            match disc {
+                Some(disc) => self.open_source(&disc),
+                None => {
+                    return self.error(format!(
+                        "{name} {stem} is built on Halo 2's shared maps: put the Halo 2 disc in the content folder"
+                    ));
+                }
+            }
+        }
+        let anchor = self
+            .source()
+            .and_then(|s| s.location("shared").ok())
+            .map(|(path, region)| scenario_edit::MapSource::region(path, region));
+        let Some(anchor) = anchor else {
+            return self.error(format!("{name} {stem}: the open Halo 2 source has no shared map to build on"));
+        };
+        let open = super::loading::Open::Store { game, stem: stem.to_owned() };
+        let prep = super::loading::Prep::Store { data: self.data_root(), levels: self.store_levels(), anchor };
+        self.start_open(open, prep);
+    }
+
+    /// Open `open` once the install just started ends (a level card of a
+    /// source not imported yet).
+    pub fn open_after_install(&mut self, open: OpenWith) {
+        self.content.open_after = Some(open);
+    }
+}
+

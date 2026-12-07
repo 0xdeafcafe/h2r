@@ -41,6 +41,7 @@ mod library;
 pub mod loading;
 mod navigation;
 pub mod level_catalog;
+pub mod store_levels;
 pub mod map_cards;
 pub mod map_pack;
 pub mod map_text;
@@ -840,6 +841,9 @@ pub struct App {
     /// The Halo 1 map shown read-only, and its name.
     h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
+    /// The store level shown (`halo3_guardian`), when the open level came from
+    /// the tag store (`app::store_levels`).
+    store_loaded: Option<String>,
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
@@ -1076,6 +1080,7 @@ impl App {
             h1_map_groups: HashMap::new(),
             h1_view: None,
             h1_loaded: None,
+            store_loaded: None,
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),

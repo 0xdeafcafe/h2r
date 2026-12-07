@@ -132,6 +132,8 @@ each game's crate names what it owns:
 | picture | `Finder::picture` | the level's picture as encoded PNG or JPEG bytes, read at run time from the user's own files: Halo 1 the store's rendered card (`<data>/tags/halo1/levels/<stem>/preview.png`, `h2 h1 cards`), Halo 3 the import's `preview.jpg` else the disc's `maps/images/<picture>.blf` through `maps/info/<stem>.mapinfo`; none in the repository. Studio reads them on a thread after each folder look and draws a glyph for a level with none |
 | the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
 
+A level the store holds opens through one more seam, `studio::app::store_levels::StoreLevels` (`holds`, `map_bytes`): the window uses `FromStore`, which calls the game's own level builder (`boot::store_status::level_map_bytes`, the build `h2 play` runs, keyed by the store folder `h1_store::key::Game`, so Halo 3 and Halo 1 share it); a test gives an invented store. Studio reads the built Halo 2 map image and never a Halo 3 map file ([Halo 3 in Studio](../games/h3/import.md#in-studio)).
+
 To add a game: write `<game>-<role>::finder` with a `Finder`, add its
 `register` to that function, and add its disc or folder to the Open level
 picker's tabs by nothing else: the tab is the game's `GameInfo`. The

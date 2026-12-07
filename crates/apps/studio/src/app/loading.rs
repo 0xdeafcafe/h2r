@@ -33,6 +33,9 @@ pub enum Open {
     Derived { key: String, entry: PackageEntry },
     /// A Halo 1 map of the open Halo 1 source, shown read-only.
     Halo1 { name: String },
+    /// A level of the tag store (`halo3/guardian`), built as the game builds
+    /// it and read as a Halo 2 map (`app::store_levels`).
+    Store { game: h1_store::key::Game, stem: String },
 }
 
 impl Open {
@@ -40,6 +43,7 @@ impl Open {
     fn label(&self) -> String {
         match self {
             Open::Map { name } | Open::Halo1 { name } => name.clone(),
+            Open::Store { game, stem } => format!("{} {stem}", super::store_levels::label(*game)),
             Open::Package { entry, .. } | Open::Derived { entry, .. } => entry.label(),
         }
     }
@@ -57,6 +61,13 @@ pub(super) enum Prep {
     Derived { maps: PathBuf, anchor: EditSource },
     /// A Halo 1 map from this source.
     Halo1(H1Source),
+    /// A store level's map file, built by `levels` from the store under
+    /// `data`, over `anchor`'s shared caches.
+    Store {
+        data: PathBuf,
+        levels: Arc<dyn super::store_levels::StoreLevels>,
+        anchor: EditSource,
+    },
 }
 
 /// What the worker hands back.
@@ -148,6 +159,7 @@ impl Loads {
                 Open::Package { .. } => "the package",
                 Open::Derived { .. } => "the package's map",
                 Open::Halo1 { .. } => "the Halo 1 map",
+                Open::Store { .. } => "building the level from the store",
             },
             n => stage_at(n - 1).map_or("finishing", ReadStage::label),
         };
@@ -244,6 +256,14 @@ fn work(
                 scene: Some(Arc::new(super::library::scene(&view))),
             };
             return Ok(Landed::Halo1 { reference, view });
+        }
+        (Prep::Store { data, levels, anchor }, Open::Store { game, stem }) => {
+            let bytes = levels.map_bytes(&data, *game, stem)?;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(scenario_edit::session::SUPERSEDED.into());
+            }
+            let source = EditSource { bytes: Some(Arc::from(bytes)), ..anchor };
+            (source, game.map_name(stem), None)
         }
         (Prep::Derived { maps, anchor }, Open::Derived { entry, .. }) => {
             let bytes = editor_core::packages::read_map(&maps, entry, None)
@@ -413,6 +433,7 @@ impl App {
             Err(e) => {
                 let msg = match &open {
                     Open::Map { name } | Open::Halo1 { name } => format!("{name}: {e}"),
+                    Open::Store { .. } => format!("{}: {e}", open.label()),
                     Open::Package { entry, .. } | Open::Derived { entry, .. } => {
                         format!("{}: {e}", entry.label())
                     }
@@ -442,6 +463,7 @@ impl App {
             self.tool = ToolKind::Scenario;
         }
         self.forget_library_state();
+        self.store_loaded = None;
         self.saved_path = None;
         self.tag_browse = None;
         let (read, package) = match landed {
@@ -468,6 +490,19 @@ impl App {
         };
         match open {
             Open::Halo1 { .. } => unreachable!("a Halo 1 open lands its own read"),
+            Open::Store { game, stem } => {
+                // Whole bytes, so it opens as a new map: Save writes a package.
+                if let Err(e) = self.session.install_derived(read, None) {
+                    let msg = format!("{}: {e}", open.label());
+                    self.error(msg.clone());
+                    return Err(msg);
+                }
+                let name = game.map_name(stem);
+                self.loaded = Some(name.clone());
+                self.store_loaded = Some(name);
+                let msg = super::store_levels::read_only_note(*game, stem);
+                self.info(msg);
+            }
             Open::Map { name } => {
                 self.session.install(read);
                 self.loaded = Some(name.clone());

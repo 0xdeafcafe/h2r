@@ -151,6 +151,11 @@ pub(super) fn maps_popup(
             app.dispatch(open_action(open));
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
+        // The level opens when its source's import ends (`App::poll_content`).
+        Some(Pick::ImportOpen(id, open)) => match app.content_install(&id) {
+            Ok(_) => app.open_after_install(open),
+            Err(e) => app.error(format!("install: {e}")),
+        },
         None => {}
     }
 }
@@ -168,6 +173,8 @@ enum Pick {
     Level(OpenWith),
     /// A source to import, by its id (`Action::InstallContent`).
     Import(String),
+    /// A level of a source to import: the import, then the level.
+    ImportOpen(String, OpenWith),
     /// A package under `<data>/maps`, by its key.
     Package(String),
 }
@@ -255,7 +262,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
 /// The glyph and tint a level card shows when it has no picture.
 pub(super) fn entry_glyph(e: &Entry<'_>) -> (&'static str, [f32; 4]) {
     match &e.what {
-        What::Import { .. } => (theme::icon::PLUS, theme::ACCENT),
+        What::Import { .. } | What::ImportOpen { .. } => (theme::icon::PLUS, theme::ACCENT),
         What::Package(_) => (theme::icon::PACKAGE, theme::level_tint(false, false)),
         What::Unsupported(_) | What::Locked(_) => (theme::icon::DISC, theme::level_tint(false, false)),
         What::Open(_) => match e.mode {
@@ -272,6 +279,7 @@ fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
         What::Open(_) if e.current => Some(Pick::Back),
         What::Open(open) => Some(Pick::Level(open.clone())),
         What::Import { id, .. } => Some(Pick::Import(id.clone())),
+        What::ImportOpen { id, open } => Some(Pick::ImportOpen(id.clone(), open.clone())),
         What::Package(key) => Some(Pick::Package(key.clone())),
         What::Locked(_) | What::Unsupported(_) => None,
     }
