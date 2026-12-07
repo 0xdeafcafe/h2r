@@ -2493,11 +2493,11 @@ fn spartan_eye(app: &App) -> Option<camera::Pose> {
 
 /// The controls sent once a frame or once an input event (the overlays,
 /// the captured pad at up to 30 Hz, the pane's size, the live engine
-/// settings): their answers make no console line, or the console fills
+/// settings, the environment and shading sliders that send on each drag step): their answers make no console line, or the console fills
 /// with one every few milliseconds. Capture and release say so once
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
-    matches!(what, "overlays" | "input" | "size" | "live")
+    matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
 }
 
 pub fn preparing(level: &str) -> String {

@@ -1532,6 +1532,10 @@ impl Studio {
                 .add_rect([row.pos[0], bottom - 2.0], [row.pos[0] + row.size[0], bottom], theme::STATUS_STRIP)
                 .filled(true)
                 .build();
+            // The row's top edge is one rule, as the footer above it has.
+            ui.get_window_draw_list()
+                .add_line([row.pos[0], row.pos[1] + 0.5], [row.pos[0] + row.size[0], row.pos[1] + 0.5], theme::RULE)
+                .build();
             let y = (theme::DRAWER_ROW - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([theme::BAR_PAD_X, y]);
             for (i, d) in Drawer::ALL.into_iter().enumerate() {
@@ -1548,6 +1552,11 @@ impl Studio {
                 if controls::tab(ui, &label, &format!("drawer-{}", d.id()), on) {
                     app.frame.drawer = if on { None } else { Some(d) };
                 }
+            }
+            // The Console's Debug filter sits with its tabs.
+            if app.frame.drawer == Some(Drawer::Console) {
+                ui.same_line_with_spacing(0.0, 12.0);
+                controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
             }
             // The status line's note, at the row's right, in the room the
             // tabs leave.

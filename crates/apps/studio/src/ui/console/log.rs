@@ -9,12 +9,11 @@ use serde_json::Value;
 use crate::app::App;
 use crate::theme::{self, Fonts};
 
-/// A log row's height, the time column's width and the glyph column's, points.
-const ROW: f32 = 22.0;
+/// A log row's height and the time column's width, points.
+const ROW: f32 = 18.0;
 const TIME: f32 = 44.0;
-/// The glyph column and the text column, from the row's left edge.
-const GLYPH_AT: f32 = 52.0;
-const TEXT_AT: f32 = 72.0;
+/// The text column, from the row's left edge: severity is the text's colour.
+const TEXT_AT: f32 = 56.0;
 
 /// Put `text` on the clipboard.
 pub(crate) fn copy_text(ui: &Ui, text: &str) {
@@ -24,8 +23,67 @@ pub(crate) fn copy_text(ui: &Ui, text: &str) {
     }
 }
 
+/// The lines picked in a log: a click picks one, Shift-click or a drag from
+/// it picks a run, and Cmd+C copies them.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Pick {
+    anchor: Option<usize>,
+    end: usize,
+    dragging: bool,
+}
+
+impl Pick {
+    /// The picked rows, first and last.
+    pub fn range(&self) -> Option<(usize, usize)> {
+        self.anchor.map(|a| (a.min(self.end), a.max(self.end)))
+    }
+
+    pub fn has(&self, row: usize) -> bool {
+        self.range().is_some_and(|(a, b)| (a..=b).contains(&row))
+    }
+
+    pub fn clear(&mut self) {
+        *self = Pick::default();
+    }
+
+    /// Row `row` was drawn as the item just before: take a click or a drag
+    /// over it.
+    pub fn touch(&mut self, ui: &Ui, row: usize) {
+        if ui.is_item_clicked() {
+            if ui.io().key_shift() && self.anchor.is_some() {
+                self.end = row;
+            } else {
+                self.anchor = Some(row);
+                self.end = row;
+            }
+            self.dragging = true;
+        } else if self.dragging && ui.is_item_hovered() {
+            self.end = row;
+        }
+        if !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
+            self.dragging = false;
+        }
+    }
+
+    /// Whether Cmd+C (or Ctrl+C) was pressed with the pointer over the
+    /// window drawing the log.
+    pub fn copy_pressed(ui: &Ui) -> bool {
+        let io = ui.io();
+        (io.key_super() || io.key_ctrl())
+            && ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS)
+            && ui.is_key_pressed(dear_imgui_rs::Key::C)
+    }
+}
+
+/// The lines of `lines` the pick holds, joined; with none picked, none.
+pub(crate) fn picked_text(pick: &Pick, lines: &[String]) -> Option<String> {
+    let (a, b) = pick.range()?;
+    Some(lines.get(a..=b.min(lines.len().saturating_sub(1)))?.join("\n"))
+}
+
 #[derive(Default)]
 pub(super) struct Stream {
+    pick: Pick,
     id: Option<u64>,
     lines: Vec<Value>,
     highlight: Option<u64>,
@@ -50,6 +108,7 @@ impl Stream {
             self.highlight = None;
             self.saved = None;
             self.error = None;
+            self.pick.clear();
         }
         let after = self
             .lines
@@ -97,23 +156,24 @@ impl Stream {
         } else {
             String::new()
         };
-        // The head fits the pane with the buttons after it; the whole line
-        // is its tooltip.
+        // The head fits the pane, the whole line its tooltip; the buttons
+        // are the row under it.
         let head = format!("{label}  ·  {state}{elapsed}");
-        let pad = 2.0 * ui.clone_style().frame_padding()[0] + ui.clone_style().item_spacing()[0];
-        let buttons: f32 = ["Stop", "Show recent output", "Copy", "Reveal in Finder", "Copy path"]
-            .iter()
-            .map(|word| ui.calc_text_size(word)[0] + pad)
-            .sum();
-        let room = (ui.content_region_avail()[0] - buttons).max(60.0);
+        let room = ui.content_region_avail()[0].max(60.0);
         let shown = crate::ui::controls::fit_text(ui, &head, room);
         ui.text(&shown);
         if shown != head {
             ui.set_item_tooltip(&head);
         }
+        let mut first = true;
+        let mut lead = |ui: &Ui| {
+            if !std::mem::take(&mut first) {
+                ui.same_line();
+            }
+        };
         if state == "running" {
-            ui.same_line();
-            if crate::ui::controls::ghost(ui, "Stop", "stop")
+            lead(ui);
+            if crate::ui::controls::action(ui, "Stop", "stop")
                 && let Err(why) = app.jobs.stop(id)
             {
                 self.error = Some(why);
@@ -121,32 +181,41 @@ impl Stream {
         }
         let mut resume = false;
         if self.saved.is_some() {
-            ui.same_line();
-            if crate::ui::controls::ghost(ui, "Show recent output", "show-recent-output") {
+            lead(ui);
+            if crate::ui::controls::action(ui, "Show recent output", "show-recent-output") {
                 self.saved = None;
                 self.highlight = None;
                 resume = true;
             }
         }
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
-        ui.same_line();
-        if crate::ui::controls::ghost(ui, "Copy", "copy") {
-            let text = displayed
-                .iter()
-                .filter_map(|row| row["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            copy_text(ui, &text);
+        let texts: Vec<String> = displayed
+            .iter()
+            .map(|row| row["text"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        let picked = picked_text(&self.pick, &texts);
+        if let Some(text) = &picked {
+            lead(ui);
+            if crate::ui::controls::action(ui, "Copy selected", "copy-selected") {
+                copy_text(ui, text);
+                crate::ui::toast::push("Copied");
+            }
+            ui.set_item_tooltip("Copy the lines picked");
         }
-        ui.set_item_tooltip("Copy the lines shown");
+        lead(ui);
+        if crate::ui::controls::action(ui, "Copy all", "copy-all") {
+            copy_text(ui, &texts.join("\n"));
+            crate::ui::toast::push("Copied");
+        }
+        ui.set_item_tooltip("Copy every line shown");
         if let Some(path) = job["log_path"].as_str() {
-            ui.same_line();
-            if crate::ui::controls::ghost(ui, "Reveal in Finder", "reveal-log") {
+            lead(ui);
+            if crate::ui::controls::action(ui, "Reveal in Finder", "reveal-log") {
                 app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
             }
             ui.set_item_tooltip("Show the job's log file in the Finder");
-            ui.same_line();
-            if crate::ui::controls::ghost(ui, "Copy path", "copy-log-path") {
+            lead(ui);
+            if crate::ui::controls::action(ui, "Copy path", "copy-log-path") {
                 copy_text(ui, path);
             }
             ui.set_item_tooltip("Copy the path of the job's log file");
@@ -154,6 +223,14 @@ impl Stream {
         if let Some(why) = &self.error {
             crate::ui::states::failed(ui, "The job did not do that", why);
         }
+        if Pick::copy_pressed(ui) {
+            match &picked {
+                Some(text) => copy_text(ui, text),
+                None => copy_text(ui, &texts.join("\n")),
+            }
+            crate::ui::toast::push("Copied");
+        }
+        ui.spacing();
         let _font = ui.push_font(fonts.code);
         theme::panel_pane(ui, "##job-lines", 0.0, WindowFlags::HORIZONTAL_SCROLLBAR, || {
                 let follow = self.saved.is_none()
@@ -174,32 +251,35 @@ impl Stream {
                 for i in clipper.iter() {
                     let line = &displayed[i];
                     let lit = self.highlight.is_some() && line["seq"].as_u64() == self.highlight;
-                    let (tone, glyph) = match line["stream"].as_str() {
-                        Some("stderr") => (theme::WARN, theme::icon::ALERT),
-                        Some("system") => (theme::DIM, theme::icon::INFO),
-                        _ => (theme::TEXT, " "),
+                    let tone = match line["stream"].as_str() {
+                        Some("stderr") => theme::WARN,
+                        Some("system") => theme::DIM,
+                        _ => theme::TEXT,
                     };
                     let colour = if lit { theme::ACCENT } else { tone };
-                    // A row is 22 pt: the time since the job began (44 pt, right
-                    // aligned), the glyph at 52, then the text at 72, fitted,
-                    // whole on hover.
+                    // A row is 18 pt: the time since the job began (44 pt, right
+                    // aligned), then the text at 56 in the severity's colour,
+                    // fitted, whole on hover.
                     let secs = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
                     let time = format!("{}:{:02}", secs / 60, secs % 60);
                     let text = line["text"].as_str().unwrap_or_default();
                     let width = ui.content_region_avail()[0].max(1.0);
                     let origin = ui.cursor_screen_pos();
-                    ui.dummy([width, ROW]);
+                    ui.invisible_button(format!("##job-line-{i}"), [width, ROW]);
                     let hovered = ui.is_item_hovered();
+                    self.pick.touch(ui, i);
                     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
                     let shown = crate::ui::controls::fit_text(ui, text, (width - TEXT_AT).max(0.0));
                     let dl = ui.get_window_draw_list();
+                    if self.pick.has(i) {
+                        dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], theme::SELECT).filled(true).build();
+                    }
                     if lit {
                         dl.add_rect(origin, [origin[0] + width, origin[1] + ROW], [colour[0], colour[1], colour[2], 0.12])
                             .filled(true)
                             .build();
                     }
                     dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
-                    dl.add_text([origin[0] + GLYPH_AT, y], colour, glyph);
                     dl.add_text([origin[0] + TEXT_AT, y], colour, &shown);
                     if hovered && shown != text {
                         ui.set_item_tooltip(text);
@@ -235,13 +315,17 @@ pub(crate) fn short_paths(text: &str) -> String {
 }
 
 /// One row of the app log: the time right-aligned in 44 pt (code font,
-/// `FAINT`), the glyph at 52, the text at 72, paths as file names and the
+/// `FAINT`), the text at 56 in the severity's colour, paths as file names and the
 /// whole line as the tooltip when it was cut or shortened.
-pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, at: f64, tone: [f32; 4], glyph: &str, text: &str) {
+pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f64, tone: [f32; 4], text: &str) {
     let width = ui.content_region_avail()[0].max(1.0);
     let origin = ui.cursor_screen_pos();
-    ui.dummy([width, ROW]);
+    ui.invisible_button(format!("##app-line-{row}"), [width, ROW]);
     let hovered = ui.is_item_hovered();
+    pick.touch(ui, row);
+    if pick.has(row) {
+        ui.get_window_draw_list().add_rect(origin, [origin[0] + width, origin[1] + ROW], theme::SELECT).filled(true).build();
+    }
     let short = short_paths(text);
     let shown = crate::ui::controls::fit_text(ui, &short, (width - TEXT_AT).max(0.0));
     let time = format!("{at:.2}");
@@ -251,7 +335,6 @@ pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, at: f64, tone: [f32; 4], glyph: &s
         let _code = ui.push_font(fonts.code);
         dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
     }
-    dl.add_text([origin[0] + GLYPH_AT, y], tone, glyph);
     let ink = if tone == theme::ERROR { theme::ERROR } else { theme::TEXT };
     dl.add_text([origin[0] + TEXT_AT, y], ink, &shown);
     if hovered && shown != text {

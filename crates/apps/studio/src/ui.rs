@@ -77,6 +77,8 @@ mod encounters;
 pub mod playtest;
 pub mod render_passes;
 pub mod bench;
+pub(crate) mod message;
+pub(crate) mod toast;
 pub mod engine;
 pub mod problems;
 pub mod review;
@@ -206,6 +208,9 @@ pub struct Studio {
     log_seen: usize,
     /// The Log shows its `Debug` lines.
     log_debug: bool,
+    log_pick: console::Pick,
+    /// The Outliner header's map facts, by level and world revision.
+    map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
     /// The block-out brush the Outline last opened its kind for.
@@ -406,6 +411,8 @@ impl Studio {
             hint: None,
             log_seen: 0,
             log_debug: false,
+            log_pick: Default::default(),
+            map_facts: None,
             volume_shown: [None, None],
             blockout_shown: [None, None],
             dialogs: true,
@@ -618,6 +625,7 @@ impl Studio {
             frame::open_in_tags(app, &mut self.library, &address);
         }
         self.perf.draw(ui);
+        toast::draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
@@ -1733,18 +1741,36 @@ impl Studio {
             if !states::panel(ui, app, Panel::Log) {
                 return;
             }
-            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
             let show_debug = self.log_debug;
+            let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
+            let texts: Vec<String> = log.iter().map(|l| l.status.text().to_owned()).collect();
+            let picked = console::picked_text(&self.log_pick, &texts);
+            if let Some(text) = &picked {
+                if controls::action(ui, "Copy selected", "log-copy-selected") {
+                    console::copy_text(ui, text);
+                    toast::push("Copied");
+                }
+                ui.set_item_tooltip("Copy the lines picked");
+                ui.same_line();
+            }
+            if controls::action(ui, "Copy all", "log-copy-all") {
+                console::copy_text(ui, &texts.join("\n"));
+                toast::push("Copied");
+            }
+            ui.set_item_tooltip("Copy every line shown");
+            if console::Pick::copy_pressed(ui) {
+                console::copy_text(ui, &picked.unwrap_or_else(|| texts.join("\n")));
+                toast::push("Copied");
+            }
             theme::panel_body(ui, "##log-lines", || {
                 // Only the rows in view are built: the log only grows.
-                let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
                 for i in ListClipper::new(log.len()).begin(ui).iter() {
                     let line = log[i];
-                    let (color, mark) = match &line.status {
-                        Status::Info(_) => (theme::DIM, icon::INFO),
-                        Status::Error(_) => (theme::ERROR, icon::ALERT),
+                    let color = match &line.status {
+                        Status::Info(_) => theme::DIM,
+                        Status::Error(_) => theme::ERROR,
                     };
-                    console::app_row(ui, &self.fonts, line.at, color, mark, line.status.text());
+                    console::app_row(ui, &self.fonts, &mut self.log_pick, i, line.at, color, line.status.text());
                 }
                 if app.log().len() != self.log_seen {
                     self.log_seen = app.log().len();

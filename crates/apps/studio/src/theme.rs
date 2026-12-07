@@ -903,6 +903,22 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     ui.dummy(size);
 }
 
+/// A [`badge`] drawn at screen point `at` on the window's draw list, with no
+/// cursor movement: a status pill inside a row of the caller's own. The
+/// pill's width.
+pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
+    let w = caption_width(ui, text) + 2.0 * BADGE_PAD;
+    let dl = paint();
+    dl.add_rect(at, [at[0] + w, at[1] + BADGE_H], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    caption_text(ui, &dl, [at[0] + BADGE_PAD, at[1] + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    w
+}
+
+/// The height of a badge or pill.
+pub(crate) const fn pill_h() -> f32 {
+    BADGE_H
+}
+
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
