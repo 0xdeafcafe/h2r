@@ -783,6 +783,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"jpt!"), k),
                 Err(why) => effects::Part::Lost(format!("its damage effect did not convert: {why}")),
             },
+            "ligh" => match self.light(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"ligh"), k),
+                Err(e) => effects::Part::Lost(format!("its light did not convert: {e}")),
+            },
             other => effects::Part::Lost(effects::lost_kind(other)),
         })?;
         for l in e.losses {
@@ -796,6 +800,65 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             Some(key.clone())
         };
         self.effect_keys.insert(key, out.clone());
+        Ok(out)
+    }
+
+    /// The light `id` as a Halo 2 `ligh` ([`effects::light`]), written once.
+    fn light(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let l = effects::light(&tag.root)?;
+        for why in l.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The effects of Halo 3's `foot` a projectile names, by Halo 2 global
+    /// material (name, index) and converted effect: the first element's
+    /// `effects` block (one per material). A material with no Halo 2 name
+    /// or an effect with no part Halo 2 plays is named under `owner`.
+    fn material_effects(&mut self, owner: &TagKey, s: &Struct) -> Result<Vec<(String, i16, TagKey)>> {
+        let id = match reference(s, "material_effects", "foot") {
+            Ok(Some(id)) => id,
+            Ok(None) => return Ok(Vec::new()),
+            Err(e) => {
+                self.loss(owner, format!("material_effects: not a foot tag, left out: {e}"));
+                return Ok(Vec::new());
+            }
+        };
+        let tag = self.set.main.read_typed(id)?;
+        let Some(first) = tag.root.block("effects").and_then(<[Struct]>::first) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        let mut dropped = Vec::new();
+        for e in first.block("effects").unwrap_or_default() {
+            let sid = int(e, "global_material_name")? as u32;
+            let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
+            let label = if name.is_empty() { "default".to_owned() } else { name.clone() };
+            let Some(index) = crate::materials::index(&name, self.halo2) else {
+                dropped.push(format!("{label} (no Halo 2 global material)"));
+                continue;
+            };
+            let Some(r) = e.tag_ref("tag").filter(|r| !r.datum.is_none()).copied() else { continue };
+            if r.group.to_string() != "effe" {
+                dropped.push(format!("{label} (names a {}, not an effect)", r.group));
+                continue;
+            }
+            match self.effect(r.datum) {
+                Ok(Some(k)) => out.push((self.halo2[index as usize].clone(), index, k)),
+                Ok(None) => dropped.push(format!("{label} (no part Halo 2 plays)")),
+                Err(err) => dropped.push(format!("{label} (did not convert: {err})")),
+            }
+        }
+        if !dropped.is_empty() {
+            self.loss(owner, format!("material effects left out: {}", dropped.join(", ")));
+        }
         Ok(out)
     }
 
@@ -1063,10 +1126,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         self.effect_slots(&mut r, &mut refs, &key, s, PROJECTILE_EFFECTS)?;
         self.left_out(&key, s, &["flyby_damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
-        self.left_out(&key, s, &["material_effects"], "material effects (foot) not converted: impacts on surfaces play no Halo 3 effect");
         let mut responses = Vec::new();
         let ed = child(d, "material_responses");
         let mut dropped = Vec::new();
+        let mut indices: Vec<i16> = Vec::new();
         for e in elements(s, "material_responses")? {
             let sid = int(e, "global_material_name")? as u32;
             let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
@@ -1080,6 +1143,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             put(&mut x, "response", Num::Int(resp))?;
             set(&mut x, "material_name", Val::text(&to))?;
             put(&mut x, "material", Num::Int(index as i64))?;
+            indices.push(index);
             copy(&mut x, e, RESPONSE_ELEMENT_FIELDS)?;
             let potential = response(int(e, "potential_response")?).unwrap_or(resp);
             put(&mut x, "potential_response", Num::Int(potential))?;
@@ -1091,6 +1155,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 &key,
                 format!("material responses with no Halo 2 global material or response, left out: {}", dropped.join(", ")),
             );
+        }
+        // The `foot`'s effect for a material is the response's `effect`; a
+        // material Halo 3 only has an effect for gets an impact response.
+        for (material, index, effect) in self.material_effects(&key, s)? {
+            let val = Val::tag(FourCC(*b"effe"), refs.id(&effect));
+            if let Some(at) = indices.iter().position(|&i| i == index) {
+                set(&mut responses[at], "effect", val)?;
+            } else {
+                let mut x = defs::default_record(ed);
+                put(&mut x, "response", Num::Int(0))?;
+                put(&mut x, "chance", Num::Float(1.0))?;
+                put(&mut x, "angle_bounds", Num::Floats(vec![0.0, std::f32::consts::PI]))?;
+                put(&mut x, "velocity_bounds", Num::Floats(vec![0.0, 1000.0]))?;
+                set(&mut x, "material_name", Val::text(&material))?;
+                put(&mut x, "material", Num::Int(index as i64))?;
+                set(&mut x, "effect", val)?;
+                indices.push(index);
+                responses.push(x);
+            }
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
         projectile_extension(&mut r, s)?;

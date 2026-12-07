@@ -18,7 +18,7 @@ fn fourcc(s: &str) -> FourCc {
 const GROUPS: [&str; 42] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "effe", "matg", "bipd", "hlmt", "mach", "ctrl",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "mach", "ctrl",
 ];
 
 /// Groups Guardian has no tag of.
