@@ -61,6 +61,7 @@ mod play;
 mod playlists;
 mod cinematic_drafts;
 pub mod cinematics;
+mod encounters;
 pub mod playtest;
 pub mod render_passes;
 pub mod bench;

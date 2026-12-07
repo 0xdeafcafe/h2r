@@ -47,6 +47,14 @@ fn open_tool(ui: &Ui, app: &mut App, tool: ToolKind, id: &str, actions: &mut Vec
 }
 
 impl Studio {
+    /// The Encounters editor (docs/apps/studio/encounters.md).
+    pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        if reference_tags(ui, app, "Characters", &[b"actv"]) {
+            return;
+        }
+        super::encounters::draw(ui, app, actions);
+    }
+
     pub(super) fn level_cinematics(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if reference_tags(ui, app, "Camera tracks", &[b"trak"]) {
             return;

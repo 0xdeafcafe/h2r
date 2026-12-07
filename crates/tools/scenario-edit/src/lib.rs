@@ -27,6 +27,8 @@
 //!   (docs/apps/studio/view-gameplay-objects.md).
 //! - [`area_edit`]: the handles of a marker's area, and the area a drag of
 //!   one makes.
+//! - [`encounters`]: a campaign level's squads, starting locations, zones,
+//!   areas, firing positions and orders, edited as one value per undo step.
 //! - [`volumes`]: the trigger volumes, kill triggers and BSP switches as
 //!   oriented boxes to draw, pick and edit (BSP switches read only), kept
 //!   as the editor's own block list beside [`layout`].
@@ -48,6 +50,7 @@
 pub mod area_edit;
 pub mod collision_view;
 pub mod edit;
+pub mod encounters;
 /// An invented cache for tests and the editor's screenshots.
 #[doc(hidden)]
 pub mod fixture;
@@ -86,7 +89,7 @@ pub use save::MapSource;
 pub use scenario::ground::{FlagLabel, LABEL_FLAG_TYPE, LabelKind, SOLID_BLOCKS};
 pub use scenario::{
     BspPatch, Changes, GeometryChanges, GeometryGrown, Grown, MovedRaw, RawAppend, RawPatch,
-    Removed, Scenario, TagGrown, TagMove, TagRef, Value, VolumeRemoved,
+    Removed, Scenario, TagGrown, TagMove, TagRef, TreeGrown, Value, VolumeRemoved,
 };
 pub use session::{
     AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_REFUSAL, Reference, RotationField, Session, Transform,
