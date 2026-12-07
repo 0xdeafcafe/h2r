@@ -403,7 +403,7 @@ into the item.
 | Volumetrics | `vol.on` (1), `vol.vr` (0) | the grid under Dynamic; the grid in a two-eye draw | yes |
 | | `vol.density` (1, at most 16), `vol.g` (0.7, ±0.95) | the air's density over `DENSITY`; the medium's anisotropy, sun and lamps alike | yes |
 | | `vol.height` (40 units, 0 even), `vol.planar` (1, at most 16) | the haze's height scale over the level's floor; the level's planar fog over `PLANAR_DENSITY` | yes |
-| | `vol.sun` (1, at most 8), `vol.lamps` (1, at most 256), `vol.sky` (1, at most 4) | the sun's and the sky's light in the air; the chosen lights' over the light they give a wall | yes |
+| | `vol.sun` (1, at most 8), `vol.lamps` (150, at most 256), `vol.sky` (1, at most 4) | the sun's and the sky's light in the air; the chosen lights' over the light they give a wall | yes |
 | | `vol.history` (0.1 s, at most 1) | the sun and sky visibility history's time constant; 0 a one-frame capture | yes |
 | Haze | `fog.aerial` (0.5) | the aerial haze's share in the grid's apply pass | yes; Halo's fog is not yet scaled by it |
 

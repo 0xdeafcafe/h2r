@@ -98,7 +98,7 @@ static ON: Dial = Dial::new(1.0);
 static DENSITY_SCALE: Dial = Dial::new(1.0);
 static G: Dial = Dial::new(0.7);
 static SUN: Dial = Dial::new(1.0);
-static LAMPS: Dial = Dial::new(1.0);
+static LAMPS: Dial = Dial::new(150.0);
 static SKY: Dial = Dial::new(1.0);
 static HISTORY: Dial = Dial::new(0.1);
 static HEIGHT: Dial = Dial::new(40.0);
@@ -177,7 +177,7 @@ pub struct Dials {
 
 impl Default for Dials {
     fn default() -> Self {
-        Self { on: true, density: 1.0, g: 0.7, sun: 1.0, lamps: 1.0, sky: 1.0, history: 0.1, height: 40.0, planar: 1.0, vr: false }
+        Self { on: true, density: 1.0, g: 0.7, sun: 1.0, lamps: 150.0, sky: 1.0, history: 0.1, height: 40.0, planar: 1.0, vr: false }
     }
 }
 
