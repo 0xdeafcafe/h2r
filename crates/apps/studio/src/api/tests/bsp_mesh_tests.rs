@@ -238,7 +238,7 @@ fn save_puts_a_map_patch_in_the_edit_target_that_rebuilds_the_edited_map() {
     let patch = std::fs::read(dir.join(&rel)).unwrap();
     assert_eq!(saved["bytes"], patch.len());
     let map_name = app.session.map_name().unwrap().to_owned();
-    let (_, base_file) = package_doc::map_patch_files(&map_name, rel.rsplit('.').next().unwrap());
+    let (_, base_file) = package_doc::mesh_patch_files(&map_name.to_ascii_lowercase());
     let toml = std::fs::read_to_string(dir.join(base_file)).unwrap();
     assert!(toml.contains(&content_hash::Sha256::of(&base).to_string()), "{toml}");
     let manifest = std::fs::read_to_string(dir.join("package.toml")).unwrap();

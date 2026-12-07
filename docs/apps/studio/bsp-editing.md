@@ -1,7 +1,7 @@
 # Editing the level's geometry in the BSP tab
 
 Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The level view's BSP tab edits the structure BSP's own render geometry in
@@ -91,9 +91,10 @@ Scenario tab's Light lens ([light-lens.md](light-lens.md)).
 
 For the edit target, `geometry_map` writes the geometry changes alone
 over the disc map, `content::patch::diff` makes the PPF or BPS against
-the disc bytes, and `put_map_patch` writes `maps/<map>/geometry.<ext>`
-and `maps/<map>/geometry-base.toml` (`map`, `sha256`, `title`) and
-replaces the map's earlier item. The map's other edits stay the
+the disc bytes, and `put_map_patch` (the model editor's save too, over
+the same geometry changes) writes `maps/<map>/geometry.bps` and
+`maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
+map's one item. The map's other edits stay the
 package's edit lines. File > Save on an edit target also saves the
 geometry this way.
 

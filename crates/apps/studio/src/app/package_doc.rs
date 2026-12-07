@@ -31,8 +31,6 @@ use super::assets::read_set;
 
 mod field_patch;
 pub(crate) use field_patch::put_field_patch;
-mod map_patch;
-pub(crate) use map_patch::{MapPatchPut, map_patch_files, put_map_patch};
 
 pub(crate) mod archive;
 

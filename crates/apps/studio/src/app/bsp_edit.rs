@@ -326,26 +326,17 @@ impl App {
         let base = source.read_base().map_err(|e| format!("the disc map does not read: {e}"))?;
         let edited = geometry_map(&source, &changes)?;
         let patch = content::patch::diff(&base, &edited, &format!("{map} level geometry"));
-        let sha = content_hash::Sha256::of(&base).to_string();
         let pkg = self.patch_package(package);
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH && package_doc::read(&data, &pkg).is_err() {
             package_doc::new(&data, &pkg, "Scratch").map_err(|e| e.to_string())?;
         }
-        let put = package_doc::put_map_patch(
-            &data,
-            &pkg,
-            &map,
-            &patch.bytes,
-            patch.format.extension(),
-            &sha,
-            &format!("{map} geometry"),
-        )
+        let put = package_doc::put_map_patch(&data, &pkg, &map, content_hash::Sha256::of(&base), &patch.bytes)
         .map_err(|e| e.to_string())?;
         self.packages_changed();
         // The map's other edits are the package's edit lines.
         self.sync_edit_lines();
-        Ok(BspSaved { to: pkg, patch: Some(put.patch), bytes: put.bytes })
+        Ok(BspSaved { to: pkg, patch: Some(put.patch), bytes: patch.bytes.len() })
     }
 }
 

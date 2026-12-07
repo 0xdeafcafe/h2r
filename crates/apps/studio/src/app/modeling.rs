@@ -148,6 +148,10 @@ pub enum ModelAction {
     /// Drop every solid added to `structure`'s level collision: the file's
     /// collision again, in the save and in a paired game.
     ClearCollision { structure: map::TagId },
+    /// **Save to package**: the geometry edits into the edit target as a
+    /// `map-patch` item ([`App::save_mesh_edits`],
+    /// docs/apps/studio/model-editor.md, "Save").
+    SaveToTarget,
 }
 
 impl App {
@@ -305,6 +309,7 @@ impl App {
                 hi,
                 material,
             } => self.add_collision_box(structure, lo, hi, material),
+            ModelAction::SaveToTarget => self.save_mesh_edits(None).map(|_| ()).map_err(|e| e.to_string()),
             ModelAction::ClearCollision { structure } => {
                 let had = self.modeling.level_collision.contains_key(&structure);
                 self.set_level_collision(structure, None);
