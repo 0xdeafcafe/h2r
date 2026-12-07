@@ -26,6 +26,14 @@
 //! into the position; the contact update with the output's object; the
 //! flags' bit 0 from the output's bit 0. Every exit clears the flags' bit 7.
 //!
+//! A biped a registered step moved this tick
+//! ([`crate::biped::step_host::take_stepped`]) runs none of Halo 2's
+//! motion here: the component transform `bc5e0` ran first and copied the
+//! physics component's (resting) velocity over the step's, so the step's is
+//! put back; the crouch height's velocity change, the jump update (the
+//! step jumps the biped itself; Halo 2's would launch it a second time and
+//! hand Havok the launch) and the physics step do not run.
+//!
 //! The record the physics step fills and the output block are guest frames
 //! ([`BipedHost::frame`]); the output block overlays the root velocity's, as
 //! retail's does.
@@ -63,6 +71,11 @@ fn part_addr<T>(host: &impl BipedHost, object: u32, field: guest_layout::Off<T>)
     host.body_addr(object).wrapping_add(crate::kind_part::in_body(field).offset)
 }
 
+/// The object's velocity (`+88`) set to what a registered step left it.
+fn core_velocity(host: &mut impl BipedHost, object: u32, velocity: [f32; 3]) {
+    crate::biped::set_core(host, object, ObjectCore::VELOCITY, velocity);
+}
+
 /// Every exit: the flags' bit 7 cleared.
 fn exit(host: &mut impl BipedHost, object: u32) {
     let v = part(host, object, BipedPart::FLAGS) & 0x7f;
@@ -83,7 +96,11 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     }
     // A registered step moved the object this tick (its move is the physics
     // step's): Halo 2's character physics below does not run.
-    let stepped = crate::biped::step_host::take_stepped(object);
+    let moved = crate::biped::step_host::take_stepped(object);
+    let stepped = moved.is_some();
+    if let Some(velocity) = moved {
+        core_velocity(host, object, velocity);
+    }
     let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
     let component = at(data, (handle & 0xffff).wrapping_mul(0xa0));
     let out = host.frame(16);
@@ -103,7 +120,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         }
     }
 
-    if let Some(height) = crouch_height(host, object).await {
+    if let Some(height) = if stepped { None } else { crouch_height(host, object).await } {
         host.velocity_at(object, out).await;
         let z = f(host, at(out, 8)) - height;
         host.write32(at(out, 8), z.to_bits());
@@ -129,7 +146,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     set_unit(host, object, UnitPart::CROUCH, fraction);
     clear_marks(host, object, 0xf7);
 
-    let jumped = jump_update(host, object).await;
+    let jumped = !stepped && jump_update(host, object).await;
     let alive = host.component_update(component, object).await;
     if !alive && !jumped && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0 {
         exit(host, object);
@@ -365,13 +382,19 @@ mod tests {
         f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
         f.put(0x1800 + DATA, 0x2000);
         set_part(&mut f, o, BipedPart::FLAGS, 0x80);
-        crate::biped::step_host::mark_stepped(o, true);
+        crate::biped::step_host::mark_stepped(o, Some([1.0, 2.0, -3.0]));
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 1 << 1);
 
         block_on(post_update(&mut f, o));
 
         assert!(f.log.iter().all(|l| !l.starts_with("physics_step") && !l.starts_with("physics_prepare")), "{:?}", f.log);
+        // The jump request is held: the step jumps the biped, not Halo 2's
+        // jump, and nothing hands the component a velocity.
+        assert_eq!(part(&f, o, BipedPart::JUMP_TICKS), 0, "Halo 2's jump update (e4680) did not run");
+        assert!(f.log.iter().all(|l| !l.starts_with("clamp_velocity") && !l.starts_with("set_velocity")), "{:?}", f.log);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 2.0, -3.0], "the step's velocity over the component's");
         assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
-        assert!(!crate::biped::step_host::take_stepped(o), "the mark is spent");
+        assert_eq!(crate::biped::step_host::take_stepped(o), None, "the mark is spent");
     }
 
     #[test]

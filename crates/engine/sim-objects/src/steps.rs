@@ -133,6 +133,9 @@ pub struct Motion {
     /// full-speed factor is `(multiplier - 1) x ramp + full_speed`.
     pub full_speed_multiplier: f32,
     pub full_speed_ramp: f32,
+    /// The game's difficulty (0 easy to 3 legendary, the game globals'
+    /// short `+0x132`); `None` when the host reads none.
+    pub difficulty: Option<i16>,
     /// The step moved the object through the structure itself (out): the
     /// host places it at `position` with `velocity` and runs no move of its
     /// own (a game whose step collides, as Halo 1's biped move does).
@@ -199,6 +202,7 @@ impl Default for Motion {
             tick: 0,
             full_speed_multiplier: 1.0,
             full_speed_ramp: 0.0,
+            difficulty: None,
             placed: false,
         }
     }

@@ -184,6 +184,8 @@ const PLAYER_SPEED: u32 = 0x19c;
 /// `stun_movement_penalty` and `stun_jumping_penalty` in the converted
 /// `matg`'s extension area (`tag-defs-data/defs/matg.txt`).
 const MATG_RUN_FORWARD: u32 = 0x28c;
+/// The game globals' difficulty short.
+const GAME_DIFFICULTY: u32 = 0x132;
 const MATG_AIRBORNE_ACCELERATION: u32 = 0x2ac;
 const MATG_STUN_MOVEMENT_PENALTY: u32 = 0x2b0;
 const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
@@ -758,7 +760,7 @@ impl BipedHost for BipedCalls {
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),
-            "a registered movement step runs on neutral numbers where the host reads none: the full-speed ramp, a player's jump cooldown, the difficulty scales (multiplayer plays on normal, 1) and a `matg` with no player information (docs/games/h3/bipeds.md, \"The engine host\")"
+            "a registered movement step runs on neutral numbers where the host reads none: the full-speed ramp's timing (taken as reached) and a `matg` with no player information (docs/games/h3/bipeds.md, \"The engine host\")"
         );
         true
     }
@@ -844,6 +846,13 @@ impl BipedHost for BipedCalls {
                 multiplier.filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0)
             },
         })
+    }
+
+    fn step_difficulty(&self) -> Option<i16> {
+        // The game globals' difficulty short `+0x132` (the script
+        // builtins' `game_difficulty` reads it, `sim_script::natives::game`).
+        let globals = self.read32(points::GAME_GLOBALS.base);
+        (globals != 0).then(|| self.read16(globals.wrapping_add(GAME_DIFFICULTY)) as i16).filter(|d| (0..=3).contains(d))
     }
 
     fn step_tick(&self) -> Option<u32> {

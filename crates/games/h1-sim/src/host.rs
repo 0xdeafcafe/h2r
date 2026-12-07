@@ -65,9 +65,10 @@ pub fn frame(m: &Motion) -> Frame {
     }
 }
 
-/// The game globals the step reads, from the entry's `player` part; `None`
-/// when the entry holds none.
-pub fn globals(read: &Read) -> Option<Globals> {
+/// The game globals the step reads, from the entry's `player` part and the
+/// game's `difficulty` the host read (normal, 1, when it reads none: a
+/// multiplayer game's); `None` when the entry holds no `player` part.
+pub fn globals(read: &Read, difficulty: Option<i16>) -> Option<Globals> {
     let p = read.player.as_ref()?;
     Some(Globals {
         jump_penalty: p.stun_jumping_penalty,
@@ -83,9 +84,9 @@ pub fn globals(read: &Read) -> Option<Globals> {
             stun_movement_penalty: p.stun_movement_penalty,
         },
         double_speed: false,
-        // Multiplayer plays on normal (1); the host reads no campaign
-        // difficulty for a Halo 1 biped.
-        difficulty: 1,
+        // `[[0x27629c] +0x0e]`: Halo 2's game globals hold the game's
+        // difficulty in the same order (0 easy to 3 legendary).
+        difficulty: difficulty.unwrap_or(1),
         // Row 8 of `matg`'s difficulty table, which `0xfaed0` reads.
         speed_variance: p.speed_variance,
         falling: p.falling.map(|f| biped::Falling { terminal: f.terminal, harmful: f.harmful }),
@@ -231,20 +232,22 @@ impl Action {
 }
 
 /// One tick of the biped `object` (taken out of the store), whose entry is
-/// `read`, with the host's words `frame`, over `world`: the step with the
-/// ported physics in front of `stages`. A player's biped whose entry holds
-/// no player information is [`NO_PLAYER_INFORMATION`].
+/// `read`, with the host's words `frame` and the game's `difficulty`, over
+/// `world`: the step with the ported physics in front of `stages`. A
+/// player's biped whose entry holds no player information is
+/// [`NO_PLAYER_INFORMATION`].
 pub fn step_object(
     object: &mut H1Object,
     read: &Read,
     frame: &mut Frame,
+    difficulty: Option<i16>,
     stages: &mut dyn Stages,
     world: &mut dyn World,
 ) -> Step {
     if !matches!(object.body, Body::Biped(_)) {
         return Step::Unported(biped::NO_FRAME);
     }
-    let globals = match globals(read) {
+    let globals = match globals(read, difficulty) {
         Some(g) => g,
         None if frame.player != u32::MAX => return Step::Unported(NO_PLAYER_INFORMATION),
         None => Globals::default(),
@@ -306,6 +309,137 @@ mod tests {
         let asked: Vec<_> = live.actions.drain(1..).filter_map(Action::request).collect();
         assert_eq!(asked, vec![Request::FallingDamage { scale: 0.25 }, Request::TerminalDamage]);
         assert_eq!(frame(&Motion { tick: 90, ..Motion::default() }).game_time, 90);
+    }
+
+    /// The multiplayer cyborg's words (`characters\cyborg_mp\cyborg_mp`
+    /// and `globals\globals` of a Halo 1 map): player physics, a jump of
+    /// 0.07 a tick, a 0.7 tall pill 0.2 wide.
+    fn cyborg() -> (biped::Definition, biped::drive::Tag, Globals) {
+        let def = biped::Definition {
+            flags: 0x202,
+            unit_flags: 0x8008,
+            moving_turning_speed: 5.893_977,
+            stationary_turning: 0.5,
+            jump_velocity: 0.07,
+            flight: [0.0; 4],
+            angular_maximum: [0.0; 2],
+        };
+        let tag = biped::drive::Tag {
+            maximum_velocity: 0.0,
+            sidestep_velocity: 0.0,
+            acceleration: 0.0,
+            deceleration: 0.0,
+            crouch_velocity: 0.0,
+            slope: [0.707_106_77, -0.342_020_14, -0.707_106_77, 1.25, 0.342_020_14, 0.707_106_77, 0.65],
+            collision: [0.7, 0.5, 0.2],
+            crouch_transition: 0.166_666_67,
+            hurt: 0.0,
+            landing: [0.6, 1.0, 1.5, 5.0, 8.0],
+        };
+        let globals = Globals {
+            jump_penalty: 0.8,
+            player: PlayerInformation {
+                walking_speed: 0.512,
+                double_speed: 1.25,
+                run: [2.25, 2.0, 2.0],
+                run_acceleration: 0.32,
+                sneak: [0.9, 0.65, 0.6],
+                sneak_acceleration: 0.16,
+                airborne_acceleration: 0.035,
+                stun_movement_penalty: 0.8,
+            },
+            difficulty: 1,
+            ..Globals::default()
+        };
+        (def, tag, globals)
+    }
+
+    /// A player's biped standing at the origin, facing +x.
+    fn player() -> Motion {
+        Motion { player: true, full_speed: 1.0, forward: [1.0, 0.0, 0.0], desired_facing: [1.0, 0.0, 0.0], desired_aim: [1.0, 0.0, 0.0], ..Motion::default() }
+    }
+
+    /// One tick as the seam runs it: the host's motion into the frame, the
+    /// ported step over `world`, the motion written back (the velocity a
+    /// second's both ways, as the host keeps it).
+    fn tick(m: &mut Motion, state: &mut BipedState, world: &mut dyn World) {
+        let (def, tag, globals) = cyborg();
+        let mut live = Live::default();
+        let mut walk = biped::Walk { tag, globals, handle: 7, host: &mut live };
+        let mut b = Biped { frame: frame(m), state: *state };
+        state.kept.load(&mut b.frame);
+        biped::update(&mut b, &def, &globals, &mut walk, world).expect("the step runs");
+        b.state.kept = crate::state::Kept::keep(&b.frame);
+        *state = b.state;
+        *m = motion(&b.frame, state, m);
+    }
+
+    #[test]
+    fn a_jump_on_the_ground_rises_to_halo_1s_apex_and_falls_back() {
+        // Live: the cyborg rose 0.164 a tick for good (z 67 three seconds
+        // on): the host kept handing the step a velocity Halo 2's physics
+        // component held, not the one the step left.
+        let mut world = crate::world::Plane::ground(0.0);
+        let mut state = BipedState::default();
+        let mut m = Motion { jump_held: true, ..player() };
+        tick(&mut m, &mut state, &mut world);
+        assert!((m.velocity[2] - 0.07 / TICK).abs() < 1e-3, "launched at 0.07 a tick: {:?}", m.velocity);
+        assert_eq!(m.ground_normal, None, "airborne after the launch");
+        m.jump_held = false;
+        let (mut top, mut landed) = (0.0f32, None);
+        for t in 1..120 {
+            tick(&mut m, &mut state, &mut world);
+            top = top.max(m.position[2]);
+            if landed.is_none() && m.ground_normal.is_some() {
+                landed = Some(t);
+            }
+        }
+        // v^2 / 2g high (0.687), the ticks' sum short of the curve by about
+        // half a tick's rise; 2 v / g ticks in the air (39).
+        let height = 0.07 * 0.07 / (2.0 * crate::physics::GRAVITY);
+        assert!((top - height).abs() < 0.06, "{top} high, {height} expected");
+        let flight = 2.0 * 0.07 / crate::physics::GRAVITY;
+        let landed = landed.expect("the jump comes down");
+        assert!((landed as f32 - flight).abs() <= 3.0, "landed on tick {landed}, {flight} expected");
+        assert!(m.position[2].abs() < 0.01, "back on the ground: {:?}", m.position);
+        assert!(m.velocity[2].abs() < 0.5, "at rest on it: {:?}", m.velocity);
+    }
+
+    #[test]
+    fn full_stick_reaches_halo_1s_run_speed_in_world_units_a_second() {
+        // Live: 0.324 a second, the run acceleration (0.32 a second a
+        // tick) taken from rest every tick. Halo 1's cyborg runs at the
+        // globals' 2.25 a second, reached in 7 ticks.
+        let mut world = crate::world::Plane::ground(0.0);
+        let mut state = BipedState::default();
+        let mut m = Motion { throttle: [1.0, 0.0, 0.0], ..player() };
+        for _ in 0..30 {
+            tick(&mut m, &mut state, &mut world);
+        }
+        let from = m.position;
+        for _ in 0..30 {
+            tick(&mut m, &mut state, &mut world);
+        }
+        let speed = m.velocity[0].hypot(m.velocity[1]);
+        assert!((speed - 2.25).abs() < 0.03, "{speed} world units a second: {:?}", m.velocity);
+        let ran = (m.position[0] - from[0]).hypot(m.position[1] - from[1]);
+        assert!((ran - 2.25).abs() < 0.05, "{ran} in a second");
+        assert!(m.position[2].abs() < 0.01 && m.ground_normal.is_some(), "on the ground: {:?}", m.position);
+    }
+
+    #[test]
+    fn a_biped_standing_still_stays_where_it_stands() {
+        // Live: z 1.706 to 2.712 standing, at the component's constant
+        // [0, 0, 0.072].
+        let mut world = crate::world::Plane::ground(0.0);
+        let mut state = BipedState::default();
+        let mut m = player();
+        for _ in 0..90 {
+            tick(&mut m, &mut state, &mut world);
+        }
+        assert!(m.position.iter().all(|c| c.abs() < 0.01), "{:?}", m.position);
+        assert!(m.velocity.iter().all(|c| c.abs() < 0.3), "{:?}", m.velocity);
+        assert!(m.ground_normal.is_some());
     }
 
     #[test]
