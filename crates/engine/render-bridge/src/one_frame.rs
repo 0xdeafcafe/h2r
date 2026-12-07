@@ -6,6 +6,7 @@ mod effects;
 mod game;
 mod hud;
 mod late;
+mod lights;
 mod main_vis;
 pub(crate) mod menu;
 mod tail;
@@ -33,19 +34,21 @@ enum Step {
     FirstPersonEffects,
     MainEffects,
     Attachments,
+    LightFlares,
 }
 
 /// The order the main view's world pass runs. Both effects updates read the
 /// visibility struct the gather publishes, so neither may precede it: the
 /// struct's block is the physics heap's between frames, and the rows left
 /// there name windows past the block.
-const MAIN_STEPS: [Step; 6] = [
+const MAIN_STEPS: [Step; 7] = [
     Step::Reset,
     Step::PoseGather,
     Step::Gather,
     Step::FirstPersonEffects,
     Step::MainEffects,
     Step::Attachments,
+    Step::LightFlares,
 ];
 
 /// The HUD's steps for `render.scene` (`hud_<step>`).
@@ -185,6 +188,7 @@ async fn game_view(
                         Step::Gather => Ft::Gather,
                         Step::MainEffects => Ft::MainEffects,
                         Step::Attachments => Ft::Attachments,
+                        Step::LightFlares => Ft::LightFlares,
                     });
                     match step {
                         // The main view's list resets (0x40ec0..0x40ed8), which the
@@ -209,6 +213,23 @@ async fn game_view(
                         Step::Attachments => {
                             let gathered = visible.as_ref().expect("one_frame: the gather precedes the attachments");
                             attachments::submit(cx, &gathered.objects).await?;
+                        }
+                        // The late pass's light flares (0x2c340 at 0x2c15f), with
+                        // the scene passes' third argument: each visible light's
+                        // lens and light volume, then the sky's flares. After the
+                        // attachments, before the flare query and the sorted draw.
+                        Step::LightFlares => {
+                            let gathered = visible.as_ref().expect("one_frame: the gather precedes the light flares");
+                            let handles = cx.read(|m| {
+                                Ok::<_, guest_layout::memory::MemFault>(if late::gate(m)? {
+                                    Some(crate::native_lights::visible_handles(m, gathered.start, &gathered.clusters, &gathered.clip))
+                                } else {
+                                    None
+                                })
+                            })?;
+                            if let Some(handles) = handles {
+                                lights::submit(cx, &handles).await?;
+                            }
                         }
                     }
                 }
@@ -335,6 +356,8 @@ pub const EFFECT_CALLS: &[u32] = engine::render::light_gather::first_person_effe
 pub const EFFECT_DRAW_CALLS: &[u32] = effects::GUEST_CALLS;
 /// The object attachment walk's call (`attachments::submit`).
 pub const ATTACHMENT_CALLS: &[u32] = &[attachments::SUBMIT];
+/// The late pass's light flares' calls (`lights::submit`).
+pub const LIGHT_FLARE_CALLS: &[u32] = lights::GUEST_CALLS;
 
 /// Places the four entries, each replacing its guest body.
 pub fn install(b: &mut Builder) {
@@ -349,6 +372,7 @@ pub fn install(b: &mut Builder) {
     b.calls_guest_slice(EFFECT_CALLS);
     b.calls_guest_slice(EFFECT_DRAW_CALLS);
     b.calls_guest_slice(ATTACHMENT_CALLS);
+    b.calls_guest_slice(LIGHT_FLARE_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
     b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(hud::MARKER_CALLS);
@@ -379,5 +403,6 @@ mod order {
         assert!(at(Step::PoseGather) < at(Step::FirstPersonEffects));
         assert!(at(Step::FirstPersonEffects) < at(Step::MainEffects));
         assert!(at(Step::Gather) < at(Step::Attachments));
+        assert!(at(Step::Attachments) < at(Step::LightFlares));
     }
 }

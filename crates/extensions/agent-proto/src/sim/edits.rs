@@ -209,7 +209,20 @@ pub struct MapReloadResult {
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum: Option<u32>,
+    /// The sandbox id the level reloads in (`sandbox.apply`): `native`, a
+    /// sandbox of the set, or a `mix:` id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
 }
+
+/// `sandbox.apply`: reload the running level in the sandbox the
+/// `game.sandbox.*` settings name (docs/extensions/agent/agent-api-sandbox.md,
+/// "Sandbox reload"). It takes nothing: the sandbox is the settings', and a
+/// game with other people in it is refused, so there are no peers to
+/// confirm (bots are not people).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxApplyParams {}
 
 #[cfg(test)]
 mod tests {
@@ -243,6 +256,31 @@ mod tests {
             json!({"id":"crate.abcd0001", "epoch": 7})
         );
         assert_eq!(serde_json::to_value(MapReloadParams::default()).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn sandbox_apply_wire_shapes() {
+        assert_eq!(serde_json::to_value(SandboxApplyParams::default()).unwrap(), json!({}));
+        serde_json::from_value::<SandboxApplyParams>(json!({})).unwrap();
+        for extra in [json!({"file": "x.map"}), json!({"confirm_peers": 3}), json!({"sandbox": "halo1"})] {
+            assert!(serde_json::from_value::<SandboxApplyParams>(extra).is_err());
+        }
+        // A reload's answer names its sandbox only when it is a sandbox reload.
+        let r = MapReloadResult {
+            queued: true,
+            map: "lockout".into(),
+            activation: 4,
+            file: None,
+            checksum: None,
+            sandbox: Some("halo1".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&r).unwrap(),
+            json!({"queued": true, "map": "lockout", "activation": 4, "sandbox": "halo1"})
+        );
+        let plain: MapReloadResult =
+            serde_json::from_value(json!({"queued": true, "map": "lockout", "activation": 4})).unwrap();
+        assert_eq!(plain.sandbox, None);
     }
 
     #[test]

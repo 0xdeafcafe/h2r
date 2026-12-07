@@ -7,6 +7,14 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use crate::{native_flare_query as query, native_post, native_world::Mem, scene_step};
 use scene_extract::flares;
 
+/// The scene passes' third argument (`0x00013680` pushes it at
+/// `0x00013783`): the primary view (`[0x00485602]` not 2) of a view kind
+/// other than 6. It gates the light flares (`0x0002c340` at `0x0002c15f`,
+/// [`super::lights`]), the flare query and the flare draw pass.
+pub(super) fn gate(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
+    Ok(mem.u16(0x0048_5602)? != 2 && mem.u32(colour_pass::global::VIEW_KIND)? != 6)
+}
+
 pub(super) fn draw(
     mem: &mut dyn GuestMemory,
     key: ViewKey,
@@ -62,7 +70,7 @@ pub(super) fn draw(
     // after the sorted transparents and before the first person.
     crate::native_fog_fans::draw_view(mem, fp.mxcsr, fp.x87_control, scratch);
     let primary = mem.u16(0x0048_5602)? != 2;
-    let late = primary && mem.u32(colour_pass::global::VIEW_KIND)? != 6;
+    let late = gate(mem)?;
     let colour = primary
         && screen_effects::full_screen_single_view(mem).expect("one_frame: screen effect viewport");
     if late && let Some(frame) = flares::walk_frame(&Mem(mem), u32::from(key.view)) {

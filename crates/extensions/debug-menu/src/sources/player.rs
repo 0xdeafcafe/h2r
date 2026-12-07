@@ -8,7 +8,8 @@
 //! refused in a co-op session; their rows carry the session's reason.
 //! Mark position keeps the local player's position and facing in a slot
 //! (`player.mark`, default slot `quick`); Recall position teleports back
-//! to it (`player.recall`, a host write like Teleport).
+//! to it (`player.recall`, a host write like Teleport). Appearance opens
+//! the model, colours and emblem ([`super::appearance`]).
 
 use serde_json::{Value, json};
 
@@ -32,7 +33,7 @@ pub fn section() -> Section {
     Section {
         id: "player".into(),
         title: "Player".into(),
-        about: "god mode, ammo, fly, noclip, weapons, teleport, hide the HUD".into(),
+        about: "god mode, ammo, fly, noclip, weapons, teleport, appearance, HUD".into(),
         calls: vec![
             Call::bare(CHEAT_LIST),
             Call::bare(SIM_SESSION),
@@ -65,6 +66,7 @@ pub fn pages() -> Vec<Section> {
             ],
             rows: teleport_rows,
         },
+        super::appearance::page(),
     ]
 }
 
@@ -86,6 +88,9 @@ fn player_rows(a: &[Answer]) -> Vec<Row> {
     out.push(tele);
     out.push(mark_row(menu.as_deref()));
     out.push(recall_row(blocked.as_deref()));
+    // Settings, so the main menu keeps it; its page greys the rows in a
+    // co-op session.
+    out.push(Row::open("Appearance", "player/appearance").about("your model, colours and emblem"));
     out.extend(
         cheats::rows(&v, &AFTER, menu.as_deref())
             .into_iter()
@@ -235,6 +240,7 @@ mod tests {
                 "Teleport",
                 "Mark position",
                 "Recall position",
+                "Appearance",
                 "Hide HUD"
             ]
         );
@@ -291,11 +297,13 @@ mod tests {
             ..Game::default()
         };
         let rows = page(&mut g, "player");
-        assert!(rows.iter().all(|r| {
+        assert!(rows.iter().filter(|r| r.label != "Appearance").all(|r| {
             r.disabled
                 .as_deref()
                 .is_some_and(|d| d.contains("main menu"))
         }));
+        // The appearance is settings and a profile slot: the main menu has both.
+        assert!(row(&rows, "Appearance").disabled.is_none());
 
         let mut g = Game {
             kind: "coop_host",
@@ -307,8 +315,8 @@ mod tests {
         assert!(
             rows
                 .iter()
-                .all(|r| r.disabled.is_some() || r.label == "Mark position"),
-            "mark only reads and keeps the spot, so co-op allows it: {rows:?}"
+                .all(|r| r.disabled.is_some() || ["Mark position", "Appearance"].contains(&r.label.as_str())),
+            "mark only reads and keeps the spot, and Appearance's page greys its own rows: {rows:?}"
         );
         assert!(
             row(&rows, "Give weapon")

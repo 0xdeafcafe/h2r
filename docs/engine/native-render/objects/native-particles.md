@@ -590,7 +590,9 @@ at `0x0002c19a`):
   `0x00042cf0`, or a post (`[data + 8]`), is a gap and the row is not
   drawn.
 - A light volume row (`0x0004f010`) or a lightning row (`0x000508d0`):
-  its handler runs as a guest call with the payload. It reaches the sprite
+  its handler runs as a guest call with the payload. The rows come from
+  an object's `MGS2` and `tdtl` attachments (`one_frame::attachments`),
+  a light's volume (`one_frame::lights`) and effect parts. It reaches the sprite
   leaf `0x0004f7e0` ([Billboards](#billboards)), and the lightning reaches
   it as a chain.
 - A sorted beam row (`0x00156e10`) is a gap: no stage draws it.

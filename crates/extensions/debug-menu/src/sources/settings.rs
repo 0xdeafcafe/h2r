@@ -8,16 +8,22 @@
 //!
 //! A setting that applies after a restart is greyed ("takes effect on
 //! restart"), and so is one locked for this run by a flag or env var.
+//!
+//! The Sandbox page leads with one action, [`APPLY`]: the sandbox rows
+//! change what the level's next load builds, and the action reloads the
+//! running level in it now (`sandbox.apply`). A row change does not reload
+//! by itself: stepping through a choice, or a preset that moves five axes
+//! at once, would reload the level at every step.
 
 use serde_json::{Value, json};
 
-use super::method::{SETTINGS_LIST, SETTINGS_SET};
-use super::{get, humanize, list, problem, str_of};
+use super::method::{METHODS, SANDBOX_APPLY, SETTINGS_LIST, SETTINGS_SET, SIM_SESSION, STATUS};
+use super::{at_menu, get, humanize, list, problem, str_of, writes_blocked};
 use crate::model::{Answer, Call, Row, Section, Setter, text};
 
 /// (id, title, key prefixes), in the order shown. A key goes to the first
 /// group with a prefix of it.
-const GROUPS: [(&str, &str, &[&str]); 8] = [
+const GROUPS: [(&str, &str, &[&str]); 9] = [
     ("video", "Video", &["graphics."]),
     (
         "controls",
@@ -38,6 +44,7 @@ const GROUPS: [(&str, &str, &[&str]); 8] = [
         "Game modes",
         &["campaign.", "multiplayer.", "variants.", "live."],
     ),
+    ("appearance", "Appearance", &["appearance."]),
 ];
 
 /// The group a key belongs to, as an index into [`GROUPS`]; `GROUPS.len()`
@@ -67,15 +74,16 @@ pub fn pages() -> Vec<Section> {
         page::<3>(),
         page::<4>(),
         page::<5>(),
-        page::<6>(),
+        sandbox_page(),
         page::<7>(),
+        page::<8>(),
     ];
     out.push(Section {
         id: "settings/other".into(),
         title: "Other".into(),
         about: "settings no group owns".into(),
         calls: vec![Call::bare(SETTINGS_LIST)],
-        rows: settings_in::<8>,
+        rows: settings_in::<9>,
     });
     out
 }
@@ -88,6 +96,94 @@ fn page<const G: usize>() -> Section {
         about: format!("{title} settings"),
         calls: vec![Call::bare(SETTINGS_LIST)],
         rows: settings_in::<G>,
+    }
+}
+
+/// The Sandbox group's index in [`GROUPS`].
+const SANDBOX: usize = 6;
+
+/// The Sandbox page's action row.
+pub const APPLY: &str = "Apply to this game (reloads the level)";
+
+/// The Sandbox group's page: [`APPLY`], then its settings. Besides the
+/// list it asks what the session allows (`sim.session`), whether a game
+/// runs (`session.status`) and whether this game offers the reload
+/// (`session.methods`), to grey the action with the reason.
+fn sandbox_page() -> Section {
+    let (id, title, _) = GROUPS[SANDBOX];
+    Section {
+        id: format!("settings/{id}"),
+        title: title.into(),
+        about: format!("{title} settings, and reloading this game in them"),
+        calls: vec![
+            Call::bare(SETTINGS_LIST),
+            Call::bare(SIM_SESSION),
+            Call::bare(STATUS),
+            Call::bare(METHODS),
+        ],
+        rows: sandbox_rows,
+    }
+}
+
+fn sandbox_rows(a: &[Answer]) -> Vec<Row> {
+    let mut rows = vec![apply_row(a)];
+    rows.extend(settings_in::<SANDBOX>(a));
+    rows
+}
+
+/// [`APPLY`]: `sandbox.apply`, asked twice as Restart map is, since it
+/// starts the level again. Greyed with the reason when the session takes
+/// no host writes, no game runs, or the game serves no store levels.
+fn apply_row(a: &[Answer]) -> Row {
+    let row = Row::action(APPLY, Call::bare(SANDBOX_APPLY))
+        .confirm()
+        .on_ok(applied_toast)
+        .about(
+            "reloads the level in the sandbox below: the same map, mode, game variant and \
+             players; press again to confirm. A sandbox that can't build the level says why, \
+             and the game goes on as it was",
+        );
+    let why = writes_blocked(a, 1)
+        .or_else(|| at_menu(a, 2))
+        .or_else(|| not_offered(a, 3));
+    match why {
+        Some(w) => row.disabled(w),
+        None => row,
+    }
+}
+
+/// Why `session.methods` at `i` has no `sandbox.apply`; `None` when it has.
+fn not_offered(a: &[Answer], i: usize) -> Option<String> {
+    let v = match get(a, i) {
+        Ok(v) => v,
+        Err(e) => return Some(e),
+    };
+    let offered = v
+        .as_array()
+        .is_some_and(|m| m.iter().any(|n| n.as_str() == Some(SANDBOX_APPLY)));
+    (!offered).then(|| {
+        "this game can't reload in another sandbox (no store levels, or a film is \
+         playing); the sandbox applies at the next load"
+            .to_owned()
+    })
+}
+
+/// `sandbox.apply`'s answer (`{map, sandbox, ...}`) as the toast says it.
+fn applied_toast(v: &Value) -> String {
+    let map = v["map"].as_str().unwrap_or("the level");
+    format!("reloading {map} in {}", sandbox_name(v["sandbox"].as_str().unwrap_or("")))
+}
+
+/// A sandbox id as a player says it.
+fn sandbox_name(id: &str) -> String {
+    match id {
+        "native" => "its own game's sandbox".into(),
+        "halo1" => "Halo 1's sandbox".into(),
+        "halo2" => "Halo 2's sandbox".into(),
+        "halo3" => "Halo 3's sandbox".into(),
+        "" => "the chosen sandbox".into(),
+        id if id.starts_with("mix:") => "the custom sandbox".into(),
+        id => format!("sandbox {id}"),
     }
 }
 
@@ -206,7 +302,7 @@ mod tests {
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Sandbox", "Other"]
+            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Sandbox", "Appearance", "Other"]
         );
         assert_eq!(row(&rows, "Video").edit, Edit::Open("settings/video".into()));
         assert_eq!(row(&rows, "Video").about, "2 settings");
@@ -253,7 +349,64 @@ mod tests {
         assert_eq!(group_of("halo1.anything"), 6);
         assert_eq!(group_of("game.sandbox"), 6);
         assert_eq!(group_of("campaign.other"), 7);
-        assert_eq!(group_of("zzz.q"), 8);
+        assert_eq!(group_of("appearance.primary"), 8);
+        assert_eq!(group_of("zzz.q"), 9);
+    }
+
+    #[test]
+    fn the_sandbox_page_leads_with_one_apply_action_over_its_settings() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "settings/sandbox");
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, [APPLY, "Sandbox"]);
+        let apply = row(&rows, APPLY);
+        assert_eq!(apply.edit, Edit::Action(Call::bare("sandbox.apply")));
+        assert!(apply.confirm, "it starts the level again: asked twice");
+        assert_eq!(apply.disabled, None);
+        assert!(apply.about.contains("same map, mode, game variant and players"), "{}", apply.about);
+        // A sandbox row only saves the setting: no reload rides on it.
+        let set = row(&rows, "Sandbox").set.unwrap().call(json!(1));
+        assert_eq!(set.method, "settings.set");
+        assert!(g.made("sandbox.apply").is_empty());
+        // The toast names the level and the sandbox it reloads in.
+        let toast = apply.on_ok.unwrap().0;
+        assert_eq!(
+            toast(&json!({"queued": true, "map": "coagulation", "activation": 3, "sandbox": "halo1"})),
+            "reloading coagulation in Halo 1's sandbox"
+        );
+        assert_eq!(
+            toast(&json!({"map": "lockout", "sandbox": "mix:hud=halo1,weapons=halo2"})),
+            "reloading lockout in the custom sandbox"
+        );
+    }
+
+    #[test]
+    fn the_apply_action_says_why_it_cannot_reload() {
+        // No store levels, or a film: the game does not offer it.
+        let mut g = Game { sandbox_reload: false, ..Game::default() };
+        let apply = row(&page(&mut g, "settings/sandbox"), APPLY);
+        assert!(apply.disabled.as_deref().unwrap().contains("next load"), "{:?}", apply.disabled);
+        // A co-op session takes no host writes.
+        let mut g = Game { kind: "coop_host", ..Game::default() };
+        let apply = row(&page(&mut g, "settings/sandbox"), APPLY);
+        assert!(apply.disabled.as_deref().unwrap().contains("co-op"), "{:?}", apply.disabled);
+        // The main menu has no game to reload; the settings still change.
+        let mut g = Game { mode: "main_menu", ..Game::default() };
+        let rows = page(&mut g, "settings/sandbox");
+        assert!(row(&rows, APPLY).disabled.as_deref().unwrap().contains("main menu"));
+        assert_eq!(row(&rows, "Sandbox").disabled, None);
+    }
+
+    #[test]
+    fn a_sandbox_that_cannot_build_is_the_calls_error() {
+        // The menu shows a failed call's error as its toast
+        // (`model::Menu`, "Waiting::Change"); the fake answers as the agent
+        // does when the store refuses the level.
+        let why = "coagulation cannot load in sandbox halo1: weapon.rifle.automatic: no row";
+        let mut g = Game { sandbox_refusal: Some(why.into()), ..Game::default() };
+        let apply = row(&page(&mut g, "settings/sandbox"), APPLY);
+        let Edit::Action(call) = &apply.edit else { panic!("an action") };
+        assert_eq!(g.call(call).unwrap_err(), why);
     }
 
     #[test]

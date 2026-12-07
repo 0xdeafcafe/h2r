@@ -154,12 +154,7 @@ impl Locales {
         tag_path: &str,
         ustr: &Ustr,
     ) -> Result<(Converted, Vec<StringId>)> {
-        let start = self.rows.len();
-        let mut ids = Vec::with_capacity(ustr.strings.len());
-        for (i, text) in ustr.strings.iter().enumerate() {
-            ids.push(self.add(set, &format!("{tag_path}\\{i}"), text)?);
-        }
-        Ok((self.unic(start, &ids)?, ids))
+        self.add_rows(set, &ustr_rows(tag_path, ustr))
     }
 
     /// Adds every message of `hmt`, named `<tag path>\<message name>`, its
@@ -171,7 +166,8 @@ impl Locales {
         tag_path: &str,
         hmt: &Hmt,
     ) -> Result<(Converted, Vec<StringId>)> {
-        self.add_messages(set, tag_path, hmt, |message| Ok(message.plain_text()))
+        let rows = message_rows(tag_path, hmt, |message| Ok(message.plain_text()))?;
+        self.add_rows(set, &rows)
     }
 
     /// Adds a level's HUD messages, including their controller substitutions.
@@ -181,32 +177,20 @@ impl Locales {
         tag_path: &str,
         hmt: &Hmt,
     ) -> Result<(Converted, Vec<StringId>)> {
-        self.add_messages(set, tag_path, hmt, crate::text::hud::localized_text)
+        self.add_rows(set, &mission_hmt_rows(tag_path, hmt)?)
     }
 
-    fn add_messages(
+    /// Adds `(name, text)` rows in their order. Returns the `unic` over them
+    /// and their string IDs.
+    pub fn add_rows(
         &mut self,
         set: &mut TagSet,
-        tag_path: &str,
-        hmt: &Hmt,
-        text: impl Fn(&crate::text::h1::HudMessage) -> Result<String>,
+        rows: &[(String, String)],
     ) -> Result<(Converted, Vec<StringId>)> {
-        for (i, message) in hmt.messages.iter().enumerate() {
-            if hmt.messages[..i].iter().any(|m| m.name == message.name) {
-                return Err(Error::Invalid(format!(
-                    "duplicate message name {:?}: one unic range cannot hold two rows with the same ID",
-                    message.name
-                )));
-            }
-        }
         let start = self.rows.len();
-        let mut ids = Vec::with_capacity(hmt.messages.len());
-        for message in &hmt.messages {
-            ids.push(self.add(
-                set,
-                &format!("{tag_path}\\{}", message.name),
-                &text(message)?,
-            )?);
+        let mut ids = Vec::with_capacity(rows.len());
+        for (name, text) in rows {
+            ids.push(self.add(set, name, text)?);
         }
         Ok((self.unic(start, &ids)?, ids))
     }
@@ -256,6 +240,43 @@ impl Locales {
     }
 }
 
+
+/// The rows of `ustr`: each string named `<tag path>\<index>`, in list order.
+pub fn ustr_rows(tag_path: &str, ustr: &Ustr) -> Vec<(String, String)> {
+    ustr.strings
+        .iter()
+        .enumerate()
+        .map(|(i, text)| (format!("{tag_path}\\{i}"), text.clone()))
+        .collect()
+}
+
+/// The rows of a level's HUD messages: each named `<tag path>\<message
+/// name>` with its controller substitutions kept
+/// ([`crate::text::hud::localized_text`]), in message order.
+pub fn mission_hmt_rows(tag_path: &str, hmt: &Hmt) -> Result<Vec<(String, String)>> {
+    message_rows(tag_path, hmt, crate::text::hud::localized_text)
+}
+
+fn message_rows(
+    tag_path: &str,
+    hmt: &Hmt,
+    text: impl Fn(&crate::text::h1::HudMessage) -> Result<String>,
+) -> Result<Vec<(String, String)>> {
+    for (i, message) in hmt.messages.iter().enumerate() {
+        if hmt.messages[..i].iter().any(|m| m.name == message.name) {
+            return Err(Error::Invalid(format!(
+                "duplicate message name {:?}: one unic range cannot hold two rows with the same ID",
+                message.name
+            )));
+        }
+    }
+    hmt.messages
+        .iter()
+        .map(|message| -> Result<(String, String)> {
+            Ok((format!("{tag_path}\\{}", message.name), text(message)?))
+        })
+        .collect()
+}
 
 // Append one resource with the padding required by the retail locale loader.
 fn append_locale(prefix: &mut Vec<u8>, header_len: usize, bytes: &[u8]) -> Result<u32> {

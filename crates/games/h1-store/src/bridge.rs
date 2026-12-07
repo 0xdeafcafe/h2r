@@ -385,6 +385,15 @@ impl Store {
     }
 }
 
+/// The groups whose stored Halo 1 tag a build reads a payload from: a
+/// sound's samples and tables, a string list's rows, a sky's model scale.
+/// One without a [`payload_of`] cannot build.
+pub const PAYLOAD_GROUPS: [map::FourCC; 3] = [
+    map::FourCC(*b"snd!"),
+    map::FourCC(*b"unic"),
+    map::FourCC(*b"sky "),
+];
+
 /// The payload of a stored tag: its one raw resource no field names
 /// ([`Built::new`]'s `payload`), which the build on load reads. `None` for a
 /// tag without one.

@@ -80,6 +80,7 @@ fn fixture() -> Fixture {
             set,
             from_level,
             scenario: "levels\\m\\m".into(),
+            payloads: Default::default(),
         },
         shader,
         retail,
@@ -178,6 +179,38 @@ fn a_tag_of_an_extra_group_is_the_levels_own() {
             .iter()
             .any(|t| t.tag.key.to_string() == "halo1\\levels\\m\\m_lightmap.bitm")
     );
+}
+
+/// A level's own `unic` (b30's `h1\levels\b30\custom_object_names`) is
+/// stored with its rows as the payload a build reads
+/// (`level_sandbox::settle`); one the level built without them is refused
+/// at the import, not at the build.
+#[test]
+fn a_levels_own_text_list_carries_its_payload() {
+    let mut f = fixture();
+    let path = "h1\\levels\\m\\custom_object_names";
+    tag(&mut f.level.set, b"unic", path, Block::zeroed(0x34));
+    let unic = TagKey::new(FourCC(*b"unic"), path);
+    f.level.from_level.insert(unic.clone());
+    let level_made = |k: &TagKey| k.group == FourCC(*b"unic");
+
+    let e = to_loose(&f.level, &level_made).unwrap_err().to_string();
+    assert!(
+        e.contains("halo1\\h1\\levels\\m\\custom_object_names.unic") && e.contains("payload"),
+        "{e}"
+    );
+
+    let rows = vec![1, 2, 3, 4];
+    f.level.payloads.insert(unic, rows.clone());
+    let out = to_loose(&f.level, &level_made).unwrap();
+    let t = out
+        .tags
+        .iter()
+        .find(|t| t.tag.key.to_string() == "halo1\\h1\\levels\\m\\custom_object_names.unic")
+        .expect("the level puts its text list");
+    let payload = h1_store::payload_of(&t.tag).expect("a payload");
+    let at = read(t).raws.iter().position(|r| r == payload).unwrap();
+    assert_eq!(t.raws[at], rows);
 }
 
 #[test]

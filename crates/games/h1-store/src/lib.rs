@@ -22,7 +22,7 @@ pub mod memo;
 pub mod sources;
 mod store;
 
-pub use bridge::{Built, Refs, payload_of};
+pub use bridge::{Built, PAYLOAD_GROUPS, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use memo::{Fingerprint, MemoOut};

@@ -787,14 +787,17 @@ const PRESET_CHOICES: &[Choice] = &[
 /// sets the preset to the axes' common value, or `custom`
 /// (`crate::sandbox::install`). The id in force is the axes' mix
 /// (`crate::sandbox`), which the vfs level backend reads at each open; the
-/// "Sandbox" row of the pregame screens (`crate::h1_options`) sets it.
+/// "Sandbox" row of the pregame screens (`crate::h1_options`) sets it. The
+/// debug menu's Settings > Sandbox page lists it too, under the action that
+/// reloads the running level in it (`sandbox.apply`).
 pub static GAME_SANDBOX: Def = Def {
     key: "game.sandbox",
     label: "Sandbox",
     help: "Which game's weapons, vehicles, characters and health a level plays \
            with: its own game's (native), Halo 1's, Halo 2's or Halo 3's, or \
            a mix of them (custom, set by HUD, weapons, vehicles and bipeds). \
-           Chosen on the pregame screens; applies at the level's next load \
+           Chosen on the pregame screens; applies at the level's next load, or \
+           at once with the debug menu's Apply to this game \
            (docs/games/h1/asset-store.md).",
     kind: Kind::Choice(PRESET_CHOICES),
     default: Value::Int(SANDBOX_NATIVE),
@@ -820,7 +823,8 @@ macro_rules! sandbox_axis {
                 $help,
                 " Native keeps the level's own game's; Halo 1, Halo 2 or Halo 3 swaps in that \
                  game's. Chosen on ", $where, "; applies at the level's \
-                 next load (docs/games/h1/asset-store.md)."
+                 next load, or at once with the debug menu's Apply to this game \
+                 (docs/games/h1/asset-store.md)."
             ),
             kind: Kind::Choice(AXIS_CHOICES),
             default: Value::Int(SANDBOX_NATIVE),
@@ -1178,6 +1182,15 @@ pub static ALL: &[&Def] = &[
     // docs/extensions/forge/forge-blockout.md).
     &forge::piece::GRID,
     &forge::piece::DEV_VIEW,
+    // The local player's appearance (crate::appearance,
+    // docs/extensions/game/player-appearance.md).
+    &crate::appearance::DEFS[0],
+    &crate::appearance::DEFS[1],
+    &crate::appearance::DEFS[2],
+    &crate::appearance::DEFS[3],
+    &crate::appearance::DEFS[4],
+    &crate::appearance::DEFS[5],
+    &crate::appearance::DEFS[6],
     // Skulls in multiplayer games (crate::skulls_mp, docs/extensions/game/skulls.md).
     &crate::skulls_mp::MP_FAMINE,
     &crate::skulls_mp::MP_BLIND,

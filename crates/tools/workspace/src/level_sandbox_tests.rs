@@ -915,6 +915,39 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     assert!(levels.image("bad", "bb").is_err());
 }
 
+/// `sandbox.apply`'s build ahead: run off the lock, it writes the image the
+/// level's next open hits, tells no one a level was served, and is `None`
+/// for a level the store does not build.
+#[test]
+fn level_sandbox_a_build_job_makes_the_image_the_open_hits() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs-job");
+    let told: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&told);
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    )
+    .on_served(Arc::new(move |name, _| log.lock().unwrap().push(name.to_owned())));
+    assert!(levels.build_job("mainmenu", "bb").unwrap().is_none());
+    let job = levels.build_job("a10", "bb").unwrap().expect("a store level");
+    let id = levels.id("a10", "bb").unwrap().unwrap();
+    std::thread::spawn(job).join().unwrap().unwrap();
+    assert!(told.lock().unwrap().is_empty(), "built, not served");
+    let entry = read_entry(&fx.images, &id.parse().unwrap());
+    assert!(entry.is_some(), "the image {id} is on disk");
+    assert_eq!(levels.image("a10", "bb").unwrap().unwrap().id, id);
+    // A level the sandbox cannot build says why, as the open would.
+    let open = levels.image("bad", "bb").unwrap_err();
+    let ahead = match levels.build_job("bad", "bb") {
+        Err(e) => e,
+        Ok(job) => job.expect("a job")().unwrap_err(),
+    };
+    assert_eq!(ahead, open);
+}
+
 /// What the game opens by file name: a level the store lacks, and a
 /// retail level in its own game, are the inner backend's; a Halo 1 level
 /// is found by its scenario's basename when its stem is another; each load

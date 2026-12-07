@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::model::{Answer, Row, Section, text};
 
+mod appearance;
 mod cheats;
 mod dev;
 mod game;
@@ -72,6 +73,10 @@ pub mod method {
     pub const STATE_LOAD: &str = "state.load";
     pub const STATE_LIST: &str = "state.list";
     pub const MAP_RELOAD: &str = "map.reload";
+    /// `{}`: reload the running level in the sandbox the settings name.
+    pub const SANDBOX_APPLY: &str = agent_proto::sim::method::SANDBOX_APPLY;
+    /// `{}`: every method this game answers, as a list of names.
+    pub const METHODS: &str = agent_proto::method::METHODS;
     pub const MAPS_TEST_LIST: &str = "maps.test.list";
     pub const MAPS_TEST_LOAD: &str = "maps.test.load";
     pub const GAME_MENU: &str = "game.menu";
@@ -88,6 +93,10 @@ pub mod method {
     pub const PLAYER_MARK: &str = "player.mark";
     /// `{"slot"?, "player"?}`: put a player back at the kept spot.
     pub const PLAYER_RECALL: &str = "player.recall";
+    /// `{}` reads, `{"primary": "red", ...}` sets: the local player's
+    /// appearance (settings `appearance.*`), whose profile slot holds it
+    /// and what the living player wears.
+    pub const PLAYER_APPEARANCE: &str = "player.appearance";
     /// `{"path"?}`: the window's newest frame as a PNG.
     pub const HOST_SCREENSHOT: &str = "host.screenshot";
     /// `{}`: which game code runs (full-speed clang module or the slower

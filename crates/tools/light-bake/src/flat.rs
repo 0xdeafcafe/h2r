@@ -56,13 +56,47 @@ pub struct Uvs {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Ray {
     pub origin: [f32; 3],
-    /// Hits are in `(0, limit]`.
+    /// Hits are in `(after, limit]`.
     pub limit: f32,
     pub dir: [f32; 3],
+    /// The bits of `after` (`f32`), 0 for a ray from its origin: the
+    /// field other writers (`gpu_paths.wgsl`) leave as a zero pad.
     pub pad: u32,
 }
 
+/// [`Ray::after`]'s margin past a hit, relative to its distance: well over
+/// the device's rounding (`gpu::tests` hold hits to 1e-4 of the distance,
+/// most agree within a few ulps).
+pub const AFTER_MARGIN: f32 = 2e-4;
+/// [`Ray::after`]'s least margin, world units: a tenth of the transport's
+/// lift off a surface.
+pub const AFTER_FLOOR: f32 = 1e-4;
+
 impl Ray {
+    /// `self` going on past a hit at `t`: hits in `(t + margin, limit]`
+    /// from the same origin, so a hit further on has the distance and
+    /// barycentrics a ray from the origin gives it. The transport sends a
+    /// ray on past a hit the CPU's cutout lets through (`transport::Tracer`).
+    ///
+    /// The margin ([`AFTER_MARGIN`] of `t`, at least [`AFTER_FLOOR`]) is
+    /// past the rounding between walks: Metal's fast math puts the same
+    /// triangle a few ulps off the CPU's distance, so a start of exactly
+    /// the device's `t` let the CPU meet that triangle again just past it
+    /// (4% of sent-on rays). Surfaces closer than the margin behind the
+    /// hit are one surface to both walks.
+    pub fn after(self, t: f32) -> Self {
+        let t = t.max(0.0);
+        Self {
+            pad: (t + (t * AFTER_MARGIN).max(AFTER_FLOOR)).to_bits(),
+            ..self
+        }
+    }
+
+    /// Where hits start: 0 for a ray from its origin.
+    pub fn start(&self) -> f32 {
+        f32::from_bits(self.pad).max(0.0)
+    }
+
     /// Direction components under 1e-20 become zero: the ray is parallel
     /// to that axis, as `bvh::slab` takes a component whose reciprocal is
     /// infinite, and no reciprocal on the GPU overflows.
@@ -92,6 +126,18 @@ impl Record {
         t: 0.0,
         uv: [0.0; 2],
     };
+
+    /// The record of `hit`: [`Record::hit`]'s inverse.
+    pub fn of(hit: Option<Hit>) -> Self {
+        match hit {
+            None => Self::MISS,
+            Some(h) => Self {
+                tri: h.tri | if h.front { FRONT } else { 0 },
+                t: h.t,
+                uv: h.uv,
+            },
+        }
+    }
 
     pub fn hit(&self) -> Option<Hit> {
         (self.tri != MISS).then_some(Hit {
@@ -188,7 +234,7 @@ impl Scene {
     }
 
     /// `trace.wgsl`'s walk on the CPU: the nearest covered hit in
-    /// `(0, limit]`, ties to the lower input index.
+    /// `(after, limit]` ([`Ray::start`]), ties to the lower input index.
     pub fn closest(&self, ray: &Ray) -> Record {
         if self.nodes.is_empty() {
             return Record::MISS;
@@ -197,6 +243,7 @@ impl Scene {
         let inv = d.map(|x| 1.0 / x);
         let mut best = Record::MISS;
         let mut far = ray.limit;
+        let after = ray.start();
         let mut stack = vec![0u32];
         while let Some(id) = stack.pop() {
             // The GPU walk's array holds `STACK`; the build keeps under it.
@@ -225,7 +272,7 @@ impl Scene {
                         continue;
                     }
                     let t = dot(tri.f, q) * r;
-                    if t <= 0.0 || t > far {
+                    if t <= after || t > far {
                         continue;
                     }
                     // `best.tri` is MISS (above every index) until a hit.
@@ -329,5 +376,32 @@ mod tests {
             scene.closest(&Ray::new([0.0; 3], [0.0; 3], 0.0)),
             Record::MISS
         );
+    }
+
+    /// A ray sent on past a hit (`Ray::after`) meets the next sheet at the
+    /// distance from its own origin, and nothing past the last.
+    #[test]
+    fn a_ray_after_a_hit_meets_the_next_sheet() {
+        let sheet = |z: f32| Tri {
+            p: [[-5.0, -5.0, z], [5.0, -5.0, z], [0.0, 5.0, z]],
+            uv: [[0.0; 2]; 3],
+            material: 0,
+            cluster: 0,
+        };
+        let tris = [sheet(1.0), sheet(2.5), sheet(4.0)];
+        let bvh = Bvh::new(&tris);
+        let scene = Scene::new(&tris, &bvh, &Masks::solid(1));
+        let ray = Ray::new([0.1, 0.2, 0.0], [0.0, 0.0, 1.0], 100.0);
+        assert_eq!(ray.start(), 0.0);
+        let mut seen = Vec::new();
+        let mut at = ray;
+        while let Some(h) = scene.closest(&at).hit() {
+            seen.push((h.tri, h.t));
+            at = ray.after(h.t);
+        }
+        assert_eq!(seen.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 1, 2]);
+        for (&(_, t), want) in seen.iter().zip([1.0, 2.5, 4.0]) {
+            assert!((t - want).abs() < 1e-5, "{seen:?}");
+        }
     }
 }

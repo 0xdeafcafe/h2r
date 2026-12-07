@@ -3,8 +3,11 @@
 //! footprints. Traced once per BSP with no random number: ray sets are
 //! low-discrepancy sequences turned by a hash of the point's index.
 use super::{PointLight, Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
+use crate::flat::{Ray, Record};
 use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
+use std::time::{Duration, Instant};
 
 /// Surfel grid cell, world units.
 pub const CELL: f32 = 0.3;
@@ -21,20 +24,123 @@ pub const PROBE_SPACING: f32 = 1.0;
 const LIFT: f32 = 1e-3;
 const SENDER_BITS: u32 = 20;
 /// Points whose rays are traced and merged together: one GPU batch of
-/// rays. Their [`Gathered`] are folded into [`Links`] before the next run.
+/// rays. Each point's rays are folded into its links ([`Folded`]) by the
+/// worker that merged them, so a run holds its links, not sender maps.
 const GATHER_RUN: usize = crate::gpu::BATCH / RAYS as usize;
 const _: () = assert!(GATHER_RUN >= 1);
+/// Rounds a batch's rays are sent on past hits the cutout lets through
+/// ([`Tracer::resolve`]); a ray still going after them is traced on the CPU.
+const SEND_ON_ROUNDS: usize = 16;
+/// Direction bins a batch's rays are ordered by on the device: 8 by 8
+/// octahedral cells ([`order_bin`]).
+const ORDER_BINS: usize = 64;
 
-/// The most heap one run of [`Gathered`] can hold: every ray of every
-/// point a sender of its own, each map entry charged its share of a leaf
-/// at its emptiest (5 of 11 slots) and of the inner nodes above it.
-pub(crate) fn gathered_run_bytes() -> usize {
-    // A leaf of `BTreeMap<u32, (u32, V3)>`: parent, index and length,
-    // 11 keys and 11 values; an inner node adds 12 edges.
-    let leaf = 8 + 2 + 2 + 11 * 4 + 11 * std::mem::size_of::<(u32, V3)>();
-    let inner = leaf + 12 * 8;
-    let per_entry = (leaf + inner / 5).div_ceil(5);
-    GATHER_RUN * (std::mem::size_of::<Gathered>() + RAYS as usize * per_entry)
+/// The most heap the device's trace holds at once: two runs made ready
+/// ([`Prepared`]: shots, rays, their order), one run's hits, and one
+/// run's folded links at [`MAX_LINKS`] each, every worker's sender map
+/// aside (one point's at a time).
+pub(crate) fn run_bytes() -> usize {
+    use std::mem::size_of;
+    let rays = GATHER_RUN * RAYS as usize;
+    let prepared = GATHER_RUN * size_of::<Shot>() + rays * (size_of::<V3>() + size_of::<Ray>() + 2 * 4);
+    let folded = GATHER_RUN * (size_of::<Folded>() + MAX_LINKS * (4 + 4));
+    2 * prepared + rays * size_of::<Record>() + folded
+}
+
+/// FxHash (rustc's): a multiply and a rotate a word. The trace's maps are
+/// keyed by small integers and grid cells, looked up once a ray; SipHash
+/// was most of a lookup. Only the speed of a lookup depends on it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Fx(u64);
+
+impl Fx {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            self.add(u64::from_le_bytes(w));
+        }
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.add(u64::from(i));
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+    fn write_i32(&mut self, i: i32) {
+        self.add(u64::from(i as u32));
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+
+pub(crate) type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+
+/// Where the transport's time went, for the bake's log line. On the
+/// device the CPU's phases (shoot, resolve, fold) run while the device
+/// traces the next batch, so `wait` is the time the CPU had nothing to do.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Phases {
+    /// The scene's buffers made and put on the device.
+    pub setup: Duration,
+    pub surfels: Duration,
+    /// Ray directions and each batch's order and rays (CPU).
+    pub shoot: Duration,
+    /// Waiting for the device's trace.
+    pub wait: Duration,
+    /// Hits copied out of the read-back buffer.
+    pub readback: Duration,
+    /// Cutout tests at hits on masks and the rays sent on past them, less
+    /// their waits and read-backs.
+    pub resolve: Duration,
+    /// Hits merged into links (with no device, the CPU's trace too).
+    pub fold: Duration,
+    /// The probe grid laid out.
+    pub probes: Duration,
+    pub footprints: Duration,
+    pub rays: u64,
+    /// Rays sent on past a hit the cutout let through, every round.
+    pub sent_on: u64,
+    /// Rays traced on the CPU: all of them with no device, else those
+    /// still going after [`SEND_ON_ROUNDS`].
+    pub cpu_rays: u64,
+}
+
+impl std::fmt::Display for Phases {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = |d: Duration| d.as_secs_f64();
+        write!(
+            f,
+            "setup {:.1} s, surfels {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
+             resolve {:.1}, fold {:.1}, probe grid {:.1}, footprints {:.1}; \
+             {:.1} M rays, {:.2} M sent on, {:.2} M on the CPU",
+            s(self.setup),
+            s(self.surfels),
+            s(self.shoot),
+            s(self.wait),
+            s(self.readback),
+            s(self.resolve),
+            s(self.fold),
+            s(self.probes),
+            s(self.footprints),
+            self.rays as f64 / 1e6,
+            self.sent_on as f64 / 1e6,
+            self.cpu_rays as f64 / 1e6,
+        )
+    }
 }
 
 /// One link: a sender, a weight in 1/256 steps and a gate, in 32 bits.
@@ -138,7 +244,7 @@ impl Links {
 }
 
 /// Each point's links as the trace merges them ([`Tracer::gather_all`]
-/// hands a run's [`Gathered`] over at once and drops them): the rows, the
+/// hands each point's [`Folded`] over in order): the rows, the
 /// link directions when kept (probes), and the rays that met a back face
 /// or found no sender.
 struct Rows {
@@ -163,15 +269,14 @@ impl Rows {
         }
     }
 
-    fn push(&mut self, g: &Gathered, keep_dirs: bool) {
-        self.back += u64::from(g.back);
-        self.lost += u64::from(g.lost);
-        let (links, dirs) = g.links();
-        self.links.packed.extend(links);
+    fn push(&mut self, f: &Folded, keep_dirs: bool) {
+        self.back += u64::from(f.back);
+        self.lost += u64::from(f.lost);
+        self.links.packed.extend_from_slice(&f.links);
         let end = u32::try_from(self.links.packed.len()).expect("under 4 G links");
         self.links.offsets.push(end);
         if keep_dirs {
-            self.dirs.extend(dirs);
+            self.dirs.extend_from_slice(&f.dirs);
         }
     }
 }
@@ -237,9 +342,9 @@ impl Transport {
     }
 }
 
-fn nearest_surfel(
+fn nearest_surfel<S: BuildHasher>(
     surfels: &[Surfel],
-    index: &HashMap<Cell, u32>,
+    index: &HashMap<Cell, u32, S>,
     cell: Cell,
     p: V3,
 ) -> Option<u32> {
@@ -275,10 +380,16 @@ pub struct Inputs<'a, 'w> {
 }
 
 /// Traces the transport. On a device the rays go in batches through
-/// `gpu::Tracer`; a ray whose nearest hit is on a material whose cutout
-/// varies is traced again on the CPU, so both give the CPU's links but
-/// for a ray the device's float rounding parts at an edge.
+/// `gpu::Tracer`, a material whose cutout varies traced there as solid; a
+/// ray whose hit on one the cutout lets through is sent on past it, on the
+/// device, so both give the CPU's links but for a ray the device's float
+/// rounding parts at an edge.
 pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
+    build_timed(inputs).map(|(t, _)| t)
+}
+
+/// [`build`], with where its time went.
+pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let Inputs {
         world,
         sources,
@@ -286,15 +397,20 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         cluster_of,
         gpu,
     } = inputs;
+    let mut phases = Phases::default();
+    let started = Instant::now();
     let device = gpu.map(|(device, queue)| Device::new(world, device, queue));
     let device = device.as_ref();
+    phases.setup = started.elapsed();
     ensure!(
         receivers.len() <= MAX_RECEIVERS,
         "{} receivers, over the cap of {MAX_RECEIVERS}",
         receivers.len()
     );
+    let started = Instant::now();
     let (surfels, cell) = surfels(world)?;
-    let index: HashMap<Cell, u32> = surfels
+    phases.surfels = started.elapsed();
+    let index: FxMap<Cell, u32> = surfels
         .iter()
         .enumerate()
         .map(|(i, s)| (s.cell, i as u32))
@@ -320,7 +436,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         })
         .collect();
     let mut surfel_rows = Rows::new(surfel_points.len());
-    tracer.gather_all(&surfel_points, device, |_, g| surfel_rows.push(&g, false));
+    tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| surfel_rows.push(&f, false));
     drop(surfel_points);
     let receiver_points: Vec<Point> = receivers
         .iter()
@@ -334,16 +450,18 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         })
         .collect();
     let mut receiver_rows = Rows::new(receiver_points.len());
-    tracer.gather_all(&receiver_points, device, |_, g| receiver_rows.push(&g, false));
+    tracer.gather_all(&receiver_points, device, &mut phases, &mut |_, f| receiver_rows.push(&f, false));
     drop(receiver_points);
-    let (probes, probe_rows) = probes(world, &tracer, cluster_of, device);
+    let (probes, probe_rows) = probes(world, &tracer, cluster_of, device, &mut phases);
     let back_by_origin = [surfel_rows.back, receiver_rows.back, probe_rows.back];
     let lost_rays = surfel_rows.lost + receiver_rows.lost + probe_rows.lost;
     let (surfel_links, receiver_links) = (surfel_rows.links, receiver_rows.links);
     let (probe_links, probe_dirs) = (probe_rows.links, probe_rows.dirs);
     let back_rays = back_by_origin.iter().sum();
+    let started = Instant::now();
     let footprints = footprints(world, sources, &surfels);
-    Ok(Transport {
+    phases.footprints = started.elapsed();
+    let transport = Transport {
         surfels,
         surfel_links,
         receivers,
@@ -358,7 +476,8 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         back_by_origin,
         lost_rays,
         cell,
-    })
+    };
+    Ok((transport, phases))
 }
 
 #[derive(Default)]
@@ -457,16 +576,38 @@ fn point(t: &Tri, b1: f32, b2: f32) -> V3 {
     std::array::from_fn(|c| t.p[0][c] * (1.0 - b1 - b2) + t.p[1][c] * b1 + t.p[2][c] * b2)
 }
 
-/// Rays from one point, their hits merged by sender.
+/// Rays from one point, their hits merged by sender. The links sort the
+/// senders by weight and index, so the map's order is not in the answer.
 #[derive(Default)]
 pub struct Gathered {
-    senders: BTreeMap<u32, (u32, V3)>,
+    senders: FxMap<u32, (u32, V3)>,
     back: u32,
     lost: u32,
     distance: [(f32, u32); 16],
 }
 
+/// One point's rays folded: its links and their mean directions, the rays
+/// that met a back face or found no sender, and its mean hit distances.
+pub(crate) struct Folded {
+    links: Vec<u32>,
+    dirs: Vec<[i16; 2]>,
+    back: u32,
+    lost: u32,
+    distance: [f32; 16],
+}
+
 impl Gathered {
+    fn fold(&self) -> Folded {
+        let (links, dirs) = self.links();
+        Folded {
+            links,
+            dirs,
+            back: self.back,
+            lost: self.lost,
+            distance: self.distances(),
+        }
+    }
+
     /// The links (weakest dropped past [`MAX_LINKS`], their weight shared
     /// by the rest in proportion) and each link's mean direction.
     fn links(&self) -> (Vec<u32>, Vec<[i16; 2]>) {
@@ -523,7 +664,7 @@ struct Tracer<'a, 'w> {
     world: &'a World<'w>,
     sources: &'a Sources,
     surfels: &'a [Surfel],
-    index: &'a HashMap<Cell, u32>,
+    index: &'a FxMap<Cell, u32>,
     cell: f32,
     sky_dirs: &'a [V3],
 }
@@ -534,6 +675,29 @@ struct Shot {
     origin: V3,
     sky: Option<u32>,
     dirs: Vec<V3>,
+}
+
+/// One run of points made ready for the device: their shots, and the
+/// rays ordered by direction ([`order_bin`]) so an invocation group walks
+/// the BVH together: `rays[place[k]]` is ray `k % RAYS` of point
+/// `k / RAYS`, and `order` is `place`'s inverse.
+struct Prepared {
+    shots: Vec<Shot>,
+    rays: Vec<Ray>,
+    place: Vec<u32>,
+    order: Vec<u32>,
+}
+
+/// A direction's cell of [`ORDER_BINS`]: 8 by 8 over the octahedral map.
+fn order_bin(d: V3) -> u8 {
+    let [u, v] = oct(d).map(|x| (((x + 1.0) * 4.0) as usize).min(7));
+    (v * 8 + u) as u8
+}
+
+/// Ray `k` (point `k / RAYS`, ray `k % RAYS`) in `shots`.
+fn ray_of(shots: &[Shot], k: usize) -> (&Shot, V3) {
+    let shot = &shots[k / RAYS as usize];
+    (shot, shot.dirs[k % RAYS as usize])
 }
 
 /// A point the transport gathers at: its position, its shading and
@@ -548,9 +712,10 @@ struct Point {
 }
 
 /// The transport's rays on the GPU (`gpu::Tracer`): every material whose
-/// cutout is the same everywhere is traced there, one that varies as solid,
-/// and a ray whose nearest hit is on such a material is traced again on
-/// the CPU with the cutout itself, so the answer is the CPU's.
+/// cutout is the same everywhere is traced there, one that varies as solid.
+/// A hit on such a material is tested with the cutout itself on the CPU,
+/// and a ray it lets through is sent on past the hit on the device
+/// ([`Tracer::resolve`]), so the answer is the CPU's.
 struct Device {
     tracer: crate::gpu::Tracer,
     /// Per material: its cutout depends on the point.
@@ -656,59 +821,199 @@ impl Tracer<'_, '_> {
         g
     }
 
-    /// Every point's [`Gathered`], in order, handed to `sink` with the
+    /// Every point's [`Folded`], in order, handed to `sink` with the
     /// point's index: on the CPU, or with `gpu` in batches of
     /// [`crate::gpu::BATCH`] rays on the device. The points go
-    /// [`GATHER_RUN`] at a time and a run's results are dropped once the
-    /// sink has them, so the trace holds one run's sender maps, not the
-    /// level's ([`gathered_run_bytes`]).
-    fn gather_all(&self, points: &[Point], gpu: Option<&Device>, mut sink: impl FnMut(usize, Gathered)) {
+    /// [`GATHER_RUN`] at a time, each point's sender map folded into its
+    /// links by the worker that filled it ([`run_bytes`]).
+    fn gather_all(
+        &self,
+        points: &[Point],
+        gpu: Option<&Device>,
+        phases: &mut Phases,
+        sink: &mut dyn FnMut(usize, Folded),
+    ) {
+        if let Some(gpu) = gpu {
+            return self.gather_device(points, gpu, phases, sink);
+        }
         for (r, run) in points.chunks(GATHER_RUN).enumerate() {
-            let gathered = match gpu {
-                None => par_map(run.len(), |i| self.gather(&run[i])),
-                Some(gpu) => self.gather_gpu(run, gpu),
-            };
-            for (i, g) in gathered.into_iter().enumerate() {
-                sink(r * GATHER_RUN + i, g);
+            let started = Instant::now();
+            let folded = par_map(run.len(), |i| self.gather(&run[i]).fold());
+            phases.fold += started.elapsed();
+            let rays = (run.len() * RAYS as usize) as u64;
+            phases.rays += rays;
+            phases.cpu_rays += rays;
+            for (i, f) in folded.into_iter().enumerate() {
+                sink(r * GATHER_RUN + i, f);
             }
         }
     }
 
-    /// One run's rays in one batch on the device; a hit on a material
-    /// whose cutout varies is traced again on the CPU.
-    fn gather_gpu(&self, run: &[Point], gpu: &Device) -> Vec<Gathered> {
-        let shots = par_map(run.len(), |i| self.shoot(&run[i]));
-        let rays: Vec<crate::flat::Ray> = shots
-            .iter()
-            .flat_map(|s| {
-                s.dirs
-                    .iter()
-                    .map(|&d| crate::flat::Ray::new(s.origin, d, f32::INFINITY))
-            })
-            .collect();
-        let records = gpu.tracer.trace(&rays);
-        drop(rays);
-        par_map(shots.len(), |i| {
-            let shot = &shots[i];
-            let records = &records[i * RAYS as usize..(i + 1) * RAYS as usize];
-            let mut g = Gathered::default();
-            for (&dir, rec) in shot.dirs.iter().zip(records) {
-                let hit = match rec.hit() {
-                    Some(h)
-                        if gpu
-                            .varies
-                            .get(self.world.tris[h.tri as usize].material as usize)
-                            .copied()
-                            .unwrap_or(false) =>
-                    {
-                        self.world.closest(shot.origin, dir, f32::INFINITY)
-                    }
-                    h => h,
-                };
-                self.take(&mut g, shot, dir, hit);
+    /// [`Tracer::gather_all`] on the device, one run in flight: while the
+    /// device traces run `r`, the CPU makes run `r + 1` ready, and once run
+    /// `r`'s hits are resolved run `r + 1` goes to the device and the CPU
+    /// folds run `r`. No CPU step waits on the device but the collect.
+    fn gather_device(
+        &self,
+        points: &[Point],
+        gpu: &Device,
+        phases: &mut Phases,
+        sink: &mut dyn FnMut(usize, Folded),
+    ) {
+        let runs: Vec<&[Point]> = points.chunks(GATHER_RUN).collect();
+        let mut flight: Option<(usize, Prepared, crate::gpu::Pending)> = None;
+        for r in 0..=runs.len() {
+            let next = runs.get(r).map(|run| {
+                let started = Instant::now();
+                let prepared = self.prepare(run);
+                phases.shoot += started.elapsed();
+                prepared
+            });
+            let done = flight.take().map(|(at, prepared, pending)| {
+                let mut records = Vec::with_capacity(prepared.rays.len());
+                let c = gpu.tracer.collect(pending, &mut records);
+                phases.wait += c.wait;
+                phases.readback += c.readback;
+                self.resolve(&prepared, &mut records, gpu, phases);
+                (at, prepared, records)
+            });
+            if let Some(prepared) = next {
+                phases.rays += prepared.rays.len() as u64;
+                let pending = gpu.tracer.submit(&prepared.rays);
+                flight = Some((r, prepared, pending));
             }
-            g
+            if let Some((at, prepared, records)) = done {
+                let started = Instant::now();
+                let folded = par_map(prepared.shots.len(), |i| {
+                    let shot = &prepared.shots[i];
+                    let first = i * RAYS as usize;
+                    let mut g = Gathered::default();
+                    for (j, &dir) in shot.dirs.iter().enumerate() {
+                        let record = records[prepared.place[first + j] as usize];
+                        self.take(&mut g, shot, dir, record.hit());
+                    }
+                    g.fold()
+                });
+                phases.fold += started.elapsed();
+                for (i, f) in folded.into_iter().enumerate() {
+                    sink(at * GATHER_RUN + i, f);
+                }
+            }
+        }
+    }
+
+    /// A run's shots and its rays in direction order: a stable counting
+    /// sort by [`order_bin`], so within a bin the rays keep the points'
+    /// order (neighbours on the surface) and the device's invocation
+    /// groups walk the same nodes. The order changes no ray.
+    fn prepare(&self, run: &[Point]) -> Prepared {
+        let shots = par_map(run.len(), |i| self.shoot(&run[i]));
+        let bins: Vec<u8> = par_map(shots.len(), |i| {
+            shots[i].dirs.iter().map(|&d| order_bin(d)).collect::<Vec<u8>>()
         })
+        .concat();
+        let mut start = [0u32; ORDER_BINS];
+        for &b in &bins {
+            start[usize::from(b)] += 1;
+        }
+        let mut at = 0;
+        for s in &mut start {
+            (*s, at) = (at, at + *s);
+        }
+        let mut place = vec![0u32; bins.len()];
+        let mut order = vec![0u32; bins.len()];
+        for (k, &b) in bins.iter().enumerate() {
+            let p = start[usize::from(b)];
+            start[usize::from(b)] += 1;
+            place[k] = p;
+            order[p as usize] = k as u32;
+        }
+        let rays = par_map(order.len(), |p| {
+            let (shot, dir) = ray_of(&shots, order[p] as usize);
+            Ray::new(shot.origin, dir, f32::INFINITY)
+        });
+        Prepared {
+            shots,
+            rays,
+            place,
+            order,
+        }
+    }
+
+    /// Whether `record` is a hit on a material whose cutout varies (the
+    /// device took it as solid) that the cutout lets through: the CPU's
+    /// walk would have gone on past it. The cutout reads the material's UV
+    /// at the hit's barycentrics as `Bvh::closest` does.
+    fn passes(&self, gpu: &Device, record: &Record) -> bool {
+        let Some(h) = record.hit() else {
+            return false;
+        };
+        let tri = &self.world.tris[h.tri as usize];
+        if !gpu.varies.get(tri.material as usize).copied().unwrap_or(false) {
+            return false;
+        }
+        let uv = std::array::from_fn(|k| {
+            tri.uv[0][k] * (1.0 - h.uv[0] - h.uv[1]) + tri.uv[1][k] * h.uv[0] + tri.uv[2][k] * h.uv[1]
+        });
+        !self.world.cutout.covers(tri.material, uv)
+    }
+
+    /// The positions of `among` (all of them when `None`) whose record
+    /// [`Tracer::passes`], in order.
+    fn passing(&self, gpu: &Device, records: &[Record], among: Option<&[u32]>) -> Vec<u32> {
+        const RUN: usize = 1 << 14;
+        let n = among.map_or(records.len(), <[u32]>::len);
+        par_map(n.div_ceil(RUN), |c| {
+            (c * RUN..((c + 1) * RUN).min(n))
+                .map(|i| among.map_or(i as u32, |a| a[i]))
+                .filter(|&p| self.passes(gpu, &records[p as usize]))
+                .collect::<Vec<u32>>()
+        })
+        .concat()
+    }
+
+    /// The CPU's answer for every ray of the run: a hit on a material whose
+    /// cutout varies that the cutout lets through is sent on past it on
+    /// the device (`flat::Ray::after`: the same origin, so a later hit has
+    /// the distance a ray from the origin gives it), round after round;
+    /// a ray still going after [`SEND_ON_ROUNDS`] is traced on the CPU.
+    fn resolve(&self, prepared: &Prepared, records: &mut [Record], gpu: &Device, phases: &mut Phases) {
+        let started = Instant::now();
+        let mut device = Duration::ZERO;
+        let mut open = self.passing(gpu, records, None);
+        for _ in 0..SEND_ON_ROUNDS {
+            if open.is_empty() {
+                break;
+            }
+            let again: Vec<Ray> = open
+                .iter()
+                .map(|&p| prepared.rays[p as usize].after(records[p as usize].t))
+                .collect();
+            phases.sent_on += again.len() as u64;
+            let mut hits = Vec::with_capacity(again.len());
+            for chunk in again.chunks(crate::gpu::BATCH) {
+                let pending = gpu.tracer.submit(chunk);
+                let c = gpu.tracer.collect(pending, &mut hits);
+                phases.wait += c.wait;
+                phases.readback += c.readback;
+                device += c.wait + c.readback;
+            }
+            for (&p, h) in open.iter().zip(hits) {
+                records[p as usize] = h;
+            }
+            open = self.passing(gpu, records, Some(&open));
+        }
+        if !open.is_empty() {
+            phases.cpu_rays += open.len() as u64;
+            let hits = par_map(open.len(), |i| {
+                let (shot, dir) = ray_of(&prepared.shots, prepared.order[open[i] as usize] as usize);
+                Record::of(self.world.closest(shot.origin, dir, f32::INFINITY))
+            });
+            for (&p, h) in open.iter().zip(hits) {
+                records[p as usize] = h;
+            }
+        }
+        phases.resolve += started.elapsed().saturating_sub(device);
     }
 
     /// One ray of `shot` along `dir` and its nearest hit, merged into `g`.
@@ -722,13 +1027,15 @@ impl Tracer<'_, '_> {
                     g.lost += 1;
                     return;
                 };
-                let b = (0..self.sky_dirs.len())
-                    .max_by(|&x, &y| {
-                        dot(dir, self.sky_dirs[x])
-                            .total_cmp(&dot(dir, self.sky_dirs[y]))
-                            .then(y.cmp(&x))
-                    })
-                    .unwrap();
+                // The nearest bin, ties to the lower index: one dot a bin.
+                let mut b = 0;
+                let mut best = dot(dir, self.sky_dirs[0]);
+                for (i, &s) in self.sky_dirs.iter().enumerate().skip(1) {
+                    let d = dot(dir, s);
+                    if d.total_cmp(&best).is_gt() {
+                        (b, best) = (i, d);
+                    }
+                }
                 let first_sky = self.surfels.len() as u32;
                 let e = g
                     .senders
@@ -768,7 +1075,9 @@ fn probes(
     tracer: &Tracer,
     cluster_of: Option<&(dyn Fn(V3) -> Option<u32> + Sync)>,
     device: Option<&Device>,
+    phases: &mut Phases,
 ) -> (Vec<Probe>, Rows) {
+    let started = Instant::now();
     let clusters = world.tris.iter().map(|t| t.cluster + 1).max().unwrap_or(0) as usize;
     let mut bounds = vec![([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); clusters];
     for t in &world.tris {
@@ -811,6 +1120,7 @@ fn probes(
         }
         spacing *= 1.26;
     };
+    phases.probes += started.elapsed();
     let shots: Vec<Point> = points
         .iter()
         .enumerate()
@@ -824,17 +1134,17 @@ fn probes(
         .collect();
     let mut probes = Vec::new();
     let mut rows = Rows::new(points.len());
-    tracer.gather_all(&shots, device, |i, g| {
-        if g.back * 2 > RAYS {
+    tracer.gather_all(&shots, device, phases, &mut |i, f| {
+        if f.back * 2 > RAYS {
             return;
         }
         let (p, cluster) = points[i];
         probes.push(Probe {
             position: p,
             cluster,
-            distance: g.distances(),
+            distance: f.distance,
         });
-        rows.push(&g, true);
+        rows.push(&f, true);
     });
     (probes, rows)
 }
@@ -1054,8 +1364,9 @@ mod tests {
     }
 
     /// The trace folds each run of points into rows as it goes: the rows
-    /// are each point's links in order, and a run's maps stay under 64 MiB
-    /// (all of 05a's points held at once were gigabytes).
+    /// are each point's links in order, and the device's trace holds under
+    /// 128 MiB at once, well inside a page group's `GROUP_BYTES` (all of
+    /// 05a's points held at once were gigabytes).
     #[test]
     fn rows_fold_each_point_and_a_run_is_bounded() {
         let mut rows = Rows::new(3);
@@ -1070,7 +1381,7 @@ mod tests {
                 g.senders.insert(s * 7 + p, (1 + s % 3, [0., 0., 1.]));
             }
             want.push(g.links());
-            rows.push(&g, p == 1);
+            rows.push(&g.fold(), p == 1);
         }
         assert_eq!(rows.links.len(), 3);
         for (i, (links, _)) in want.iter().enumerate() {
@@ -1079,9 +1390,71 @@ mod tests {
         assert_eq!(rows.dirs, want[1].1, "only the kept points' directions");
         assert_eq!((rows.back, rows.lost), (3, 6));
         assert!(
-            gathered_run_bytes() <= 64 << 20,
+            run_bytes() <= 128 << 20 && run_bytes() <= crate::bsp::GROUP_BYTES / 2,
             "a run of {GATHER_RUN} points may hold {} bytes",
-            gathered_run_bytes()
+            run_bytes()
+        );
+    }
+
+    /// FxMap keys the trace's maps: the same entries whatever the hasher,
+    /// and a cell's lookup finds it.
+    #[test]
+    fn the_fast_maps_find_every_cell() {
+        let cells: Vec<Cell> = (0..2000)
+            .map(|i| Cell {
+                cluster: i % 7,
+                facing: (i % 6) as u8,
+                at: [i as i32 - 1000, -(i as i32) / 3, (i % 11) as i32],
+            })
+            .collect();
+        let fx: FxMap<Cell, u32> = cells.iter().enumerate().map(|(i, &c)| (c, i as u32)).collect();
+        let sip: HashMap<Cell, u32> = cells.iter().enumerate().map(|(i, &c)| (c, i as u32)).collect();
+        assert_eq!(fx.len(), sip.len());
+        for c in &cells {
+            assert_eq!(fx.get(c), sip.get(c));
+        }
+    }
+
+    /// The rays of a run go to the device by direction, each once: the
+    /// order is a permutation, `place` its inverse, every bin's rays
+    /// together and in the points' order within it.
+    #[test]
+    fn a_runs_rays_are_ordered_by_direction_and_each_traced_once() {
+        let surfels = Vec::new();
+        let index = FxMap::default();
+        let sky_dirs = fibonacci(SKY_BINS);
+        let world = World::new(Vec::new(), Vec::new(), &crate::Solid);
+        let sources = Sources::default();
+        let tracer = Tracer {
+            world: &world,
+            sources: &sources,
+            surfels: &surfels,
+            index: &index,
+            cell: CELL,
+            sky_dirs: &sky_dirs,
+        };
+        let points: Vec<Point> = (0..37u32)
+            .map(|i| Point {
+                p: [i as f32, 0.0, 0.0],
+                normal: (i % 3 != 0).then_some([0.0, 0.0, 1.0]),
+                geometric: (i % 3 != 0).then_some([0.0, 0.0, 1.0]),
+                cluster: 0,
+                seed: i,
+            })
+            .collect();
+        let prepared = tracer.prepare(&points);
+        let n = points.len() * RAYS as usize;
+        assert_eq!((prepared.rays.len(), prepared.place.len()), (n, n));
+        for k in 0..n {
+            assert_eq!(prepared.order[prepared.place[k] as usize] as usize, k);
+            let (shot, dir) = ray_of(&prepared.shots, k);
+            assert_eq!(prepared.rays[prepared.place[k] as usize], Ray::new(shot.origin, dir, f32::INFINITY));
+        }
+        let bins: Vec<u8> = prepared.order.iter().map(|&k| order_bin(ray_of(&prepared.shots, k as usize).1)).collect();
+        assert!(bins.windows(2).all(|w| w[0] <= w[1]), "bins in order");
+        assert!(
+            prepared.order.windows(2).zip(bins.windows(2)).all(|(o, b)| b[0] != b[1] || o[0] < o[1]),
+            "the points' order within a bin"
         );
     }
 
