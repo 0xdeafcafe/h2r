@@ -15,10 +15,10 @@ fn fourcc(s: &str) -> FourCc {
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
 /// bipeds' layouts (`bipd`, `hlmt`, the globals' player blocks) and the devices
 /// (`mach`, `ctrl`).
-const GROUPS: [&str; 42] = [
+const GROUPS: [&str; 45] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "effe", "matg", "bipd", "hlmt", "mach", "ctrl",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "mach", "ctrl", "prt3",
 ];
 
 /// Groups Guardian has no tag of.

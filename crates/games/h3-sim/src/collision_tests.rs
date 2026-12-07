@@ -345,6 +345,75 @@ fn a_held_jump_launches_once_the_gate_opens_and_a_player_waits_out_the_cooldown(
     assert_eq!(o.since_jump, COUNT_MAX);
 }
 
+fn carried(tick: u32) -> Motion {
+    Motion {
+        velocity: [50.0, 0.0, 0.0],
+        ground_velocity: [50.0, 0.0, 0.0],
+        ground_carry: Some(sim_objects::steps::GroundCarry::default()),
+        tick,
+        ..Motion::default()
+    }
+}
+
+#[test]
+fn the_carry_cap_runs_the_tick_after_the_anchor_was_kept_and_the_step_keeps_the_anchor() {
+    let mut o = standing_object();
+    // The first tick has no anchor kept: uncapped, and the step keeps this one.
+    let mut m = carried(5);
+    m.root_motion = [0.1, 0.0, 0.0];
+    assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor()), Step::Ran);
+    assert!(m.velocity[0] > 10.0, "no earlier anchor: {:?}", m.velocity);
+    assert_eq!((o.carry_kept, o.carry_tick), (true, 5));
+    let kept = o.carry_anchor_bits.map(f32::from_bits);
+    assert!(kept[0] > 0.0, "the animation velocity is kept: {kept:?}");
+    // The next tick follows it: capped (the limit is the anchor's change and half a unit).
+    let mut m = carried(6);
+    m.root_motion = [0.1, 0.0, 0.0];
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    assert!(m.velocity[0].abs() < 1.0, "capped: {:?}", m.velocity);
+    assert_eq!(o.carry_tick, 6);
+    // A tick that skips one starts over.
+    let mut m = carried(9);
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    assert!(m.velocity[0] > 10.0, "a gap in ticks: {:?}", m.velocity);
+    assert_eq!(o.carry_tick, 9);
+}
+
+#[test]
+fn a_host_that_asks_for_no_cap_keeps_no_anchor() {
+    let mut o = standing_object();
+    let mut m = Motion { tick: 3, ..Motion::default() };
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    assert!(!o.carry_kept);
+}
+
+#[test]
+fn a_players_kept_jump_cooldown_holds_the_gate_and_a_launch_sets_it() {
+    // The host fills a player's cooldown as 0; the object keeps the count.
+    let mut o = H3Object { jump_cooldown: 10, ..standing_object() };
+    let mut m = Motion { jump_held: true, jump_cooldown: Some(0), player: true, ..Motion::default() };
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    assert!(m.velocity[2] < 0.0, "held shut: {:?}", m.velocity);
+    assert_eq!(o.jump_cooldown, 9, "counted down a tick");
+    // A launch from an open gate keeps the cooldown on the object.
+    let mut o = standing_object();
+    let mut m = Motion { jump_held: true, jump_cooldown: Some(0), player: true, ..Motion::default() };
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    near(m.velocity[2], 3.0, 1e-6);
+    assert_eq!(o.jump_cooldown, 9);
+    // Idle ticks count it down to 0 and stop.
+    for _ in 0..12 {
+        let mut idle = Motion { jump_cooldown: Some(0), player: true, ..Motion::default() };
+        biped::step_contacts(&mut o, &mut idle, &bipd(), &on_floor());
+    }
+    assert_eq!(o.jump_cooldown, 0);
+    // A non-player keeps none.
+    let mut o = standing_object();
+    let mut m = Motion { jump_held: true, ..Motion::default() };
+    biped::step_contacts(&mut o, &mut m, &bipd(), &on_floor());
+    assert_eq!(o.jump_cooldown, 0);
+}
+
 #[test]
 fn a_jump_is_not_taken_without_the_button_or_after_a_hard_landing() {
     let mut o = standing_object();

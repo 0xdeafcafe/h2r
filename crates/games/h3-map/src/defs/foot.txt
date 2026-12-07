@@ -1,0 +1,23 @@
+# material_effects: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group foot 0xc material_effects
+  0x0 block effects 0x24
+    0x0 block old_materials 0x2c
+      0x0 tagref effect
+      0x10 tagref sound
+      0x20 stringid global_material_name
+      0x24 i16 global_material_index
+      0x28 enum8 sweetener_mode 0=sweetener_default 1=sweetener_enabled 2=sweetener_disabled
+    0xc block sounds 0x28
+      0x0 tagref tag
+      0x10 tagref secondary_tag
+      0x20 stringid global_material_name
+      0x24 i16 global_material_index
+      0x26 enum8 sweetener_mode 0=sweetener_default 1=sweetener_enabled 2=sweetener_disabled
+    0x18 block effects 0x28
+      0x0 tagref tag
+      0x10 tagref secondary_tag
+      0x20 stringid global_material_name
+      0x24 i16 global_material_index
+      0x26 enum8 sweetener_mode 0=sweetener_default 1=sweetener_enabled 2=sweetener_disabled

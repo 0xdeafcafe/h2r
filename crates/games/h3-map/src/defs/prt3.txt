@@ -1,0 +1,81 @@
+# particle: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Only the fields the converter reads are named (docs/games/h3/weapons.md, "Particles"); every other byte is a raw span.
+# The render method at +0x3c is rmsh's first 0x34 bytes (definition, options, parameters, postprocess: defs/rmsh.txt),
+# its offsets plus 0x3c; the layout is read off Guardian's assault rifle particles (docs/engine/native-render/notes/2026-12-06-h3-particles-evidence.md).
+group prt3 0x194 particle
+  0x0 u32 flags
+  0x3c tagref definition
+  0x4c block options 0x2
+    0x0 i16 short
+  0x58 block parameters 0x3c
+    0x0 stringid parameter_name
+    0x4 enum32 parameter_type 0=bitmap 1=color 2=real 3=int 4=bool 5=argb_color
+    0x8 tagref bitmap
+    0x18 f32 real
+    0x1c i32 int_bool
+    0x20 i16 bitmap_flags
+    0x22 i16 bitmap_filter_mode
+    0x24 i16 bitmap_comparison_function
+    0x26 i16 bitmap_address_mode
+    0x28 i16 bitmap_address_mode_x
+    0x2a i16 bitmap_address_mode_y
+    0x2c i16 bitmap_anisotropy_amount
+    0x2e i16 bitmap_extern_rtt_mode
+    0x30 block animated_parameters 0x24
+      0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+      0x4 stringid input_name
+      0x8 stringid range_name
+      0xc f32 time_period
+      0x10 dataref animation_function
+  0x64 block postprocess 0x84
+    0x0 tagref shader_template
+    0x10 block textures 0x18
+      0x0 tagref bitmap_reference
+      0x10 i16 bitmap_index
+      0x12 u8 address_mode
+      0x13 u8 filter_mode
+      0x14 u8 external_texture_mode
+      0x15 i8 texture_transform_constant_index
+      0x16 u16 block_index_data
+    0x1c block float_constants 0x10
+      0x0 vector3 constant
+      0xc f32 constant_w
+    0x28 block integer_constants 0x4
+      0x0 i32 constant
+    0x34 flags32 boolean_constants 0=constant_0 1=constant_1 2=constant_2 3=constant_3 4=constant_4 5=constant_5 6=constant_6 7=constant_7 8=constant_8 9=constant_9 10=constant_10 11=constant_11 12=constant_12 13=constant_13 14=constant_14 15=constant_15 16=constant_16 17=constant_17 18=constant_18 19=constant_19 20=constant_20 21=constant_21 22=constant_22 23=constant_23 24=constant_24 25=constant_25 26=constant_26 27=constant_27 28=constant_28 29=constant_29 30=constant_30 31=constant_31
+    0x38 block entry_points 0x2
+      0x0 u16 block_index_data
+    0x44 block passes 0x6
+      0x0 u16 bitmaps
+      0x2 u16 vertex_real
+      0x4 u16 pixel_real
+    0x50 block routing_info 0x4
+      0x0 u16 destination_index
+      0x2 u8 source_index
+      0x3 u8 type_specific
+    0x5c block overlays 0x24
+      0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+      0x4 stringid input_name
+      0x8 stringid range_name
+      0xc f32 time_period
+      0x10 dataref animation_function
+    0x68 i32 blend_mode
+    0x6c flags32 flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
+    0x74 i16 queryable_properties_index_1
+    0x76 i16 queryable_properties_index_2
+    0x78 i16 queryable_properties_index_3
+    0x7a i16 queryable_properties_index_4
+    0x7c i16 queryable_properties_index_5
+    0x7e i16 queryable_properties_index_6
+    0x80 i16 queryable_properties_index_7
+    0x82 i16 queryable_properties_index_8
+  0x17c block sprite_window 0x10
+    0x0 f32 x
+    0x4 f32 y
+    0x8 f32 width
+    0xc f32 height
+  0x188 block frames 0x10
+    0x0 f32 x
+    0x4 f32 y
+    0x8 f32 width
+    0xc f32 height
