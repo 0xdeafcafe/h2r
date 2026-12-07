@@ -853,29 +853,29 @@ pub(super) fn live_bounce_line(l: &LiveInputs, name: &str, bsp_index: usize) -> 
 /// What the live sun's bounce file is made from ([`write_live_bounce`]).
 pub(super) struct LiveInputs<'a> {
     /// The bundle just written: the file goes beside it.
-    bundle: &'a Path,
-    transport: &'a Transport,
+    pub(super) bundle: &'a Path,
+    pub(super) transport: &'a Transport,
     /// The level, for the lamp taps' and the keys' shadow rays.
-    world: &'a World<'a>,
+    pub(super) world: &'a World<'a>,
     /// The fit, whose sky, glows, placed lights, fill and receivers light
     /// Bright Dynamic (dynamic-live-gi.md, "Bright Dynamic").
-    baseline: &'a cache::Baseline,
+    pub(super) baseline: &'a cache::Baseline,
     /// The recipe's `sky_gain` and `fill`, as the bundle takes them.
-    sky_gain: f32,
-    fill: f32,
+    pub(super) sky_gain: f32,
+    pub(super) fill: f32,
     /// The fit's albedo gain (`cache::Baseline::gain`).
-    gain: f32,
+    pub(super) gain: f32,
     /// The bundle's first sun, the one the live sun moves.
-    sun: Option<&'a SunBake>,
-    sun_ids: &'a [(usize, usize)],
-    sources: &'a light_bake::Sources,
-    pages: &'a [PageSpec],
+    pub(super) sun: Option<&'a SunBake>,
+    pub(super) sun_ids: &'a [(usize, usize)],
+    pub(super) sources: &'a light_bake::Sources,
+    pub(super) pages: &'a [PageSpec],
     /// The receivers' mesh: a page's level 0 when the receivers are coarser
     /// (`light_bake::live::Fine`).
-    mesh: &'a light_bake::receivers::Mesh,
+    pub(super) mesh: &'a light_bake::receivers::Mesh,
     /// The texel receivers' page level (`disc::Level::receiver_level`).
-    level: u32,
-    state_hash: content_hash::Sha256,
+    pub(super) level: u32,
+    pub(super) state_hash: content_hash::Sha256,
 }
 
 /// Writes `<state hash>.h2lb` beside the bundle
