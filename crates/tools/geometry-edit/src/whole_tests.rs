@@ -197,9 +197,91 @@ fn a_brush_raises_flattens_and_pinches_under_its_radius_only() {
 #[test]
 fn a_sphere_selection_paints_faces_across_the_seam() {
     let m = terrain();
-    let steps = Whole::new(&refs(&m)).select_sphere([5.0, 5.0, 0.0], 1.0, false);
+    let steps = Whole::new(&refs(&m)).select_sphere([5.0, 5.0, 0.0], 1.0, SelectHow::Set);
     let mut m = m;
     run(&mut m, steps);
     let n: Vec<usize> = m.iter().map(|x| x.selection().faces().count()).collect();
     assert_eq!(n, vec![2, 2], "the four cells round (5,5)");
+}
+
+#[test]
+fn a_sphere_dab_with_remove_takes_faces_off_the_selection() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    let steps = Whole::new(&refs(&m)).select_sphere([4.5, 4.5, 0.0], 0.2, SelectHow::Remove);
+    run(&mut m, steps);
+    let n: Vec<usize> = m.iter().map(|x| x.selection().faces().count()).collect();
+    assert_eq!(n, vec![1, 2], "the cell at (4.5, 4.5) let go");
+}
+
+/// The terrain seen from straight above: x and y over 10.
+fn top_down(p: [f32; 3]) -> Option<[f32; 2]> {
+    Some([p[0] / 10.0, p[1] / 10.0])
+}
+
+#[test]
+fn a_box_on_the_picture_selects_across_the_seam_and_a_lasso_its_inside() {
+    let mut m = terrain();
+    // The box from (4, 4) to (6, 6): four cells, two each side.
+    let steps = Whole::new(&refs(&m)).select_screen(top_down, &[[0.4, 0.4], [0.6, 0.6]], SelectMode::Face, SelectHow::Set, None);
+    run(&mut m, steps);
+    let n: Vec<usize> = m.iter().map(|x| x.selection().faces().count()).collect();
+    assert_eq!(n, vec![2, 2]);
+    // A lasso triangle round (1..3, 1..3) only: the box's faces go.
+    let lasso = [[0.05, 0.05], [0.49, 0.05], [0.05, 0.49]];
+    let steps = Whole::new(&refs(&m)).select_screen(top_down, &lasso, SelectMode::Face, SelectHow::Set, None);
+    run(&mut m, steps);
+    let n: Vec<usize> = m.iter().map(|x| x.selection().faces().count()).collect();
+    // Cells with every corner inside x + y <= 5.4 (from x, y >= 0.5): (1,1), (1,2), (2,1).
+    assert_eq!(n, vec![3, 0]);
+}
+
+#[test]
+fn a_box_takes_only_what_faces_the_eye() {
+    let mut m = terrain();
+    let all = [[0.0, 0.0], [1.0, 1.0]];
+    let below = Whole::new(&refs(&m)).select_screen(top_down, &all, SelectMode::Vert, SelectHow::Set, Some([5.0, 5.0, -10.0]));
+    assert!(below.iter().all(|(_, ops)| !ops.iter().any(|op| matches!(op, MeshOp::Select { .. }))), "the floor faces up, away from an eye below");
+    let above = Whole::new(&refs(&m)).select_screen(top_down, &all, SelectMode::Vert, SelectHow::Set, Some([5.0, 5.0, 10.0]));
+    run(&mut m, above);
+    assert_eq!(m.iter().map(|x| x.selection().verts().count()).sum::<usize>(), 2 * 66);
+}
+
+#[test]
+fn a_ray_finds_the_cluster_face_and_texture_coordinate_under_it() {
+    let m = terrain();
+    let hit = Whole::new(&refs(&m)).hit([7.5, 2.5, 5.0], [0.0, 0.0, -1.0]).unwrap();
+    assert_eq!(hit.target, cl(1));
+    assert!((hit.t - 5.0).abs() < 1e-5);
+    assert!((hit.uv[0] - 0.5).abs() < 1e-5 && (hit.uv[1] - 0.25).abs() < 1e-5, "{:?}", hit.uv);
+    assert_eq!(hit.normal, [0.0, 0.0, 1.0]);
+    assert!(Whole::new(&refs(&m)).hit([20.0, 2.5, 5.0], [0.0, 0.0, -1.0]).is_none());
+}
+
+#[test]
+fn in_shape_reads_a_box_either_way_round_and_a_polygon() {
+    assert!(in_shape([0.5, 0.5], &[[1.0, 1.0], [0.0, 0.0]]));
+    assert!(!in_shape([1.5, 0.5], &[[0.0, 0.0], [1.0, 1.0]]));
+    let l = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.5, 0.2], [0.0, 1.0]];
+    assert!(in_shape([0.9, 0.5], &l));
+    assert!(!in_shape([0.5, 0.5], &l), "the notch is outside");
+}
+
+#[test]
+fn a_copy_just_duplicated_moves_without_the_faces_it_lies_on() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    // A copy of cluster 0's two faces, in place; the copy is selected.
+    m[0].apply(&MeshOp::Duplicate { offset: [0.0; 3] }).unwrap();
+    m[1].apply(&MeshOp::SelectNone).unwrap();
+    let before = m[0].face_count();
+    let up = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]];
+    let steps = Whole::new(&refs(&m)).soft_transform(up, None, 0.0, Falloff::Smooth);
+    run(&mut m, steps);
+    assert_eq!(m[0].face_count(), before);
+    // (4.5, 5) is the copy's edge and the ground's: one of each, one moved.
+    let mut zs = z_at(&m, 4.0, 5.0);
+    zs.sort_by(f32::total_cmp);
+    assert_eq!(zs.first(), Some(&0.0), "the ground under the copy stays: {zs:?}");
+    assert_eq!(zs.last(), Some(&1.0), "the copy moved: {zs:?}");
 }

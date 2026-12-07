@@ -40,18 +40,19 @@ fn dist(a: Vec3, b: Vec3) -> f32 {
     math::length(math::sub(a, b))
 }
 
-/// A spatial hash of points for the nearest-point query a falloff makes.
+/// A spatial hash of points (each with the mesh it came from) for the
+/// nearest-point query a falloff makes.
 struct Grid {
     cell: f32,
-    cells: HashMap<[i32; 3], Vec<Vec3>>,
+    cells: HashMap<[i32; 3], Vec<(Vec3, usize)>>,
 }
 
 impl Grid {
-    fn new(points: &[Vec3], cell: f32) -> Grid {
+    fn new(points: &[(Vec3, usize)], cell: f32) -> Grid {
         let cell = cell.max(1e-4);
-        let mut cells: HashMap<[i32; 3], Vec<Vec3>> = HashMap::new();
-        for &p in points {
-            cells.entry(Self::at(p, cell)).or_default().push(p);
+        let mut cells: HashMap<[i32; 3], Vec<(Vec3, usize)>> = HashMap::new();
+        for &(p, mi) in points {
+            cells.entry(Self::at(p, cell)).or_default().push((p, mi));
         }
         Grid { cell, cells }
     }
@@ -60,8 +61,9 @@ impl Grid {
         p.map(|c| (c / cell).floor() as i32)
     }
 
-    /// The distance to the nearest point, when it is under `limit`.
-    fn nearest(&self, p: Vec3, limit: f32) -> Option<f32> {
+    /// The distance to the nearest point that `keep` takes, when it is
+    /// under `limit`.
+    fn nearest(&self, p: Vec3, limit: f32, keep: impl Fn(usize) -> bool) -> Option<f32> {
         let c = Self::at(p, self.cell);
         let reach = (limit / self.cell).ceil() as i32;
         let mut best: Option<f32> = None;
@@ -69,7 +71,10 @@ impl Grid {
             for dy in -reach..=reach {
                 for dz in -reach..=reach {
                     if let Some(pts) = self.cells.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
-                        for q in pts {
+                        for (q, mi) in pts {
+                            if !keep(*mi) {
+                                continue;
+                            }
                             let d = dist(p, *q);
                             if d < limit && best.is_none_or(|b| d < b) {
                                 best = Some(d);
@@ -165,17 +170,27 @@ impl<'a> Whole<'a> {
         if n == [0.0; 3] { [0.0, 0.0, 1.0] } else { n }
     }
 
-    /// Every vertex's weight under a soft selection: 1 on the selection,
-    /// falling to 0 at `radius` from its nearest selected vertex by
-    /// `falloff`. No radius is the selection alone.
-    fn soft_weight(&self, radius: f32, falloff: Falloff) -> impl Fn(Vec3) -> f32 {
-        let sources = self.selected_points();
+    /// Every vertex's weight under a soft selection: 1 on the selection
+    /// and on its copies across a seam (a vertex of another cluster at
+    /// the same place), falling to 0 at `radius` from the nearest selected
+    /// vertex by `falloff`. No radius is the selection alone: a vertex of
+    /// the same cluster that only lies on a selected one (a copy just
+    /// duplicated) stays.
+    fn soft_weight(&self, radius: f32, falloff: Falloff) -> impl Fn(usize, VertId, Vec3) -> f32 {
+        let mut sources = Vec::new();
+        let mut chosen: Vec<BTreeSet<VertId>> = Vec::new();
+        for (mi, (_, m)) in self.meshes.iter().enumerate() {
+            let verts: BTreeSet<VertId> = m.selection().verts().filter(|&v| m.is_vert(v)).collect();
+            sources.extend(verts.iter().map(|&v| (m.position(v), mi)));
+            chosen.push(verts);
+        }
         let grid = Grid::new(&sources, radius.max(WELD));
         let radius = radius.max(0.0);
-        move |p| {
-            let limit = radius.max(2.0 * WELD);
-            match grid.nearest(p, limit) {
-                Some(d) if d < WELD => 1.0,
+        move |mi, v, p| {
+            if chosen[mi].contains(&v) || grid.nearest(p, WELD, |other| other != mi).is_some() {
+                return 1.0;
+            }
+            match grid.nearest(p, radius, |_| true) {
                 Some(d) if radius > 0.0 => falloff.weight(d / radius),
                 _ => 0.0,
             }
@@ -183,15 +198,15 @@ impl<'a> Whole<'a> {
     }
 
     /// The moves each cluster takes to put every vertex at
-    /// `place(position)`, vertices already there left out.
-    fn steps_for(&self, place: impl Fn(Vec3) -> Vec3) -> Steps {
+    /// `place(cluster, vertex, position)`, vertices already there left out.
+    fn steps_by(&self, place: impl Fn(usize, VertId, Vec3) -> Vec3) -> Steps {
         let mut out = Steps::new();
-        for (t, m) in self.meshes {
+        for (mi, (t, m)) in self.meshes.iter().enumerate() {
             let moves: Vec<(u32, Vec3)> = m
                 .vert_ids()
                 .filter_map(|v| {
                     let p = m.position(v);
-                    let q = place(p);
+                    let q = place(mi, v, p);
                     (dist(p, q) > 1e-6).then_some((v.0, q))
                 })
                 .collect();
@@ -200,6 +215,12 @@ impl<'a> Whole<'a> {
             }
         }
         out
+    }
+
+    /// The moves each cluster takes to put every vertex at
+    /// `place(position)`, vertices already there left out.
+    fn steps_for(&self, place: impl Fn(Vec3) -> Vec3) -> Steps {
+        self.steps_by(|_, _, p| place(p))
     }
 
     /// Blender's proportional editing (O): the selection moved, rotated
@@ -212,8 +233,8 @@ impl<'a> Whole<'a> {
         };
         let xf = Affine { rows: matrix }.about(centre);
         let w = self.soft_weight(radius, falloff);
-        self.steps_for(|p| {
-            let k = w(p);
+        self.steps_by(|mi, v, p| {
+            let k = w(mi, v, p);
             if k == 0.0 {
                 return p;
             }
@@ -269,7 +290,7 @@ impl<'a> Whole<'a> {
     pub fn smooth(&self, iterations: u32, factor: f32, radius: f32, falloff: Falloff) -> Steps {
         let (groups, _) = self.groups();
         let w = self.soft_weight(radius, falloff);
-        let weights: Vec<f32> = groups.iter().map(|g| w(g.at)).collect();
+        let weights: Vec<f32> = groups.iter().map(|g| g.copies.iter().map(|&(mi, v)| w(mi, v, g.at)).fold(0.0, f32::max)).collect();
         let mut at: Vec<Vec3> = groups.iter().map(|g| g.at).collect();
         for _ in 0..iterations {
             let mut next = at.clone();
@@ -448,13 +469,135 @@ impl<'a> Whole<'a> {
     }
 
     /// The faces whose centre is within `radius` of `centre`, set as the
-    /// selection or added to it: a paint selection's dab.
-    pub fn select_sphere(&self, centre: Vec3, radius: f32, add: bool) -> Steps {
-        let mut out = if add { self.selected_faces() } else { BTreeSet::new() };
+    /// selection, added to it or taken from it: a paint selection's dab.
+    pub fn select_sphere(&self, centre: Vec3, radius: f32, how: SelectHow) -> Steps {
+        let mut out = if how == SelectHow::Set { BTreeSet::new() } else { self.selected_faces() };
         for (mi, (_, m)) in self.meshes.iter().enumerate() {
-            out.extend(m.face_ids().filter(|&f| dist(m.face_center(f), centre) <= radius).map(|f| (mi, f)));
+            let inside = m.face_ids().filter(|&f| dist(m.face_center(f), centre) <= radius).map(|f| (mi, f));
+            match how {
+                SelectHow::Remove => inside.for_each(|x| {
+                    out.remove(&x);
+                }),
+                SelectHow::Toggle => inside.for_each(|x| {
+                    if !out.remove(&x) {
+                        out.insert(x);
+                    }
+                }),
+                SelectHow::Set | SelectHow::Add => out.extend(inside),
+            }
         }
         self.select_faces(&out)
+    }
+
+    /// The elements of `mode` inside a shape drawn on the picture: `shape`
+    /// is two corners of a box or, with three points or more, a lasso,
+    /// in the picture's 0..1 (`project` takes a point there). A vertex is
+    /// inside by where it is drawn, an edge with both ends inside, a face
+    /// with every corner inside. With `eye`, only what faces it is taken
+    /// (a face turned toward the eye, an edge or vertex of one), so a box
+    /// over a hill takes its near side, not the far one.
+    pub fn select_screen(
+        &self,
+        project: impl Fn(Vec3) -> Option<[f32; 2]>,
+        shape: &[[f32; 2]],
+        mode: SelectMode,
+        how: SelectHow,
+        eye: Option<Vec3>,
+    ) -> Steps {
+        let inside = |p: Vec3| project(p).is_some_and(|q| in_shape(q, shape));
+        let mut out = Steps::new();
+        for (t, m) in self.meshes {
+            let faces_eye = |f: FaceId| eye.is_none_or(|e| math::dot(m.face_normal(f), math::sub(e, m.face_center(f))) > 0.0);
+            let ids: Vec<u32> = match mode {
+                SelectMode::Vert => m
+                    .vert_ids()
+                    .filter(|&v| inside(m.position(v)) && m.vert_faces(v).into_iter().any(faces_eye))
+                    .map(|v| v.0)
+                    .collect(),
+                SelectMode::Edge => m
+                    .edge_ids()
+                    .filter(|&e| {
+                        m.edge_verts(e).iter().all(|&v| inside(m.position(v))) && m.edge_faces(e).into_iter().any(faces_eye)
+                    })
+                    .map(|e| e.0)
+                    .collect(),
+                SelectMode::Face => m
+                    .face_ids()
+                    .filter(|&f| faces_eye(f) && m.face_positions(f).into_iter().all(inside))
+                    .map(|f| f.0)
+                    .collect(),
+            };
+            let mut ops = Vec::new();
+            if m.selection().mode() != mode {
+                ops.push(MeshOp::Mode { mode });
+            }
+            if !ids.is_empty() {
+                ops.push(MeshOp::Select { ids, how });
+            } else if how == SelectHow::Set && !m.selection().is_empty() {
+                ops.push(MeshOp::SelectNone);
+            }
+            if !ops.is_empty() {
+                out.push((*t, ops));
+            }
+        }
+        out
+    }
+
+    /// The first face a ray meets over every cluster: which cluster, the
+    /// hit (`t`, face, corner weights), the point and the face's
+    /// material and texture coordinate there. A brush on the surface
+    /// (painting, a dab) starts here.
+    pub fn hit(&self, origin: Vec3, dir: Vec3) -> Option<SurfaceHit> {
+        self.meshes
+            .iter()
+            .filter_map(|(t, m)| {
+                let h = m.raycast_hit(origin, dir)?;
+                Some(SurfaceHit {
+                    target: *t,
+                    face: h.face,
+                    point: math::add(origin, math::scale(dir, h.t)),
+                    t: h.t,
+                    material: m.face_material(h.face),
+                    uv: m.hit_uv(&h),
+                    normal: m.face_normal(h.face),
+                })
+            })
+            .min_by(|a, b| a.t.total_cmp(&b.t))
+    }
+}
+
+/// Where a ray met the whole BSP ([`Whole::hit`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfaceHit {
+    pub target: Target,
+    pub face: FaceId,
+    pub point: Vec3,
+    pub t: f32,
+    pub material: u16,
+    pub uv: [f32; 2],
+    pub normal: Vec3,
+}
+
+/// Whether `p` is inside `shape`: the box between two corners, or the
+/// polygon of three points or more (even-odd).
+pub fn in_shape(p: [f32; 2], shape: &[[f32; 2]]) -> bool {
+    match shape {
+        [] | [_] => false,
+        [a, b] => {
+            (a[0].min(b[0])..=a[0].max(b[0])).contains(&p[0]) && (a[1].min(b[1])..=a[1].max(b[1])).contains(&p[1])
+        }
+        poly => {
+            let mut inside = false;
+            let mut j = poly.len() - 1;
+            for i in 0..poly.len() {
+                let (a, b) = (poly[i], poly[j]);
+                if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+                    inside = !inside;
+                }
+                j = i;
+            }
+            inside
+        }
     }
 }
 

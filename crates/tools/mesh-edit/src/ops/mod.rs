@@ -24,5 +24,5 @@ mod uv;
 pub use uv::Projection;
 
 pub use remesh::MAX_REMESH_FACES;
-pub use sculpt::{Brush, Falloff, MAX_PASSES, MAX_VERTS, Stroke};
+pub use sculpt::{Brush, Falloff, MAX_PASSES, MAX_VERTS, RayHit, Stroke};
 pub use transform::Affine;

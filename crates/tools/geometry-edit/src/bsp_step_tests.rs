@@ -256,6 +256,10 @@ fn a_whole_bsp_opens_once_and_many_steps_are_one_undo_with_one_rebuild() {
 
     // Sculpting is one target's, and the drag merges until it is sealed.
     s.apply_many(&[(cluster(), vec![MeshOp::SelectAll, up(0.25)])], Some(7)).unwrap();
+    assert_eq!(s.collision_state(cluster()), CollisionState::Pending);
+    // A selection merged into the drag keeps its rebuild pending.
+    s.apply_many(&[(cluster(), vec![MeshOp::SelectAll])], Some(7)).unwrap();
+    assert_eq!(s.collision_state(cluster()), CollisionState::Pending);
     s.apply_many(&[(cluster(), vec![up(0.25)])], Some(7)).unwrap();
     s.seal();
     assert!(s.take_refusal().is_none());

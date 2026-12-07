@@ -656,8 +656,8 @@ impl GeometrySession {
         Ok(wanted)
     }
 
-    /// Close every unedited target of structure `tag` that is not in
-    /// `keep`; edited ones stay (their edits still save).
+    /// Close every unedited target of structure `tag`; edited ones stay
+    /// (their edits still save).
     pub fn close_structure(&mut self, tag: TagId) {
         let targets: Vec<Target> = self.opened.iter().map(|o| o.target).filter(|t| t.tag == tag).collect();
         for t in targets {
@@ -1108,8 +1108,10 @@ impl GeometrySession {
         for (tag, change) in levels {
             self.put_level(tag, change);
         }
-        if defer {
-            self.pending_level = tags.first().map(|x| x.1);
+        // A merged step that rebuilds nothing (a selection in the middle
+        // of a drag) keeps the drag's pending rebuild.
+        if defer && let Some(&(_, any)) = tags.first() {
+            self.pending_level = Some(any);
         }
         self.rev += 1;
         Ok(out)
@@ -1236,6 +1238,14 @@ impl GeometrySession {
     pub fn undo(&mut self) -> bool {
         self.pending_level = None;
         let done = self.undo.undo(&mut self.state);
+        self.rev += u64::from(done);
+        done
+    }
+    /// Undo the last step and forget it (nothing to redo): a cancelled
+    /// drag, or a live drag's frame that the next one replaces.
+    pub fn take_back(&mut self) -> bool {
+        self.pending_level = None;
+        let done = self.undo.take_back(&mut self.state);
         self.rev += u64::from(done);
         done
     }
