@@ -358,6 +358,7 @@ shown.
 | [agent-api-media.md](agent-api-media.md) | Image generation, reviews, content checks, the announcer and voice methods. |
 | [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, new maps, game type markers and block-out pieces. |
 | [agent-api-models.md](agent-api-models.md) | `model.*`, model poses, and the planned `model.colors`, `model.emblem` and `custom.*`. |
+| [agent-api-sweep.md](agent-api-sweep.md) | `check.sweep`: one content check over many items as a job, a picture or a named failure each and a contact sheet (`held-weapons`). |
 
 ## Methods
 

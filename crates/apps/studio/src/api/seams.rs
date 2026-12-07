@@ -130,6 +130,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::bench::Bench));
     // The World's source, a gizmo move as a level patch, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
+    // The Light lens's dial sets and A|B, term views and light inspector.
+    api.register(Box::new(super::light_tools::LightToolsApi));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
     // studio.perf: the window's frame timing (crate::perf).
@@ -252,6 +254,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
+    // The Light lens's bake, the paired game's lightmap reload and the
+    // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
+    api.register(Box::new(super::light_bake::LightBakeApi));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

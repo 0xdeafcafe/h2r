@@ -13,7 +13,7 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{App, problems::Problem};
-pub use catalog::{CATALOG, JobSpec, Param, catalog_json};
+pub use catalog::{BAKE_LIGHTMAPS, CATALOG, JobSpec, Param, catalog_json};
 use log::Log;
 use task::{ChildJob, Job, StudioJob};
 
@@ -201,6 +201,10 @@ impl App {
                 if key == "build-project" {
                     words.push("--repo".into());
                     words.push(self.tags_root().to_string_lossy().into_owned());
+                }
+                // The bake writes `<data>/lightmaps`, the data root the
+                // paired game reads (`lighting.reload`).
+                if key == "build-project" || key == BAKE_LIGHTMAPS {
                     words.push("--data".into());
                     words.push(data.to_string_lossy().into_owned());
                 }

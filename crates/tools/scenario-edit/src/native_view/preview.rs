@@ -406,6 +406,22 @@ pub fn marker_frame(piece: &Piece, marker: &ModelMarker) -> NodeMatrix {
     })
 }
 
+/// Where `marker` sits under a pose: its node's posed matrix (`nodes`, in
+/// model node order, as [`super::posed_nodes`] gives them), then the
+/// marker's own translation and rotation. With the rest pose's nodes
+/// ([`super::rest_nodes`] at identity) it is [`marker_frame`].
+pub fn posed_marker_frame(marker: &ModelMarker, nodes: &[NodeMatrix]) -> NodeMatrix {
+    let node = nodes.get(marker.node).copied().unwrap_or(NodeMatrix::IDENTITY);
+    let [forward, left, up] = axes(marker.rotation);
+    node.compose(&NodeMatrix {
+        scale: 1.0,
+        forward,
+        left,
+        up,
+        position: marker.translation,
+    })
+}
+
 /// The bounds of the pieces as placed.
 pub fn placed_bounds(pieces: &[(&Piece, NodeMatrix)]) -> Option<([f32; 3], [f32; 3])> {
     let mut lo = [f32::MAX; 3];

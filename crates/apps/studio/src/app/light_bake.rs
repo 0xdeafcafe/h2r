@@ -1,0 +1,526 @@
+//! The Light lens's Bake (docs/apps/studio/light-lens.md, "Bake"): the
+//! map's lightmaps baked by `h2 lighting lightmaps` as a console job
+//! (`app::jobs`, catalogue key [`BAKE_LIGHTMAPS`]), its log read into
+//! each BSP's phases and outcome, and the paired game told to reread
+//! `<data>/lightmaps` (`lighting.reload`) when a bake succeeds.
+//!
+//! ```text
+//! lighting.bake ──> job bake-lightmaps ──> h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data D
+//!       │                                        │ stdout/stderr lines (the job's log)
+//!       └─ BakeRun {job, map, ...}  <── parse ───┘ "baking at", "phases, memory", "baked in"
+//! success ──> reload outbox ──> Play: lighting.reload on the paired game ──> reload state
+//! ```
+//!
+//! The game never bakes; Studio runs the bake beside it and the game's
+//! active BSP reloads its world (the map stays loaded).
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use super::App;
+use super::jobs::BAKE_LIGHTMAPS;
+use super::light_recipe::{self, RecipeEdit};
+
+/// The tiers `h2 lighting lightmaps --tier` takes
+/// (`level_packs::lightmap_recipe::Tier`).
+pub const TIERS: [&str; 3] = ["draft", "standard", "final"];
+/// The tier a bake from the lens runs at unless asked otherwise.
+pub const DEFAULT_TIER: &str = "standard";
+/// The longest `lighting.bake.result {wait_ms}` holds the call.
+pub const MAX_WAIT_MS: u64 = 60_000;
+
+/// Which BSPs a bake takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bsps {
+    One(u16),
+    All,
+}
+
+/// What a bake is asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BakeAsk {
+    /// The map's bare name (`ascension`).
+    pub map: String,
+    pub bsps: Bsps,
+    pub tier: String,
+}
+
+/// One bake Studio started: its console job and what it was asked.
+#[derive(Clone, Debug)]
+pub struct BakeRun {
+    pub job: u64,
+    pub ask: BakeAsk,
+    /// The recipe saves before it started (`LightBake::recipe_saves`): a
+    /// success clears "rebake needed" for saves it covers.
+    recipe_saves: u64,
+    /// Its success has been handed on (the reload asked, the mark cleared).
+    settled: bool,
+}
+
+/// Where the last `lighting.reload` of the paired game stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Reload {
+    #[default]
+    Idle,
+    /// Asked; waiting for the game's answer.
+    Sending,
+    /// The game reloads the active BSP's world; its `lighting.state`
+    /// answer as it was when asked.
+    Done(Value),
+    /// Not sent, or refused, and why.
+    Refused(String),
+}
+
+impl Reload {
+    pub fn json(&self) -> Value {
+        match self {
+            Reload::Idle => json!({"state": "idle"}),
+            Reload::Sending => json!({"state": "sending"}),
+            Reload::Done(v) => json!({"state": "done", "bsps": bsp_hashes(v)}),
+            Reload::Refused(why) => json!({"state": "refused", "why": why}),
+        }
+    }
+
+    /// One line for the lens.
+    pub fn line(&self) -> Option<String> {
+        match self {
+            Reload::Idle => None,
+            Reload::Sending => Some("Reloading the game's lightmaps...".into()),
+            Reload::Done(_) => Some("The game reloads its BSP's world with the new lightmaps".into()),
+            Reload::Refused(why) => Some(format!("Not reloaded: {why}")),
+        }
+    }
+}
+
+/// Each BSP of a `lighting.state` answer: its map, index, source and hashes.
+fn bsp_hashes(state: &Value) -> Value {
+    let bsps = state["bsps"].as_array().cloned().unwrap_or_default();
+    Value::Array(
+        bsps.iter()
+            .map(|b| {
+                json!({"map": b["map"], "bsp": b["bsp"], "source": b["source"],
+                       "hash": b["hash"], "bundle_hash": b["bundle_hash"], "tier": b["tier"]})
+            })
+            .collect(),
+    )
+}
+
+/// The lens's bake state, kept on the app so the window and the API share it.
+pub struct LightBake {
+    runs: Vec<BakeRun>,
+    pub reload: Reload,
+    /// A reload of the paired game waits for the link (`play` takes it).
+    pub reload_outbox: bool,
+    /// The lens's picks: one BSP or all, and the tier.
+    pub pick_bsp: i32,
+    pub pick_all: bool,
+    pub pick_tier: usize,
+    /// The lens's last refusal or save, under its rows.
+    pub note: Option<String>,
+    /// The recipe editor of the lens's map, read on first show.
+    pub recipe: Option<Result<RecipeEdit, String>>,
+    /// Recipe writes so far; a bake started after the last one clears
+    /// [`Self::rebake_needed`] when it succeeds.
+    recipe_saves: u64,
+    pub rebake_needed: bool,
+    /// Where recipes are read and written (`light_recipe::RecipeStore`).
+    pub store: Box<dyn light_recipe::RecipeStore>,
+}
+
+impl Default for LightBake {
+    fn default() -> Self {
+        Self {
+            runs: Vec::new(),
+            reload: Reload::Idle,
+            reload_outbox: false,
+            pick_bsp: 0,
+            pick_all: false,
+            pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
+            note: None,
+            recipe: None,
+            recipe_saves: 0,
+            rebake_needed: false,
+            store: Box::new(light_recipe::PackageStore::default()),
+        }
+    }
+}
+
+impl LightBake {
+    /// The newest bake started, if any.
+    pub fn last(&self) -> Option<&BakeRun> {
+        self.runs.last()
+    }
+
+    /// The bake of console job `job`.
+    pub fn run(&self, job: u64) -> Option<&BakeRun> {
+        self.runs.iter().find(|r| r.job == job)
+    }
+
+    /// A recipe was written: the bundles on disk are of another state.
+    pub fn recipe_saved(&mut self) {
+        self.recipe_saves += 1;
+        self.rebake_needed = true;
+    }
+}
+
+/// A parsed BSP of a bake's log.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BspOutcome {
+    pub bsp: u16,
+    /// `running`, `baked`, `kept`, `none` (no lightmap) or `failed`.
+    pub state: String,
+    pub tier: Option<String>,
+    pub seconds: Option<f64>,
+    pub bytes: Option<u64>,
+    /// The bake's memory profile and its steps (`  phases, memory M: ...`).
+    pub memory: Option<String>,
+    pub phases: Option<String>,
+    /// The transport's steps, when this run traced it (the first bake
+    /// after a trace change).
+    pub transport_phases: Option<String>,
+    /// The `.h2lm` written, and the live bounce `.h2lb` beside it.
+    pub bundle: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
+impl BspOutcome {
+    pub fn json(&self) -> Value {
+        let live_bounce = self
+            .bundle
+            .as_deref()
+            .map(level_packs::live_bounce::LiveBounce::path_beside)
+            .filter(|p| p.is_file());
+        json!({
+            "bsp": self.bsp,
+            "state": self.state,
+            "tier": self.tier,
+            "seconds": self.seconds,
+            "bytes": self.bytes,
+            "memory": self.memory,
+            "phases": self.phases.as_deref().map(phase_list),
+            "phases_line": self.phases,
+            "transport_phases": self.transport_phases,
+            "bundle": self.bundle,
+            "live_bounce": live_bounce,
+            "error": self.error,
+        })
+    }
+
+    /// One line for the lens.
+    pub fn line(&self) -> String {
+        let tier = self.tier.as_deref().unwrap_or("");
+        match self.state.as_str() {
+            "running" => format!("BSP {}: baking", self.bsp),
+            "none" => format!("BSP {}: no lightmap", self.bsp),
+            "failed" => {
+                format!("BSP {}: failed: {}", self.bsp, self.error.as_deref().unwrap_or("see the console"))
+            }
+            state => format!(
+                "BSP {} {tier}: {state} in {:.1} s, {}",
+                self.bsp,
+                self.seconds.unwrap_or(0.0),
+                megabytes(self.bytes.unwrap_or(0))
+            ),
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+}
+
+/// A phases line's steps: `setup 0.12 s, raster 0.30 s, ...; 3 groups`
+/// as `[{name, seconds}]`, with the text after `;` dropped.
+pub fn phase_list(line: &str) -> Value {
+    let steps = line.split(';').next().unwrap_or("");
+    Value::Array(
+        steps
+            .split(", ")
+            .filter_map(|step| {
+                let step = step.trim();
+                let step = step.strip_suffix(" s").unwrap_or(step);
+                let (name, secs) = step.rsplit_once(' ')?;
+                let seconds: f64 = secs.parse().ok()?;
+                Some(json!({"name": name, "seconds": seconds}))
+            })
+            .collect(),
+    )
+}
+
+/// `<name> BSP <n><rest>`: the BSP index and what follows its digits.
+fn bsp_of(text: &str) -> Option<(u16, &str)> {
+    let (_, after) = text.split_once(" BSP ")?;
+    let digits = after.find(|c: char| !c.is_ascii_digit()).unwrap_or(after.len());
+    let n = after[..digits].parse().ok()?;
+    Some((n, &after[digits..]))
+}
+
+/// Each BSP's outcome from a bake's log lines, in the order they started
+/// (`h2 lighting lightmaps` prints "baking at" as a BSP starts, its
+/// bundle path and "phases, memory" lines, then "<status> in <s> s,
+/// <bytes> bytes" as it ends).
+pub fn parse_log<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<BspOutcome> {
+    let mut out: Vec<BspOutcome> = Vec::new();
+    let mut current: Option<usize> = None;
+    let index = |out: &mut Vec<BspOutcome>, bsp: u16| match out.iter().position(|o| o.bsp == bsp) {
+        Some(i) => i,
+        None => {
+            out.push(BspOutcome { bsp, state: "running".into(), ..Default::default() });
+            out.len() - 1
+        }
+    };
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("  ") {
+            let Some(i) = current else { continue };
+            let rest = rest.trim();
+            if let Some(phases) = rest.strip_prefix("phases, memory ") {
+                if let Some((memory, steps)) = phases.split_once(": ") {
+                    out[i].memory = Some(memory.to_owned());
+                    out[i].phases = Some(steps.to_owned());
+                }
+            } else if rest.ends_with(".h2lm") {
+                out[i].bundle = Some(PathBuf::from(rest));
+            }
+            continue;
+        }
+        let tagged = line.strip_prefix("lightmaps: ");
+        let Some((bsp, rest)) = bsp_of(tagged.unwrap_or(line)) else { continue };
+        if tagged.is_none() {
+            if let Some(phases) = rest.strip_prefix(": transport phases: ") {
+                let i = index(&mut out, bsp);
+                out[i].transport_phases = Some(phases.to_owned());
+            }
+            continue;
+        }
+        let i = index(&mut out, bsp);
+        current = Some(i);
+        let o = &mut out[i];
+        if let Some(tier) = rest.strip_prefix(": baking at ") {
+            o.state = "running".into();
+            o.tier = Some(tier.to_owned()).filter(|t| TIERS.contains(&t.as_str()));
+        } else if rest == ": no lightmap" {
+            o.state = "none".into();
+        } else if let Some(failed) = rest.strip_prefix(": failed in ") {
+            o.state = "failed".into();
+            let (secs, why) = failed.split_once(" s: ").unwrap_or((failed, ""));
+            o.seconds = secs.parse().ok();
+            o.error = Some(why.to_owned()).filter(|w| !w.is_empty());
+        } else if let Some(end) = rest.strip_prefix(' ') {
+            // `<tier>: <status> in <s> s, <bytes> bytes`
+            let Some((tier, said)) = end.split_once(": ") else { continue };
+            let Some((status, rest)) = said.split_once(" in ") else { continue };
+            o.state = status.to_owned();
+            o.tier = Some(tier.to_owned());
+            let (secs, bytes) = rest.split_once(" s, ").unwrap_or((rest, ""));
+            o.seconds = secs.parse().ok();
+            o.bytes = bytes.strip_suffix(" bytes").and_then(|b| b.parse().ok());
+        }
+    }
+    out
+}
+
+/// A bake's job as `lighting.bake.result` reads it.
+#[derive(Clone, Debug)]
+pub struct BakeStatus {
+    pub job: u64,
+    /// The job's state: `running`, `success`, `failed` or `stopped`.
+    pub state: String,
+    pub done: bool,
+    pub failed: bool,
+    pub seconds: f64,
+    pub bsps: Vec<BspOutcome>,
+    /// Why it failed: the job's error line, else its last stderr line.
+    pub error: Option<String>,
+    pub log_path: Option<String>,
+}
+
+impl BakeStatus {
+    pub fn json(&self, run: &BakeRun, reload: &Reload) -> Value {
+        let bundles: Vec<&PathBuf> = self.bsps.iter().filter_map(|b| b.bundle.as_ref()).collect();
+        let bsp = match run.ask.bsps {
+            Bsps::One(n) => json!(n),
+            Bsps::All => Value::Null,
+        };
+        json!({
+            "id": self.job,
+            "map": run.ask.map,
+            "bsp": bsp,
+            "all": run.ask.bsps == Bsps::All,
+            "tier": run.ask.tier,
+            "state": self.state,
+            "done": self.done,
+            "failed": self.failed,
+            "seconds": (self.seconds * 10.0).round() / 10.0,
+            "bsps": self.bsps.iter().map(BspOutcome::json).collect::<Vec<_>>(),
+            "outputs": bundles,
+            "error": self.error,
+            "log_path": self.log_path,
+            "reload": reload.json(),
+        })
+    }
+
+    /// The bake's progress for the lens: the BSP baking and the time.
+    pub fn progress(&self) -> String {
+        let finished = self.bsps.iter().filter(|b| b.state != "running").count();
+        match self.bsps.iter().find(|b| b.state == "running") {
+            Some(b) => format!("Baking BSP {} ({finished} done) \u{b7} {:.0} s", b.bsp, self.seconds),
+            None => format!("Starting the bake \u{b7} {:.0} s", self.seconds),
+        }
+    }
+}
+
+impl App {
+    /// Starts `ask` as the console job [`BAKE_LIGHTMAPS`]; its id. Refused
+    /// while another bake runs: one GPU bake at a time.
+    pub fn light_bake_start(&mut self, ask: BakeAsk) -> Result<u64, String> {
+        if !TIERS.contains(&ask.tier.as_str()) {
+            return Err(format!("tier is draft, standard or final, not {:?}", ask.tier));
+        }
+        if ask.map.trim().is_empty() {
+            return Err("no map to bake: open a level or name one".into());
+        }
+        self.poll_jobs();
+        if let Some(run) = self.light_bake.runs.iter().rev().find(|r| self.light_bake_status(r.job).is_ok_and(|s| !s.done)) {
+            return Err(format!("bake {} of {} is running: cancel it or wait for it", run.job, run.ask.map));
+        }
+        let mut params = json!({"map": ask.map, "tier": ask.tier});
+        match ask.bsps {
+            Bsps::One(n) => params["bsp"] = json!(n.to_string()),
+            Bsps::All => params["all"] = json!("true"),
+        }
+        let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
+        let recipe_saves = self.light_bake.recipe_saves;
+        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false });
+        Ok(job)
+    }
+
+    /// Stops bake `job`'s process (`job.stop`).
+    pub fn light_bake_cancel(&mut self, job: u64) -> Result<(), String> {
+        if self.light_bake.run(job).is_none() {
+            return Err(format!("{job} is no bake of this session"));
+        }
+        self.jobs.stop(job)
+    }
+
+    /// Bake `job` as its job's log reads now.
+    pub fn light_bake_status(&self, job: u64) -> Result<BakeStatus, String> {
+        let list = self.jobs.list();
+        let summary = list
+            .as_array()
+            .and_then(|jobs| jobs.iter().find(|j| j["id"] == job))
+            .ok_or_else(|| format!("job {job} is no longer kept (the console keeps the last 50)"))?;
+        let log = self.jobs.log(job, 0)?;
+        let lines = log["lines"].as_array().cloned().unwrap_or_default();
+        let state = summary["state"].as_str().unwrap_or("running").to_owned();
+        let done = state != "running";
+        let started = summary["started_at"].as_u64().unwrap_or(0);
+        let end = if done {
+            lines.last().and_then(|l| l["at"].as_u64()).unwrap_or(started)
+        } else {
+            now_ms()
+        };
+        let texts = lines.iter().filter(|l| l["stream"] != "system").filter_map(|l| l["text"].as_str());
+        let mut bsps = parse_log(texts);
+        if done {
+            // A BSP still "running" when the job ended was cut short.
+            for b in bsps.iter_mut().filter(|b| b.state == "running") {
+                b.state = if state == "stopped" { "stopped".into() } else { "failed".into() };
+            }
+        }
+        let failed = matches!(state.as_str(), "failed" | "stopped") || bsps.iter().any(|b| b.state == "failed");
+        let error = failed.then(|| {
+            let system = lines
+                .iter()
+                .filter(|l| l["stream"] == "system")
+                .filter_map(|l| l["text"].as_str())
+                .filter_map(|t| t.strip_prefix("error: "))
+                .last();
+            let stderr = lines.iter().filter(|l| l["stream"] == "stderr").filter_map(|l| l["text"].as_str()).last();
+            match (stderr, system) {
+                (Some(e), _) if !e.trim().is_empty() => e.to_owned(),
+                (_, Some(e)) => e.to_owned(),
+                _ if state == "stopped" => "cancelled".to_owned(),
+                _ => "the bake failed (see the console)".to_owned(),
+            }
+        });
+        Ok(BakeStatus {
+            job,
+            state,
+            done,
+            failed,
+            seconds: end.saturating_sub(started) as f64 / 1000.0,
+            bsps,
+            error,
+            log_path: summary["log_path"].as_str().map(str::to_owned),
+        })
+    }
+
+    /// Hands on each bake that has succeeded since the last call: the
+    /// paired game rereads its lightmaps (`lighting.reload`, sent by
+    /// `play`), and a bake started after the last recipe write clears
+    /// "rebake needed". The frame's game pump and `lighting.bake.result`
+    /// call it.
+    pub fn light_bake_settle(&mut self) {
+        let mut ended = Vec::new();
+        for (i, run) in self.light_bake.runs.iter().enumerate() {
+            if run.settled {
+                continue;
+            }
+            match self.light_bake_status(run.job) {
+                Ok(s) if s.done => ended.push((i, !s.failed)),
+                Ok(_) => {}
+                Err(_) => ended.push((i, false)),
+            }
+        }
+        for (i, ok) in ended {
+            let run = &mut self.light_bake.runs[i];
+            run.settled = true;
+            if !ok {
+                continue;
+            }
+            if run.recipe_saves == self.light_bake.recipe_saves {
+                self.light_bake.rebake_needed = false;
+            }
+            self.light_bake.reload_outbox = true;
+        }
+    }
+
+    /// The map the lens bakes: `map` when given, else the open level's,
+    /// else the paired game's.
+    pub fn light_bake_map(&self, map: Option<&str>) -> Option<String> {
+        map.map(str::to_owned)
+            .or_else(|| self.loaded_map().map(str::to_owned))
+            .or_else(|| {
+                self.pairing.engine.cloud_layer.as_ref().and_then(|l| l["map"].as_str()).map(str::to_owned)
+            })
+            .map(|m| level_packs::lightmap_recipe::bare_map(&m))
+            .filter(|m| !m.is_empty())
+    }
+
+    /// The recipe editor of `map`, read through the store.
+    pub fn light_recipe_read(&self, map: &str) -> Result<RecipeEdit, String> {
+        let data = self.data_root();
+        self.light_bake.store.read(map, &data).map(RecipeEdit::new)
+    }
+
+    /// Writes `edit`'s changed fields through the store and reads the
+    /// recipe back; marks a rebake needed when anything was written.
+    pub fn light_recipe_write(&mut self, edit: &RecipeEdit) -> Result<RecipeEdit, String> {
+        let data = self.data_root();
+        let wrote = self.light_bake.store.write(&edit.file, &edit.values)?;
+        if wrote {
+            self.light_bake.recipe_saved();
+        }
+        self.light_bake.store.read(&edit.file.map, &data).map(RecipeEdit::new)
+    }
+}
+
+#[cfg(test)]
+mod tests;

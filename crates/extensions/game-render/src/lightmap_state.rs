@@ -320,6 +320,30 @@ pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
     serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))
 }
 
+/// `lighting.reload` (docs/extensions/agent/agent-api.md, "lighting"):
+/// rereads `<data>/lightmaps` for the loaded BSPs after a bake with the
+/// game open. The active BSP's world reloads as a BSP switch does
+/// (`native_map_work::reload_bsp`): the map stays loaded and the game
+/// keeps running, and the world's load takes the BSP's state hash again
+/// (the recipe as it is now) and the newest bundle of it. The answer is
+/// `lighting.state` as it was when asked, with `reloading`; the BSP's new
+/// record replaces it when its world publishes. The game bakes nothing.
+pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::{RpcError, code};
+    if !params.is_null() && !params.as_object().is_some_and(|o| o.is_empty()) {
+        return Err(RpcError::new(code::INVALID_PARAMS, "lighting.reload takes no params"));
+    }
+    let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::bare_map(m))).collect());
+    if maps.is_empty() {
+        return Err(RpcError::new(code::UNAVAILABLE, "no BSP is loaded: start a level first"));
+    }
+    render_bridge::native_map_work::reload_bsp();
+    logging::info!(target: "native_world", "lighting.reload: reloading the world of {} for its lightmaps", maps.join(", "));
+    let mut v = state();
+    v["reloading"] = json!(true);
+    Ok(v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +441,29 @@ mod tests {
         assert_eq!(v["drawn"], json!({"bundle": 40, "retail": 3}));
         l.record(entry("invented", 0, Source::Bundle, Some("standard")));
         assert_eq!(l.json()["bsps"][0]["installed"], Value::Null);
+    }
+
+    /// `lighting.reload` takes no params, refuses with no BSP loaded (it
+    /// reloads nothing then), is registered as an act method and is in the
+    /// agent API's doc.
+    #[test]
+    fn a_reload_is_registered_documented_and_refuses_with_no_bsp() {
+        use agent_proto::code;
+        let e = reload(json!({"bsp": 0})).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+        *LEDGER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let e = reload(Value::Null).unwrap_err();
+        assert_eq!(e.code, code::UNAVAILABLE);
+        assert!(e.message.contains("no BSP is loaded"), "{}", e.message);
+        assert_eq!(agent_proto::method::LIGHTING_RELOAD, "lighting.reload");
+        let methods = include_str!("../../game/src/agent_methods.rs");
+        assert!(
+            methods.contains("agent.add_method(method::LIGHTING_RELOAD, Access::Act, crate::lightmap_state::reload)"),
+            "lighting.reload is registered"
+        );
+        let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
+        assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
+        assert!(doc.contains("`lighting.reload` (act, no params)"), "lighting.reload is described");
     }
 
     /// The game-side module has no queue, baker or thread: a stale or retail

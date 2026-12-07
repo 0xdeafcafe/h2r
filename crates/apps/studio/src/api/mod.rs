@@ -38,6 +38,7 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+mod light_bake;
 pub(crate) mod checks;
 mod problems;
 pub(crate) mod reference;
@@ -73,6 +74,7 @@ pub(crate) mod bench;
 mod bench_compare;
 mod bench_draft;
 mod world;
+mod light_tools;
 mod inspect;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
@@ -105,6 +107,7 @@ mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
 mod strings;
+pub(crate) mod sweep;
 pub(crate) mod sound_edit;
 mod pixels;
 pub(crate) mod sound_measure;
@@ -1225,6 +1228,27 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"biped":"string","region":"string","permutation":"string"}"#,
         "customisation (later)",
     ),
+    def(
+        m::CHECK_SWEEP,
+        "Start a sweep: one content check over many items as a job (check.sweep.kinds lists the kinds). held-weapons draws the biped `subject` holding each weapon (`over`: weap by default, another group or a list of tags) through model.render's third_person view, `views` hold (its idle for the weapon's class and type, the default) and rest. tier: draft (Studio's renderer). Pictures and a contact sheet go to `out` (default the cache directory's studio/sweep/; never into a Git checkout). `workers` items are drawn each turn of Studio's loop; check.sweep.result waits and reads it",
+        r#"{"kind":"string","subject":"string","over?":"string (an object group) | [string] (tags)","tier":"draft","views?":"[string]","out?":"string (a directory)","workers?":"integer (1..16, default 1)","size?":"[w,h] (default [320,240])","map?":"string (a map of the source; default the scenario tool's)","pogo?":"boolean"}"#,
+        r#"{"id":"integer","total":"integer","dir":"string"}"#,
+        r#"{"kind":"held-weapons","subject":"chief","tier":"draft","map":"court","out":"$OUT/sweep"}"#,
+    ),
+    def(
+        m::CHECK_SWEEP_RESULT,
+        "A sweep's rows so far: each item with its pictures or its named failure and why, and the contact sheet once done. wait_ms runs the sweep in this call until it is done or the time is up (at most 600000)",
+        r#"{"id":"integer","wait_ms?":"integer"}"#,
+        r#"{"id":"integer","kind":"string","subject":"string","done":"boolean","total":"integer","drawn":"integer","ok":"integer","failed":"integer","views":"[string]","dir":"string","rows":"[{item,tag,ok,images:[{view,path}],notes,failure?,why?}]","sheet":"string|null","sheet_error?":"string","took_ms":"integer"}"#,
+        r#"{"id":1,"wait_ms":60000}"#,
+    ),
+    def(
+        m::CHECK_SWEEP_KINDS,
+        "The sweep kinds: each one's subject, what it goes over by default, its views and the failure names its rows carry",
+        "{}",
+        r#"{"tiers":"[string]","runner_failures":"[string]","kinds":"[{kind,summary,subject,over,views,default_views,failures}]"}"#,
+        "{}",
+    ),
     planned(
         m::WORKSPACE_IMPORT,
         "Store a map as an import layer, so only what differs from the tree is held",
@@ -1273,6 +1297,9 @@ pub struct Api {
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
+    /// `check.sweep`'s jobs, advanced between frames
+    /// ([`Self::step_sweeps`]).
+    sweeps: sweep::Sweeps,
 }
 
 impl Default for Api {
@@ -1292,6 +1319,7 @@ impl Api {
             waits: Vec::new(),
             lent: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
+            sweeps: Default::default(),
         };
         seams::register(&mut api);
         api
@@ -1422,6 +1450,7 @@ impl Api {
             "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             "card" => self.card(app, method, &p),
+            "check" if method.starts_with("check.sweep") => sweep::call(self, app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
     }
@@ -1637,6 +1666,7 @@ impl Api {
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
         self.step_chat(app);
+        self.step_sweeps(app);
     }
 
     /// How many `review.wait` calls are parked.

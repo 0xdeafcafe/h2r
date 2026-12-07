@@ -40,6 +40,7 @@ mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
+mod light_tools_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
@@ -840,6 +841,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // view names the fixture's invented models, which do not).
         m::MODEL_GRIP_DRAFT => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
+        }
+        // The sweep's invented kit (a biped, four weapons), as court.map;
+        // the result's example reads sweep 1.
+        m::CHECK_SWEEP | m::CHECK_SWEEP_RESULT => {
+            super::sweep::tests::open_sweep_map(app, &t.path("court.map"));
+            if name == m::CHECK_SWEEP_RESULT {
+                let out = t.path("out/first");
+                call(
+                    api,
+                    app,
+                    m::CHECK_SWEEP,
+                    json!({"kind": "held-weapons", "subject": "chief", "tier": "draft", "map": "court", "out": out.display().to_string()}),
+                );
+            }
         }
         // The invented two-bone model and its graph, as pose.map; the
         // face preview's example poses its biped.
@@ -1753,6 +1768,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         | m::SKY_LIGHT_SAVE
+                        // A term view and a light pick or index go to a game
+                        // (api/tests/light_tools_tests.rs).
+                        | m::LIGHT_VIEW
+                        | m::LIGHT_INSPECT
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
