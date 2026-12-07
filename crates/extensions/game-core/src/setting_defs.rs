@@ -1560,6 +1560,7 @@ mod tests {
                 ("H2_VOICE_INCOMING_MUTED", "0"),
                 ("H2_VOICE_INPUT_VOLUME", "50"),
                 ("H2_VOICE_OUTPUT_VOLUME", "80"),
+                ("H2_LIGHTING_BACKGROUND_REBUILD", "off"),
             ],
         );
         {
@@ -1572,6 +1573,7 @@ mod tests {
             assert_eq!((h.input_device.get(), h.output_device.get()), (0, 0));
         }
         assert_eq!(coop_max_players(&s), 4);
+        assert!(!background_rebuild(&s));
         assert!(!coop_join_in_progress(&s));
         assert_eq!(s.get(COOP_LOOK_PREDICTION.key), Some(Value::Bool(false)));
         assert_eq!(s.get(TOUCH_ACCEL.key), Some(Value::Int(0)));
