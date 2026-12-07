@@ -497,6 +497,7 @@ mod tests {
                 options: None,
                 pass: None,
                 game_id: None,
+                gi: None,
             };
             let seq = c.arm(&p, &dir).unwrap();
             c.finish(seq).unwrap().unwrap()
@@ -516,6 +517,7 @@ mod tests {
             options: None,
             pass: None,
             game_id: None,
+            gi: None,
         };
         let later = c.arm(&later_params, &dir).unwrap();
         assert!(c.finish(later).is_none());
@@ -569,6 +571,7 @@ mod tests {
             options: None,
             pass: None,
             game_id: None,
+            gi: None,
         };
         let seq = c.arm(&old, &dir).unwrap();
         assert_eq!(

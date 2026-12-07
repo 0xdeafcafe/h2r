@@ -132,12 +132,29 @@ impl Ledger {
                 "lamp_taps": s.taps,
                 "clusters": s.clusters,
                 "sun_maps": s.maps,
+                "attached": s.attached,
+            })
+        });
+        // Dynamic's froxel grid in the last walk
+        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and shafts").
+        let volumes = native_render::volumes::status().map(|s| {
+            json!({
+                "grid": s.grid,
+                "grids": s.grids,
+                "lights": s.lights,
+                "history": s.history,
+                "sun": s.sun,
+                "far_map": s.far_map,
+                "aerial": s.aerial,
+                "cloud_shadow": s.cloud_shadow,
+                "vr": s.vr,
             })
         });
         json!({
             "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
             "drawn": drawn,
             "live_bounce": live_bounce,
+            "volumes": volumes,
             "rebake": { "ok": offered, "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED) },
         })
     }

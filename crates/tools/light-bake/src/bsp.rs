@@ -63,17 +63,24 @@ pub use level_packs::lightmap_recipe::BAKE_VERSION;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     Draft,
+    /// The first look, about a second a BSP: few samples, filtered, a
+    /// `Standard` bake then replaces it ([`bake_bsp_progressive`]).
+    Preview,
     Standard,
     Final,
 }
 
+/// Rays a texel takes at the sun's disc in a [`Tier::Preview`] bake.
+pub const PREVIEW_SUN_RAYS: u32 = 4;
+
 impl Tier {
-    pub const ALL: [Tier; 3] = [Tier::Draft, Tier::Standard, Tier::Final];
+    pub const ALL: [Tier; 4] = [Tier::Draft, Tier::Preview, Tier::Standard, Tier::Final];
 
     /// The recipe's word for it, and the manifest's.
     pub fn name(self) -> &'static str {
         match self {
             Tier::Draft => "draft",
+            Tier::Preview => "preview",
             Tier::Standard => "standard",
             Tier::Final => "final",
         }
@@ -83,8 +90,8 @@ impl Tier {
         Tier::ALL.into_iter().find(|t| t.name() == s)
     }
 
-    /// Texels a retail texel gives on each axis under `recipe`: Draft and
-    /// Standard 1x, Final the recipe's density.
+    /// Texels a retail texel gives on each axis under `recipe`: Draft,
+    /// Preview and Standard 1x, Final the recipe's density.
     pub fn density(self, r: &Recipe) -> u32 {
         u32::from(recipe::Tier::from(self).density(r))
     }
@@ -93,17 +100,19 @@ impl Tier {
     pub fn sun_rays(self) -> u32 {
         match self {
             Tier::Draft => sun::DRAFT,
+            Tier::Preview => PREVIEW_SUN_RAYS,
             Tier::Standard => sun::STANDARD,
             Tier::Final => sun::FINAL,
         }
     }
 
-    /// The paths: Draft and Standard take a fixed number of samples; Final
-    /// goes to a relative standard error of 2% of a texel's irradiance
-    /// within 128 and 256 samples.
+    /// The paths: Draft, Preview and Standard take a fixed number of
+    /// samples (8, 8 and 64, filtered by [`crate::denoise`]); Final goes to
+    /// a relative standard error of 2% of a texel's irradiance within 128
+    /// and 256 samples.
     pub fn plan(self) -> Plan {
         match self {
-            Tier::Draft => Plan {
+            Tier::Draft | Tier::Preview => Plan {
                 passes: 8,
                 bar: -1.0,
                 min: 0,
@@ -129,6 +138,7 @@ impl From<Tier> for recipe::Tier {
     fn from(t: Tier) -> Self {
         match t {
             Tier::Draft => recipe::Tier::Draft,
+            Tier::Preview => recipe::Tier::Preview,
             Tier::Standard => recipe::Tier::Standard,
             Tier::Final => recipe::Tier::Final,
         }
@@ -139,6 +149,7 @@ impl From<recipe::Tier> for Tier {
     fn from(t: recipe::Tier) -> Self {
         match t {
             recipe::Tier::Draft => Tier::Draft,
+            recipe::Tier::Preview => Tier::Preview,
             recipe::Tier::Standard => Tier::Standard,
             recipe::Tier::Final => Tier::Final,
         }
@@ -208,6 +219,9 @@ pub struct BspInput<'a> {
     /// The fit's fill in page units, times the recipe's `fill`, added to
     /// each page's `ambient` (`page_fill`); `None` bakes the sources alone.
     pub fill: Option<&'a PageFill>,
+    /// Where the receivers' cache lives ([`crate::receivers_cache`], beside
+    /// the transport cache); `None` keeps no cache.
+    pub receivers_cache: Option<&'a std::path::Path>,
 }
 
 /// What a bake made and what it took.
@@ -329,30 +343,60 @@ pub fn joins(held: (usize, usize), texels: usize, covered: usize, suns: usize, b
 }
 
 /// Where a bake's time went (the `phases` line `h2 lighting lightmaps`
-/// prints). Shade, CPU paths and finish run beside the next group's
-/// steps where the profile overlaps groups, so the steps can sum past the
-/// bake's seconds; `waited` is the time the next group stood waiting for
-/// them.
+/// prints). Setup, raster, receivers, sun and paths are the bake's own
+/// thread, end to end. A group's last steps (CPU paths, denoise, placed
+/// lights, shade, finish) run beside the next group's where the profile
+/// overlaps groups: those are each page's time, summed (`shade` on a
+/// thread of its own, the rest a page at a time beside it, or on every
+/// core for the last group), so they can sum past the bake's seconds;
+/// `steps` is their wall time, `last` the last group's, which nothing
+/// overlaps. `waited` is the time the next group stood waiting for the
+/// group before's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Phases {
     /// The scene flattened, the tracer's and the paths' pipelines.
     pub setup: Duration,
     /// Pages rasterised into their texels.
     pub raster: Duration,
-    /// Receivers resolved (`receivers::resolve`).
+    /// Receivers resolved (`receivers::edge_receivers`,
+    /// `receivers::resolve_traced`), or read from the receivers' cache.
     pub receivers: Duration,
+    /// Of `receivers`: the edge texels' receivers (`edge_receivers`).
+    pub receivers_edges: Duration,
+    /// Of `receivers`: the groups' footprints traced (`resolve_traced`).
+    pub receivers_resolve: Duration,
+    /// Of `receivers`: the cache's key, reads and writes.
+    pub receivers_cache: Duration,
+    /// The receivers came from the cache ([`crate::receivers_cache`]).
+    pub receivers_cached: bool,
     /// The suns' visibility traced (`sun::visibility_pages`).
     pub sun: Duration,
-    /// The GPU's paths, inputs to sums.
+    /// The GPU's paths, inputs to layers: on the device, their sums and
+    /// the denoiser too (`gpu_sums`).
     pub paths: Duration,
+    /// Of `paths`: its steps ([`gpu_paths::PathTimes`]).
+    pub path_times: gpu_paths::PathTimes,
     /// The paths of pages the GPU could not take, on the CPU.
     pub cpu_paths: Duration,
+    /// The CPU's denoiser, for pages whose paths were summed on the CPU
+    /// (`denoise::filter`).
+    pub denoise: Duration,
     /// The placed lights' direct light at the texels (`placed::apply`).
     pub placed: Duration,
     /// The shade layers (`shade::bake_page`).
     pub shade: Duration,
-    /// The sun layers and the finish (`finish::finish`).
+    /// The sun layers, the seams found and the finish (`finish::finish`).
     pub finish: Duration,
+    /// Of `finish`: the sun layers (`sun_layer`).
+    pub sun_layers: Duration,
+    /// Of `finish`: the page's seams found (`receivers::seams`).
+    pub seams: Duration,
+    /// Of `finish`: its steps ([`finish::Times`]).
+    pub finish_times: finish::Times,
+    /// Every group's last steps, wall time.
+    pub steps: Duration,
+    /// The last group's last steps, wall time: nothing runs beside them.
+    pub last: Duration,
     /// Waiting for the group before's shade and finish.
     pub waited: Duration,
     /// The shade layers' densities settled ([`settle_shades`]).
@@ -364,18 +408,39 @@ pub struct Phases {
 impl std::fmt::Display for Phases {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = |d: Duration| d.as_secs_f64();
+        let (p, t) = (&self.path_times, &self.finish_times);
         write!(
             f,
-            "setup {:.2} s, raster {:.2} s, receivers {:.2} s, sun {:.2} s, paths {:.2} s, cpu paths {:.2} s, placed {:.2} s, shade {:.2} s, finish {:.2} s, waited {:.2} s, settle {:.2} s; {} groups",
+            "setup {:.2} s, raster {:.2} s, receivers {:.2} s{} (edges {:.2}, resolve {:.2}, cache {:.2}), sun {:.2} s, \
+             paths {:.2} s (prep {:.2}, submit {:.2}, wait {:.2}, read {:.2}), cpu paths {:.2} s, denoise {:.2} s, \
+             placed {:.2} s, shade {:.2} s, finish {:.2} s (sun layers {:.2}, seams {:.2}, setup {:.2}, fill {:.2}, \
+             stitch {:.2}, mips {:.2}), steps {:.2} s wall (last group {:.2} s), waited {:.2} s, settle {:.2} s; {} groups",
             s(self.setup),
             s(self.raster),
             s(self.receivers),
+            if self.receivers_cached { " (cached)" } else { "" },
+            s(self.receivers_edges),
+            s(self.receivers_resolve),
+            s(self.receivers_cache),
             s(self.sun),
             s(self.paths),
+            s(p.prep),
+            s(p.submit),
+            s(p.wait),
+            s(p.read),
             s(self.cpu_paths),
+            s(self.denoise),
             s(self.placed),
             s(self.shade),
             s(self.finish),
+            s(self.sun_layers),
+            s(self.seams),
+            s(t.setup),
+            s(t.fill),
+            s(t.stitch),
+            s(t.mips),
+            s(self.steps),
+            s(self.last),
             s(self.waited),
             s(self.settle),
             self.groups
@@ -387,6 +452,11 @@ impl std::fmt::Display for Phases {
 struct Pending {
     index: u32,
     page: crate::receivers::Page,
+    /// Its edge texels given a receiver (`receivers::edge_receivers`).
+    edges: usize,
+    /// Its receivers are resolved (read from the cache); otherwise the
+    /// group's flush resolves them together.
+    resolved: bool,
 }
 
 /// What a group's last steps read: everything but the group itself, all
@@ -409,58 +479,146 @@ struct Finished {
     gpu_pages: usize,
     samples: u64,
     cpu_paths: Duration,
+    denoise: Duration,
     placed: Duration,
     shade: Duration,
     finish: Duration,
+    sun_layers: Duration,
+    seams: Duration,
+    finish_times: finish::Times,
+    /// The steps' wall time.
+    wall: Duration,
+}
+
+/// A page's layers, out of [`Finishing::run`]'s workers: the page, its
+/// samples and its times.
+type Made = (lightmap_bundle::Page, u64, PageTimes);
+
+/// One page's last steps' times, out of [`Finishing::run`]'s workers.
+#[derive(Clone, Copy, Default)]
+struct PageTimes {
+    denoise: Duration,
+    placed: Duration,
+    sun_layers: Duration,
+    seams: Duration,
+    finish: finish::Times,
+}
+
+/// Threads the pages' denoise, placed lights and finish run on
+/// ([`Finishing::run`]): one beside the next group's steps (the bake's
+/// own thread rasterises, resolves receivers and submits the paths, and
+/// the shade beside it fans out over every core already: more workers
+/// here oversubscribed the cores and slowed every step of the bake); every
+/// core where nothing runs beside them (the last group, or the `low`
+/// profile, whose steps run in turn).
+pub fn finish_workers(beside_next: bool, cores: usize) -> usize {
+    if beside_next { 1 } else { cores.max(1) }
 }
 
 impl Finishing<'_, '_, '_> {
-    /// Each page of `group` in turn: its paths on the CPU where the GPU's
-    /// are `None`, its shade, its sun layers and its finish. `visible` is
-    /// each sun's `V` over the group's pages, `baked` each page's paths.
+    /// The group's pages: first the CPU paths of any page whose GPU paths
+    /// are `None`; then, side by side, the shade of each page in turn (on
+    /// a thread of its own: it traces, and holds one strip's work at a
+    /// time) and each page's denoise (where the GPU has not), placed
+    /// lights, fill, sun layers and finish, on `workers` threads
+    /// ([`finish_workers`]). `visible` is each sun's `V` over the group's
+    /// pages, `baked` each page's paths.
     fn run(
         &self,
         group: Vec<Pending>,
         visible: Vec<Vec<Vec<f32>>>,
         baked: Vec<Option<crate::accumulate::BakedPage>>,
+        workers: usize,
     ) -> Finished {
-        let trace = |rays: &[flat::Ray]| self.tracer.trace(rays);
+        let wall = Instant::now();
         let mut out = Finished::default();
-        for (k, (w, on_gpu)) in group.into_iter().zip(baked).enumerate() {
-            out.gpu_pages += usize::from(on_gpu.is_some());
-            let started = Instant::now();
-            let mut baked = on_gpu
-                .unwrap_or_else(|| paths::bake_page(self.scene, self.mesh, &w.page, self.tier.plan(), None));
-            out.cpu_paths += started.elapsed();
-            let started = Instant::now();
-            crate::placed::apply(self.scene, self.mesh, &w.page, &mut baked);
-            out.placed += started.elapsed();
-            if let Some(fill) = self.fill {
-                fill.apply(&w.page, &mut baked);
-            }
-            out.samples += baked.samples;
-            let v: Vec<&[f32]> = visible.iter().map(|s| s[k].as_slice()).collect();
-            let started = Instant::now();
-            let shaded = shade::bake_page(&trace, self.mesh, &w.page, &v, self.sun_params, self.shade_cap);
-            out.shade += started.elapsed();
-            let started = Instant::now();
-            let layers: Vec<Vec<[f32; 4]>> = self
-                .suns
-                .iter()
-                .zip(&v)
-                .map(|(s, &visibility)| {
-                    sun_layer(
-                        &w.page,
-                        SunInput {
-                            direction: s.direction,
-                            visibility,
-                        },
-                    )
-                })
-                .collect();
-            let stitches = crate::receivers::seams(self.mesh, w.page.index, w.page.size);
-            let mut page = finish::finish_stitched(&w.page, &baked, &layers, Options::default(), &stitches);
-            out.finish += started.elapsed();
+        let baked: Vec<std::sync::Mutex<Option<crate::accumulate::BakedPage>>> = group
+            .iter()
+            .zip(baked)
+            .map(|(w, on_gpu)| {
+                out.gpu_pages += usize::from(on_gpu.is_some());
+                let started = Instant::now();
+                let b = on_gpu
+                    .unwrap_or_else(|| paths::bake_page(self.scene, self.mesh, &w.page, self.tier.plan(), None));
+                out.cpu_paths += started.elapsed();
+                std::sync::Mutex::new(Some(b))
+            })
+            .collect();
+        let trace = |rays: &[flat::Ray]| self.tracer.trace(rays);
+        let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
+        let (shades, made) = std::thread::scope(|s| {
+            let shading = s.spawn(|| {
+                group
+                    .iter()
+                    .enumerate()
+                    .map(|(k, w)| {
+                        let started = Instant::now();
+                        let shaded =
+                            shade::bake_page(&trace, self.mesh, &w.page, &views(k), self.sun_params, self.shade_cap);
+                        (shaded, started.elapsed())
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let made: Vec<Made> = crate::transport::par_each_on(group.len(), workers, |k| {
+                let w = &group[k];
+                let mut baked = baked[k]
+                    .lock()
+                    .expect("a page's layers")
+                    .take()
+                    .expect("each page is finished once");
+                let started = Instant::now();
+                crate::denoise::filter(&w.page, &mut baked);
+                let denoise = started.elapsed();
+                let started = Instant::now();
+                crate::placed::apply(self.scene, self.mesh, &w.page, &mut baked);
+                let placed = started.elapsed();
+                if let Some(fill) = self.fill {
+                    fill.apply(&w.page, &mut baked);
+                }
+                let mut times = PageTimes {
+                    denoise,
+                    placed,
+                    ..PageTimes::default()
+                };
+                let started = Instant::now();
+                let layers: Vec<Vec<[f32; 4]>> = self
+                    .suns
+                    .iter()
+                    .zip(views(k))
+                    .map(|(s, visibility)| {
+                        sun_layer(
+                            &w.page,
+                            SunInput {
+                                direction: s.direction,
+                                visibility,
+                            },
+                        )
+                    })
+                    .collect();
+                times.sun_layers = started.elapsed();
+                let started = Instant::now();
+                let stitches = crate::receivers::seams(self.mesh, w.page.index, w.page.size);
+                times.seams = started.elapsed();
+                let (page, finished) =
+                    finish::finish_timed(&w.page, &baked, &layers, Options::default(), &stitches);
+                times.finish = finished;
+                (page, baked.samples, times)
+            });
+            (shading.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), made)
+        });
+        for ((mut page, samples, t), (shaded, shade_time)) in made.into_iter().zip(shades) {
+            out.samples += samples;
+            out.denoise += t.denoise;
+            out.placed += t.placed;
+            let f = &mut out.finish_times;
+            f.setup += t.finish.setup;
+            f.fill += t.finish.fill;
+            f.stitch += t.finish.stitch;
+            f.mips += t.finish.mips;
+            out.sun_layers += t.sun_layers;
+            out.seams += t.seams;
+            out.finish += t.sun_layers + t.seams + t.finish.setup + t.finish.fill + t.finish.stitch + t.finish.mips;
+            out.shade += shade_time;
             let want = shaded.as_ref().map(|s| shade::Want {
                 crop: s.shade.crop,
                 density: s.density,
@@ -469,6 +627,7 @@ impl Finishing<'_, '_, '_> {
             page.shade = shaded.map(|s| s.shade);
             out.pages.push((page, want));
         }
+        out.wall = wall.elapsed();
         out
     }
 }
@@ -491,9 +650,18 @@ impl Done {
         self.gpu_pages += f.gpu_pages;
         self.samples += f.samples;
         phases.cpu_paths += f.cpu_paths;
+        phases.denoise += f.denoise;
         phases.placed += f.placed;
         phases.shade += f.shade;
         phases.finish += f.finish;
+        phases.sun_layers += f.sun_layers;
+        phases.seams += f.seams;
+        let t = &mut phases.finish_times;
+        t.setup += f.finish_times.setup;
+        t.fill += f.finish_times.fill;
+        t.stitch += f.finish_times.stitch;
+        t.mips += f.finish_times.mips;
+        phases.steps += f.wall;
     }
 }
 
@@ -545,6 +713,25 @@ pub fn bake_bsp_within(
         tail_name,
     };
     bake(input, &how, device, queue)
+}
+
+/// A progressive bake (gpu-lightmaps.md, "Progressive bakes"): the
+/// [`Tier::Preview`] bake first, handed to `first`, which writes it so the
+/// game and Studio draw it at once; then the [`Tier::Standard`] bake of the
+/// same state, returned, which the caller writes over it. The second bake
+/// reads the receivers the first cached ([`BspInput::receivers_cache`]).
+pub fn bake_bsp_progressive(
+    input: &BspInput,
+    memory: Memory,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: Option<(&Transport, &Solved)>,
+    first: impl FnOnce(&Baked) -> Result<()>,
+) -> Result<Baked> {
+    let preview = bake_bsp(input, Tier::Preview, memory, device, queue, cache)?;
+    first(&preview)?;
+    drop(preview);
+    bake_bsp(input, Tier::Standard, memory, device, queue, cache)
 }
 
 /// [`bake_bsp`] with the paths' tail given, the paths on the CPU.
@@ -717,15 +904,65 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         phases.paths += at.elapsed();
         (visible, baked)
     };
+    // The receivers' cache: read in page order where its key matches,
+    // written in page order where it does not.
+    let at = Instant::now();
+    let cache_file = input.receivers_cache.map(|dir| crate::receivers_cache::path(dir, density));
+    let cache_key = cache_file.as_ref().map(|_| {
+        let list: Vec<(u32, [u32; 2])> = input
+            .pages
+            .iter()
+            .map(|s| (s.index, s.size.map(|v| v * density)))
+            .collect();
+        crate::receivers_cache::key(input.mesh, input.world, input.masks, &list)
+    });
+    let mut reader = match (&cache_file, &cache_key) {
+        (Some(f), Some(k)) => crate::receivers_cache::Reader::open(f, k),
+        _ => None,
+    };
+    phases.receivers_cached = reader.is_some();
+    let mut writer = match (&reader, &cache_file, &cache_key) {
+        (None, Some(f), Some(k)) => crate::receivers_cache::Writer::create(f, k, input.pages.len() as u32)
+            .inspect_err(|e| eprintln!("{where_}: the receivers' cache is not kept: {e:#}"))
+            .ok(),
+        _ => None,
+    };
+    let opened = at.elapsed();
+    phases.receivers += opened;
+    phases.receivers_cache += opened;
+    let cores = crate::transport::threads();
     let mut done = Done::default();
     std::thread::scope(|s| {
         // The group before's last steps, running beside this group's.
         let mut behind: Option<std::thread::ScopedJoinHandle<'_, Finished>> = None;
-        let mut flush = |group: &mut Vec<Pending>, phases: &mut Phases, done: &mut Done| {
+        // `last`: no group follows, so its last steps run here on every
+        // core rather than beside the next group's.
+        let mut flush = |group: &mut Vec<Pending>, phases: &mut Phases, done: &mut Done, last: bool| {
             if group.is_empty() {
                 return;
             }
-            let group = std::mem::take(group);
+            let mut group = std::mem::take(group);
+            // The group's receivers not read from the cache, their rays
+            // traced together.
+            let at = Instant::now();
+            let mut todo: Vec<&mut crate::receivers::Page> =
+                group.iter_mut().filter(|w| !w.resolved).map(|w| &mut w.page).collect();
+            if !todo.is_empty() {
+                receivers::resolve_traced(input.mesh, &mut todo, &|rays: &[flat::Ray]| tracer.trace(rays));
+            }
+            let resolved = at.elapsed();
+            phases.receivers_resolve += resolved;
+            let at = Instant::now();
+            if let Some(w) = writer.as_mut() {
+                let wrote = group.iter().try_for_each(|p| w.page(&p.page, p.edges));
+                if let Err(e) = wrote {
+                    eprintln!("{where_}: the receivers' cache is not kept: {e:#}");
+                    writer = None;
+                }
+            }
+            let wrote = at.elapsed();
+            phases.receivers_cache += wrote;
+            phases.receivers += resolved + wrote;
             let (visible, baked) = head(&group, phases);
             phases.groups += 1;
             if let Some(h) = behind.take() {
@@ -735,10 +972,15 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 done.take(f, phases);
             }
             let finishing = &finishing;
-            if memory.overlap() {
-                behind = Some(s.spawn(move || finishing.run(group, visible, baked)));
+            if memory.overlap() && !last {
+                let workers = finish_workers(true, cores);
+                behind = Some(s.spawn(move || finishing.run(group, visible, baked, workers)));
             } else {
-                done.take(finishing.run(group, visible, baked), phases);
+                let f = finishing.run(group, visible, baked, finish_workers(false, cores));
+                if last {
+                    phases.last = f.wall;
+                }
+                done.take(f, phases);
             }
         };
         // Pages wait in a group until their covered texels would pass
@@ -746,14 +988,41 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         // GPU's passes take many small pages a submission.
         let mut group: Vec<Pending> = Vec::new();
         let (mut group_covered, mut group_texels) = (0usize, 0usize);
-        for spec in input.pages {
+        for (k, spec) in input.pages.iter().enumerate() {
             let size = spec.size.map(|s| s * density);
             let at = Instant::now();
-            let mut page = rasteriser.page(input.mesh, spec.index, size);
-            phases.raster += at.elapsed();
-            let at = Instant::now();
-            edge_texels += receivers::resolve(input.mesh, &mut page, &|rays: &[flat::Ray]| tracer.trace(rays)) as u64;
-            phases.receivers += at.elapsed();
+            let cached = reader.as_mut().and_then(|r| {
+                r.next(spec.index, size)
+                    .inspect_err(|e| eprintln!("{where_}: the receivers' cache: {e:#}; made again"))
+                    .ok()
+            });
+            let (page, edges, resolved) = match cached {
+                Some((page, edges)) => {
+                    let read = at.elapsed();
+                    phases.receivers += read;
+                    phases.receivers_cache += read;
+                    (page, edges, true)
+                }
+                None => {
+                    if reader.take().is_some() {
+                        // A cache that fails partway is made again next
+                        // time.
+                        if let Some(f) = &cache_file {
+                            let _ = std::fs::remove_file(f);
+                        }
+                        phases.receivers_cached = false;
+                    }
+                    let mut page = rasteriser.page(input.mesh, spec.index, size);
+                    phases.raster += at.elapsed();
+                    let at = Instant::now();
+                    let edges = receivers::edge_receivers(input.mesh, &mut page);
+                    let took = at.elapsed();
+                    phases.receivers += took;
+                    phases.receivers_edges += took;
+                    (page, edges, false)
+                }
+            };
+            edge_texels += edges as u64;
             let covered = page.covered();
             texels += covered as u64;
             held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
@@ -766,7 +1035,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                     &bounds,
                 )
             {
-                flush(&mut group, &mut phases, &mut done);
+                flush(&mut group, &mut phases, &mut done, false);
                 (group_covered, group_texels) = (0, 0);
             }
             group_covered += covered;
@@ -774,13 +1043,15 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             group.push(Pending {
                 index: spec.index,
                 page,
+                edges,
+                resolved,
             });
             if path_tracer.is_none() {
-                flush(&mut group, &mut phases, &mut done);
+                flush(&mut group, &mut phases, &mut done, k + 1 == input.pages.len());
                 (group_covered, group_texels) = (0, 0);
             }
         }
-        flush(&mut group, &mut phases, &mut done);
+        flush(&mut group, &mut phases, &mut done, true);
         if let Some(h) = behind.take() {
             let at = Instant::now();
             let f = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
@@ -788,6 +1059,18 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
             done.take(f, &mut phases);
         }
     });
+    if let Some(w) = writer {
+        let at = Instant::now();
+        if let Err(e) = w.finish() {
+            eprintln!("{where_}: the receivers' cache is not kept: {e:#}");
+        }
+        let wrote = at.elapsed();
+        phases.receivers += wrote;
+        phases.receivers_cache += wrote;
+    }
+    if let Some(p) = &path_tracer {
+        phases.path_times = p.take_times();
+    }
     let Done {
         mut pages,
         wants,

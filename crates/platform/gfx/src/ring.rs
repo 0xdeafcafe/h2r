@@ -28,6 +28,15 @@
 /// push still gets a buffer of its own size).
 const MAX_GROWTH: u64 = 64 << 20;
 const IDLE_SUBMISSIONS: usize = 4;
+/// Slots past a resident run's own place it may take a fitting one from
+/// ([`SubmissionUploads::resident_uniform_run_with`]).
+const RESIDENT_LOOKAHEAD: usize = 16;
+
+/// Bytes a resident slot is made with for a run of `len`: a power of two,
+/// at least 256, within `max`.
+fn resident_room(len: u64, max: u64) -> u64 {
+    len.max(256).next_power_of_two().min(max).max(len)
+}
 const IDLE_UPLOAD_BYTES: u64 = 128 << 20;
 static STAGING_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_ring_staging_bytes");
 static BUFFER_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_ring_buffer_bytes");
@@ -488,11 +497,20 @@ impl SubmissionUploads {
         if len as u64 > limits.max_buffer_size || len > u32::MAX as usize { return None; }
         self.with_ring(device, |ring| {
             let index = ring.next_run;
-            if ring.resident.get(index).is_none_or(|s| {
-                &s.layout != layout || s.sizes != sizes || s.buffer.size() < len as u64
-            }) {
+            let fits = |s: &ResidentRun| &s.layout == layout && s.sizes == sizes && s.buffer.size() >= len as u64;
+            // A run that came or went ahead of this one shifts every later
+            // run by a place or two: take the fitting slot from just past
+            // this one instead of making one (`RESIDENT_LOOKAHEAD`).
+            if ring.resident.get(index).is_some_and(|s| !fits(s))
+                && let Some(ahead) = ring.resident.iter().skip(index + 1).take(RESIDENT_LOOKAHEAD).position(fits)
+            {
+                ring.resident.swap(index, index + 1 + ahead);
+            }
+            if ring.resident.get(index).is_none_or(|s| !fits(s)) {
+                // Room to grow by a few draws without a new slot.
+                let size = resident_room(len as u64, limits.max_buffer_size);
                 let buffer = crate::churn::create_buffer(device, &wgpu::BufferDescriptor {
-                    label: Some("resident native constants"), size: len as u64,
+                    label: Some("resident native constants"), size,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -719,6 +737,35 @@ mod tests {
         let before = crate::churn::snapshot();
         retry.flush(&ctx.queue);
         assert_eq!((crate::churn::snapshot() - before).queue_writes, 1);
+    }
+
+    /// A run that goes from ahead of the others (a light that left the
+    /// frame) shifts them a place: they take their slots from just ahead
+    /// and make no buffer or group.
+    #[test]
+    fn resident_runs_shifted_by_a_place_keep_their_slots() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let pool = UploadPool::default();
+        let (one, two) = (ProgramBindings::new(&ctx.device), ProgramBindings::new(&ctx.device));
+        let run = |arena: &SubmissionUploads, layout: &wgpu::BindGroupLayout| {
+            arena.resident_uniform_run(&ctx.device, &ctx.queue, layout, [64, 32], 1, |_, v, p| { v.fill(1); p.fill(2); })
+                .unwrap().group
+        };
+        let first = pool.begin();
+        let (a, b, c) = (run(&first, one.uniform_layout()), run(&first, two.uniform_layout()), run(&first, one.uniform_layout()));
+        first.flush(&ctx.queue);
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        drop(first);
+
+        let before = crate::churn::snapshot();
+        let second = pool.begin();
+        assert_eq!(run(&second, two.uniform_layout()), b, "the second run's slot, from a place ahead");
+        let next = run(&second, one.uniform_layout());
+        assert!(next == a || next == c);
+        assert_eq!((crate::churn::snapshot() - before).buffers_created, 0);
+        assert_eq!(resident_room(1, 1 << 20), 256);
+        assert_eq!(resident_room(700, 1 << 20), 1024);
+        assert_eq!(resident_room(700, 800), 800);
     }
 
     #[test]

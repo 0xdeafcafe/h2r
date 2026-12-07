@@ -1,8 +1,7 @@
 # The Light lens: the game's look as dials
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
-Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`.
-Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `play::look::tests`, `play::engine::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::world_tests`, `api::tests::light_tools_tests`.
+Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `plan_save_light`, `plan_save_all`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
 Switch: none.
 
 The level's **Light** lens at Here tunes the paired game's look by eye: the
@@ -22,11 +21,11 @@ view), then the groups, then the light inspector (Lights).
 
 | Group | Parameters | Control |
 |---|---|---|
-| Sun | `sun.*`, drawn as the Sun strip (`world.sun`, [game-view.md](game-view.md), "Sun") | time of day, sweep, yaw, pitch, strength; under Lighting Dynamic, else **Use Dynamic lighting** |
+| Sun | `sun.*`, drawn as the Sun strip (`world.sun`, [game-view.md](game-view.md), "Sun") | time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), sweep, yaw, pitch (-90 to 90; either stops the time), strength; under Lighting Dynamic, else **Use Dynamic lighting** |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a slider; a menu of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
 | Live bounce | every `gi.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.live`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others sliders (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5) |
 | Clouds | every `clouds.*` field, valued from the layer in force (`render.clouds`) | sliders over the ranges the layer's checks allow; `full_res` a switch |
-| Other values | any other parameter | a slider, folded; `shadows.source` and `ao.source` a menu of their values |
+| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a slider, folded (`moon.on` a switch); `shadows.source` and `ao.source` a menu of their values |
 
 ```text
 lens drawn ──> params_wanted ──> pump: render.param (list) + render.clouds, every 2 s
@@ -98,7 +97,7 @@ in use, and another store repoints where a save lands.
 
 ## Interfaces
 
-`light.params`, `light.set`, `clouds.save`, `lighting.bake`,
+`light.params`, `light.set`, `clouds.save`, `sky_light.save`, `lighting.bake`,
 `lighting.bake.result`, `lighting.bake.cancel`, `lighting.bake.reload`,
 `lighting.recipe` and `lighting.recipe.set` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md); the game's
@@ -194,11 +193,12 @@ and `render.pick {lights: true}`
 | Rule | |
 |---|---|
 | Live | a set is a private render override: no package, tag or sim change until Save. The game keeps it across map loads until reset |
-| Range | Studio's table (`look::control_of`), from `SkyClouds::check` for the clouds; a row's own `min` and `max` win when the game gives them; it widens to take a value outside it |
-| Reset | shown once a dial is set; a cloud field goes back to the map's item's value, the others to the game's default |
+| Range | Studio's table (`look::control_of`), from `SkyClouds::check` for the clouds and `SkyLight::check` for the sky and atmosphere dials; a row's own `min` and `max` win when the game gives them; it widens to take a value outside it |
+| Reset | shown once a dial is set; a cloud or sky-and-atmosphere field goes back to the map's item's value, the others to the game's default |
 | No game | the lens says so and offers the scenario's run action (**Start round**, **Run mission**), which starts the level in the World |
-| Save to map… | off until the game's layer has every set in it, and with no cloud field set. It plans the save (`look::plan_save`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since |
+| Save to map… | off until the game's layer has every set in it, and with no cloud field and no sky or atmosphere field set. It plans the save (`look::plan_save_all`: the cloud layer's and the sky light's, whichever has a field set) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since |
 | Which item | the last `sky-clouds` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments and `painted_clouds` stay. A map sharing an item, or with none, gets `<map>.clouds.yaml` copied from the one in force and an item naming it alone added last to `package.toml`, so the other maps keep theirs |
+| Which sky-light item | the same rule over the last `sky-light` item (`sky_light.save` writes it alone): the set dials `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` and `fog.aerial` go to the item's `authored`, `cloud`, `repaint`, `rayleigh`, `mie`, `albedo`, `scale` and `aerial`; a new file is `<map>.light.yaml`, copied from the item in force (the defaults when no item takes the map). When both items are new, both are added to `package.toml` in one write |
 | Which package | the one the game read (`render.clouds` `package`), else `content/sky` above Studio's working directory |
 | When it shows | the game reads the item at the map's next load; until then the session's sets keep the picture |
 | Not saved | the sun, lightmap and bounce values: no package holds them yet |

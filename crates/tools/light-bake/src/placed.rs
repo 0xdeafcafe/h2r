@@ -220,7 +220,9 @@ mod tests {
             sh: std::array::from_fn(|_| vec![[0.0; 4]]),
             sun: vec![[0.0; 4]],
             buried: vec![0.0],
+            variance: vec![-1.0],
             samples: 0,
+            denoised: false,
         };
         apply(&scene, &mesh, &page, &mut out);
         out
@@ -261,7 +263,9 @@ mod tests {
             sh: std::array::from_fn(|_| vec![[0.1, 0.0, 0.0, 0.0]]),
             sun: vec![[0.0; 4]],
             buried: vec![0.0],
+            variance: vec![-1.0],
             samples: 0,
+            denoised: false,
         };
         let d = Direct { irradiance: [0.5, 0.0, 0.0], gradient: [[0.0, 0.0, 0.5], [0.0; 3], [0.0; 3]] };
         add_to(&mut b, 0, &d);

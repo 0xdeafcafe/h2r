@@ -1,0 +1,6 @@
+# No day here (docs/engine/native-render/lighting/dynamic-live-gi.md,
+# "Day and night"): stations, ships, the gas mine and High Charity keep
+# the tag's sun at every hour; a time of day is ignored, said once in the
+# log.
+format: 1
+kind: fixed

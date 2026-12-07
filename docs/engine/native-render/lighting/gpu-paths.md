@@ -1,7 +1,7 @@
 # GPU paths: step 5 of the lightmap bake on the device
 
 Status: Built. The CPU's paths are its oracle; its times are not measured.
-Code: `crates/tools/light-bake/src/gpu_paths.rs` (`PathTracer`), `crates/tools/light-bake/src/gpu_paths.wgsl`, `crates/tools/light-bake/src/memory.rs` (`Memory`), `crates/tools/light-bake/src/bsp.rs` (`Bounds`, `Phases`). Tests: `crates/tools/light-bake/src/gpu_paths/tests.rs`, `crates/tools/light-bake/src/tests.rs`.
+Code: `crates/tools/light-bake/src/gpu_paths.rs` (`PathTracer`), `crates/tools/light-bake/src/gpu_paths.wgsl`, `crates/tools/light-bake/src/gpu_sums.rs` and `gpu_sums.wgsl` (the sums and the denoiser on the device), `crates/tools/light-bake/src/denoise.rs` (the CPU's denoiser, the oracle), `crates/tools/light-bake/src/memory.rs` (`Memory`), `crates/tools/light-bake/src/bsp.rs` (`Bounds`, `Phases`). Tests: `crates/tools/light-bake/src/gpu_paths/tests.rs`, `crates/tools/light-bake/src/tests.rs`, `crates/tools/light-bake/src/denoise.rs`.
 Switch: `h2 lighting lightmaps --memory low|balanced|high`, the `lighting.bake_memory` setting ([switches.md](../../../runtime/switches.md)).
 
 Step 5 (Paths) of [gpu-lightmaps.md](gpu-lightmaps.md) ("The bake") on
@@ -21,10 +21,12 @@ submission:
 | `generate` | a path a texel: the footprint point, the R2 point and the stream of `paths::sample`, from the texel's key (`paths::texel_key`) |
 | trace, `shade` (three rounds) | the hit's glow and albedo (`Look`), a shadow ray to each sun's disc and to one chosen placed light (its gel left out: the blob carries none) with the light it would bring held aside, the bounce; a miss takes the sky's bin, the third hit the surfel tail |
 | trace, `resolve` (the first two rounds) | adds the held light of each shadow ray that met nothing |
-| `emit` | each path's direction in the tangent frame, radiance and buried flag, read back |
+| `emit` | each path's direction in the tangent frame, radiance and buried flag |
 
-The CPU's `Accumulator` sums the samples read back, so the done test, the
-layers and the noise bar are the CPU path's own.
+Under the noise bar (Final) the samples are read back and the CPU's
+`Accumulator` sums them, so the done test, the layers and the noise bar
+are the CPU path's own. At a fixed sample count they never leave the
+device ("Sums and denoise on the device").
 
 After the first round most paths have left the level or ended, and a dead
 ray still holds its SIMD lane while its neighbours walk. So the later
@@ -43,8 +45,10 @@ is a hit exactly where its nearest is, so the samples are the ones every
 slot traced gives (`compacting(false)` in the tests). A round wider than
 one dispatch along x (65,535 workgroups) traces every slot.
 
-At a fixed sample count (Draft, Standard: no texel is ever done) the
-passes go ahead of the sums: up to `Memory::passes_in_flight` passes are
+With the sums on the device off (`PathTracer::on_device(false)`, the
+tests' way to hold the samples to the CPU's), at a fixed sample count
+(Draft, Preview, Standard: no texel is ever done) the passes go ahead of
+the sums: up to `Memory::passes_in_flight` passes are
 submitted, each copying its samples to a read-back buffer of its own, and
 the CPU sums the oldest straight from the mapped buffer on every core
 (`gpu_paths::add_samples`) while the device runs the next. Each texel's
@@ -115,6 +119,51 @@ once on stderr; `Baked::gpu_pages` counts the pages that did not.
 
 The tests that bake skip with no device.
 
+## Sums and denoise on the device
+
+At a fixed sample count each pass ends in `accumulate` (`gpu_sums.wgsl`),
+which adds the chunk's samples to their texels' sums on the device as
+`accumulate::add_to` does, with the luminance's running mean and squared
+deviations (Welford, in f32) for its variance. Nothing is read back
+between passes, so the passes go back to back, at most
+`gpu_paths::DEVICE_AHEAD` (4) submitted past the one waited for: deep
+enough to keep the device fed, shallow enough that the group before's
+shade, tracing beside them, waits for a few passes and not all.
+
+After the last pass, one submission:
+
+| Kernel | Does |
+|---|---|
+| `prepare` | the sums into records: `ambient`, each channel's gradient (`ambient` times the clamped vector), the variance of the mean, and whether the texel takes part (not buried) |
+| `atrous`, 4 times | one pass of `denoise::pass`, taps 1, 2, 4 and 8 texels apart, through a per-page map from texel to row and a page table (its first texel, size and texel spacing) |
+| `output` | `ambient`, the vectors (the filtered gradient over the filtered `ambient`), the buried share, the samples and the variance, read back once |
+
+The layers come back with `BakedPage::denoised` set, and `bsp` adds the
+placed lights and the fill to them. A page whose paths ran on the CPU
+(under the noise bar, or one the device cannot hold) is filtered by
+`denoise::filter` on the CPU before them, the same arithmetic.
+
+| Held on the device a covered texel | Bytes |
+|---|---|
+| sums | 64 |
+| guide: position, chart, smooth normal, page | 32 |
+| coordinates | 4 |
+| two records (ping-pong) | 128 |
+| read back | 64 |
+| and a texel of the group, its row | 4 |
+
+These device bytes are not in `bsp::group_bytes`, which bounds what the
+CPU holds; the CPU's sums (72 bytes a covered texel) are not made.
+
+| Proof | Test |
+|---|---|
+| a flat field stays flat, vectors and edges included | `denoise::tests::a_flat_field_stays_flat` |
+| two charts side by side keep their own light, and each side's noise falls | `denoise::tests::the_filter_keeps_a_chart_edge` |
+| a step in the light the variance says is real stays | `denoise::tests::a_real_step_within_a_chart_stays` |
+| a crease within a chart stops the filter | `denoise::tests::a_crease_within_a_chart_stops_it` |
+| a buried texel neither gives nor takes | `denoise::tests::a_buried_texel_is_left_alone` |
+| the device's sums and filter give the CPU's sums of the same samples filtered on the CPU, within 1% (`ambient`) and 2% (vectors) | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
+
 ## Memory profiles
 
 How much a BSP's bake holds at once, traded for speed (`light_bake::Memory`).
@@ -143,20 +192,53 @@ taken in order, before the group after hands its own over. The tracer's
 batches take turns (`Tracer::trace` holds its turn), and each wait is for
 its own submission.
 
+In a group's last steps the shade runs a page at a time on a thread of
+its own (its per-texel passes fan out over every core, `shade::workers`)
+while the pages' denoise, placed lights, fill, sun layers and finish run
+beside it on `bsp::finish_workers` threads:
+
+| The group | Finish threads | Why |
+|---|---|---|
+| beside the next group's steps (above `low`, every group but the last) | 1 | the bake's own thread rasterises, resolves receivers and submits the paths, and the shade already takes every core; more finish workers oversubscribe the cores and slow every step |
+| the last group, or any group under `low` | every core | nothing runs beside it |
+
 `bsp::Phases` times each step and `h2 lighting lightmaps` prints them
-after each BSP (`phases, memory <profile>: setup …, raster …, receivers …,
-sun …, paths …, cpu paths …, placed …, shade …, finish …, waited …, settle …; N
-groups`; `placed` is the placed lights' direct light at the texels,
-`placed::apply`). Above `low`, shade, CPU paths, placed lights and finish run beside the next
-group, so the steps sum past the bake's seconds and `waited` is what the
-next group stood waiting for them.
+after each BSP:
+
+```text
+phases, memory <profile>: setup …, raster …, receivers … [(cached)] (edges …, resolve …, cache …), sun …,
+  paths … (prep …, submit …, wait …, read …), cpu paths …, denoise …, placed …, shade …,
+  finish … (sun layers …, seams …, setup …, fill …, stitch …, mips …),
+  steps … wall (last group …), waited …, settle …; N groups
+```
+
+| Phase | Time of | Thread |
+|---|---|---|
+| setup, raster, sun | as named | the bake's |
+| receivers | `edges` (`edge_receivers`), `resolve` (a group's footprints traced, `resolve_traced`), `cache` (the receivers' cache's key, reads and writes) | the bake's |
+| paths | `prep` (the texels' path inputs and the sums' buffers), `submit` (passes encoded and submitted), `wait` (for the pass `DEVICE_AHEAD` back), `read` (the passes still ahead, the sums made into layers and filtered, read back); `gpu_paths::PathTimes` | the bake's |
+| cpu paths, denoise, placed, finish | each page's, summed: `denoise` is the CPU's for pages whose paths ran there, `placed` the placed lights' direct light (`placed::apply`), `finish` the sun layers, the seams found (`receivers::seams`) and `finish::Times` | the finish threads |
+| shade | each page's, summed | the shade's |
+| steps | every group's last steps, wall time; `last group` the last one's, which nothing overlaps | |
+| waited | the next group standing for the group before's last steps | the bake's |
+
+The summed steps can pass the bake's seconds; `steps` is their wall time.
 
 | BSP | `low` | `balanced` | `high` |
 |---|---|---|---|
 | peak working set over the scene and the transport (**Estimate**) | one group, about 330 MiB, and 300 MB of path buffers on the device | the group (about 480 MiB), the group before's finish (about 380 MiB) and 420 MB on the device: about 1.3 GB | as `balanced` on the disc's BSPs |
-| coagulation BSP 0, Standard, 10.6 s before (**Estimate**) | 5.5 to 6.5 s, 2 groups | 4 to 5 s, 2 groups | as `balanced` |
+| coagulation BSP 0, Standard, receivers cached (**Estimate**) | 3.5 to 4.5 s, 2 groups | 2.8 to 3.6 s, 2 groups | as `balanced` |
+| coagulation BSP 0, Preview, receivers cached (**Estimate**) | 1.2 to 1.6 s | 0.9 to 1.3 s | as `balanced` |
 
 ## Not verified
+
+- The times above: they scale the lab's phases for Coagulation BSP 0 at
+  Standard before the sums moved to the device (6.5 s: receivers 1.31,
+  paths 3.11, finish 0.79, waited 0.80) by the passes and by what no
+  longer crosses to the CPU. The one lab bake since, with the finish on
+  every core beside the next group, took 14 s outside its transport
+  ([notes/2026-12-07-bake-speed-regression.md](../notes/2026-12-07-bake-speed-regression.md));
+  the finish threads above are not yet measured.
 
 - The time per BSP at each tier and profile on the M1 Max, the split
   `bsp::Phases` prints, and the peak footprint per profile (the

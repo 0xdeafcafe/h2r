@@ -173,7 +173,10 @@ fault. All draw at start; nothing is saved.
 
 A light is numbered in the order its origin (the frame's first three
 words) was first drawn; the game logs `light N at (x, y, z)` (target
-`native_lights`) on that first draw. A moving light has a new origin
+`native_lights`) on that first draw. An origin within
+`light_toggles::TOLERANCE` (0.01 world units) on every axis of a
+numbered one is that light, so a light the game recomputes each frame a
+few low bits apart keeps its number. A moving light has a new origin
 each frame, so the numbers stop at `light_toggles::NUMBERED` (4096)
 origins: a light at a later new origin has no number, which a warning
 names once. `light.skip<N>` is made by the first
@@ -191,7 +194,7 @@ h2 agent render toggle light.skip3 off
 
 | Toggle | On (the default) | Off |
 |---|---|---|
-| `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists fade out over the item's blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B |
+| `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists fade out over the item's blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B; the painted shape has no painting to take its shape from, so the procedural weather draws ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-shape)) |
 
 The switch is `sky_clouds::set_crossfade`, read where the
 sky records its draws (`native_objects_glue/sky.rs`, `faded_parts`); the

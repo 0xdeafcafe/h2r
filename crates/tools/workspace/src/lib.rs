@@ -118,6 +118,8 @@ mod primitives;
 pub mod vr_grip;
 pub mod vr_tuning;
 pub mod sky_clouds;
+pub mod sky_light;
+pub mod sky_world;
 pub mod lightmap;
 pub mod project;
 pub mod project_build;
