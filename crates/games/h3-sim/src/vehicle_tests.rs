@@ -209,6 +209,38 @@ fn the_hornet_hovers_and_rises_on_input() {
     assert_eq!(hover(0.0, rise(1.0), &Extension::default(), DT), 0.0);
 }
 
+/// A released stick keeps the target the climb set, within the hold lag of
+/// the height: the Hornet keeps climbing a little, where a stateless target
+/// would brake where it is. The step keeps it per object.
+#[test]
+fn a_released_stick_keeps_the_rise_target() {
+    let h = hornet();
+    let rise = |input: f32, height: f32| Rise { input, height, gravity: -4.0 };
+    let (_, up) = hover_from(0.0, rise(1.0, 10.0), &h, DT, None);
+    assert!(near(up, 11.0));
+    let (dv, kept) = hover_from(0.0, rise(0.0, 10.2), &h, DT, Some(up));
+    assert!(near(kept, 10.35), "held within 0.15 of the height: {kept}");
+    assert!(dv > 0.0, "still wants up: {dv}");
+    let (dv, _) = hover_from(0.0, rise(0.0, 10.2), &h, DT, None);
+    assert!(near(dv, 0.0), "no kept target: hover");
+    let (_, down) = hover_from(0.0, rise(-1.0, 10.0), &h, DT, None);
+    let (dv, _) = hover_from(0.0, rise(0.0, 9.9), &h, DT, Some(down));
+    assert!(dv < 0.0, "{dv}");
+}
+
+/// Through the step, the target survives between ticks of one object.
+#[test]
+fn the_step_keeps_the_target_per_object() {
+    let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+    let go = |input: f32, height: f32, object: u32| {
+        let rise = Rise { input, height, gravity: -4.0 };
+        step(&hornet(), level, Tick { dt: DT, power: 1.0, rise: Some(rise), object, ..Tick::default() }).linear[2]
+    };
+    assert!(go(1.0, 10.0, 0x7001) > 0.0);
+    assert!(go(0.0, 10.2, 0x7001) > 0.0, "kept target pulls up after release");
+    assert!(near(go(0.0, 10.2, 0x7002), 0.0), "another object holds");
+}
+
 /// The step moves a vtol's vertical speed only with a rise to hold, and a
 /// chopper never.
 #[test]

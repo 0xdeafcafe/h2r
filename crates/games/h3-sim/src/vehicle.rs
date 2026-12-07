@@ -272,12 +272,42 @@ pub fn bank_slip(lean: f32, speed: f32, fraction: f32) -> f32 {
 /// type's own lift leaves of it past gravity is a change of the vertical
 /// speed. At rest on its target the thrust is gravity's and the change nil.
 pub fn hover(vz: f32, rise: Rise, ext: &Extension, dt: f32) -> f32 {
+    hover_from(vz, rise, ext, dt, None).0
+}
+
+/// [`hover`] with the rise target kept from the tick before (`prev`, `None`
+/// for none: the body's height). Returns the vertical speed change and the
+/// target to keep. A released stick keeps the target within `lag[0]` of the
+/// height, so the Hornet settles on the height it was climbing to or
+/// sinking toward rather than braking where it is.
+pub fn hover_from(vz: f32, rise: Rise, ext: &Extension, dt: f32, prev: Option<f32>) -> (f32, f32) {
+    let held = prev.unwrap_or(rise.height);
     if dt <= EPSILON * 0.01 || ext.up_acceleration[1] <= 0.0 {
-        return 0.0;
+        return (0.0, rise.height);
     }
-    let target = rise_target(rise.height, rise.height, rise.input, ext.rise_target_lag);
+    let target = rise_target(held, rise.height, rise.input, ext.rise_target_lag);
     let thrust = up_acceleration(vz, rise.gravity, ext.up_acceleration[0], ext.up_acceleration[1], target - rise.height, dt);
-    (thrust + rise.gravity) * dt
+    ((thrust + rise.gravity) * dt, target)
+}
+
+/// The Hornets' rise targets (vehicle state `+8`), by object datum. They
+/// live here, not in the world: a save or a rollback drops a target and the
+/// body's height replaces it.
+static RISE_TARGETS: std::sync::Mutex<Option<std::collections::HashMap<u32, f32>>> = std::sync::Mutex::new(None);
+
+/// [`hover_from`] with the target kept for `object` (0: none kept).
+fn hover_kept(vz: f32, rise: Rise, ext: &Extension, dt: f32, object: u32) -> f32 {
+    if object == 0 {
+        return hover(vz, rise, ext, dt);
+    }
+    let mut guard = RISE_TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    let all = guard.get_or_insert_with(Default::default);
+    if all.len() > 512 {
+        all.clear();
+    }
+    let (dv, target) = hover_from(vz, rise, ext, dt, all.get(&object).copied());
+    all.insert(object, target);
+    dv
 }
 
 /// The behaviours the native update applies after the type physics:
@@ -297,7 +327,7 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
         let a = righting(m.up, t.power, ext.righting_exponent, ext.righting_scale, ext.righting_k);
         out.angular = plus(out.angular, scaled(a, t.dt));
         if let Some(rise) = t.rise {
-            out.linear[2] += hover(m.linear[2], rise, ext, t.dt);
+            out.linear[2] += hover_kept(m.linear[2], rise, ext, t.dt, t.object);
         }
         out.angular = rotor_damping(out.angular, ext.rotor_damping, t.power, t.dt);
         if let Some(aim) = t.aim {

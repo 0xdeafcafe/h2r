@@ -73,8 +73,10 @@ has no field for goes in the engine extension past the retail root
 The native vehicle update applies part of it on top of the type (the
 Hornet's self-righting, rotor damping and hover on the lift input; the
 Chopper's boost push, gyroscope, magic turning and bank; the Hornet's yaw
-toward the driver's aim); the Hornet's drag and lift arms are ported or
-stored, not run
+toward the driver's aim); the Hornet's rise target is kept between ticks, so a released stick settles on
+the height it was heading for; its drag is run as type 3's terminal speeds
+(running it again would count it twice) and its lift arms and propellers
+drive the model's function values only
 ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours").
 
