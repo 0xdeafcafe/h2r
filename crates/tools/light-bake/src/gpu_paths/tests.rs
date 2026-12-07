@@ -432,6 +432,7 @@ fn every_memory_profile_bakes_the_same_bundle() {
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
+        lights: &[],
         transfer: level_packs::lightmap_bundle::Transfer::Linear,
         sky: &sky,
         sky_table: Some(SkyTable {
@@ -620,6 +621,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
+        lights: &[],
         transfer: level_packs::lightmap_bundle::Transfer::Linear,
         sky: &dark,
         sky_table: Some(SkyTable {

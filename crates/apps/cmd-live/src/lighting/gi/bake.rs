@@ -322,6 +322,7 @@ pub(super) fn trace_and_fit(
         glows,
         gain: fitted.report.gain,
         fill: fitted.fill.clone(),
+        lights: cache::Baseline::light_scales(&fitted.report.scales, sources.definitions as usize),
     };
     Ok(Traced {
         transport: t,

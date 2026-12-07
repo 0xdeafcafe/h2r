@@ -393,6 +393,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
+        lights: &[],
         transfer: level_packs::lightmap_bundle::Transfer::Gamma22,
         sky: &dark_sky,
         sky_table: None,
@@ -420,6 +421,112 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     assert_eq!(baked.shade_bytes, 2);
     // The writer accepts these pages and suns.
     baked.bundle.to_bytes().unwrap();
+}
+
+/// Coagulation's base interiors baked near black where retail is lit
+/// (frames 2026-12-06): their light is placed `mp_sphere_blue` fixtures,
+/// which the fit counts and the bake left out, so a texel took a placed
+/// light only after three bounces, through the solve's tail. Here a
+/// closed room of black walls and no sky is lit by one placed sphere over
+/// the middle of its floor: the floor's texels take its direct light, the
+/// strength times facing times the linear falloff, as retail baked it.
+/// The patch of floor the page covers is small beside the light's height,
+/// so the light is even over it and the finish's denoiser keeps it. With
+/// no placed light the room is black.
+#[test]
+fn a_closed_room_lit_only_by_a_placed_light_bakes_its_direct_light() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let level = rooms::level([1, 1], 2, 5);
+    let masks = Masks::new(&level.coverage);
+    let materials = vec![Material::default(); level.coverage.len()];
+    let world = World::new(shell(&level), materials, &masks);
+    // A patch of the floor under the light as one 4 by 4 page, texels
+    // 0.05 across.
+    let v = |p: V3, uv: [f32; 2]| Vertex {
+        position: p,
+        normal: [0.0, 0.0, 1.0],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv,
+    };
+    let (a, b, c, d) = (
+        v([1.9, 1.9, 0.0], [0.0, 0.0]),
+        v([2.1, 1.9, 0.0], [1.0, 0.0]),
+        v([2.1, 2.1, 0.0], [1.0, 1.0]),
+        v([1.9, 2.1, 0.0], [0.0, 1.0]),
+    );
+    let mesh = Mesh {
+        tris: vec![
+            MeshTri { v: [a, b, c], page: 0, chart: 0 },
+            MeshTri { v: [a, c, d], page: 0, chart: 0 },
+        ],
+    };
+    let pages = [PageSpec { index: 0, size: [4, 4] }];
+    let suns = [SunBake {
+        colour: [0.0; 3],
+        ..suns()[0]
+    }];
+    let (at, radius, strength) = ([2.0, 2.0, 2.5], 5.0f32, [0.6f32, 0.5, 0.4]);
+    let lamp = crate::bsp::LightBake {
+        light: crate::PointLight {
+            position: at,
+            radius,
+            definition: 0,
+            cone: None,
+        },
+        colour: strength,
+    };
+    let recipe = content::lightmap_recipe::Recipe::default();
+    let bake = |lights: &[crate::bsp::LightBake]| {
+        let input = BspInput {
+            map: "invented",
+            map_checksum: 7,
+            structure_checksum: 9,
+            bsp: 0,
+            recipe: &recipe,
+            state_hash: Sha256::of(b"invented state"),
+            world: &world,
+            masks: &masks,
+            mesh: &mesh,
+            pages: &pages,
+            suns: &suns,
+            lights,
+            transfer: level_packs::lightmap_bundle::Transfer::Linear,
+            sky: &dark_sky,
+            sky_table: None,
+            fill: None,
+        };
+        bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &paths::Dark, "dark").unwrap()
+    };
+    // The share over the patch: facing about 1, the falloff about a half
+    // (2.5 of a reach of 5); the mean of a fine grid over it.
+    let share = |p: V3| {
+        let dv = crate::sub(at, p);
+        let dist = crate::length(dv);
+        (dv[2] / dist) * (1.0 - dist / radius)
+    };
+    let mut mean = 0.0;
+    for k in 0..64 {
+        let o = |i: usize| 1.9 + 0.2 * ((i as f32 + 0.5) / 8.0);
+        mean += share([o(k % 8), o(k / 8), 0.0]) / 64.0;
+    }
+    assert!((mean - 0.5).abs() < 0.01);
+    let lit = bake(std::slice::from_ref(&lamp));
+    let page = &lit.bundle.pages[0];
+    for i in 0..16 {
+        let got = rgb9e5_unpack(page.mips[0].ambient[i]);
+        for ch in 0..3 {
+            let want = strength[ch] * mean;
+            assert!((got[ch] - want).abs() < 0.02 * want, "texel {i}: {got:?} against {want}");
+        }
+    }
+    // Without the placed light, nothing lights the room.
+    let dark = bake(&[]);
+    for i in 0..16 {
+        assert_eq!(rgb9e5_unpack(dark.bundle.pages[0].mips[0].ambient[i]), [0.0; 3], "texel {i}");
+    }
 }
 
 #[test]
