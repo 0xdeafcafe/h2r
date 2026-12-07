@@ -10,6 +10,7 @@
 //! | [`rebake_job`] | the rebake's state machine and its output reader |
 //! | [`dynamic_prep`] | Dynamic's own-bake decision and its status |
 //! | [`sky_tag_store`] | the map's `clds` and `wrld` tags put in force |
+//! | [`bake_dirty`], [`bake_sched`] | what an edit invalidates of the baked lighting, and the background scheduler that mends it |
 //!
 //! The game's glue (`game-render`, `game-core`) keeps the guest side: the
 //! loaded-BSP record, the bake's child process, the guest's tag index.
@@ -21,6 +22,8 @@ pub mod material_look_package;
 pub mod rebake_job;
 pub mod dynamic_prep;
 pub mod sky_tag_store;
+pub mod bake_dirty;
+pub mod bake_sched;
 
 /// A scratch directory for the unit tests, removed on drop.
 #[cfg(test)]
