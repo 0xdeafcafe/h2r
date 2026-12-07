@@ -153,6 +153,10 @@ guest_layout::record! {
         injury_ticks @ 0x19e: i16,
         injury_amount @ 0x1a0: u32,
         injury_source @ 0x1a4: Datum,
+        /// The ticks the unit's player has held the action in a detachable
+        /// turret (`unit_update::detach`); Halo 2's code leaves these bytes
+        /// alone, and nothing writes them for a game with no detach rule.
+        detach_ticks @ 0x1c0: u16,
         /// A timed value that is zeroed when `timed_ticks` runs out.
         timed_value @ 0x1b8: u32,
         timed_ticks @ 0x1bc: i16,

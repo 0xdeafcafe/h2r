@@ -709,6 +709,9 @@ struct Cx<'a, 's, R> {
     sounds: Option<&'a mut Sounds<'s, R>>,
     tags: Vec<Out>,
     done: BTreeSet<TagKey>,
+    /// The projectiles being converted: a projectile whose effect spawns it
+    /// again names the tag the outer call writes.
+    projecting: BTreeSet<TagKey>,
     /// Each sound tried: its key, or why it is not stored.
     sound_keys: BTreeMap<TagKey, std::result::Result<TagKey, String>>,
     /// Each effect tried: its key when written, `None` when it has no part
@@ -789,6 +792,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
         let location = sys.int("location_index").unwrap_or(0);
         let read = particles::read_emitter(emitter);
+        let key = self.particle_curves(&key, &read);
         let mut spec = particles::spec(&read, &key, blend, duration, location)?.tinted(tint);
         if let Some(p) = read.physics {
             let (mk, root) = particles::movement_tag(self.prefix, p)?;
@@ -796,6 +800,33 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             spec.movement = Some(mk);
         }
         Ok(spec)
+    }
+
+    /// The `prt3` `base` as the system `read` plays it: `base`, or when the
+    /// emitter's size or alpha is a curve of the particle's age, a copy of
+    /// it carrying the curves ([`particles::with_curves`]), written once
+    /// under its own key ([`particles::curve_key`]).
+    fn particle_curves(&mut self, base: &TagKey, read: &particles::Emitter) -> TagKey {
+        if read.size_curve.is_none() && read.alpha_curve.is_none() {
+            return base.clone();
+        }
+        let key = particles::curve_key(base, read.size_curve, read.alpha_curve);
+        if self.tags.iter().any(|o| o.key == key) {
+            return key;
+        }
+        let Some(from) = self.tags.iter().find(|o| o.key == *base).map(|o| (o.root.clone(), o.refs.clone())) else {
+            return base.clone();
+        };
+        match particles::with_curves(&from.0, read.size_curve, read.alpha_curve) {
+            Ok(root) => {
+                self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: from.1 });
+                key
+            }
+            Err(why) => {
+                self.loss(base, format!("its size and alpha curves did not carry: {why}"));
+                base.clone()
+            }
+        }
     }
 
     /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key, blend
@@ -857,6 +888,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "decs" => match self.decal(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
                 Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
+            },
+            "proj" => match self.projectile(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
+                Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref())?;
@@ -1180,12 +1215,19 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
     }
 
-    /// The projectile `id`, converted once.
+    /// The projectile `id`, converted once. Its effects convert with it, and
+    /// the projectiles those effects spawn (a firebomb's siblings).
     fn projectile(&mut self, id: H3Id) -> Result<TagKey> {
         let key = self.key(id)?;
-        if self.done.contains(&key) {
+        if self.done.contains(&key) || !self.projecting.insert(key.clone()) {
             return Ok(key);
         }
+        let r = self.projectile_tag(id, key.clone());
+        self.projecting.remove(&key);
+        r
+    }
+
+    fn projectile_tag(&mut self, id: H3Id, key: TagKey) -> Result<TagKey> {
         let tag = self.set.main.read_typed(id)?;
         let s = &tag.root;
         let what = key.to_string();
@@ -1679,6 +1721,7 @@ pub fn convert_grenades<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles: None,
@@ -1779,6 +1822,7 @@ pub fn convert_item_with_particles<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles,
@@ -1833,6 +1877,7 @@ pub fn convert_refs<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
         particles: None,
