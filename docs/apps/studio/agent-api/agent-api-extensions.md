@@ -128,10 +128,13 @@ the window and the API stay one path.
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
-  `encounters.list`, `select` and `edit`, over `app/encounters.rs`
+  `encounters.list`, `select`, `edit`, `check` and `live`, over
+  `app/encounters.rs` and `app/encounters_live.rs`
   ([encounters.md](../encounters.md), "Interfaces"). Every edit is
   `Action::Encounter` through the same commands as the panel, the
   viewport's clicks and its gizmo, and one undo step of the map.
+  `check` reads the cached findings of `App::encounter_findings`;
+  `live` reads the paired game on its own thread, never the window's.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`

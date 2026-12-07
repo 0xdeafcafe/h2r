@@ -1,7 +1,7 @@
 # Campaign encounters in the scenario editor
 
 Status: Built. Orders, squad groups and AI triggers are read and their own fields set; adding or removing them is not offered.
-Code: `crates/tools/scenario-edit/src/encounters.rs` (`EncounterState`, `Encounters`), `encounters/fields.rs` (`fields`), `Session::edit_encounters` (`session.rs`). Tests: `crates/tools/scenario-edit/src/encounters/tests.rs`.
+Code: `crates/tools/scenario-edit/src/encounters.rs` (`EncounterState`, `Encounters`), `encounters/fields.rs` (`fields`), `encounters/audit.rs` (`audit`), `Session::edit_encounters` (`session.rs`), `Session::bind_firing_positions` and `audit_encounters` (`session/nav.rs`). Tests: `crates/tools/scenario-edit/src/encounters/tests.rs`, `encounters/audit/tests.rs`, `nav_view/reach.rs`.
 Switch: none (growth follows Edit > Allow growing full blocks, [scenario-editor.md](scenario-editor.md) §6).
 
 A campaign level's AI lives in the scenario: squad groups, squads with
@@ -39,6 +39,24 @@ position puts it at the end of its area's run. Moving one sets its area's
 mean again and clears its pathfinding sector to all ones, as retail leaves
 positions the sectors miss. A new position copies the flags and cluster
 of the zone's nearest one.
+
+`Encounters::put_sector(zone, index, on)` binds a position to the sector
+it stands on (`nav_view::OnSector`: the sector's index in its BSP's data
+and the surface's yaw and pitch at `+0x18`), or clears it with `None`.
+`Session::bind_firing_positions(zone?, merge)` binds every position (of
+one zone) as one undo step, the zone's fixed BSP (`+0x24`) first; the
+Halo 1 converter binds the same way (`h1-campaign/src/ai/floors.rs`).
+The editor binds an added, filled or moved position in its own step
+([encounters.md](../../apps/studio/encounters.md#sectors)).
+
+### Checks
+
+`audit(state, pathfinding)` answers `Finding {code, severity, target,
+message, at, bindable}`, errors first. The codes and what each finds are
+in [encounters.md](../../apps/studio/encounters.md#checks).
+`Session::audit_encounters` runs it over the open map and its
+pathfinding. It reads `nav_view::LevelPathfinding::locate` (the sector a
+point stands on) and `islands` (sectors joined by links).
 
 ### Writing
 
