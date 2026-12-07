@@ -111,6 +111,19 @@ hover points.
 | `boost_peak_power`, `_rise_power`, `_peak_time`, `_fall_power`, `_dead_time` | `boost_peak`, `boost_rise_power`, `boost_peak_duration`, `boost_fall_power`, `boost_recovery_time` (`BOOST_FIELDS`) | as they are |
 | magic turning, bank, wheel acceleration, gyroscope, the boost's push (`boost_peak_power` again) | extension `chopper_*` | as they are |
 
+### Moving parts
+
+Halo 3 and Halo 2 move a wheel, tread, rotor, flap or barrel the same way: an object overlay of the graph plays an animation at an object function's value, and the function reads an import name of the vehicle's handlers (`left_tread_position`, `front_left_tire_velocity`, `engine_rpm`, `thrust`, `hover`, `barrel_spin`, `aiming_change`, `engine_power`, `speed_absolute`, `ground_speed_rear`). V: Halo 3's string table and Derelict's both hold every one of these names, so an import carries as its name. A suspension entry plays an overlay at the compression of the mass point at its marker.
+
+| Halo 3 | Halo 2 | Written |
+|---|---|---|
+| graph `vehicle_suspension` (`0x28`) | graph `+0x3c` (`0x28`) | as it is ([animation.md](animation.md), "Vehicle overlays") |
+| graph `object_overlays` (`0x14`) | graph `+0x44` (`0x14`) | as it is: label, animation, controls (frame or scale), the function's name |
+| mode-tree overlays | type `+0xc` | already carried |
+| `vehi` `functions` (`0x2c`) | `obje +0x64` (`0x20`) | the ones the overlays name, and what they scale by or turn off with, after the template's (`vehicle_functions::records`) |
+
+A function Halo 3 names that the template already exports keeps the template's, named. A function's mapping bytes are Halo 2's blob (a `0x14` header and two sets of per-type data) with the range and every word big-endian (`vehicle_functions::blob`); bytes that do not then read as a blob of their type's length become an identity over 0 to 1, named. Flag bits past the first four have no Halo 2 bit and are named. Tests: `halo_3_mapping_bytes_swap_to_a_halo_2_blob`, `a_vehicle_carries_the_functions_its_overlays_name_after_the_templates`, `a_vehicle_tag_writes_the_overlay_functions`.
+
 ### Physics
 
 `vehicle_physics` builds one rigid body on the object (node -1), one enclosing convex piece per collision node of each region's first permutation, placed by the render model's default pose, as the Halo 1 import builds a vehicle's (`h1_objects::rebuild`). The friction points' regions (the wheels) are left out: Halo 2 holds a vehicle up on its friction points. The mass is the sum of the Halo 3 rigid bodies' (`physics_mass`); with none, the pieces' volume at the import's density.
@@ -156,7 +169,7 @@ A placed turret vehicle whose definition is under `halo3\` and in `detach::TURRE
 - Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, the speeds the jeep, tank and Chopper blocks lack (those vehicles drive on Halo 3's engine, gears and wheel, `DRIVE_FIELDS`) and the vehicle's impact sounds (material effects; named when the Halo 3 vehicle has some). The engine loop is Halo 3's (the `attachments` row); its pitch and gain curves are the template's functions, not Halo 3's. A Halo 3 loop past the template's looping-sound attachments, the gear shift sound and the melee sound are left out, named. Its weapons' sounds are Halo 3's.
 - Damage is the vehicle's own: its Halo 3 `hlmt` damage information (body and shield vitality, stun and recharge, each damage section's name, health, stun and recharge) is written into the `hlmt`'s `new_damage_info` by the biped path (`characters::damage_information`, [bipeds.md](bipeds.md) "Shields and damage"), read by `vehicles::model_damage`. Halo 2's section effects machinery runs on those sections; the section responses, materials, reporting types and destroyed effects Halo 2 has no field for are named losses, as for a biped. A vehicle whose `hlmt` has no damage information is named.
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
-- The Hornet's speeds are derived, not copied: Halo 3 has none. Its drag is the terminal speed (`vtol_speeds`), so the native update does not run it again; its lift arms and propellers drive the model's functions only and are not run. The Chopper's bank also costs its leaning side friction, run as a drift toward the lean (`h3_sim::vehicle::bank_slip`), not per friction point.
+- The Hornet's speeds are derived, not copied: Halo 3 has none. Its drag is the terminal speed (`vtol_speeds`), so the native update does not run it again; its lift arms and propellers are the graph's object overlays driven by the functions above (the Pelican template's handlers answer `thrust`, `hover` and `engine_rpm`); the lift arms' angles are not run by the physics. The Chopper's bank also costs its leaning side friction, run as a drift toward the lean (`h3_sim::vehicle::bank_slip`), not per friction point.
 - Root fields both games name alike carry when Halo 3 has them (`VEHICLE_FIELDS`: flipping angular velocities, crouch time, seat accelerations, blur speed). A type block number Halo 2 divides or stands still on (`DRIVE_MUST_BE_POSITIVE`: engine, wheel, forward speed, acceleration) that Halo 3 holds at zero keeps the template's, named; so does a jeep or tank with no gears. The Prowler (scout block, the Ghost's eight speeds) and the Elephant (tank block: engine and gears, no speeds) are held to the same check.
 - The graph is converted as any `jmad`: a graph whose one animation is over the animation cache (3 MiB, `animation::ANIMATION_CACHE_MIN`) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
 - A vehicle is placed through the Halo 2 collection holding its Halo 2 tag alone with the row's variant: the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss` with variant `gauss`), so the chaingun and troop warthogs take the first and the gauss warthog the second ([scenario.md](scenario.md)).
@@ -169,6 +182,8 @@ A placed turret vehicle whose definition is under `halo3\` and in `detach::TURRE
 - The `hlmt` variant layouts of both games and Halo 3's `phmo` masses: the same note.
 
 ## Not verified
+
+- The moving parts are not played yet: the Halo 3 mapping function layout (the big-endian swap of the Halo 2 blob), that the Halo 2 handlers' values for a name sit in the range a Halo 3 function maps, and that each template vehicle's handlers answer the names its Halo 3 vehicle uses (a Hornet propeller, a Banshee flap, the Warthog chaingun's `barrel_spin`, a Scorpion tread). Run each vehicle and watch the overlays; a name no handler answers reads 0 and the part stays still.
 
 - Every test of this page: `cargo xtask test -p h3-convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3-convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`, `disc_elephant_prowler_and_plasma_cannon_convert`, `disc_riverworld_hornet_and_chopper_convert_with_the_extension`), `cargo xtask test -p h3-map --disc`, `cargo xtask test -p cmd-h1`.
 - That Halo 2 drives a converted vehicle as Halo 3 does: a game run under the `halo3` sandbox. The Prowler on the Ghost's drive and the Elephant on the Scorpion's are the nearest kinds, not checked against Halo 3's handling. Nor are the Hornet on type 3 (a player-flown type 3 is new: retail's are AI-flown) and the Chopper on the jeep.
