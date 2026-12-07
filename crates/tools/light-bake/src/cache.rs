@@ -16,7 +16,7 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
 /// lights its texels with. A version 9 to 11 cache keeps its trace and is
 /// fitted again.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -24,7 +24,9 @@ pub const VERSION: u32 = 12;
 /// Version 9 changed the trace: a cluster's sky, and so its sky senders
 /// and its rays' links, comes from the lighting selector (0x00130f60), as
 /// the receivers' does, not the drawn sky; 8's traces are refused.
-pub const TRACE_SINCE: u32 = 9;
+/// Version 13 changed it again: a surfel's normal is its smoothed shading
+/// normal (`transport::smooth_normals`), and it gathers about that.
+pub const TRACE_SINCE: u32 = 13;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]

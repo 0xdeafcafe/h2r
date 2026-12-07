@@ -492,6 +492,9 @@ struct Acc {
 
 /// One sample per occupied cell of the grid, per facing and cluster, over
 /// every static triangle; each is the area-weighted mean of what fell in it.
+/// Its normal is the mean of the smoothed shading normal ([`smooth_normals`])
+/// over its area, not the facets': a faceted cliff's surfels take the sun
+/// as one smooth surface, so its bounce paints no triangles on what it lights.
 /// A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
 /// the root of the overshoot wider, so the surfels fit; the size is returned
 /// with them.
@@ -507,9 +510,41 @@ fn surfels(world: &World) -> Result<(Vec<Surfel>, f32)> {
     anyhow::bail!("over the cap of {MAX_SURFELS} surfels even at a {size:.2} unit grid")
 }
 
+/// Cosine of the widest angle between two faces that share a corner and are
+/// smoothed together (60 degrees): a faceted cliff's triangles join, a wall
+/// meeting a floor keeps its edge.
+const SMOOTH_COS: f32 = 0.5;
+
+/// Each triangle's corner normals: the area-weighted mean of the face
+/// normals of the triangles of its cluster that share the corner's point
+/// (welded at 1/1000 of a unit) and face within [`SMOOTH_COS`] of it.
+pub(crate) fn smooth_normals(tris: &[Tri]) -> Vec<[V3; 3]> {
+    let key = |c: u32, p: V3| (c, p.map(|x| (x * 1000.0).round() as i64));
+    let mut at: HashMap<(u32, [i64; 3]), Vec<(V3, f32)>> = HashMap::new();
+    for t in tris {
+        let Some(n) = t.normal() else { continue };
+        for p in t.p {
+            at.entry(key(t.cluster, p)).or_default().push((n, t.area()));
+        }
+    }
+    tris.iter()
+        .map(|t| {
+            let Some(n) = t.normal() else { return [[0., 0., 1.]; 3] };
+            t.p.map(|p| {
+                let sum = at[&key(t.cluster, p)]
+                    .iter()
+                    .filter(|(m, _)| dot(*m, n) >= SMOOTH_COS)
+                    .fold([0.0f32; 3], |s, (m, a)| add(s, scale(*m, *a)));
+                unit(sum).unwrap_or(n)
+            })
+        })
+        .collect()
+}
+
 fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
     let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
-    for t in &world.tris {
+    let smooth = smooth_normals(&world.tris);
+    for (t, corners) in world.tris.iter().zip(&smooth) {
         let Some(n) = t.normal() else { continue };
         let m = &world.materials[t.material as usize];
         let longest = (0..3)
@@ -519,11 +554,15 @@ fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
         let area = f64::from(t.area()) / (k * k) as f64;
         for (b1, b2) in sub_centroids(k) {
             let p = point(t, b1, b2);
+            let shading = std::array::from_fn(|c| {
+                corners[0][c] * (1.0 - b1 - b2) + corners[1][c] * b1 + corners[2][c] * b2
+            });
+            let shading = unit(shading).unwrap_or(n);
             let a = cells.entry(Cell::of(t.cluster, n, p, size)).or_default();
             a.area += area;
             for c in 0..3 {
                 a.p[c] += area * f64::from(p[c]);
-                a.n[c] += area * f64::from(n[c]);
+                a.n[c] += area * f64::from(shading[c]);
                 a.albedo[c] += area * f64::from(m.albedo[c]);
                 a.emission[c] += area * f64::from(m.emission[c]);
             }

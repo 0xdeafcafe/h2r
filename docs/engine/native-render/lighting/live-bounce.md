@@ -52,12 +52,17 @@ A texel draws `E = sum of share * R[surfel]` at the live sun, so its
 bounce follows its smooth shading normal across a faceted cliff as the
 bundle's `ambient` does, and a texel whose nearest surfels gather nothing
 still draws what its receiver sees. Surfels are not read at a texel:
-a surfel gathers about its triangle's face normal from its cell's mean
-point, lifted 1 mm, so two facets of one cliff gather different shares of
-sky and lit ground, and a surfel whose mean sits under a bump or a convex
-crease meets back faces with every ray and gathers nothing
+a surfel gathers from its cell's mean point, lifted 1 mm, and a surfel
+whose mean sits under a bump or a convex crease meets back faces with
+every ray and gathers nothing
 ([notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
-Surfels still carry the bounce between themselves.
+Surfels still carry the bounce between themselves. A surfel's normal is
+the mean over its area of the smoothed shading normal
+(`transport::smooth_normals`: at each corner, the area-weighted face
+normals of the cluster's triangles that share the point and face within
+60 degrees), so the facets of a cliff take the sun, gather and send as one
+smooth surface and its bounce paints no triangles on what it lights; a
+wall meeting a floor keeps its edge.
 
 **The units.** In page units (stored / 255), a surfel's direct light is
 `D = k · scale · max(0, n·l) · vis`, its radiance `R = rho · (D + I)`,
