@@ -1,6 +1,6 @@
 //! World, the one picture of the level (docs/apps/studio/frame.md, "One
-//! World"): the game's own frames when a game is on this level, Studio's
-//! Draft render when none is. Both carry the same gizmos, and a place or a
+//! World"): Studio's own Draft render by default; the game's own frames
+//! only when the live view is asked for and a game is on this level. Both carry the same gizmos, and a place or a
 //! move through either writes the same level-scoped patch.
 //!
 //! The source is what is asked for (`Source`); what is shown follows from
@@ -17,10 +17,11 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The paired game's frames, when it is on this level.
-    #[default]
+    /// The paired game's frames, when it is on this level. Asked for only by
+    /// the explicit **Live view (starts a game)** toggle, a test or `world.source`.
     Game,
     /// Studio's own render of the level.
+    #[default]
     Draft,
 }
 
@@ -69,7 +70,7 @@ pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
     match (asked, at) {
         (Source::Draft, _) => draft(None, false),
         (Source::Game, GameAt::Here) => Shown { source: Source::Game, why: None, bring: false },
-        (Source::Game, GameAt::Nowhere) => draft(Some("No live view".into()), false),
+        (Source::Game, GameAt::Nowhere) => draft(None, false),
         (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("The live view is on {map}")), own),
     }
 }
@@ -92,11 +93,13 @@ impl super::App {
         }
     }
 
-    /// The World is on Live (the Game source) for the open level: with no
-    /// session, ask for Studio's own game on that level, once; and when
-    /// that game was started this way for another level, restart it on
-    /// this one (docs/apps/studio/game-view.md, "The one session"). A
-    /// game started any other way, or someone else's, is left alone.
+    /// The live view was switched on for the open level (the explicit
+    /// **Live view (starts a game)** toggle): with no session, ask for
+    /// Studio's own game on that level, once; and when that game was
+    /// started this way for another level, restart it on this one
+    /// (docs/apps/studio/game-view.md, "The one session"). A game started
+    /// any other way, or someone else's, is left alone. Nothing calls this
+    /// on opening a map or changing tabs.
     pub fn world_live_wanted(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else { return };
         if self.pairing.auto_live.as_deref() == Some(map.as_str()) {
@@ -197,12 +200,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_world_asks_for_the_draft_by_default() {
+        assert_eq!(World::default().asked, Source::Draft);
+    }
+
+    #[test]
     fn the_game_shows_only_on_its_level() {
         let g = shown(Source::Game, &GameAt::Here, true);
         assert_eq!((g.source, g.why, g.bring), (Source::Game, None, false));
         let none = shown(Source::Game, &GameAt::Nowhere, false);
         assert_eq!((none.source, none.bring), (Source::Draft, false));
-        assert!(none.why.is_some());
+        assert_eq!(none.why, None, "no game is not a reason to say anything");
     }
 
     #[test]

@@ -185,11 +185,19 @@ sealed scene at a tick, not whatever was last presented.
 
 #### Held until Full
 
-The scenario viewport starts the game held with `--editor-hold`.
-`App::world_live_wanted` queues that launch and the host records whether it is
-held. The viewport draws the open map while a matching game frame is prepared.
-**Run mission** or **Start round** calls `App::world_release` to resume the
-held simulation; nothing else does. The launch's own finish
+Studio starts no game to show the open map: the World draws it with Studio's
+own render (Draft) from the moment a map opens, and opening a map or changing
+tabs queues no start. A game starts only on an explicit action: **Run
+mission**, **Start round**, **Run scenario**, bots, a package preview, `game.start`,
+or the **Live view (starts a game)** toggle in the World's bar (`world.source`
+`game` asks the same). **Run mission** and **Start round** start the game
+unheld (`Request::StartOwn`) and the level plays at once.
+
+The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
+queues that launch once per level, and the host records whether it is held.
+The viewport keeps drawing Studio's own picture while a matching game frame is
+prepared. **Run mission** or **Start round** on a held game calls
+`App::world_release` to resume it; nothing else does. The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
 went to its main menu. View and lighting changes leave it held. Active
@@ -203,7 +211,7 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 
 | Before the menu | What Studio does |
 |---|---|
-| It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`), once; that start must reach its level before another follow |
+| It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
 | It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)), and **Start again**. A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
 
@@ -277,7 +285,7 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the held start (fly cam), Player, **Run
+game's render, in every mode: the toggle's held start (fly cam), Player, **Run
 mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
 a package preview and a map reload. No Halo 2 menu, movie or loading
 screen is drawn in the World.

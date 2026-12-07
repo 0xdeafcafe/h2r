@@ -57,10 +57,6 @@ pub struct PlayUi {
     world_seen: Source,
     compare: bool,
     wipe: f32,
-    /// Whether the World panel may start a game of its own
-    /// (`App::world_live_wanted`). Off for a capture, which must never
-    /// launch a game it cannot own.
-    pub auto_start: bool,
 }
 
 impl Default for PlayUi {
@@ -70,13 +66,12 @@ impl Default for PlayUi {
             step_ticks: 1,
             mode_file: String::new(),
             game_view: GameViewUi::default(),
-            level_game: true,
+            level_game: false,
             preview_kind: None,
             campaign_walkthrough: false,
-            world_seen: Source::Game,
+            world_seen: Source::Draft,
             compare: false,
             wipe: 0.5,
-            auto_start: true,
         }
     }
 }
@@ -378,6 +373,13 @@ impl PlayUi {
         if asked != self.world_seen {
             self.world_seen = asked;
             self.level_game = asked == Source::Game;
+            // The live view is switched on: the one place the World starts a game.
+            if self.level_game && crate::play::pair::isolated().is_none() {
+                app.world_live_wanted();
+                if app.pairing.hold_next {
+                    app.pairing.view.choose(camera::Mode::Editor, None);
+                }
+            }
             // Popped out, the Game window holds the input, not the dock.
             if !self.level_game && !app.game_window.popped() {
                 app.pairing.input.request_release();
@@ -394,12 +396,6 @@ impl PlayUi {
         }
         let [w, h] = world_size;
         self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
-        if self.level_game && self.auto_start && crate::play::pair::isolated().is_none() {
-            app.world_live_wanted();
-            if app.pairing.hold_next {
-                app.pairing.view.choose(camera::Mode::Editor, None);
-            }
-        }
         let view = self.play.displayed_link(app);
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
@@ -438,6 +434,15 @@ impl PlayUi {
             let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
             if super::controls::primary_action_off(ui, label, "run-scenario", off) {
                 self.start_scenario_test(app, walkthrough, held);
+            }
+        }
+        if !running {
+            // The one switch that starts a game to look at the level; the
+            // default is Studio's own render.
+            let mut live = app.frame.world.asked == Source::Game;
+            super::controls::same_line_if_fits(ui, "Live view (starts a game)");
+            if super::controls::toggle(ui, "Live view (starts a game)", "world-live-view", &mut live) {
+                app.frame.world.asked = if live { Source::Game } else { Source::Draft };
             }
         }
         if campaign && !running {

@@ -85,7 +85,6 @@ pub(super) fn call(
     // The capture never starts a game of its own. With the serve loop's
     // game link lent it draws that one (pill and status match the real
     // link); with none, it draws a link that is off.
-    h.studio.play.auto_start = false;
     if let Some(l) = lent.as_deref_mut() {
         std::mem::swap(&mut h.studio.play.play, l);
     }

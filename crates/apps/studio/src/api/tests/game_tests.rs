@@ -50,6 +50,21 @@ fn status_with_no_game_has_no_picture() {
     assert!(s.get("mode").is_none() && s.get("own").is_none() && s.get("attached").is_none());
 }
 
+/// Opening a map (and the editor's frames after it) starts no game: Studio
+/// shows the level with its own render until something explicit asks.
+#[test]
+fn opening_a_map_starts_no_game() {
+    let t = Temp::new("game-status-open");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert!(app.session.is_open());
+    assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft);
+    assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
+    assert_eq!(app.pairing.auto_live, None);
+    let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(s["launched"]["state"], "none");
+}
+
 #[test]
 fn status_reads_the_newest_frame_and_its_lag() {
     let t = Temp::new("game-status-picture");

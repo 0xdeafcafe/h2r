@@ -651,8 +651,11 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The scenario viewport keeps showing the open map while Studio's game starts.
-It shows the game's frames once they match this scenario. Opening geometry
+The scenario viewport draws the open map with Studio's own render (Draft,
+the `world.source` default). Studio starts no game for it: opening a map or
+changing tabs queues no start. The **Live view (starts a game)** toggle in the
+World's bar, or `world.source` `game`, asks for the game's frames; the viewport
+keeps Studio's own picture until they match this scenario. Opening geometry
 or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.

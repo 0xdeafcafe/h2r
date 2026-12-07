@@ -5,6 +5,8 @@ Switch: none.
 
 The Scenario part of the editor: the Maps list, packages, Halo 1 maps, the Map Pack and what the viewport shows. The index is [editor.md](editor.md).
 
+The viewport draws the open map with Studio's own render; opening a map starts no game ([frame.md](frame.md), "One World").
+
 ## Scenario
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
