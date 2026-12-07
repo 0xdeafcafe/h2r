@@ -50,6 +50,7 @@ Source: the slice 1 findings ([the research note](2026-12-06-h3-weapons-research
 |---|---|
 | `grenade/tests.rs` cycle, pickup, drop, throw, release, loadout | the rules above, with hand-worked values; counts never below 0 |
 | `grenade/tests.rs` `a_unit_picks_up_throws_and_runs_out_through_the_step_and_its_store` | the run: loadout, pickup of a frag grenade, the cycle across slots 0 and 2, a spike throw, the selection handing over, the last throw refused after |
+| `grenade/tests.rs` `every_type_of_grenade_spends_one_of_its_own_...` | the engine's throw (`grenade_steps::begin`) for frag, plasma, spike and firebomb: one of that slot only, its own projectile, the store and body counts agree |
 | `grenade/tests.rs` save tests | the section round trips and its hash covers the grenade states; out of order, a slot past 3 and a negative count are refused |
 | `grenade_steps.rs` | the registry routes by format and model like the weapons' |
 | `unit_update/tests.rs` `state_asks_a_registered_grenade_step_...` | the unit update takes the step's slot (3) where Halo 2's walk finds none, and keeps Halo 2's walk for a Halo 2 match or another model |
