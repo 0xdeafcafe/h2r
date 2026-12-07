@@ -309,7 +309,7 @@ impl Play {
                     json!(VrCaptureParams {
                         view: "eyes".into(),
                         out: Some(out.display().to_string()),
-                        max_px: None,
+                        ..VrCaptureParams::default()
                     }),
                     "frame",
                 )
