@@ -12,6 +12,12 @@
 //!   `FLOOR` bounds the weight of a grazing ray at a small bias. Stored
 //!   `vec / SH_SCALE`, so snorm8 holds `|vec| <= SH_SCALE`; `w` is spare.
 //!
+//! `N` counts only the valid samples: a sample whose first hit was a back
+//! face started inside a solid and is left out of every sum but the count
+//! of them (Frostbite's texel validity, GDC 2018; Unity's backface
+//! tolerance). A texel with over [`crate::finish::BURIED`] of its samples
+//! on back faces is invalid, and `finish` fills it from its neighbours.
+//!
 //! The luminance of `pi * L` gives the standard error that decides when a
 //! texel is done.
 use crate::paths::{Sample, frame_of};
@@ -28,6 +34,7 @@ pub const SH_SCALE: f32 = 4.0;
 /// A texel's samples summed.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sums {
+    /// Samples taken, valid or not.
     n: u32,
     radiance: V3,
     /// `L_c * w / max(w.z, FLOOR)` per channel.
@@ -35,8 +42,21 @@ pub(crate) struct Sums {
     /// Sum and sum of squares of the irradiance sample's luminance.
     lum: f64,
     lum2: f64,
-    /// Samples whose first hit was a back face.
+    /// Samples whose first hit was a back face: in `n` and in no sum.
     back: u32,
+}
+
+impl Sums {
+    /// The samples the sums hold.
+    fn valid(&self) -> u32 {
+        self.n - self.back
+    }
+
+    /// Over [`crate::finish::BURIED`] of the samples started inside a
+    /// solid.
+    fn invalid(&self) -> bool {
+        self.n > 0 && self.back as f32 > crate::finish::BURIED * self.n as f32
+    }
 }
 
 /// The bytes one texel's sums hold.
@@ -136,17 +156,18 @@ impl Accumulator {
         &mut self.sums
     }
 
+    /// Samples taken, valid or not.
     pub fn count(&self, i: usize) -> u32 {
         self.sum(i).n
     }
 
-    /// The irradiance on the flat normal so far.
+    /// The irradiance on the flat normal so far, over the valid samples.
     pub fn ambient(&self, i: usize) -> V3 {
         let a = self.sum(i);
-        if a.n == 0 {
+        if a.valid() == 0 {
             return [0.0; 3];
         }
-        scale(a.radiance, std::f32::consts::PI / a.n as f32)
+        scale(a.radiance, std::f32::consts::PI / a.valid() as f32)
     }
 
     /// The share of the texel's samples that started inside a solid.
@@ -155,23 +176,25 @@ impl Accumulator {
         if a.n == 0 { 0.0 } else { a.back as f32 / a.n as f32 }
     }
 
-    /// The standard error of the irradiance's luminance; infinite before
-    /// two samples.
+    /// The standard error of the irradiance's luminance over the valid
+    /// samples; infinite before two.
     pub fn standard_error(&self, i: usize) -> f32 {
         let a = self.sum(i);
-        if a.n < 2 {
+        if a.valid() < 2 {
             return f32::INFINITY;
         }
-        let n = a.n as f64;
+        let n = a.valid() as f64;
         let mean = a.lum / n;
         let var = ((a.lum2 / n - mean * mean) * n / (n - 1.0)).max(0.0);
         (var / n).sqrt() as f32
     }
 
     /// The texel has [`MIN_SAMPLES`] and its standard error is within
-    /// `bar`. A negative bar is never met.
+    /// `bar`, or it has them and is invalid (`finish` fills it, so more
+    /// samples change nothing). A negative bar is never met.
     pub fn done(&self, i: usize, bar: f32) -> bool {
-        self.sum(i).n >= MIN_SAMPLES && self.standard_error(i) <= bar
+        let a = self.sum(i);
+        a.n >= MIN_SAMPLES && (a.invalid() || self.standard_error(i) <= bar)
     }
 
     /// The page's layers. `sun` is `None` for a page the sun does not
@@ -194,10 +217,10 @@ impl Accumulator {
             let ambient = self.ambient(i);
             out.ambient[i] = ambient;
             for c in 0..3 {
-                if a.n == 0 || !(ambient[c] > 1e-6) {
+                if a.valid() == 0 || !(ambient[c] > 1e-6) {
                     continue;
                 }
-                let g = scale(a.flux[c], std::f32::consts::PI / a.n as f32);
+                let g = scale(a.flux[c], std::f32::consts::PI / a.valid() as f32);
                 let v = scale(g, 1.0 / (ambient[c] * SH_SCALE));
                 out.sh[c][i] = [
                     v[0].clamp(-1.0, 1.0),
@@ -235,7 +258,10 @@ pub fn sun_layer(page: &Page, s: SunInput) -> Vec<[f32; 4]> {
 /// Adds sample `s` to sums `a`: [`Accumulator::add`]'s step.
 pub(crate) fn add_to(a: &mut Sums, s: &Sample) {
     a.n += 1;
-    a.back += s.buried as u32;
+    if s.buried {
+        a.back += 1;
+        return;
+    }
     a.radiance = add(a.radiance, s.radiance);
     let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
     for c in 0..3 {
@@ -244,4 +270,39 @@ pub(crate) fn add_to(a: &mut Sums, s: &Sample) {
     let e = (std::f32::consts::PI * luminance(s.radiance)) as f64;
     a.lum += e;
     a.lum2 += e * e;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(radiance: f32, buried: bool) -> Sample {
+        Sample {
+            dir: [0.0, 0.0, 1.0],
+            radiance: [radiance; 3],
+            buried,
+        }
+    }
+
+    /// Texel validity: a texel two of whose five samples started inside a
+    /// wall keeps the mean of the other three, not a mean darkened by two
+    /// zeros; one with three of five is invalid, and done.
+    #[test]
+    fn back_face_samples_are_left_out_of_the_mean() {
+        let mut acc = Accumulator::new(2);
+        for k in 0..5 {
+            acc.add(0, &sample(1.0, k < 2));
+            acc.add(1, &sample(1.0, k < 3));
+        }
+        let pi = std::f32::consts::PI;
+        assert_eq!(acc.count(0), 5);
+        assert!((acc.ambient(0)[0] - pi).abs() < 1e-5, "{:?}", acc.ambient(0));
+        assert!((acc.buried(0) - 0.4).abs() < 1e-6);
+        assert!(acc.buried(0) <= crate::finish::BURIED);
+        assert!(acc.buried(1) > crate::finish::BURIED);
+        // The valid samples agree exactly: no error.
+        assert!(acc.standard_error(0) < 1e-6);
+        assert!(acc.done(1, -1.0), "an invalid texel takes no more samples");
+        assert!(!acc.done(0, -1.0));
+    }
 }

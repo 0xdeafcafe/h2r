@@ -70,6 +70,27 @@ pub fn unit(a: V3) -> Option<V3> {
 pub fn mul(a: V3, b: V3) -> V3 {
     [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
 }
+/// [`offset`]'s share of a coordinate's size: Bakery's scale-relative
+/// bias ("Baking artifact-free lightmaps", ndotl.wordpress.com, 2018).
+pub const RELATIVE_BIAS: f32 = 2e-7;
+
+/// A ray origin off the surface at `p`: lifted `lift` along `n`, and each
+/// coordinate moved a further `|p| * RELATIVE_BIAS` to `n`'s side, so the
+/// lift stays above the float spacing far from the origin.
+/// `gpu_paths.wgsl`'s `lift_off` is the same.
+pub fn offset(p: V3, n: V3, lift: f32) -> V3 {
+    std::array::from_fn(|i| {
+        let side = if n[i] > 0.0 {
+            1.0
+        } else if n[i] < 0.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        p[i] + n[i] * lift + side * p[i].abs() * RELATIVE_BIAS
+    })
+}
+
 /// Rec. 709 luminance, the report's measure.
 pub fn luminance(c: V3) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]

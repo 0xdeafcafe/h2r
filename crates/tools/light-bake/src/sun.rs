@@ -5,8 +5,13 @@
 //! triangle's own normal, and goes to a point on the sun's disc; the
 //! tracer says whether anything covered is in the way. A ray that leaves
 //! below the smooth normal's plane counts as blocked, so a texel facing
-//! away from the sun has `V = 0`. A ray that would start inside a solid
-//! is void and left out of `V` ([`visibility_pages`]).
+//! away from the sun has `V = 0`. A ray between that plane and the
+//! triangle's own is void, unless its footprint point sits on the smooth
+//! surface above the triangle (`receivers::smooth_point`), from where it is
+//! traced. A ray that would start inside a solid is void and left out of
+//! `V`; a texel over half of whose rays are void is filled from its
+//! neighbours ([`visibility_pages`]). Origins take the scale-relative
+//! bias ([`crate::offset`]).
 //!
 //! Nothing is random. Sample `i` of `n` for a texel is the Hammersley
 //! point `((i + 0.5) / n, radical(i))` turned by two hashes of the texel
@@ -104,21 +109,27 @@ fn texel_rays(
         if dot(dir, texel.normal) <= 0.0 {
             continue;
         }
-        if dot(dir, texel.flat) <= 0.0 {
+        let k = (i as usize * 7 + shift) % FOOTPRINT;
+        if dot(dir, texel.flat) <= 0.0 && !lifted(page, x, y, k) {
             // Facing the sun by the smooth normal but not by the
-            // triangle's plane: the ray would only meet its own surface.
+            // triangle's plane, from a point on the triangle: the ray
+            // would only meet its own surface. From a point on the smooth
+            // surface above it (`receivers::smooth_point`) it is traced.
             void += 1;
             continue;
         }
-        let k = (i as usize * 7 + shift) % FOOTPRINT;
         let p = receivers::footprint_at(mesh, page, x, y, k);
-        out.push(Ray::new(
-            add(p, scale(texel.flat, params.lift)),
-            dir,
-            flat::FAR,
-        ));
+        out.push(Ray::new(crate::offset(p, texel.flat, params.lift), dir, flat::FAR));
     }
     void
+}
+
+/// Whether texel `(x, y)`'s footprint point `k` sits on the smooth
+/// surface above its triangle (`receivers::Footprints::lifted`).
+fn lifted(page: &Page, x: u32, y: u32, k: usize) -> bool {
+    page.footprints
+        .as_ref()
+        .is_some_and(|f| f.lifted((y * page.size[0] + x) as usize, k))
 }
 
 /// What one texel's rays found.
@@ -133,7 +144,7 @@ struct Count {
 /// texels metres across.
 pub const MAX_VOID_DISTANCE: f32 = 0.5;
 
-/// Gives each covered texel whose `V` is NaN (every ray void) the mean of
+/// Gives each covered texel whose `V` is NaN (over half its rays void) the mean of
 /// its neighbours of the same chart that have one, spreading inwards until
 /// none is left; a chart with no `V` at all is 0.
 pub fn fill_void(page: &Page, v: &mut [f32]) {
@@ -189,8 +200,9 @@ pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams)
 ///
 /// A ray whose first hit is a back face nearer than one texel
 /// ([`receivers::texel_world_size`], at most [`MAX_VOID_DISTANCE`])
-/// started inside a solid: it is void, left out of `V`. A texel all of
-/// whose rays are void takes its chart neighbours' `V` ([`fill_void`]).
+/// started inside a solid: it is void, left out of `V`. A texel over
+/// [`crate::finish::BURIED`] of whose rays are void is invalid and takes
+/// its chart neighbours' `V` ([`fill_void`]).
 pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &SunParams) -> Vec<Vec<f32>> {
     assert!(params.rays > 0, "a texel traces at least one ray");
     let d = unit(params.direction).expect("a sun direction");
@@ -243,7 +255,8 @@ pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &
                 .map(|(c, t)| {
                     if !t.covered() {
                         0.0
-                    } else if c.void >= params.rays {
+                    } else if c.void as f32 > crate::finish::BURIED * params.rays as f32 {
+                        // Invalid, as a path texel is (`finish::BURIED`).
                         f32::NAN
                     } else {
                         c.open as f32 / (params.rays - c.void) as f32
@@ -485,6 +498,53 @@ mod tests {
             }
         }
         assert!(under_slab >= 8 * 7 && under_box >= 2 * 7, "{under_slab} {under_box}");
+    }
+
+    /// The terminator fix: a rock's ridge whose vertex normals are shared
+    /// along it, lit low from the right (20 degrees up), so the left
+    /// facet's plane faces away while its smooth normal near the ridge
+    /// faces the sun. The texels either side of the ridge read the same
+    /// light; down the left facet `V` falls once, where the smooth surface
+    /// turns from the sun, with no lit or dark islands; at its foot,
+    /// whose normal faces away, it is 0.
+    #[test]
+    fn a_crease_with_one_smooth_normal_reads_the_same_light_across_it() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let mesh = receivers::fixtures::ridge();
+        let tris: Vec<Tri> = mesh.tris.iter().map(|t| tri(t.v.map(|v| v.position))).collect();
+        let bvh = Bvh::new(&tris);
+        let masks = Masks::new(&[Coverage::Solid]);
+        let scene = Scene::new(&tris, &bvh, &masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let mut page = receivers::reference(&mesh, 0, [32, 32]);
+        receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+        let e = 20f32.to_radians();
+        let v = visibility(&tracer, &mesh, &page, &SunParams::new([e.cos(), 0.0, e.sin()], FINAL));
+        let y = 16;
+        let row: Vec<(f32, f32)> = (0..32)
+            .filter(|&x| page.at(x, y).covered())
+            .map(|x| (page.at(x, y).position[0], v[(y * 32 + x) as usize]))
+            .collect();
+        let left_top = row.iter().filter(|r| r.0 < 0.0).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+        let right_top = row.iter().filter(|r| r.0 > 0.0).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+        assert!(left_top >= 0.75, "the left of the ridge is dark: {row:?}");
+        assert!((left_top - right_top).abs() <= 0.25, "a step at the ridge: {row:?}");
+        for &(x, vis) in &row {
+            if x > 0.3 {
+                assert!(vis >= 0.95, "the lit facet at x = {x}: {vis}");
+            }
+            if x < -3.5 {
+                assert_eq!(vis, 0.0, "the foot faces away at x = {x}");
+            }
+        }
+        // From the ridge down the left facet: lit, then dark, once.
+        let mut left: Vec<(f32, f32)> = row.iter().copied().filter(|r| r.0 < 0.0).collect();
+        left.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let falls = left.windows(2).filter(|w| (w[0].1 >= 0.5) != (w[1].1 >= 0.5)).count();
+        assert_eq!(falls, 1, "lit and dark islands down the facet: {left:?}");
     }
 
     #[test]
