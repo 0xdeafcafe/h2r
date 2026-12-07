@@ -169,7 +169,7 @@ impl PlayUi {
             rows.push(
                 MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the live view picks what the crosshair is on")
                     .checked(app.pairing.selection.enabled)
-                    .off((!can_aim).then_some("Waits for the live view of this map"))
+                    .off((!can_aim).then_some("Waits for the live view of this scenario"))
                     .row(),
             );
         }

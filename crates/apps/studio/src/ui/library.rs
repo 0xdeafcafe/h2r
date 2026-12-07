@@ -268,7 +268,7 @@ pub fn draw(
     st.follow(app);
     let map = if id == "map-tags" {
         let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
-            ui.text_disabled("Open a map to browse its tags.");
+            ui.text_disabled("Open a scenario to browse its tags.");
             return;
         };
         app.sync_tags();
@@ -682,7 +682,7 @@ pub fn draw(
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to read it \u{b7} drag one onto the Map tab to use it in the open map"
+        "Click a tag to read it \u{b7} drag one onto the Scenario tab to use it in the open scenario"
     } else {
         "Click a tag to read it"
     });

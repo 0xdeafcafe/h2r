@@ -232,8 +232,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This map",
-            Scope::Everywhere => "All maps",
+            Scope::Level(_) => "This scenario",
+            Scope::Everywhere => "All scenarios",
         }
     }
 

@@ -313,9 +313,9 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
                 Some("a playtest is already in progress")
             }
-            Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),
+            Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
-                Some("open a map first, and wait for the game link and any playtest to finish")
+                Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
                 if !link.own.as_ref().is_some_and(|o| o.forge && o.running) =>

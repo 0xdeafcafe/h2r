@@ -305,6 +305,9 @@ impl Live {
         &self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World, night: &crate::day_cycle::Night,
     ) -> crate::day_cycle::Light {
         let (sun, visible) = self.sun_on(tag_to_sun, now, world);
+        // Under the 3D sky the level's ring, planet and moon hide the sun
+        // as it passes behind them (the eclipse dims its light).
+        let visible = crate::sky_bodies::eclipse(sun, visible);
         let by_time = self.yaw_now(now).is_none() && self.pitch.is_none();
         let moon = match self.hours_at(now).filter(|_| by_time) {
             Some(h) => world.moon_at(tag_to_sun, h, night.offset),

@@ -552,12 +552,23 @@ fn main() -> Result<()> {
         return serve(app, &socket);
     }
     // The window listens too, so an agent drives what the user sees.
+    let mut chat_listener = None;
     let listening = if args.no_listen {
         None
     } else {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
                 app.set_agent_socket(Some(socket.clone()));
+                // The Chat's listener: the whole API but the owner's
+                // verdicts (docs/apps/studio/studio-chat.md, "Scope").
+                let chat = studio::app::chat_session::chat_socket(&socket);
+                match l.0.chat(&chat) {
+                    Ok(c) => {
+                        app.set_chat_socket(Some(chat));
+                        chat_listener = Some(c);
+                    }
+                    Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                }
                 Some(l)
             }
             Err(e) => {
@@ -590,6 +601,7 @@ fn main() -> Result<()> {
         win: None,
         api,
         listening,
+        _chat_listener: chat_listener,
         redraw,
         save_session: normal_session,
         keys: Default::default(),
@@ -673,6 +685,8 @@ struct Runner {
         studio::api::server::Listener,
         std::sync::mpsc::Receiver<studio::api::server::Incoming>,
     )>,
+    /// The Chat's listener, beside the agent API's socket on its queue.
+    _chat_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
     save_session: bool,
@@ -1465,7 +1479,6 @@ impl ApplicationHandler for Runner {
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
         let busy = held
             .or(w.studio.busy())
-            .or(self.app.chat.busy().then_some("chat"))
             .or(self.app.loads.busy().then_some("loading"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {

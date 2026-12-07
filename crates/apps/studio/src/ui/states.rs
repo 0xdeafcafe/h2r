@@ -432,7 +432,7 @@ mod tests {
                     error(ui, &Failure::new("The disc did not open", "Error: not an Xbox image").fix(Fix::ShowLog));
                     stale_line(ui, "No game paired");
                     help(ui, "states-test", "Long help lives here, not in a tooltip.");
-                    draw(ui, &State::empty_with("Open a map to get started", Fix::OpenSource), true);
+                    draw(ui, &State::empty_with("Open a scenario to get started", Fix::OpenSource), true);
                 });
             })
             .unwrap();
@@ -444,7 +444,7 @@ mod tests {
         );
         assert!(shown.iter().all(|s| s.window == "states-test"), "{shown:?}");
         assert_eq!(shown[2].text, "No pending edits");
-        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open a disc or map..."] {
+        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open a disc or scenario..."] {
             assert!(
                 h.scene.items.iter().any(|i| i.label.split("##").next() == Some(label)),
                 "no {label} button in {:?}",

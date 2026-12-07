@@ -226,3 +226,31 @@ fn a_new_zone_with_positions_is_written_whole() {
     assert_eq!(e.zones[1].area_mean(0), Some([1.5, 1.0, 1.0]));
     assert_eq!(e.zones[0].positions.len(), 3, "the map's zone read from its new copy");
 }
+
+#[test]
+fn an_orders_areas_change_in_place_and_grow_then_read_back() {
+    let mut ed = open(fixture::fixture_with_encounters_at_end(), "orders");
+    // Taking the one primary area off patches the count only.
+    ed.edit_encounters("remove", None, |e, _| e.remove_order_area(0, AreaSet::Primary, 0)).unwrap();
+    assert!(now(&ed).orders[0].primary.is_empty());
+    let c = ed.scenario().unwrap().changes();
+    assert_eq!(c.patches, [(address(encounters_at::ORDERS + layout::ORDER_PRIMARY.0), vec![0])]);
+    assert!(ed.undo());
+    // Bad areas and repeats are refused; a second primary area grows the set.
+    let add = |ed: &mut Session, zone, area| {
+        ed.edit_encounters("add", None, move |e, _| e.add_order_area(0, AreaSet::Primary, zone, area, 0))
+    };
+    assert!(add(&mut ed, 0, 9).is_err());
+    assert!(add(&mut ed, 0, 1).is_err(), "already named");
+    assert_eq!(add(&mut ed, 0, 0).unwrap_err().to_string(), format!("refused: {GROWTH_REFUSAL}"));
+    ed.set_allow_growth(true);
+    assert_eq!(add(&mut ed, 0, 0).unwrap(), 1);
+    ed.edit_encounters("secondary", None, |e, _| e.add_order_area(0, AreaSet::Secondary, 0, 1, 1)).unwrap();
+    let c = ed.scenario().unwrap().changes();
+    assert_eq!(c.tag_grown.len(), 2, "both sets outgrew their source");
+    let reread = saved(&mut ed, "orders");
+    let o = &reread.encounters().now.orders[0];
+    assert_eq!(o.primary, [AreaRef { kind: 2, zone: 0, area: 1 }, AreaRef { kind: 0, zone: 0, area: 0 }]);
+    assert_eq!(o.secondary, [AreaRef { kind: 1, zone: 0, area: 1 }]);
+    assert_eq!(o.name(), "advance");
+}

@@ -32,6 +32,7 @@ pub mod hud;
 pub mod kinds;
 pub mod live;
 pub mod image_gen;
+pub mod asset_maker;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -67,6 +68,7 @@ pub mod sky_tags;
 pub mod world_tag;
 pub mod environment;
 pub mod environment_undo;
+pub mod sky3d;
 pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
@@ -82,6 +84,7 @@ pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod encounters_live;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
@@ -121,7 +124,7 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
-pub mod rush_chat;
+pub mod chat_session;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
@@ -135,6 +138,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
+pub mod new_line;
 pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -273,6 +277,8 @@ pub enum Action {
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
     SaveVoiceClip { file: PathBuf, clip: String },
+    /// **Keep** on a take of a new line: its sound goes to the edit target.
+    KeepNewLine { draft: u64, take: usize },
     /// **Export map...**: write the edited map as a whole `.map` file.
     SaveMapAs(PathBuf),
     /// The answer to the first-edit picker.
@@ -763,8 +769,13 @@ pub struct App {
     fly_speed: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Rush chat's session id, kept in the workspace (`app::rush_chat`).
-    rush_chat: Option<String>,
+    /// The Chat's listener beside it, the socket the Chat's session is
+    /// given (`app::chat_session`).
+    chat_socket: Option<PathBuf>,
+    /// The Chat's session id, kept in the workspace (`app::chat_session`).
+    chat_session: Option<String>,
+    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
+    chat_outbox: Vec<String>,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -935,11 +946,10 @@ pub struct App {
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
+    /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
+    pub maker: crate::asset_maker::Maker,
     /// The art bible's cards and picks (`app::reference`).
     pub reference: reference::Reference,
-    /// The Chat panel's session: history, the turn running, the approval
-    /// asked (`ai::session`, `api/chat.rs`).
-    pub chat: crate::ai::session::ChatSession,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -1030,7 +1040,9 @@ impl App {
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             agent_socket: None,
-            rush_chat: None,
+            chat_socket: None,
+            chat_session: None,
+            chat_outbox: Vec::new(),
             session: Session::new(),
             loads: Default::default(),
             pending: None,
@@ -1113,8 +1125,8 @@ impl App {
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
+            maker: Default::default(),
             reference: Default::default(),
-            chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1304,6 +1316,9 @@ impl App {
     }
     pub fn set_agent_socket(&mut self, socket: Option<PathBuf>) {
         self.agent_socket = socket;
+    }
+    pub fn set_chat_socket(&mut self, socket: Option<PathBuf>) {
+        self.chat_socket = socket;
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed
@@ -1575,7 +1590,7 @@ impl App {
                 self.save_to_target(action);
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
-            | Action::SaveVoiceClip { .. } => self.save_to_target(action),
+            | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
@@ -1732,7 +1747,7 @@ impl App {
                     self.pairing.environment.picked = None;
                 }
                 if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
-                    return self.error(format!("no {} {} on this map", p.kind(), p.index()));
+                    return self.error(format!("no {} {} on this scenario", p.kind(), p.index()));
                 }
                 let before = self.nav_location();
                 self.session.select_nav(pick);
@@ -2025,11 +2040,11 @@ impl App {
                         self.push_tag_patches();
                         let mut msg = format!("imported {}", report.replaced.join(", "));
                         if !report.skipped.is_empty() {
-                            msg += &format!("; skipped (not in this map): {}", report.skipped.join(", "));
+                            msg += &format!("; skipped (not in this scenario): {}", report.skipped.join(", "));
                         }
                         if report.raw_kept > 0 {
                             msg += &format!(
-                                "; {} resource pointers kept this map's (the bundle's are another map's)",
+                                "; {} resource pointers kept this scenario's (the bundle's are another map's)",
                                 report.raw_kept
                             );
                         }
@@ -2228,7 +2243,7 @@ impl App {
                     self.remember_tag(id, false);
                     Ok(())
                 } else {
-                    Err(format!("no tag {:#010x} in this map", id.0))
+                    Err(format!("no tag {:#010x} in this scenario", id.0))
                 }
             }
             TagAction::Write(w) => self.tags.write(w),

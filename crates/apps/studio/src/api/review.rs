@@ -103,7 +103,7 @@ fn bad(e: impl Into<String>) -> RpcError {
 /// item or job and a bad title or target INVALID_PARAMS, a file that does
 /// not write FAILED, the rest REFUSED.
 pub(super) fn refused(e: String) -> RpcError {
-    if e.starts_with("no map") || e.ends_with("in the open map") || e.contains("has no bitmaps") {
+    if e.starts_with("no map") || e.starts_with("no scenario") || e.ends_with("in the open scenario") || e.contains("has no bitmaps") {
         err(code::NO_DOCUMENT, e)
     } else if e.starts_with("no review")
         || e.starts_with("no image")

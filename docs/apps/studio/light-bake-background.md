@@ -8,8 +8,8 @@ Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 The level's lighting (the Dynamic bundle and the live bounce `.h2lb` beside
 it) is kept current with no button. Until a bake lands the viewport shows
-the bright sky-only Dynamic ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
-"Before the bounce exists"); each piece that finishes reloads the paired
+Dynamic's no-bake path, the sky's sun and the sky term ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
+"No bake"); each piece that finishes reloads the paired
 game's lighting as a bake from the lens does. The Environment tool's foot
 line says where it stands, in the editor's words.
 

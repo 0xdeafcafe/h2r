@@ -64,7 +64,6 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `check` | `run {what?, target?}`: every content check in one list ([Content checks](agent-api-media.md#content-checks)); `sweep {kind, subject, over?, tier, views?, out?, workers?}`, `sweep.result {id, wait_ms?}`, `sweep.kinds`: one check over many items as a job ([agent-api-sweep.md](agent-api-sweep.md)) |
 | `image` | `generate {prompt, references, bitmap?, image?, size?, alpha?, out?, from?, review?, brief?}`, `result {id?}`, `apply {id}`, `accept {id, save?}`, `discard {id}`: a picture made for a bitmap image from a prompt and the references the user picks ([Generating images](agent-api-media.md#generating-images)) |
 | `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
-| `chat` | `send {text, auto?}`, `history {since?}`, `stop`, `approve {allow}`: the Chat panel, a model driving Studio through these methods ([Chat](agent-api-media.md#chat)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
@@ -810,8 +809,8 @@ Notes on some:
 ## Where the owner looks
 
 `view.aim` (`api/aim.rs`) reads where the viewport looks, changing
-nothing. The Chat panel puts its answer in the model's context every
-step ([Chat](agent-api-media.md#chat)).
+nothing: what "here" means when the owner asks the [Chat](../studio-chat.md)
+to place something.
 
 | Field | What it is |
 |---|---|

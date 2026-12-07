@@ -251,6 +251,7 @@ pub mod method {
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";
     pub const ENV_SUN: &str = "env.sun";
+    pub const ENV_SKY: &str = "env.sky";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -423,6 +424,20 @@ pub mod method {
     pub const VOICE_BATCH_STATUS: &str = "voice.batch.status";
     pub const VOICE_BATCH_RUN: &str = "voice.batch.run";
     pub const VOICE_BATCH_SAVE: &str = "voice.batch.save";
+    // New lines: a character says a line the disc does not have
+    // (api/voice_newline.rs).
+    pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
+    pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
+    pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
+    pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
+    pub const VOICE_NEWLINE_PICK: &str = "voice.newline.pick";
+    pub const VOICE_NEWLINE_GENERATE: &str = "voice.newline.generate";
+    pub const VOICE_NEWLINE_STATUS: &str = "voice.newline.status";
+    pub const VOICE_NEWLINE_PLAY: &str = "voice.newline.play";
+    pub const VOICE_NEWLINE_KEEP: &str = "voice.newline.keep";
+    pub const VOICE_NEWLINE_BATCH: &str = "voice.newline.batch";
+    pub const VOICE_NEWLINE_DISCARD: &str = "voice.newline.discard";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";
@@ -753,6 +768,15 @@ pub mod method {
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
+    // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_LIKE: &str = "make.like";
+    pub const MAKE_LIKE_RESULT: &str = "make.like.result";
+    pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
+    pub const MAKE_CODE_ASK: &str = "make.code.ask";
+    pub const MAKE_CODE_PARAMS: &str = "make.code.params";
+    pub const MAKE_CODE_RUN: &str = "make.code.run";
+    pub const MAKE_CODE_RESULT: &str = "make.code.result";
+    pub const MAKE_CODE_KEEP: &str = "make.code.keep";
     // Reviews (docs/apps/studio/agent-api/agent-api.md, "Reviews"; api/review.rs).
     pub const REVIEW_ADD: &str = "review.add";
     pub const REVIEW_LIST: &str = "review.list";
@@ -797,6 +821,8 @@ pub mod method {
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
+    pub const ENCOUNTERS_CHECK: &str = "encounters.check";
+    pub const ENCOUNTERS_LIVE: &str = "encounters.live";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";

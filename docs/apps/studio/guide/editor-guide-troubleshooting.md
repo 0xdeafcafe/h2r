@@ -46,7 +46,7 @@ again signs it.
 
 **"No disc open: maps show as numbers and presets cannot resolve."** The
 Playlists tool has no disc to read map names from. Open your disc with
-**File > Open disc or map...**.
+**File > Open disc or scenario...**.
 
 **A playlist file won't save as a download.** The compressed file must
 fit the game's 128 KiB download buffer, or the game would ignore it and

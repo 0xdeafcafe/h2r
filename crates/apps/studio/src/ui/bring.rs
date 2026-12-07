@@ -27,7 +27,7 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
         app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
         ui.open_popup(POPOVER);
     }
-    ui.set_item_tooltip("Bring this tag into the open map from a map that has it…");
+    ui.set_item_tooltip("Bring this tag into the open scenario from a map that has it…");
     let open = app.patch_state.bring.clone().filter(|b| b.tag == tag);
     let Some(_popover) = ui.begin_popup(POPOVER) else {
         // Closed by a click outside or Escape: nothing is left asking.

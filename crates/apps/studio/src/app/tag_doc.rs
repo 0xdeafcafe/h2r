@@ -867,7 +867,7 @@ impl TagDoc {
             return Err(why.into());
         }
         let region = self.tag(tag).ok_or("no such tag")?.region();
-        let l = self.loaded.as_ref().ok_or("no map is open")?;
+        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
         }
@@ -1165,7 +1165,7 @@ impl TagDoc {
         };
         let cap = (n + 1).max(n * 2).max(4);
         let room = cap.checked_mul(size).ok_or("block too large")?;
-        let l = self.loaded.as_mut().ok_or("no map is open")?;
+        let l = self.loaded.as_mut().ok_or("no scenario is open")?;
         let at = (l.ext_base as u64 + l.ext.len() as u64).next_multiple_of(16);
         let end = at + u64::from(room);
         let at = u32::try_from(at)
@@ -1340,7 +1340,7 @@ impl TagDoc {
             let cap = len
                 .checked_next_multiple_of(16)
                 .ok_or("the data is too long")?;
-            let l = self.loaded.as_mut().ok_or("no map is open")?;
+            let l = self.loaded.as_mut().ok_or("no scenario is open")?;
             let at = (l.ext_base as u64 + l.ext.len() as u64).next_multiple_of(16);
             let end = at + u64::from(cap);
             let at = u32::try_from(at)
@@ -1742,7 +1742,7 @@ impl TagDoc {
                         map::build::FIXED_STRING_SLOT
                     ));
                 }
-                let l = self.loaded.as_ref().ok_or("no map is open")?;
+                let l = self.loaded.as_ref().ok_or("no scenario is open")?;
                 let index = l.strings.len() + l.new_strings.len();
                 let v = map::build::string_id(index, text).map_err(|e| e.to_string())?;
                 (v, true)

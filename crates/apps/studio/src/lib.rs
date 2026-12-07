@@ -59,6 +59,8 @@ pub mod headless;
 #[cfg(feature = "native")]
 pub mod layout_check;
 #[cfg(feature = "native")]
+pub mod asset_maker;
+#[cfg(feature = "native")]
 pub mod imagegen;
 #[cfg(feature = "native")]
 pub mod perf;

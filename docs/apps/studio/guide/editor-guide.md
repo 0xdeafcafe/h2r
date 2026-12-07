@@ -122,21 +122,19 @@ full resolution so their text reads. Section 13 says how they are made.
 
 1. To replace an existing dialogue sound, find its `snd!` tag under
    **Sounds** and open it. Under **Lines**, click **New line**. The
-   row takes the sound as its target and uses the voice matched by its
-   path. For a sound without a voice match, open a character in
+   draft takes the voice matched by its path (change it in the picker). For a sound without a voice match, open a character in
    **Voices** and use the **Replaces** picker in that voice's **Lines** pane to
    select a dialogue sound from the open map. [Code](../../../../crates/apps/studio/src/app/voices.rs)
-2. If the row flags missing setup, click **Open its Setup** and follow
-   [Lines in a game character's voice](#lines-in-a-game-characters-voice).
-   Return to the sound, enter the line in **What is said**, then click
-   **Say**. Compare the waveforms on the same time axis and use **Play**
-   on the result to hear it.
-   [Code](../../../../crates/apps/studio/src/ui/voices/lines.rs)
-3. Click **Save** in the sound document to put the generated take in the
-   edit target as a `sound` item. To hear it in the game, load a map
+2. If the voice is **not trained**, click **Set up** in the pane: the one-time
+   setup shows its progress on this Mac. Type the line (or **Write with
+   Chat** from a scene), click **Generate**, compare the three takes'
+   waveforms and use **Play** to hear them.
+   [Code](../../../../crates/apps/studio/src/ui/voices/new_line.rs)
+3. Click **Keep** on the take you want: it becomes a `sound` item (and its
+   subtitle) of the edit target. To hear it in the game, load a map
    built with that item in the paired game, then click **In game** from
-   the sound document. This plays the sound tag in that game.
-   [Code](../../../../crates/apps/studio/src/app/doc_save.rs)
+   the sound document.
+   [Code](../../../../crates/apps/studio/src/app/new_line.rs)
 4. For a new announcer clip, open **Announcer** under **Voices** and use
    **Say it** in **Lines**. Give the take a clip id and use the header's
    **Save**. This uses the announcer's Fish Audio voice. See
@@ -257,7 +255,7 @@ The window is made of panels that dock together:
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the
   packages and Live as their own roots, and **Scene** and **Tags** share
-  the column with it. Its **...** menu has **Open disc or map...** and
+  the column with it. Its **...** menu has **Open disc or scenario...** and
   **Open folder of maps...**; the source path is the menu's tooltip.
   Double-click a row to open it in its editor; a scenario row opens the
   map. A badge marks a tag an edit line touches. **Problems** lists what
@@ -277,7 +275,7 @@ The window is made of panels that dock together:
 The **File** menu holds **Save**, **Export map...**, open, packages and quit.
 **Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,
 **Delete**, **Allow growing full blocks** and **Allow unverified geometry
-writes**. **View** holds **Frame map**, **Focus selection**, the gizmo mode
+writes**. **View** holds **Frame scenario**, **Focus selection**, the gizmo mode
 and **Reset layout**. **Game** holds play, pair and game controls.
 
 The map inspector's **Modeling** section edits level geometry: pick a

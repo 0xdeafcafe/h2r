@@ -952,9 +952,7 @@ impl Cx<'_, '_> {
         // frame (row::opens with the marks left out).
         let forced = row::opens(&[], self.st.settings.unnamed, no_names, None)
             || group.iter().any(|r| focus == Some(r.address));
-        if forced || (marked && !self.st.auto_opened.contains(&key)) {
-            ui.set_next_item_open(true);
-        }
+        let open = forced || (marked && !self.st.auto_opened.contains(&key));
         if marked {
             self.st.auto_opened.insert(key);
         } else {
@@ -964,6 +962,10 @@ impl Cx<'_, '_> {
         if !no_names {
             ui.spacing();
             ui.separator();
+        }
+        // Straight before the node: the spacer and rule above would take it.
+        if open {
+            ui.set_next_item_open(true);
         }
         // The label stops at the value column, where the summary starts.
         let full = row::group_label(group.len());
@@ -1464,7 +1466,7 @@ impl Cx<'_, '_> {
             if theme::field_button(ui, "view-summary", &text, theme::Trail::None, width) {
                 open_math = true;
             }
-            ui.set_item_tooltip(format!("{text}\nClick for the math tool"));
+            ui.set_item_tooltip(format!("{text} · Click for the math tool"));
             false
         } else {
             match hint {

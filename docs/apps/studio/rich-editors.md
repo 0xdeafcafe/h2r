@@ -427,7 +427,9 @@ and stays a viewer with a working preview.
 The embedded source editor has **Save script** to check and compile into
 the editor's map. **Apply to test** compiles the draft and reloads Studio's
 running test of that scenario. Zed and VS Code use a working copy checked
-on save. **Ask AI** edits the draft, with a summary, Review diff and Undo.
+on save. **Ask AI** sends the Chat the definition, the editor's text and your request;
+the Chat edits through `script.compile` and the result is one undo step
+(**Undo compile**), see [studio-chat.md](studio-chat.md#ask-ai).
 Game type scripts (`.rules`) have their own design, Monaco in one web view:
 [rules-editor.md](rules-editor.md).
 The draft still goes through the compiler when saved or applied.
@@ -967,7 +969,7 @@ pages ([film-format.md](../../live/film/film-format.md),
 (`defs/recorded_animation.txt`), and no retail script plays one. The
 converted Halo 1 campaign carries them
 ([campaign.md](../../games/h1/campaign/campaign.md)). The editor is for converted and
-custom maps; on a retail map it shows `This map has no recordings.`
+custom maps; on a retail map it shows `This scenario has no recordings.`
 
 **What the user does.** The Scripts tab's **Recordings** section lists
 the map's recordings (name, length in ticks, event count, or `does not
@@ -975,7 +977,7 @@ read`). Selecting one shows its stream and control versions, the scripts
 that play it, the unit control state it starts from, and every event as a
 line: tick, type name, values. A stream that does not read shows the
 reason with the offset of the event that broke it; a map with an empty
-block shows `This map has no recordings.`. Without the executable the
+block shows `This scenario has no recordings.`. Without the executable the
 list still shows and says that the scripts that play each need it. With
 a game paired, **Play on unit** plays the recording on the first
 player's unit (`recording.play`) and the Scene viewport draws the path

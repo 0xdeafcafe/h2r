@@ -5,7 +5,7 @@ Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no 
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
-The Map home's **Environment** tool holds everything that sets how the
+The Scenario home's **Environment** tool holds everything that sets how the
 open map is lit: the time of day, the weather, the sky, the lighting and
 the bake. Each live dial is one of the renderer's own parameters, held by
 Studio itself ([Where the values live](#where-the-values-live)), changed
@@ -17,7 +17,7 @@ tags](#clouds-and-the-world-as-tags)).
 
 ## How it works
 
-Open a level, then pick **Environment** in the Map home's tool row
+Open a level, then pick **Environment** in the Scenario home's tool row
 ([studio-redesign.md](studio-redesign.md#two-homes)), or **View >
 Environment** (Shift+Cmd+L, also in the command bar). The sky is the
 page's subject; every value is dragged, none is typed into a box
@@ -58,7 +58,7 @@ page's subject; every value is dragged, none is typed into a box
 | Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
-| Sky | the sky and atmosphere dials and their **Save to map…** |
+| Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | Fog | the haze and shafts (`vol.*`) |
@@ -122,6 +122,20 @@ shows in the World viewport's clouds the same frame
 | Light, Painted tones | a swatch a colour (sun, sky, the three tones), bars for sunlight, silver lining, shafts and the painted grade | `clouds::set_fields` |
 | Save clouds | greyed with the reason while nothing has changed; shows the change first | `clouds::plan_save`, `sky_tags::write` |
 
+### Original sky or 3D sky
+
+The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies, its ring, one planet and one moon where, as large as and in the colour it paints them, lit by the live sun, which sets behind them ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+
+| Control | Does | Calls |
+|---|---|---|
+| Original sky \| 3D sky | the map's choice, in Studio's renderer at once (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`). The first 3D choice reads the bodies from the level's sky model; a sky with no ring, planet or moon refuses it and says why. Back to the original keeps the bodies | `sky3d::choose` |
+| The ball (planet, moon); Axis (ring) | where a sphere's centre stands (round: the orbit angle; out and in: its height); a compass for the ring's spin axis | `sky3d::set_body` (`yaw`, `pitch`) |
+| Lean, Bands; the swatch | a knob: the ring's axis off the level, a sphere's bands' lean; its colour (from the painted part's picture) | `tilt`, `colour` |
+| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, over powers of ten of km (only the bodies' shadows on each other read it) | `size`, `distance_km` |
+| Read again | the bodies from the level's sky over the edited ones | `sky3d::resurvey` |
+
+The choice and the bodies are the environment draft's (`EnvDoc::sky`, `EnvDoc::bodies`): **Save environment** keeps them in the map's environment file, which the game reads at each map load; Cmd+Z takes back an edit, a drag one step.
+
 ### Dials
 
 `ui::light::dial_or_colour` draws each of the game's parameters by its
@@ -141,7 +155,7 @@ A dial set this session has a Reset icon beside it.
 |---|---|---|
 | Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them as dials | the sky bar for the time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), the ball for yaw and pitch (-90 to 90; either stops the time), the sweep, the strength bar; under Lighting Dynamic |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
-| Live bounce | every `gi.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5) |
+| Live bounce | every `gi.*` and `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5; `nobake.sun`, `nobake.sky` 0 to 4) |
 | Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds section says how many are set and **Clear** resets them | |
 | Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` and `ao.source` segments or a menu of their values |
 
@@ -538,7 +552,7 @@ answer ──> strongest light ──> sim.lights again ──> match by positio
 ## Interfaces
 
 `light.params`, `light.set`, `clouds.save`, `light.sets`, `light.view`,
-`light.inspect`, `env.get` and `env.set` in
+`light.inspect`, `env.get`, `env.set` and `env.sky` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md). The game's
 `render.param` and `render.clouds`
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"),
@@ -554,7 +568,7 @@ and `render.pick {lights: true}`
 | Range | Studio's table (`look::control_of`), from `SkyClouds::check` for the clouds and `SkyLight::check` for the sky and atmosphere dials; a row's own `min` and `max` win when it gives them; it widens to take a value outside it |
 | Reset | shown once a dial is set; a sky-and-atmosphere field goes back to its item's, the others to the renderer's default; a cloud or world row goes back to its tag source's value |
 | No game | none is needed: every row, live dials included, is Studio's own state ([Where the values live](#where-the-values-live)) |
-| Save to map… | off with no sky or atmosphere field set (and before a map is open in the tool). It plans the sky light's save (`look::plan_save_all`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since. The cloud layer is not saved here: `clouds.save` is refused with a pointer to the `clds` tag (`look::CLOUDS_IN_TAG`) |
+| Save to scenario… | off with no sky or atmosphere field set (and before a map is open in the tool). It plans the sky light's save (`look::plan_save_all`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since. The cloud layer is not saved here: `clouds.save` is refused with a pointer to the `clds` tag (`look::CLOUDS_IN_TAG`) |
 | Which sky-light item | the last `sky-light` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments stay. A map sharing an item, or with none, gets a file of its own and an item naming it alone added last to `package.toml`, so the other maps keep theirs (`sky_light.save` writes it alone): the set dials `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` and `fog.aerial` go to the item's `authored`, `cloud`, `repaint`, `rayleigh`, `mie`, `albedo`, `scale` and `aerial`; a new file is `<map>.light.yaml`, copied from the item in force (the defaults when no item takes the map). |
 | Which package | the one the map's sky light was read from (`local::layer`'s `package`), else `content/sky` above Studio's working directory |
 | When it shows | at once, from the renderer's state; the game reads the item at the map's next load |

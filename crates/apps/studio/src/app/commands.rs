@@ -129,7 +129,7 @@ impl MenuCommand {
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
                 open,
             ),
-            Self::FrameAll => ("Frame map", Some(K::FrameAll), Action::FrameAll, open),
+            Self::FrameAll => ("Frame scenario", Some(K::FrameAll), Action::FrameAll, open),
             Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
             Self::Overlay => (
                 "Halo 1 overlay",

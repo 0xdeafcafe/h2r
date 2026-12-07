@@ -765,7 +765,7 @@ impl Studio {
         let r = match &bench {
             Bench::Link(link) if tags_column(app, link, r) => {
                 let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
-                let window = pinned(ui.window("Map tags###bench-map-tags"), column, WindowFlags::empty());
+                let window = pinned(ui.window("Scenario tags###bench-map-tags"), column, WindowFlags::empty());
                 window.build(|| {
                     let _compact = theme::density(ui, theme::Density::Compact);
                     self.map_tags_column(ui, app);
@@ -1258,7 +1258,7 @@ impl Studio {
                     if controls::action(ui, "Edit geometry", "bsp-open-geometry") {
                         app.choose_level_tab(crate::app::level_tab::LevelTab::Geometry);
                     }
-                    ui.set_item_tooltip("The Map home's Geometry tool: pick an area in the viewport and edit its mesh");
+                    ui.set_item_tooltip("The Scenario home's Geometry tool: pick an area in the viewport and edit its mesh");
                 });
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {

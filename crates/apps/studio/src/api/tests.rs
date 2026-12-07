@@ -29,8 +29,9 @@ mod playtest_tests;
 mod image_gen_tests;
 mod review_tests;
 mod scope_tests;
-mod chat_tests;
+mod chat_scope_tests;
 mod ai_tests;
+mod asset_maker_tests;
 mod markers_tests;
 mod assets_tests;
 mod nodes_tests;
@@ -500,6 +501,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The fake sidecar installed and Cortana's dataset built.
             super::voice_clone::test_setup(app, true, true);
         }
+        m::VOICE_NEWLINE_SETUP => {
+            // Nothing installed or built: the chain does it all.
+            super::voice_clone::test_setup(app, false, false);
+        }
+        m::VOICE_NEWLINE_WRITE
+        | m::VOICE_NEWLINE_OFFER
+        | m::VOICE_NEWLINE_PICK
+        | m::VOICE_NEWLINE_GENERATE
+        | m::VOICE_NEWLINE_BATCH
+        | m::VOICE_NEWLINE_DISCARD => super::voice_newline::test_draft(app, false),
+        m::VOICE_NEWLINE_STATUS | m::VOICE_NEWLINE_PLAY | m::VOICE_NEWLINE_KEEP => {
+            // A draft of Cortana's with a take, and a package for it.
+            super::voice_newline::test_draft(app, true);
+        }
         m::VOICE_SAY | m::VOICE_LIST => {
             // The fake voice (never the service), a headless output.
             app.audition.headless = true;
@@ -534,7 +549,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT => {
+        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
@@ -712,7 +727,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"kind": "screen", "title": "Lobby rows", "note": "on the grid", "target": {"screen": screen}}),
             );
         }
-        n if n.starts_with("chat.") => chat_tests::setup(app, t),
+        n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
@@ -1839,6 +1854,7 @@ fn every_method_in_methods_has_a_test() {
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
+                        | m::ENV_SKY
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
@@ -1846,6 +1862,13 @@ fn every_method_in_methods_has_a_test() {
                         // the real converters (api/tests/content_tests.rs
                         // checks the refusals).
                         | m::CONTENT_INSTALL
+                        // No candidate to keep without an owner; a script run needs
+                        // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
+                        | m::MAKE_LIKE_KEEP
+                        | m::MAKE_CODE_PARAMS
+                        | m::MAKE_CODE_RUN
+                        | m::MAKE_CODE_RESULT
+                        | m::MAKE_CODE_KEEP
                 ) && e.code == code::REFUSED => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).

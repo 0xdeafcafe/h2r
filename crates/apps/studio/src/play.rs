@@ -675,7 +675,7 @@ impl Play {
                 && self.waiting == Waiting::Idle
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
             playtest_busy: self.waiting != Waiting::Idle,
-            can_stop: self.child.is_some(),
+            can_stop: self.child.is_some() || self.own_game(),
             own: self.own_view(),
             paired,
             controls: self.controls(),
@@ -925,7 +925,7 @@ impl Play {
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
         if package.is_none() && app.session.map_name().is_none() {
-            return Err("open a map first".into());
+            return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
             .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;

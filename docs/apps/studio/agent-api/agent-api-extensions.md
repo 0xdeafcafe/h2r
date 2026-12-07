@@ -84,7 +84,7 @@ the window and the API stay one path.
   read, with `problem` saying why and at which offset) and `played_by`
   (`[{name, item, count}]` of the scripts that name it, `null` when the
   scripts do not read, with `played_by_unavailable` giving the reason).
-  An empty block answers `note: "This map has no recordings."`.
+  An empty block answers `note: "This scenario has no recordings."`.
   `recording.read {name}` (case-insensitive) answers the stream as
   Halo 2's player reads it: `initial.fields` (the unit control state the
   stream starts from, by field) and `initial.trailer` (the twelve bytes
@@ -128,10 +128,13 @@ the window and the API stay one path.
   the recording or a later one by its number, and when the scripts do not
   read. `recording.undo {redo?}` answers `{changed}`.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
-  `encounters.list`, `select` and `edit`, over `app/encounters.rs`
+  `encounters.list`, `select`, `edit`, `check` and `live`, over
+  `app/encounters.rs` and `app/encounters_live.rs`
   ([encounters.md](../encounters.md), "Interfaces"). Every edit is
   `Action::Encounter` through the same commands as the panel, the
   viewport's clicks and its gizmo, and one undo step of the map.
+  `check` reads the cached findings of `App::encounter_findings`;
+  `live` reads the paired game on its own thread, never the window's.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`

@@ -782,7 +782,7 @@ mod tests {
             assert!(app.log().len() > log_len);
             assert!(
                 app.status()
-                    .is_some_and(|s| s.text().contains("open a map"))
+                    .is_some_and(|s| s.text().contains("open a scenario"))
             );
         }
 
@@ -830,9 +830,9 @@ mod tests {
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
         // Left and Right move to the neighbour, and wrap past the ends.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-variants") && !has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-variants"));
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -1197,8 +1197,6 @@ mod tests {
             "##rules-body",
             "##h1-outliner-body",
             "##log-lines",
-            // The Chat panel's history, above its input (`theme::panel_body_above`).
-            "##chat-lines",
             "##map-grid",
             "##variant-list",
             "##playlist-list",
@@ -2284,7 +2282,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             assert!(
-                bar.first().is_some_and(|i| i.label.ends_with("###bar-studio")),
+                bar.first().is_some_and(|i| i.label.ends_with("##bar-studio")),
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );

@@ -24,6 +24,10 @@
 //!
 //! An ordinary listener's connections carry [`Actor::Owner`] and none of
 //! this applies: the owner's tokenless clients keep the ordinary API.
+//!
+//! The Chat's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
+//! the whole API as the owner has it, but [`OWNER_ONLY`] refused
+//! ([`chat_refusal`], docs/apps/studio/studio-chat.md).
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -92,6 +96,44 @@ pub enum Actor {
     Owner,
     /// A connection of the agent listener, bound to a session.
     Agent(Binding),
+    /// A connection of the Chat's listener: the Chat's Rush session. It
+    /// calls what the owner can but [`OWNER_ONLY`].
+    Chat,
+}
+
+/// The owner's verdicts (the Studio agent skill's owner-only steps):
+/// Accept, Key, Settle, resolving a review, approving, enabling or
+/// exporting a package. The Chat's session stages the work, puts it up
+/// with `review.add` and stops; the owner decides in the window.
+pub const OWNER_ONLY: &[&str] = &[
+    m::PLAN_ACCEPT,
+    m::LOOK_ACCEPT,
+    m::CONCEPT_SETTLE,
+    m::REVIEW_RESOLVE,
+    m::IMAGE_ACCEPT,
+    m::IMAGE_APPLY,
+    m::MAKE_LIKE_KEEP,
+    m::MAKE_CODE_KEEP,
+    m::PACKAGE_ENABLE,
+    m::PACKAGE_EXPORT,
+];
+
+/// The Chat's refusal of an owner's verdict: `REFUSED` with
+/// `data: {scope: "chat", why: "owner_only", method}`; `None` for any
+/// other method.
+pub fn chat_refusal(method: &str) -> Option<RpcError> {
+    if !OWNER_ONLY.contains(&method) {
+        return None;
+    }
+    let mut e = err(
+        code::REFUSED,
+        format!(
+            "{method} is the owner's verdict: the Chat stages the work, puts it up with review.add and \
+             stops; the owner decides in the window"
+        ),
+    );
+    e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
+    Some(e)
 }
 
 /// A bound agent connection: its session and the grant it bound with.

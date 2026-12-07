@@ -341,7 +341,7 @@ fn opening_an_asset_opens_its_tag_of_the_open_map() {
     });
     assert_eq!(app.tabs().len(), tabs);
     assert!(app.log().len() > before);
-    assert!(app.status().is_some_and(|s| s.text().contains("not in the open map")));
+    assert!(app.status().is_some_and(|s| s.text().contains("not in the open scenario")));
 }
 
 /// **Open as fields** (`Action::OpenFields`): the tag's tab is marked to
@@ -380,7 +380,7 @@ fn open_as_fields_marks_the_tab_until_it_is_opened_plainly_or_closed() {
     for (asset, why) in [
         ("package:nope", "is for a tag"),
         ("tag:scnr:scenarios\\anything", "the map's own tab"),
-        ("tag:weap:objects\\nothing", "not in the open map"),
+        ("tag:weap:objects\\nothing", "not in the open scenario"),
     ] {
         app.dispatch(fields(asset));
         assert_eq!(app.tabs().len(), tabs, "{asset}");

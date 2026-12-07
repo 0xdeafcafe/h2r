@@ -1,9 +1,9 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
 //! Each scope docks its own window. See docs/apps/studio/studio-console.md.
-//! The Rush chat (`chat`) is a second PTY in the same pane, closed until
-//! View > Rush chat opens it (docs/apps/studio/studio-rush-chat.md).
+//! The Chat (`chat`) is a second PTY in the same pane, closed until
+//! View > Chat opens it (docs/apps/studio/studio-chat.md).
 
-mod chat;
+pub(crate) mod chat;
 mod completion;
 mod form;
 mod log;
@@ -54,7 +54,7 @@ impl ConsoleUi {
         self.chat.is_open()
     }
 
-    /// Open the Rush chat and show its tab.
+    /// Open the Chat and show its tab.
     pub fn open_chat(&mut self) {
         self.chat.open();
         self.chat_shown = true;
@@ -63,7 +63,7 @@ impl ConsoleUi {
         self.focus = 3;
     }
 
-    /// Close the Rush chat's view. Its session keeps running.
+    /// Close the Chat's view. Its session keeps running.
     pub fn close_chat(&mut self) {
         self.chat.close();
         self.chat_shown = false;
@@ -176,8 +176,7 @@ impl ConsoleUi {
                 self.chat_tabs(ui, app);
             }
             if self.chat.is_open() && self.chat_shown {
-                let _font = ui.push_font(fonts.terminal);
-                self.chat.draw(ui, app);
+                self.chat.draw(ui, app, fonts);
                 self.shell_focused = self.chat.focused();
             } else {
                 let _font = ui.push_font(fonts.terminal);
@@ -210,7 +209,7 @@ impl ConsoleUi {
             self.chat_shown = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Start a new Rush session; the current one keeps running in Rush");
+            ui.tooltip_text("Start a new chat; the current one keeps running in Rush");
         }
         ui.same_line();
         if controls::action(ui, "Close chat", "console-chat-close") {

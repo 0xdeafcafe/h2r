@@ -2892,6 +2892,10 @@ struct BundleBatches {
     /// ([`Self::layers`], [`layer_sources`]): under Dynamic nothing of a
     /// baked page draws (dynamic-live-gi.md, "What Dynamic draws").
     dynamic: crate::bundle_world::DynamicLayers,
+    /// Each page's Dynamic block (the second of `pages`' buffers, which is
+    /// writable): what the fade from the no-bake look mixes
+    /// ([`ProgramSet::bundle_fade_writes`]).
+    dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
 }
 
 /// Where a layer an arm of the bundle binds comes from ([`layer_sources`]).
@@ -2962,6 +2966,23 @@ struct SkyBatches {
     batches: Vec<Option<BatchTextures>>,
     /// The layers and block every group binds.
     layers: crate::bundle_world::BundleLayers,
+    /// The sun the level's sky names: the no-bake path's live sun.
+    sun: Option<crate::nobake::AuthoredSun>,
+    /// `layers`' block, rewritten each Dynamic frame ([`ProgramSet::sky_write`]).
+    block: wgpu::Buffer,
+}
+
+/// The sky groups' block: the live sky term as the ambient at `gain`, and
+/// with `sun` the live sun at `k` (any direction marks the facing known:
+/// with no baked sun layer the arm turns the live sun along the tangent's
+/// x, `xps_lm_live_sun`'s "no azimuth" case).
+fn sky_block(k: [f32; 3], sun: Option<crate::nobake::AuthoredSun>, gain: f32) -> psh::LightmapArmBlock {
+    use level_packs::lightmap_bundle::HALO2_VECTOR_SCALE;
+    let k = if sun.is_some() { k } else { [0.0; 3] };
+    psh::LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, true)
+        .with_sky_ambient(true)
+        .with_sky_gain(gain)
+        .with_baked_sun(sun.map(|s| s.to_sun))
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
@@ -4314,12 +4335,21 @@ impl ProgramSet {
     /// bundle's with a sun, or the sun a family's level names
     /// ([`crate::family::ShaderFamily::to_sun`]).
     pub(crate) fn has_sun(&self) -> bool {
-        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some()) || self.family_sun().is_some()
+        self.sun.is_some()
+            || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some())
+            || self.family_sun().is_some()
+            || self.sky_sun().is_some()
     }
 
-    /// The unit vector towards the installed sun (the bundle's first).
+    /// The unit vector towards the installed sun (the bundle's first; last
+    /// the sky's, which the no-bake path lights with).
     pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
-        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun)).or_else(|| self.family_sun())
+        self.bundle
+            .as_ref()
+            .and_then(|b| b.to_sun)
+            .or_else(|| self.sun.as_ref().map(|s| s.to_sun))
+            .or_else(|| self.family_sun())
+            .or_else(|| self.sky_sun().map(|s| s.to_sun))
     }
 
     /// Whether [`Self::sun_direction`] is the sun a family's level names
@@ -4394,6 +4424,7 @@ impl ProgramSet {
             live: None,
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
+            dynamic_blocks: HashMap::new(),
         };
         // Each page with gathers: its live `ambient` and what the passes read.
         let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();
@@ -4430,7 +4461,13 @@ impl ProgramSet {
                 let sky = !out.live_ambient.contains_key(&key.page);
                 let blocks = [false, true].map(|live| {
                     let block = crate::bundle_world::page_block(page, base(live)).with_live_normal(live && smooth).with_sky_ambient(live && sky);
-                    crate::bundle_world::block(device, block)
+                    if live {
+                        // The fade from the no-bake look rewrites it.
+                        out.dynamic_blocks.insert(key.page, block);
+                        crate::bundle_world::block_writable(device, block)
+                    } else {
+                        crate::bundle_world::block(device, block)
+                    }
                 });
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
@@ -4484,23 +4521,29 @@ impl ProgramSet {
     }
 
     /// Lighting Dynamic on a BSP with no bundle of ours (dynamic-live-gi.md,
-    /// "Before the bounce exists"): every lightmap batch whose program has
-    /// the arm (the world compiled under [`bundle_scope`]) gets a group with
-    /// its retail page (which the arm does not draw) and no baked layer,
-    /// under a block that takes the live sky term as the ambient and has no
-    /// sun of its own (the level names none until its bake does). Answers
-    /// how many lightmap batches could not take it (no arm, animated
-    /// frames, a page that did not decode): those draw retail's page under
-    /// Dynamic, which the caller logs. Refused when no batch takes it.
-    pub fn install_sky(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> Result<usize, &'static str> {
-        use level_packs::lightmap_bundle::HALO2_VECTOR_SCALE;
-        let block = psh::LightmapArmBlock::bundle([0.0; 3], HALO2_VECTOR_SCALE, true).with_sky_ambient(true);
+    /// "No bake"): every lightmap batch whose program has the arm (the
+    /// world compiled under [`bundle_scope`]) gets a group with its retail
+    /// page (which the arm does not draw; a white stand-in where the batch
+    /// has no page, as a level with no lightmap) and no baked layer, under
+    /// a block that takes the live sky term as the ambient and `sun`, the
+    /// sun the level's sky names, as its live sun: `N.L` on the bump or
+    /// vertex normal under the cascades, its `k` written each Dynamic frame
+    /// ([`Self::sky_write`]). With no `sun` the block has none and Dynamic
+    /// draws the sky term alone. Answers how many lightmap batches could
+    /// not take it (no arm, animated frames): those draw retail's page
+    /// under Dynamic, which the caller logs. Refused when no batch takes it.
+    pub fn install_sky(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World, sun: Option<crate::nobake::AuthoredSun>,
+    ) -> Result<usize, &'static str> {
+        let block = sky_block([0.0; 3], sun, crate::nobake::sky_gain());
         let d = crate::bundle_world::dynamic_layers(device, queue);
+        let buffer = crate::bundle_world::block_writable(device, block);
         let layers = crate::bundle_world::BundleLayers {
             views: [d.ambient.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone()],
-            block: crate::bundle_world::block(device, block),
+            block: buffer.clone(),
         };
-        let mut groups: HashMap<(u16, LightmapKey), Option<BatchTextures>> = HashMap::new();
+        let mut stand_in: Option<wgpu::TextureView> = None;
+        let mut groups: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
         for batch in &world.batches {
@@ -4508,19 +4551,26 @@ impl ProgramSet {
                 batches.push(None);
                 continue;
             };
-            let group = match batch.lightmap {
-                Some(key) if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() => groups
-                    .entry((batch.material, key))
+            let group = if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() {
+                groups
+                    .entry((batch.material, batch.lightmap))
                     .or_insert_with(|| {
-                        let page = self.pages.get(&key).and_then(Option::as_ref)?;
+                        // The arm under Dynamic draws no page texel (its
+                        // alpha only): a level with no lightmap, or a page
+                        // that did not decode, binds a white one.
+                        let page = match batch.lightmap.and_then(|key| self.pages.get(&key).and_then(Option::as_ref)) {
+                            Some(page) => page.clone(),
+                            None => stand_in.get_or_insert_with(|| texture(device, queue, &Image::solid([255; 4]), "no-bake page")).clone(),
+                        };
                         if gpu.program.texaccum_stages().contains(&true) {
-                            Some(BatchTextures::Accumulation { page: Some(page.clone()), direct: None, layers: Some(layers.clone()) })
+                            Some(BatchTextures::Accumulation { page: Some(page), direct: None, layers: Some(layers.clone()) })
                         } else {
-                            gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident)
+                            gpu.textures_bundle(device, Some(&page), &layers).map(BatchTextures::Resident)
                         }
                     })
-                    .clone(),
-                _ => None,
+                    .clone()
+            } else {
+                None
             };
             missing += usize::from(group.is_none());
             batches.push(group);
@@ -4528,8 +4578,37 @@ impl ProgramSet {
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch that samples a lightmap draws through the arm");
         }
-        self.sky = Some(SkyBatches { batches, layers });
+        self.sky = Some(SkyBatches { batches, layers, sun, block: buffer });
         Ok(missing)
+    }
+
+    /// The sun the sky groups light with ([`Self::install_sky`]): the
+    /// no-bake path's, `None` with a bundle or with no sky sun.
+    pub fn sky_sun(&self) -> Option<crate::nobake::AuthoredSun> {
+        self.sky.as_ref().and_then(|s| s.sun).filter(|_| self.bundle.is_none())
+    }
+
+    /// The sky groups' block for this frame: the sun's `k` (page units,
+    /// the dial times the live sun's strength and colour) and the sky
+    /// term's `gain`. `None` without sky groups.
+    pub(crate) fn sky_write(&self, k: [f32; 3], gain: f32) -> Option<crate::sun_tiles_gpu::BufferWrite> {
+        let sky = self.sky.as_ref()?;
+        Some((sky.block.clone(), 0, sky_block(k, sky.sun, gain).to_bytes()))
+    }
+
+    /// The bundle's Dynamic blocks mixed with `share` of the no-bake look
+    /// (the sky term at `sky_gain`, the sun at `sun` page units): the fade
+    /// from the no-bake path to the bounce (dynamic-live-gi.md, "No bake").
+    /// A share of 0 writes each page's own block. Empty without a bundle.
+    pub(crate) fn bundle_fade_writes(&self, share: f32, sky_gain: f32, sun: f32) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
+        let Some(b) = self.bundle.as_ref() else { return Vec::new() };
+        b.dynamic_blocks
+            .iter()
+            .filter_map(|(page, block)| {
+                let (_, buffers) = b.pages.get(page)?;
+                Some((buffers[1].clone(), 0, block.with_nobake_fade(share, sky_gain, sun).to_bytes()))
+            })
+            .collect()
     }
 
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
@@ -6695,13 +6774,18 @@ mod tests {
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
         let installed = set.bundle.as_ref().expect("installed");
-        for arm in &installed.batches {
+        for (n, arm) in installed.batches.iter().enumerate() {
             let Some(BatchTextures::Accumulation { page, direct, layers }) = &arm[0] else {
                 panic!("the batch's group is made per draw, with the target");
             };
             assert!(page.is_some() && direct.is_none());
             let layers = layers.as_ref().expect("the bundle page's layers");
-            assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
+            if n == 0 {
+                assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
+            } else {
+                // Dynamic's arm binds no baked layer (`layer_sources`).
+                assert_ne!(&layers.views, &installed.pages[&0].0, "Dynamic draws no baked page");
+            }
             assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
         }
         assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");
@@ -6872,9 +6956,10 @@ mod tests {
             &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
         );
         assert!(set.lit_batch_pick(1, crate::lighting::Lighting::Dynamic).is_some_and(|(_, s)| s == crate::bundle_world::LightmapSource::Retail));
-        let missing = set.install_sky(&ctx.device, &ctx.queue, &world).expect("the arm's batches take the sky");
+        let missing = set.install_sky(&ctx.device, &ctx.queue, &world, None).expect("the arm's batches take the sky");
         assert_eq!(missing, 0);
         assert!(set.has_sky());
+        assert!(!set.has_sun(), "a sky that names no sun: the sky term alone");
         let sky = &set.sky.as_ref().expect("installed").batches;
         assert!(matches!(sky[0], Some(BatchTextures::Accumulation { layers: Some(_), .. })));
         assert!(matches!(sky[1], Some(BatchTextures::Resident(_))));
@@ -6883,6 +6968,73 @@ mod tests {
             assert_eq!(source, crate::bundle_world::LightmapSource::Sky, "batch {index} under Dynamic");
             let (_, source) = set.lit_batch_pick(index, crate::lighting::Lighting::Retail).expect("a group");
             assert_eq!(source, crate::bundle_world::LightmapSource::Retail, "batch {index} under Retail");
+        }
+    }
+
+    /// The no-bake path (dynamic-live-gi.md, "No bake"): with the sky's sun
+    /// the sky groups draw the live sun under the cascades and the sky
+    /// term, and bind no baked layer: the layers are the black ambient and
+    /// zero layers, the block's ambient is the sky term, its sun live
+    /// (`p.y`) with a known facing (`d.w`), and the world casts the sun.
+    /// The block's `k` is the frame's: a write changes it, not a bake.
+    #[test]
+    fn a_no_bundle_dynamic_batch_binds_the_live_sun_and_no_baked_layer() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, _, slot) = one_lit_wall_with_a_level();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true)), (slot, level_lit_program(true))].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let sun = crate::nobake::AuthoredSun::new([0.5, 0.0, 0.8], Some([1.0, 0.9, 0.8])).unwrap();
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, Some(sun)), Ok(0));
+        assert!(set.has_sun(), "the sky's sun casts: the cascades draw");
+        assert_eq!(set.sun_direction(), Some(sun.to_sun));
+        assert_eq!(set.sky_sun(), Some(sun));
+        assert!(set.live_bounce().is_none() && !set.has_bundle());
+        let sky = set.sky.as_ref().expect("installed");
+        // No baked layer: one black ambient texel the block replaces with
+        // the sky term, and zero vectors, sun and shade.
+        let d = crate::bundle_world::dynamic_layers(&ctx.device, &ctx.queue);
+        let formats: Vec<_> = sky.layers.views.iter().map(|v| v.texture().format()).collect();
+        assert_eq!(formats[0], d.ambient.texture().format());
+        assert!(formats[1..].iter().all(|f| *f == d.zero.texture().format()));
+        assert!(sky.layers.views.iter().all(|v| v.texture().width() == 1 && v.texture().height() == 1), "no page-sized layer: nothing baked");
+        let block = sky_block([0.9, 0.8, 0.7], Some(sun), 1.4);
+        assert_eq!(block.a, [1.0, 0.0, 1.4, 0.0], "the sky term as the ambient, at the no-bake gain");
+        assert_eq!(block.p[1], 1.0, "shaded by the cascades");
+        assert_eq!(block.d, [sun.to_sun[0], sun.to_sun[1], sun.to_sun[2], 1.0], "the live sun's facing is known");
+        assert_eq!(&block.k[..3], &[0.9, 0.8, 0.7]);
+        assert_eq!(sky_block([0.9; 3], None, 1.0).k, [0.0, 0.0, 0.0, 1.0], "no sky sun: no sun term");
+        // The frame's write carries the block, so the sun's strength and
+        // the dials move with no bake.
+        let (buffer, offset, bytes) = set.sky_write([0.9, 0.8, 0.7], 1.4).expect("sky groups");
+        assert_eq!((buffer, offset, bytes), (sky.block.clone(), 0, block.to_bytes()));
+        assert!(set.bundle_fade_writes(1.0, 1.4, 0.9).is_empty(), "no bundle: nothing to fade");
+        for index in 0..2 {
+            let (_, source) = set.lit_batch_pick(index, crate::lighting::Lighting::Dynamic).expect("a group");
+            assert_eq!(source, crate::bundle_world::LightmapSource::Sky, "batch {index} under Dynamic");
+        }
+    }
+
+    /// A level with no lightmap page at all still takes the no-bake path:
+    /// the arm reads no page texel under Dynamic, so a batch whose page is
+    /// missing binds a white stand-in.
+    #[test]
+    fn a_world_with_no_lightmap_page_takes_the_sky_groups() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, _, slot) = one_lit_wall_with_a_level();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true)), (slot, level_lit_program(true))].into(),
+            &mut |_| None, &mut |_| None,
+        );
+        let sun = crate::nobake::AuthoredSun::new([0.0, 0.0, 1.0], None);
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, sun), Ok(0), "every lit batch takes the sky groups");
+        for index in 0..2 {
+            assert!(set.lit_batch_pick(index, crate::lighting::Lighting::Dynamic).is_some_and(|(_, s)| s == crate::bundle_world::LightmapSource::Sky));
         }
     }
 

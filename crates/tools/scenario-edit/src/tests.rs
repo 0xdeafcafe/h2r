@@ -2924,6 +2924,7 @@ fn a_clamped_sky_texture_is_not_repeated() {
             name: "test_sky".into(),
             mesh: sky_box_at(5.0, [0.5, 1.25]),
             clear: [0.0; 3],
+            parts: Vec::new(),
         }),
         ..Scene::default()
     };
@@ -2980,6 +2981,7 @@ fn a_detail_map_multiplies_the_base_map_at_its_scale() {
                 name: "test_sky".into(),
                 mesh: sky_box_look(5.0, [0.25, 0.5], &look),
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };
@@ -3023,6 +3025,7 @@ fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
             name: "test_sky".into(),
             mesh: sky_box(5.0),
             clear: [0.0; 3],
+            parts: Vec::new(),
         }),
         ..Scene::default()
     };
@@ -3115,6 +3118,7 @@ fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
                 name: "test_sky".into(),
                 mesh,
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };
@@ -3163,7 +3167,7 @@ fn hiding_scene_transparency_keeps_cutouts() {
                 ..Scene::default()
             };
             if sky {
-                scene.sky = Some(SceneSky { name: "test".into(), mesh, clear: [0.0; 3] });
+                scene.sky = Some(SceneSky { name: "test".into(), mesh, clear: [0.0; 3], parts: Vec::new() });
             } else {
                 scene.world = mesh;
             }
@@ -3241,6 +3245,7 @@ fn a_cloud_layer_is_covered_by_its_mask() {
                 name: "test_sky".into(),
                 mesh,
                 clear: [0.0; 3],
+                parts: Vec::new(),
             }),
             ..Scene::default()
         };

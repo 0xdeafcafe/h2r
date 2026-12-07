@@ -1,0 +1,290 @@
+//! `make.*`: "make one like this" and "make with code"
+//! (docs/apps/studio/asset-makers.md, docs/apps/studio/agent-api/agent-api-media.md,
+//! "Asset makers"). The Chat drives both to a preview; `make.like.keep`
+//! and `make.code.keep` are the owner's (`scope::OWNER_ONLY`).
+
+use std::path::PathBuf;
+
+use serde_json::{Map, Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::asset_maker::LikeRequest;
+
+/// The `make.*` provider.
+pub struct AssetMaker;
+
+const METHODS: &[MethodDef] = &[
+    def(
+        m::MAKE_LIKE,
+        "Make one like this: measure a bitmap image of the open map (size, format, mips, palette, stroke weight, transparency), cut a brief and start `n` candidates (default 3) with the default image source at the original's size. A Halo 2 asset takes the art bible's approved image cards (`reference.brief`); an asset of another game takes none unless `cards` names some, and `source` says which style source the brief used. The original's pixels are never sent: no reference goes with a job, the brief is words and numbers, and the original's PNG is kept under <data>/reference/make/ where a briefed job refuses it. Answers the set at once; make.like.result has the candidates and, when all have finished, a sheet with the original and the candidates side by side at game size. The owner's Keep is make.like.keep",
+        r#"{"bitmap":"string","image?":"integer","n?":"integer (1 to 4)","notes?":"string (what the new picture is)","game?":"halo1|halo2|halo3 (default: the bitmap's tag path)","cards?":"[string] (card ids)"}"#,
+        r#"{"set":"integer","state":"running","game":"string","source":"{kind: cards|traits, game, note, cards, brief, dropped}","cite":"string","traits":"object","prompt":"string","jobs":"[integer]"}"#,
+        r#"{"bitmap":"floor","n":2}"#,
+    ),
+    def(
+        m::MAKE_LIKE_RESULT,
+        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. A failed candidate carries the generator's `error` and `why`",
+        r#"{"set?":"integer","scale?":"integer (1 to 8)"}"#,
+        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","kept":"object|null"}"#,
+        r#"{"scale":1}"#,
+    ),
+    def(
+        m::MAKE_LIKE_KEEP,
+        "The owner's Keep (refused to the Chat): candidate `candidate` of a set into a local package as a `bitmap` item for `tag` (import.bitmap's rules: one linear ARGB8888 image, no mips), with <name>.provenance.json beside the source naming the brief, cards, prompt and generator. The answer is import.bitmap's with `cite`",
+        r#"{"set":"integer","candidate":"integer","package":"string","tag":"string (the bitm path)"}"#,
+        r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string"}"#,
+        r#"{"set":1,"candidate":0,"package":"mine","tag":"ui\\made"}"#,
+    ),
+    def(
+        m::MAKE_CODE_ASK,
+        "Make with code, step one: the request for a generator script for `name` (a `bitmap` or a `sound`): the script contract, where the script goes (`script`, default <data>/studio/make/scripts/<name>.py, or <package>/generators/<name>.py with `pack`), and with `like` the measured traits of a bitmap image and the style source (as make.like). Written to <data>/studio/make/request-<name>/request.md. With `send` it is also sent into the Chat session (rush session send); the Chat itself reads the `request` it is answered",
+        r#"{"name":"string (lowercase, digits, - _)","kind?":"bitmap|sound","pack?":"string (a local package's id)","script?":"string (a path)","like?":"{bitmap, image?}","notes?":"string","game?":"halo1|halo2|halo3","cards?":"[string]","send?":"boolean"}"#,
+        r#"{"name":"string","kind":"string","script":"string","request":"string","source":"object|null","sent":"boolean"}"#,
+        r#"{"name":"badge","like":{"bitmap":"floor"}}"#,
+    ),
+    def(
+        m::MAKE_CODE_PARAMS,
+        "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make window shows as sliders. Refused where there is no sandbox (macOS sandbox-exec)",
+        r#"{"script":"string (a path)"}"#,
+        r#"{"script":"string","output":"png|wav","params":"[{name,label,type,min,max,default,options}]"}"#,
+        r#"{"script":"$OUT/gen.py"}"#,
+    ),
+    def(
+        m::MAKE_CODE_RUN,
+        "Run a generator script with `values` (param name to value, over its defaults) in a sandbox that reads anything, writes only the run's output directory and has no network (60 seconds, 64 MiB). Answers the run's id at once; make.code.result has the preview (out.png or out.wav). Values out of a param's range, or for a param the script does not have, are INVALID_PARAMS. The Make window runs the newest run again when the script file changes",
+        r#"{"script":"string (a path)","name?":"string","values?":"object"}"#,
+        r#"{"id":"integer","state":"running"}"#,
+        r#"{"script":"$OUT/gen.py"}"#,
+    ),
+    def(
+        m::MAKE_CODE_RESULT,
+        "A script run (the newest without `id`): state, the output (path, size or frames), the script's log, its params and values, and on failure `error` (sandbox_unavailable, no_interpreter, failed, timeout, no_output, bad_output) with `why` and the log",
+        r#"{"id?":"integer"}"#,
+        r#"{"id":"integer","state":"running|done|failed","output?":"object","log?":"string","error?":"string","why?":"string","params":"[param]","values":"object"}"#,
+        r#"{"id":1}"#,
+    ),
+    def(
+        m::MAKE_CODE_KEEP,
+        "The owner's Keep (refused to the Chat): a finished run's script, parameter values and a <name>.generator.json (script digest, params, output) into the package's generators/ folder, and its output imported as a bitmap (png) or sound (wav) item for `tag`, so the asset is remade from the script",
+        r#"{"id":"integer","package":"string","tag":"string"}"#,
+        r#"{"package":"string","tag":"string","generator":"{script, params}"}"#,
+        r#"{"id":1,"package":"mine","tag":"ui\\made"}"#,
+    ),
+];
+
+impl Provider for AssetMaker {
+    fn methods(&self) -> Vec<MethodDef> {
+        METHODS.to_vec()
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        Some(match method {
+            m::MAKE_LIKE => like(app, &p),
+            m::MAKE_LIKE_RESULT => like_result(app, &p),
+            m::MAKE_LIKE_KEEP => like_keep(app, &p),
+            m::MAKE_CODE_ASK => code_ask(app, &p),
+            m::MAKE_CODE_PARAMS => code_params(app, &p),
+            m::MAKE_CODE_RUN => code_run(app, &p),
+            m::MAKE_CODE_RESULT => code_result(app, &p),
+            m::MAKE_CODE_KEEP => code_keep(app, &p),
+            _ => return None,
+        })
+    }
+}
+
+fn bad(m: impl Into<String>) -> agent_proto::RpcError {
+    err(code::INVALID_PARAMS, m)
+}
+
+fn refused(e: String) -> agent_proto::RpcError {
+    if e.starts_with("no map") {
+        err(code::NO_DOCUMENT, e)
+    } else if e.starts_with("no image") || e.contains("not a bitmap") || e.contains("no bitmap") || e.starts_with("image ") {
+        bad(e)
+    } else {
+        err(code::REFUSED, e)
+    }
+}
+
+fn game_param(p: &P, name: &str) -> Result<String, agent_proto::RpcError> {
+    match p.opt_str("game")? {
+        Some(g @ ("halo1" | "halo2" | "halo3")) => Ok(g.to_owned()),
+        Some(g) => Err(bad(format!("game: halo1, halo2 or halo3, not {g:?}"))),
+        None => Ok(super::tag_search::game_of(name).to_owned()),
+    }
+}
+
+fn cards_param(p: &P) -> Result<Option<Vec<String>>, agent_proto::RpcError> {
+    match p.get("cards") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_array()
+            .and_then(|a| a.iter().map(|x| x.as_str().map(str::to_owned)).collect())
+            .map(Some)
+            .ok_or_else(|| bad("cards: a list of card ids")),
+    }
+}
+
+/// The brief for an asset of `game`: Halo 2's cards by default, another
+/// game's only when `cards` names some. `(brief, why none)`.
+fn brief_for(
+    app: &mut App,
+    game: &str,
+    cards: Option<Vec<String>>,
+) -> (Option<reference_kit::brief::Brief>, Option<String>) {
+    if game != "halo2" && cards.is_none() {
+        return (None, None);
+    }
+    match super::reference::image_brief(app, cards) {
+        Ok(b) => (b, None),
+        Err(e) => (None, Some(e.message)),
+    }
+}
+
+fn image_param(p: &P) -> Result<usize, agent_proto::RpcError> {
+    Ok(p.opt_usize("image")?.unwrap_or(0))
+}
+
+fn like(app: &mut App, p: &P) -> Reply {
+    let bitmap = p.str("bitmap")?.to_owned();
+    let n = p.opt_usize("n")?.unwrap_or(3);
+    if !(1..=crate::asset_maker::MAX_CANDIDATES).contains(&n) {
+        return Err(bad(format!("n: 1 to {}", crate::asset_maker::MAX_CANDIDATES)));
+    }
+    let name = app.make_bitmap_name(&bitmap).map_err(refused)?;
+    let game = game_param(p, &name)?;
+    let (brief, brief_error) = brief_for(app, &game, cards_param(p)?);
+    let req = LikeRequest {
+        bitmap,
+        image: image_param(p)?,
+        n,
+        notes: p.opt_str("notes")?.map(str::to_owned),
+        game: game.clone(),
+        brief,
+        brief_error,
+    };
+    let id = app.make_like_start(req).map_err(refused)?;
+    let set = app.maker.set(id).expect("just started");
+    Ok(json!({
+        "set": id, "state": "running", "game": game,
+        "source": set.source.json(), "cite": set.source.cite(),
+        "traits": set.traits.json(), "prompt": set.prompt, "jobs": set.jobs,
+    }))
+}
+
+fn like_result(app: &mut App, p: &P) -> Reply {
+    let scale = p.opt_usize("scale")?.unwrap_or(1);
+    if !(1..=8).contains(&scale) {
+        return Err(bad("scale: 1 to 8"));
+    }
+    app.make_like_report(p.opt_u64("set")?, scale as u32).map_err(|e| err(code::REFUSED, e))
+}
+
+fn like_keep(app: &mut App, p: &P) -> Reply {
+    app.make_like_keep(p.u64("set")?, p.usize("candidate")?, p.str("package")?, p.str("tag")?)
+        .map_err(super::import::copy_error)
+}
+
+fn name_param(p: &P) -> Result<String, agent_proto::RpcError> {
+    let name = p.str("name")?;
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+    if ok { Ok(name.to_owned()) } else { Err(bad(format!("name: lowercase letters, digits, - and _, not {name:?}"))) }
+}
+
+fn code_ask(app: &mut App, p: &P) -> Reply {
+    let name = name_param(p)?;
+    let kind = p.opt_str("kind")?.unwrap_or("bitmap");
+    if kind != "bitmap" && kind != "sound" {
+        return Err(bad("kind: bitmap or sound"));
+    }
+    let ext = "py";
+    let script: PathBuf = match (p.opt_str("script")?, p.opt_str("pack")?) {
+        (Some(s), _) => PathBuf::from(s),
+        (None, Some(pack)) => crate::app::sound_import::package_dir(&app.data_root(), pack)
+            .map_err(super::import::copy_error)?
+            .join("generators")
+            .join(format!("{name}.{ext}")),
+        (None, None) => app.data_root().join("studio").join("make").join("scripts").join(format!("{name}.{ext}")),
+    };
+    let like = match p.get("like") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let lp = P(v);
+            let bitmap = lp.str("bitmap")?.to_owned();
+            let image = image_param(&lp)?;
+            let tag = app.make_bitmap_name(&bitmap).map_err(refused)?;
+            let game = game_param(p, &tag)?;
+            let (brief, _) = brief_for(app, &game, cards_param(p)?);
+            Some((bitmap, image, game, brief))
+        }
+    };
+    let (text, source) = app
+        .make_code_ask(
+            &name,
+            kind,
+            &script,
+            like.as_ref().map(|(b, i, g, br)| (b.as_str(), *i, g.as_str(), br.clone())),
+            p.opt_str("notes")?,
+        )
+        .map_err(refused)?;
+    let sent = if p.bool("send").unwrap_or(false) {
+        app.make_code_send_to_chat(&text).map_err(|e| err(code::REFUSED, e))?;
+        true
+    } else {
+        false
+    };
+    Ok(json!({
+        "name": name, "kind": kind, "script": script.display().to_string(),
+        "request": text, "source": source.map(|s| s.json()), "sent": sent,
+    }))
+}
+
+fn run_error(e: crate::asset_maker::code::RunError) -> agent_proto::RpcError {
+    let c = match e.kind {
+        "bad_params" => code::INVALID_PARAMS,
+        "sandbox_unavailable" => code::REFUSED,
+        _ => code::FAILED,
+    };
+    let mut r = err(c, format!("{}: {}", e.kind, e.why));
+    r.data = Some(json!({"error": e.kind, "log": e.log}));
+    r
+}
+
+fn code_params(app: &mut App, p: &P) -> Reply {
+    let script = PathBuf::from(p.str("script")?);
+    let d = app.make_code_params(&script).map_err(run_error)?;
+    Ok(json!({
+        "script": script.display().to_string(),
+        "output": d.output,
+        "params": d.params.iter().map(|x| x.json()).collect::<Vec<_>>(),
+    }))
+}
+
+fn code_run(app: &mut App, p: &P) -> Reply {
+    let script = PathBuf::from(p.str("script")?);
+    let name = p
+        .opt_str("name")?
+        .map(str::to_owned)
+        .or_else(|| script.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
+        .unwrap_or_default();
+    let values: Map<String, Value> = match p.get("values") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(m)) => m.clone(),
+        Some(_) => return Err(bad("values: an object of param name to value")),
+    };
+    let id = app.make_code_run(&script, &name, &values).map_err(run_error)?;
+    Ok(json!({"id": id, "state": "running"}))
+}
+
+fn code_result(app: &mut App, p: &P) -> Reply {
+    app.make_code_report(p.opt_u64("id")?).map_err(|e| err(code::REFUSED, e))
+}
+
+fn code_keep(app: &mut App, p: &P) -> Reply {
+    app.make_code_keep(p.u64("id")?, p.str("package")?, p.str("tag")?).map_err(super::import::copy_error)
+}

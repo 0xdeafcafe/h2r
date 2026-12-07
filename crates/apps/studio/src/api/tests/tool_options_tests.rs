@@ -350,11 +350,18 @@ fn a_flags_group_lists_its_members_and_selects_them() {
     assert_eq!(code_of(e), code::INVALID_PARAMS);
 }
 
-/// The first spawn point at `at`, selected and its height kept.
+/// The first placement that turns on all three axes (a spawn point has only
+/// a facing, which cannot tilt), selected, at `at` facing +x (yaw 0, so a
+/// slope's tilt reads whole in pitch).
 fn spawn_at(app: &mut App, at: [f32; 3]) {
-    select_a_spawn(app);
-    let ypr = app.session.selected_transform().unwrap().ypr();
-    app.dispatch(Action::GestureSet { position: at, ypr });
+    let marker = *app
+        .session
+        .markers()
+        .iter()
+        .find(|m| scenario_edit::layout::block(m.block).role(scenario_edit::Role::Rotation).is_some())
+        .expect("the invented map has a placement with a full rotation");
+    app.session.select(Some((marker.block, marker.index)));
+    app.dispatch(Action::GestureSet { position: at, ypr: [0.0; 3] });
     app.dispatch(Action::EndGesture);
 }
 

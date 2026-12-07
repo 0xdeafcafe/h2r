@@ -129,7 +129,7 @@ pub const CATALOG: &[JobSpec] = &[
         "open-geometry",
         "Open level geometry",
         Studio(m::GEOMETRY_OPEN),
-        &[arg("target", "Geometry target in the open map")],
+        &[arg("target", "Geometry target in the open scenario")],
     ),
     job(
         "split-lighting",

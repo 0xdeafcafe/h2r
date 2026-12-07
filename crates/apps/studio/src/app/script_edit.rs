@@ -168,7 +168,7 @@ impl super::App {
                 .scripts
                 .edit
                 .as_ref()
-                .ok_or_else(|| Refusal::refused("open a map to compile into it"))?;
+                .ok_or_else(|| Refusal::refused("open a scenario to compile into it"))?;
             let options = Options {
                 naming: Some(&l.naming),
                 ..Options::default()
@@ -236,7 +236,7 @@ impl super::App {
             .scripts
             .edit
             .as_mut()
-            .ok_or_else(|| Refusal::refused("open a map to compile into it"))?;
+            .ok_or_else(|| Refusal::refused("open a scenario to compile into it"))?;
         let Some(target) = (if redo { doc.redo.pop() } else { doc.undo.pop() }) else {
             return Ok(false);
         };

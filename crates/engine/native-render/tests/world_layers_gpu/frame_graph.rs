@@ -1131,6 +1131,13 @@ fn lit_frame(stage_draws: usize) -> Frame {
     }
 }
 
+/// Evolved draws the fog grid too (`volumes::runs`), a stage and a draw of
+/// its own over the ground; these tests count the lights' stages and read the
+/// ground's grey, so they turn the grid off (`vol.on` 0).
+fn no_fog() {
+    native_render::volumes::set_on(0.0);
+}
+
 /// Lighting Vibey is drawn: the walk chooses the sixteen highest of twenty
 /// candidates for the view (the guest drew the five highest, so eleven lie
 /// beyond it), counts the draws of the stages only a Vibey frame records,
@@ -1138,6 +1145,7 @@ fn lit_frame(stage_draws: usize) -> Frame {
 /// scene and its hash are the same either way.
 #[test]
 fn vibey_reports_its_choice_of_sixteen_lights_from_twenty() {
+    no_fog();
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = lit_frame(3);
@@ -1275,6 +1283,7 @@ fn cone_scene(edit: impl FnOnce(&mut frame_scene::Light)) -> std::sync::Arc<fram
 /// cone and not the sphere.
 #[test]
 fn a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail() {
+    no_fog();
     use native_render::options::Shadows;
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
@@ -1445,6 +1454,7 @@ mod reflections_full {
 /// unshadowed draw alone, as it did before.
 #[test]
 fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
+    no_fog();
     use native_render::cone_shadows::{self, Source};
     use native_render::options::Shadows;
     use native_render::stage::{ConeMark, Cones};

@@ -33,8 +33,6 @@ pub(super) struct Panels {
     pub problems: WindowKey,
     /// The Review panel (`ui/review.rs`).
     pub review: WindowKey,
-    /// The Chat panel (`ui/chat.rs`).
-    pub chat: WindowKey,
 }
 
 impl Panels {
@@ -56,7 +54,6 @@ impl Panels {
             log: key(&id("log"), icon::LOG, "Log"),
             problems: key(&id("problems"), icon::ALERT, "Problems"),
             review: key(&id("review"), icon::CHECK, "Review"),
-            chat: key(&id("chat"), icon::INFO, "Chat"),
         }
     }
 }
@@ -147,7 +144,6 @@ mod tests {
                 &p.log,
                 &p.problems,
                 &p.review,
-                &p.chat,
             ] {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
@@ -180,7 +176,5 @@ mod tests {
         assert_eq!(keys.panels(Scope::Project).log.stable_id(), "project-log");
         assert_eq!(keys.panels(Scope::Level).review.stable_id(), "review");
         assert_eq!(keys.panels(Scope::Project).review.stable_id(), "project-review");
-        assert_eq!(keys.panels(Scope::Level).chat.stable_id(), "chat");
-        assert_eq!(keys.panels(Scope::Disc).chat.stable_id(), "disc-chat");
     }
 }

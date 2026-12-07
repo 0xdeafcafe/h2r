@@ -293,7 +293,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }
 
     if home == Some(false) && tab.is_none() && app.level_tab().is_none() {
-        return Err(err(code::REFUSED, "open a level to show the Map home"));
+        return Err(err(code::REFUSED, "open a level to show the Scenario home"));
     }
     if let Some(tab) = tab && !app.choose_level_tab(tab) {
         return Err(err(code::REFUSED, "open a level to select its tool"));
