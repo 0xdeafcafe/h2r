@@ -516,7 +516,11 @@ fn bake_one(
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .map(|m| m.tier)
-        .filter(|t| keeps(t, tier.into(), b.resume));
+        .filter(|t| keeps(t, tier.into(), b.resume))
+        // A kept bundle with no live bounce file beside it is baked again:
+        // the file comes from this bake (`write_live_bounce`), and Dynamic
+        // needs it (dynamic-live-gi.md, "Made on its own").
+        .filter(|_| level_packs::live_bounce::LiveBounce::path_beside(&path).is_file());
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
         return Ok(Done {

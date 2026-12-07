@@ -73,6 +73,16 @@ fn the_percent_follows_the_progress_lines() {
     assert_eq!((j.left_s, j.progressed), (None, false));
 }
 
+/// Under Dynamic no BSP is held on retail pages while its bake runs: it
+/// keeps drawing the live sun and sky.
+#[test]
+fn dynamic_holds_no_bsp_on_retail_pages() {
+    let mut j = Job::idle();
+    j.start(&plan(&[1])).unwrap();
+    assert!(j.holds_in("ascension", 1, false));
+    assert!(!j.holds_in("ascension", 1, true));
+}
+
 /// Idle -> Running -> Reloading -> Done, with the progress, the tail and
 /// the hold along the way.
 #[test]

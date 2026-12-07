@@ -78,6 +78,10 @@ pub struct Budget {
     /// The share of wall time the device is the bake's: each piece is
     /// followed by a rest of `busy x (1 - duty) / duty`.
     pub duty: f32,
+    /// The most the share rises to while the game's frame time stays under
+    /// its target ([`adapt_duty`]), and the step of each rise (one piece).
+    pub duty_max: f32,
+    pub duty_step: f32,
     /// The longest the gate holds before one piece runs anyway, and after
     /// which the game's frame time, still over with the bake idle, is
     /// taken as the game's own ([`Gate`]).
@@ -99,6 +103,8 @@ impl Budget {
     pub const LOW: Budget = Budget {
         target: Duration::from_micros(1500),
         duty: 0.12,
+        duty_max: 0.5,
+        duty_step: 0.01,
         max_hold: Duration::from_secs(1),
         stale: Duration::from_secs(2),
         poll: Duration::from_millis(20),
@@ -228,6 +234,27 @@ pub fn over_budget(recent_ms: f32, baseline_ms: f32) -> bool {
     recent_ms > baseline_ms * 1.2 + 2.0
 }
 
+/// The duty after a piece, from the game's frame times (`p`, read now): the
+/// share rises by [`Budget::duty_step`] a piece, to [`Budget::duty_max`],
+/// while the game's recent frame interval is within 5% (and half a ms) of
+/// the interval it had before the bake; it holds between that and
+/// [`over_budget`]; and it drops to the floor, [`Budget::duty`], the
+/// moment frames slip over budget. With no fresh reading it stays at the
+/// floor: a game that says nothing is not known to have room.
+pub fn adapt_duty(duty: f32, p: Option<&Pressure>, now_ms: u64, b: &Budget) -> f32 {
+    let Some(p) = p.filter(|p| now_ms.saturating_sub(p.written_ms) <= b.stale.as_millis() as u64) else {
+        return b.duty;
+    };
+    let (Some(recent), Some(base)) = (p.recent_ms, p.baseline_ms) else { return b.duty };
+    if over_budget(recent, base) {
+        b.duty
+    } else if recent <= base * 1.05 + 0.5 {
+        (duty + b.duty_step).clamp(b.duty, b.duty_max)
+    } else {
+        duty.clamp(b.duty, b.duty_max)
+    }
+}
+
 /// Whether the bake runs its next piece or waits for the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -306,6 +333,8 @@ struct Pacer {
     pressure: Option<PathBuf>,
     sizers: [Sizer; 4],
     gate: Gate,
+    /// The share now ([`adapt_duty`]).
+    duty: f32,
     /// The progress spans, outermost first, the bake's fraction so far,
     /// when this BSP began and when the line was last printed.
     spans: Vec<(f32, f32)>,
@@ -339,6 +368,7 @@ pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
                 pressure,
                 sizers: [Sizer::default(); 4],
                 gate: Gate::default(),
+                duty: Budget::LOW.duty,
                 spans: Vec::new(),
                 frac: 0.0,
                 begun: Instant::now(),
@@ -400,9 +430,11 @@ pub fn submit(
     };
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let waited = Instant::now();
+    let mut last: Option<Pressure> = None;
     if let Some(path) = &pressure {
         loop {
             let read = read_pressure(path);
+            last = read;
             let verdict = pacer(|p| p.as_mut().map(|p| p.gate.verdict(read.as_ref(), now_ms(), waited.elapsed(), &budget)));
             if verdict != Some(Verdict::Wait) {
                 break;
@@ -420,7 +452,15 @@ pub fn submit(
         })
         .expect("wait for the light bake's paced submission");
     let busy = started.elapsed();
-    let rest = rest_after(busy, budget.duty, budget.rest_max);
+    let duty = pacer(|p| {
+        p.as_mut().map_or(budget.duty, |p| {
+            if pressure.is_some() {
+                p.duty = adapt_duty(p.duty, last.as_ref(), now_ms(), &budget);
+            }
+            p.duty
+        })
+    });
+    let rest = rest_after(busy, duty, budget.rest_max);
     pacer(|p| {
         if let Some(p) = p.as_mut() {
             if kind != Kind::Whole {
@@ -590,6 +630,31 @@ mod tests {
         for bad in ["", "h2-bake-pressure", "other 5 1 1", "h2-bake-pressure x 1 1", "h2-bake-pressure 5 1", "h2-bake-pressure 5 NaN 1"] {
             assert_eq!(Pressure::parse(bad), None, "{bad}");
         }
+    }
+
+    /// The share rises while frames hold their pace, stops rising in the
+    /// grey zone, and falls to the floor when frames slip or the game is
+    /// silent.
+    #[test]
+    fn the_duty_rises_with_headroom_and_drops_when_frames_slip() {
+        let b = Budget::LOW;
+        let now = 10_000;
+        let mut duty = b.duty;
+        for _ in 0..100 {
+            duty = adapt_duty(duty, Some(&at(16.7, 16.7)), now, &b);
+        }
+        assert_eq!(duty, b.duty_max, "rises to the ceiling, no further");
+        let grey = adapt_duty(0.3, Some(&at(18.0, 16.7)), now, &b);
+        assert_eq!(grey, 0.3, "between target and budget it holds");
+        assert!(over_budget(25.0, 16.7));
+        assert_eq!(adapt_duty(0.4, Some(&at(25.0, 16.7)), now, &b), b.duty, "slipping frames drop it to the floor");
+        assert_eq!(adapt_duty(0.4, None, now, &b), b.duty, "no reading, no headroom");
+        let old = Pressure { written_ms: 1, ..at(16.7, 16.7) };
+        assert_eq!(adapt_duty(0.4, Some(&old), now, &b), b.duty, "a stale file says nothing");
+        let blind = Pressure { recent_ms: None, ..at(16.7, 16.7) };
+        assert_eq!(adapt_duty(0.4, Some(&blind), now, &b), b.duty);
+        // The rest at the raised share is shorter: 1.5 ms busy at 50% rests 1.5 ms.
+        assert_eq!(rest_after(b.target, 0.5, b.rest_max), b.target);
     }
 
     fn at(recent: f32, baseline: f32) -> Pressure {

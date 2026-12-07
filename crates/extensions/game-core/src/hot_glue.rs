@@ -278,8 +278,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
     // every one a dial of the Studio Environment tool's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 13] = [
-        ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
+    let dials: [(&str, f32, &str, fn(f32)); 12] = [
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
         ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
         ("gi.glow", 2.0, "Dynamic: the glowing materials' strength", native_render::live_bounce::set_glow),
