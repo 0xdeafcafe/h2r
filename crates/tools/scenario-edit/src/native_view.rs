@@ -29,7 +29,7 @@ use native_render::model_gpu::GpuModels;
 use native_render::program::{GAME_VIEW_GIVEN, ViewFog, ViewInputs};
 use native_render::stage_images::{StageDecoder, StageImages};
 use native_render::world::{LightmapKey, Owner, World, keep_draws};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -442,6 +442,7 @@ impl NativeLoad {
             &loaded.world,
             &pages,
             loaded.lightmap_bitmap.is_none(),
+            &loaded.per_vertex_placements,
             0.0,
             palette,
         );
@@ -549,7 +550,7 @@ impl NativeLoad {
         };
         let drawn: std::collections::HashSet<(Owner, u8)> =
             self.world.draws.iter().map(|d| (d.owner, d.part)).collect();
-        base_parts(self, Some(&l.layer3.data))
+        base_parts(self, l.plans.get(&BASE_LAYER))
             .into_iter()
             .filter(|(d, k)| matches!(k, PassKey::Layer3(_)) && !drawn.contains(&(d.owner, d.part)))
             .map(|(d, _)| d)
@@ -645,7 +646,7 @@ impl NativeLayers {
         unlit_bsp: bool,
         time: f64,
     ) -> Self {
-        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, time, None)
+        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, &[], time, None)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -656,6 +657,7 @@ impl NativeLayers {
         world: &World,
         pages: &HashMap<LightmapKey, Image>,
         unlit_bsp: bool,
+        per_vertex_placements: &[bool],
         time: f64,
         palette: Option<&ScenePalette>,
     ) -> Self {
@@ -690,6 +692,7 @@ impl NativeLayers {
             &mut view.layered,
             &mut decoder,
             unlit_bsp,
+            per_vertex_placements,
             Some(&GAME_VIEW_GIVEN),
         );
         let mut plans: BTreeMap<u8, StaticLayer> = PLANNED_LAYERS
@@ -699,7 +702,8 @@ impl NativeLayers {
                 (layer, plan)
             })
             .collect();
-        plans.insert(layers_load::LAYER_3, layers_load::plan_layer3(&layer3, time));
+        let three = layer3_with_producers(&layer3, time, &plans[&1], view.layers.get(&1));
+        plans.insert(layers_load::LAYER_3, three);
         Self {
             view,
             world,
@@ -728,6 +732,51 @@ impl NativeLayers {
         let bitmap = self.view.fog_ramp.clone().unwrap_or_else(|| Err("ramp_unread".into()))?;
         self.images.get(&(bitmap, 0)).ok_or_else(|| "ramp_image: not decoded".into())
     }
+}
+
+/// A combined layer-3 pass samples the same part's colour written on
+/// target 1. Its EQUAL test also needs the depth written by that prepass.
+fn layer3_with_producers(
+    layer3: &layers_load::Layer3,
+    time: f64,
+    layer1: &StaticLayer,
+    data: Option<&layers_load::LayerData>,
+) -> StaticLayer {
+    let mut plan = layers_load::plan_layer3(layer3, time);
+    let writers: HashMap<_, _> = layer1.parts.iter()
+        .filter_map(|&(key, (_, count, _, material))| {
+            let passes = data?.programs.get(&material)?;
+            let writes_colour = passes.iter().any(|p| !p.state.color_writes.is_empty());
+            let writes_depth = passes.iter().any(|p| p.state.depth_write);
+            (count > 0 && writes_colour).then_some((key, writes_depth))
+        })
+        .collect();
+    let mut refused_materials = BTreeMap::new();
+    plan.parts.retain(|&(key, (_, _, _, slot))| {
+        let Some(pass) = layer3.data.programs[&slot].iter()
+            .find(|p| p.program.texaccum_stages().contains(&true))
+        else {
+            return true;
+        };
+        let reason = match writers.get(&key) {
+            None => "target 1: the part has no layer-1 colour writer",
+            Some(false) if pass.state.depth_compare == wgpu::CompareFunction::Equal =>
+                "target 1: the part's layer-1 pass does not write depth for EQUAL",
+            _ => return true,
+        };
+        *plan.parts_refused.entry(reason.to_owned()).or_default() += 1;
+        refused_materials.insert(slot, reason);
+        false
+    });
+    let retained: HashSet<_> = plan.parts.iter().map(|(_, (_, _, _, slot))| *slot).collect();
+    for (slot, reason) in refused_materials {
+        if !retained.contains(&slot) {
+            plan.drawn.remove(&slot);
+            plan.constants.remove(&slot);
+            *plan.refused.entry(reason.to_owned()).or_default() += 1;
+        }
+    }
+    plan
 }
 
 impl std::fmt::Debug for NativeLayers {
@@ -848,7 +897,7 @@ const BASE_LAYER: u8 = 3;
 /// material's base look, lit or not.
 pub fn base_parts<'a>(
     load: &'a NativeLoad,
-    layer3: Option<&layers_load::LayerData>,
+    layer3: Option<&StaticLayer>,
 ) -> Vec<(&'a native_render::world::WorldDraw, PassKey)> {
     let base_key = |d: &native_render::world::WorldDraw| PassKey::Base {
         material: d.material,
@@ -857,8 +906,7 @@ pub fn base_parts<'a>(
     let (Some(layer3), Some(layers)) = (layer3, load.layers()) else {
         return load.world.draws.iter().map(|d| (d, base_key(d))).collect();
     };
-    let own: std::collections::HashSet<(Owner, u8)> =
-        layer3.parts.iter().map(|&(k, _)| k).collect();
+    let own: HashMap<_, _> = layer3.parts.iter().map(|&(k, (_, _, _, slot))| (k, slot)).collect();
     let drawn: std::collections::HashSet<(Owner, u8)> =
         load.world.draws.iter().map(|d| (d.owner, d.part)).collect();
     layers
@@ -867,8 +915,8 @@ pub fn base_parts<'a>(
         .iter()
         .filter_map(|d| {
             let k = (d.owner, d.part);
-            if own.contains(&k) {
-                Some((d, PassKey::Layer3(d.material)))
+            if let Some(&slot) = own.get(&k) {
+                Some((d, PassKey::Layer3(slot)))
             } else {
                 drawn.contains(&k).then(|| (d, base_key(d)))
             }
@@ -891,20 +939,32 @@ fn base_set(
     queue: &wgpu::Queue,
     load: &NativeLoad,
     lighting: Lighting,
+    bound_producers: &HashSet<(Owner, u8)>,
 ) -> Result<(native_render::fog_gpu::FogSet, DrawnLayer), String> {
     let base = load.base_passes.as_ref().map_err(Clone::clone)?;
-    let layer3 = load
-        .layers()
-        .filter(|_| lighting == Lighting::Game)
-        .map(|l| &l.layer3);
-    let mut chosen = base_parts(load, layer3.map(|l| &l.data));
+    let layers = load.layers().filter(|_| lighting == Lighting::Game);
+    let layer3 = layers.map(|l| &l.layer3);
+    let mut chosen = base_parts(load, layers.and_then(|l| l.plans.get(&BASE_LAYER)));
+    let mut refused = BTreeMap::new();
+    chosen.retain_mut(|(d, key)| {
+        let PassKey::Layer3(slot) = *key else { return true };
+        let samples_target = layer3.and_then(|l| l.data.programs.get(&slot))
+            .is_some_and(|passes| passes.iter().any(|p| p.program.texaccum_stages().contains(&true)));
+        if !samples_target || bound_producers.contains(&(d.owner, d.part)) {
+            return true;
+        }
+        *refused.entry(format!("layer 3: material {}: the part's layer-1 writer did not bind", d.material))
+            .or_default() += 1;
+        *key = PassKey::Base { material: d.material, lit: d.lightmap.is_some() };
+        base.contains_key(key)
+    });
     let mut set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
     // A part its own layer-3 pass did not bind draws its base look.
     let mut fell_back = 0usize;
     for (d, key) in chosen.iter_mut() {
-        if let PassKey::Layer3(m) = *key {
+        if let PassKey::Layer3(_) = *key {
             let fallback = PassKey::Base {
-                material: m,
+                material: d.material,
                 lit: d.lightmap.is_some(),
             };
             if !set.0.draws_part(d.owner, d.part) && base.contains_key(&fallback) {
@@ -917,7 +977,6 @@ fn base_set(
         set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
     }
     let (set, keys, parts) = set;
-    let mut refused = BTreeMap::new();
     if fell_back > 0 {
         refused.insert(
             "layer 3: own pass did not bind, base look drawn in its place".to_owned(),
@@ -1143,26 +1202,14 @@ impl NativeWorld {
             &mut |m| load.base.get(&m).map(|i| lighting.base(i)),
             &mut |k| load.pages.get(&k).and_then(|i| lighting.page(i)),
         );
-        let base = match base_set(device, queue, load, lighting) {
-            Ok((set, drawn)) => {
-                gpu.set_layer(BASE_LAYER, set);
-                Some(drawn)
-            }
-            Err(why) => {
-                // Named in `view.stats` ([`NativeLoad::base_fallback`]).
-                if load.base_passes.is_ok() {
-                    let _ = load.base_unbound.set(why);
-                }
-                None
-            }
-        };
         // The layers are the game's look: the other modes draw the base
         // look alone. They draw only over the translated base look, whose
         // depth is theirs.
         let mut layers = Vec::new();
+        let mut bound_producers = HashSet::new();
         if let Some(l) = load
             .layers()
-            .filter(|_| lighting == Lighting::Game && base.is_some())
+            .filter(|_| lighting == Lighting::Game && load.base_passes.is_ok())
         {
             // Layer 3 draws in the base look's set ([`base_set`]).
             for (&layer, plan) in l.plans.iter().filter(|(k, _)| **k != BASE_LAYER) {
@@ -1190,6 +1237,18 @@ impl NativeWorld {
                         .entry(format!("layer {layer}: engine textures: {why}"))
                         .or_default() += 1;
                 }
+                if layer == 1 {
+                    bound_producers.extend(set.selected.iter().copied());
+                    let depth = crate::render::DEPTH_FORMAT;
+                    let stencil = PassStencil::from_device(&native_render::object_state::structure_stencil(0), depth);
+                    let refused = gpu.layer_refused_stencil(
+                        layer, device, ACCUMULATION.format.native(), depth,
+                        &set.selected, &plan.constants, &stencil,
+                    );
+                    for (key, _, _) in refused {
+                        bound_producers.remove(&key);
+                    }
+                }
                 let centres = if layer == layers_load::TRANSPARENT_LAYER {
                     part_centres(&l.world)
                 } else {
@@ -1206,6 +1265,20 @@ impl NativeWorld {
                 });
             }
         }
+        let base = match base_set(device, queue, load, lighting, &bound_producers) {
+            Ok((set, drawn)) => {
+                gpu.set_layer(BASE_LAYER, set);
+                Some(drawn)
+            }
+            Err(why) => {
+                // Named in `view.stats` ([`NativeLoad::base_fallback`]).
+                if load.base_passes.is_ok() {
+                    let _ = load.base_unbound.set(why);
+                }
+                layers.clear();
+                None
+            }
+        };
         let mut base_of: HashMap<TagId, Vec<(u16, usize)>> = HashMap::new();
         for (&m, &bitmap) in &load.base_bitmaps {
             if let Some(image) = load.base.get(&m) {

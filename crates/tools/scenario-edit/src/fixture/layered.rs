@@ -34,7 +34,20 @@ pub const LAYERED_COLOR: u32 = 0xff00_ff00;
 /// and lightmap are the textured map's, so the base look is unchanged.
 /// Everything is invented.
 pub fn fixture_with_layered_bsp() -> Vec<u8> {
-    use shaders::psh::bits::{CHAN_ALPHA, REG_C0, final_efg, inputs};
+    layered_bsp(false)
+}
+
+/// Two passes on the textured floor. Layer 1 writes its UVs as RG and its
+/// W-depth. Layer 3 samples target 1 in guest window coordinates at equal depth.
+/// Both passes take the layer's entry cull.
+#[cfg(test)]
+pub fn fixture_with_accumulation() -> Vec<u8> {
+    layered_bsp(true)
+}
+
+fn layered_bsp(accumulation: bool) -> Vec<u8> {
+    use shaders::psh::bits::{CHAN_ALPHA, ONE, REG_C0, REG_T0, REG_V0, TEX_PROJECT2D, final_efg, inputs};
+    const CONSUMER: usize = LAYERED_VRTX + 0x200;
 
     let mut b = fixture_with_textured_bsp();
     // The metadata region reaches the end of the file.
@@ -46,6 +59,9 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     names.extend(
         b"levels\\test\\floor\0levels\\test\\floor_lightmap\0levels\\test\\shaders\\floor\0levels\\test\\bitmaps\\floor\0levels\\test\\bitmaps\\floor_lightmap\0objects\\test\\spare_kit\0levels\\test\\shaders\\layered\0levels\\test\\shaders\\layered_pass\0levels\\test\\shaders\\layered_world\0",
     );
+    if accumulation {
+        names.extend(b"levels\\test\\shaders\\accumulation_sample\0");
+    }
     tag_names(&mut b, &names);
     let mut classes = CLASSES.to_vec();
     classes.extend([
@@ -63,6 +79,10 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
         (LAYERED_SPAS, 0x300),
         (LAYERED_VRTX, 0x200),
     ]);
+    if accumulation {
+        classes.push(*b"spas");
+        payloads.push((CONSUMER, 0x200));
+    }
     tag_index(&mut b, &classes, &payloads);
     let file = |at: usize| META_FILE + at;
     let addr = |at: usize| META + at as u32;
@@ -140,26 +160,24 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     b[i + 6..i + 6 + pixel.len()].copy_from_slice(&pixel);
     put(&mut b, i + 0xfc, FourCC(*b"vrtx").as_u32());
     put(&mut b, i + 0x100, id(12).0);
+    use gfx::state::{CullMode, RenderStateType as R};
+    let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
+    let slot = |t: R| {
+        (0..=255u8)
+            .find(|&s| R::from_guest_index(&table, u32::from(s)) == Some(t))
+            .expect("a guest slot")
+    };
+    for (n, (t, v)) in [
+        (R::AlphaBlendEnable, 0),
+        (R::ZWriteEnable, 1),
+        (R::CullMode, CullMode::None.xbox_value()),
+    ]
+    .into_iter()
+    .enumerate()
     {
-        use gfx::state::{CullMode, RenderStateType as R};
-        let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
-        let slot = |t: R| {
-            (0..=255u8)
-                .find(|&s| R::from_guest_index(&table, u32::from(s)) == Some(t))
-                .expect("a guest slot")
-        };
-        for (n, (t, v)) in [
-            (R::AlphaBlendEnable, 0),
-            (R::ZWriteEnable, 1),
-            (R::CullMode, CullMode::None.xbox_value()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let at = file(states) + 5 * n;
-            b[at] = slot(t);
-            put(&mut b, at + 1, v);
-        }
+        let at = file(states) + 5 * n;
+        b[at] = slot(t);
+        put(&mut b, at + 1, v);
     }
 
     // The vertex shader: one classification, the world's.
@@ -176,6 +194,75 @@ pub fn fixture_with_layered_bsp() -> Vec<u8> {
     put(&mut b, file(classification) + 0xc, code.len() as u32);
     put(&mut b, file(classification) + 0x10, addr(code_at));
     b[file(code_at)..file(code_at) + code.len()].copy_from_slice(&code);
+    if accumulation {
+        // List the layer 1 and 3 passes separately. Both use the empty
+        // binding row; the consumer's two engine bindings come from spas.
+        put(&mut b, file(LAYERED_STEM + 0x60 + 0x10), 2);
+        // Two 10-byte passes; move the rows out of their way.
+        put(&mut b, file(LAYERED_STEM + 0x60 + 0x1c), addr(LAYERED_STEM + 0xe0));
+        put(&mut b, file(lods) + 2, (1 << 1) | (1 << 3));
+        half(&mut b, file(layers) + 2 * usize::from(LAYERED_LAYER), 0);
+        half(&mut b, file(layers) + 2, range(0, 1));
+        half(&mut b, file(layers) + 6, range(1, 1));
+        let consumer_pass = file(passes) + 10;
+        put(&mut b, consumer_pass, FourCC(*b"spas").as_u32());
+        put(&mut b, consumer_pass + 4, id(13).0);
+        half(&mut b, consumer_pass + 8, range(0, 1));
+
+        // The producer uses the same opaque state as the layered floor,
+        // omitting its third state (CULLMODE) so the section winding matters.
+        half(&mut b, i + 2, range(0, 2));
+        let pixel = |register, texture_modes| shaders::PixelShaderDef {
+            texture_modes,
+            final_inputs_abcd: inputs(0, 0, 0, register),
+            final_inputs_efg: final_efg(0, 0, ONE | CHAN_ALPHA, 0),
+            ..Default::default()
+        }.to_bytes();
+        let gradient = pixel(REG_V0, 0);
+        b[i + 6..i + 6 + gradient.len()].copy_from_slice(&gradient);
+
+        // The lightmapped consumer shares the vertex shader and inherits
+        // cull. Its pixel shader fetches only stage 0.
+        let post = CONSUMER + 0x30;
+        let imp = CONSUMER + 0x90;
+        let textures = CONSUMER + 0x1c8;
+        let states = CONSUMER + 0x1d0;
+        put(&mut b, file(CONSUMER) + 0x1c, 1);
+        put(&mut b, file(CONSUMER) + 0x20, addr(post));
+        for (off, count, at) in [(0, 1, imp), (8, 2, textures), (0x10, 3, states)] {
+            put(&mut b, file(post) + off, count);
+            put(&mut b, file(post) + off + 4, addr(at));
+        }
+        let imp = file(imp);
+        half(&mut b, imp, range(0, 2));
+        half(&mut b, imp + 2, range(0, 3));
+        let sampled = pixel(REG_T0, TEX_PROJECT2D);
+        b[imp + 6..imp + 6 + sampled.len()].copy_from_slice(&sampled);
+        put(&mut b, imp + 0xfc, FourCC(*b"vrtx").as_u32());
+        put(&mut b, imp + 0x100, id(12).0);
+        b[file(textures)..file(textures) + 8].copy_from_slice(&[0xff, 3, 0, 0, 0xff, 11, 3, 0]);
+        // Copy ALPHABLENDENABLE and ZWRITEENABLE, then disable depth writes
+        // and require the producer's W-depth.
+        b.copy_within(file(LAYERED_SPAS + 0x1d0)..file(LAYERED_SPAS + 0x1d0) + 10, file(states));
+        put(&mut b, file(states) + 6, 0);
+        b[file(states) + 10] = slot(R::ZFunc);
+        put(&mut b, file(states) + 11, gfx::state::CompareFunc::Equal.xbox_value());
+
+        // world_program leaves clip.xy / w * c10.xy in r0.xy and clip.w
+        // in r0.w. PROJECT2D divides the interpolated texels by q.
+        use shaders::vsh::encode::{Inst, Operand as O};
+        use shaders::vsh::{MacOp, OutReg};
+        let code = native_render::base_look::world_program(&[
+            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::D0, 0xf),
+            Inst::mac(MacOp::Add, Some(O::r(0)), None, Some(O::c(11))).to_temp(2, 0xc),
+            Inst::mac(MacOp::Mul, Some(O::r(2)), Some(O::r(0).swz("w")), None)
+                .to_out(false, OutReg::T(0), 0xc),
+            Inst::mac(MacOp::Mov, Some(O::r(0)), None, None).to_out(false, OutReg::T(0), 1),
+        ]).unwrap();
+        assert!(code_at + code.len() <= CONSUMER);
+        put(&mut b, file(classification) + 0xc, code.len() as u32);
+        b[file(code_at)..file(code_at) + code.len()].copy_from_slice(&code);
+    }
     b
 }
 

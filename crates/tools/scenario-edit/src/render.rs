@@ -2252,6 +2252,14 @@ impl Viewport {
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
         }
+        if native && self.lighting == crate::native_view::Lighting::Game {
+            // Retail materials use framebuffer alpha as data (lightmap_env
+            // writes zero). ImGui and PNG readers use it as opacity.
+            native_render::masked_clear::encode(
+                device, &mut enc, &target.ui_view, UI_FORMAT,
+                wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0],
+            );
+        }
         queue.submit([enc.finish()]);
         resized
     }
