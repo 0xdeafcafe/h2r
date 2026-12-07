@@ -163,15 +163,16 @@ fn a_hills_corners_are_one_hill_and_a_lone_corner_is_a_hill() {
     assert_eq!(names(&got), ["hill", "hill"]);
     assert_eq!(got[0].label, "Hill 1");
     assert_eq!(got[1].label, "Hill 3");
-    // Four corners: the mean of the hull, the lowest corner's height.
-    assert_eq!(got[0].place.at, [2., 2., 0.]);
+    // Four corners: Halo 2's ring of 32 round the corners' mean, its
+    // height included (`Area::of_hill`).
+    assert_eq!(got[0].place.at, [2., 2., 0.25]);
     assert_eq!(got[0].name, "netgame_flags:0");
     assert!(
         got[0]
             .marker
             .kind
             .area()
-            .is_some_and(|a| a.outline().len() == 4)
+            .is_some_and(|a| a.outline().len() == 32)
     );
     // One corner: the default area at the flag.
     assert_eq!(got[1].place.at, [20., 0., 0.]);

@@ -6,12 +6,13 @@
 //! the eye's distance ([`eye_fade`], [`column_alpha`]).
 //!
 //! Every number here is the retail geometry callback's, `0x002be5d0`, and
-//! the strip writer it calls, `0x0019f680`. Halo 2 resamples a hill's
-//! corner flags to a ring of 32 points first (`0x002be050`); the ring here
-//! is the area's own outline ([`crate::Area::outline`]), which for a
-//! radius is 32 points too. A drawer binds the hill's shader and bitmap
-//! from the map and draws the strip's vertices with them; this module
-//! knows nothing of either.
+//! the strip writer it calls, `0x0019f680`. Halo 2 first turns a hill's
+//! flags into a ring of [`RING_POINTS`] points, a closed chain of cubic
+//! Béziers through them ([`ring_points`], `0x002bdc70` and `0x002be050`);
+//! [`crate::Area::of_hill`] makes that ring the hill's area, and the strip
+//! stands on the area's outline. A drawer binds the hill's shader and
+//! bitmap from the map and draws the strip's vertices with them; this
+//! module knows nothing of either.
 use crate::area::{Area, Shape};
 use crate::area_look::AreaState;
 use crate::mesh::{Place, Vec3};
@@ -36,6 +37,71 @@ pub const NEAR_REACH: f32 = 2.0;
 /// Taken off the radius before the column fade divides by it (the float
 /// at `0x0045dbdc`), so a zero radius does not divide by zero.
 pub const EDGE: f32 = 1e-4;
+
+/// The points of a hill's ring (`0x002be050`'s loop writes 32 pairs at
+/// `+0x64`; the perimeter loop at `0x002be138` stops at `0x20`).
+pub const RING_POINTS: usize = 32;
+/// The most flags a hill's ring is made of: the flag search
+/// `0x0019ec40` is asked for at most 16 (`push 10h` at `0x002bdc88`).
+pub const MAX_RING_FLAGS: usize = 16;
+/// The fewest flags that make a ring (`cmp eax,4` at `0x002bdc9b`).
+pub const MIN_RING_FLAGS: usize = 4;
+
+/// A hill's ring across the floor from its flags' positions `points`, in
+/// the order the scenario holds them, as Halo 2 builds it
+/// (`0x002bdc70`, `0x002be050`): `None` for fewer than
+/// [`MIN_RING_FLAGS`].
+///
+/// - Only the first [`MAX_RING_FLAGS`] count, and an odd last one is
+///   dropped (`and ecx,1; sub eax,ecx` at `0x002bdca0`).
+/// - The `n` flags make `n / 2` segments. Segment `k` is a cubic Bézier
+///   from the middle of flags `2k - 1` and `2k` to the middle of flags
+///   `2k + 1` and `2k + 2`, pulled by flags `2k` and `2k + 1`, wrapping
+///   round the ring (`0x002bdd70`; the halves are the float `0.5` at
+///   `0x0045dbbc`).
+/// - Segment `k` takes `32(k + 1) / s - 32k / s` points of the
+///   [`RING_POINTS`], in whole numbers, for `s` segments
+///   (`0x002bdcc0` to `0x002bdce0`), at `t = j / count` for `j` from 0
+///   (`0x002be0c4`).
+/// - A point is the Bernstein sum `(1-t)³ a + 3t(1-t)² b + 3t²(1-t) c +
+///   t³ d`, with the basis matrix of `0x002bde90` (the floats at
+///   `0x0045dbc0` to `0x0045dbd4`).
+pub fn ring_points(points: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
+    let n = points.len().min(MAX_RING_FLAGS) & !1;
+    if n < MIN_RING_FLAGS {
+        return None;
+    }
+    let p = &points[..n];
+    let segments = n / 2;
+    let mid = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    let mut out = Vec::with_capacity(RING_POINTS);
+    for k in 0..segments {
+        let i = 2 * k;
+        let a = mid(p[i], p[(i + n - 1) % n]);
+        let (b, c) = (p[i], p[i + 1]);
+        let d = mid(p[(i + 2) % n], p[i + 1]);
+        let count = RING_POINTS * (k + 1) / segments - RING_POINTS * k / segments;
+        for j in 0..count {
+            out.push(bezier([a, b, c, d], j as f32 / count as f32));
+        }
+    }
+    Some(out)
+}
+
+/// The cubic Bézier through `q` at `t`, weighted as `0x002bde90` weights
+/// it: each weight a row of the basis matrix times `t³, t², t, 1`.
+fn bezier(q: [[f32; 2]; 4], t: f32) -> [f32; 2] {
+    const BASIS: [[f32; 4]; 4] = [
+        [-1.0, 3.0, -3.0, 1.0],
+        [3.0, -6.0, 3.0, 0.0],
+        [-3.0, 3.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+    ];
+    let (t2, t3) = (t * t, t * t * t);
+    let w = BASIS.map(|r| r[0] * t3 + r[2] * t + r[1] * t2 + r[3]);
+    let axis = |a: usize| q[3][a] * w[3] + q[2][a] * w[2] + q[1][a] * w[1] + q[0][a] * w[0];
+    [axis(0), axis(1)]
+}
 
 /// One vertex of the strip: a world point, its texture coordinate and a
 /// straight RGBA colour. `uv[0]` is the retail `u` less the scroll phase,
@@ -92,14 +158,17 @@ impl Ring {
     }
 
     /// The ring of `area` placed at `place`: its outline put in the world,
-    /// on the floor of the centre marker. None for a ball, which has no
-    /// floor to stand a strip on.
+    /// on the floor of the centre marker. A path keeps its own order, so a
+    /// hill's ring ([`crate::Area::of_hill`]) runs the way its flags do and
+    /// the texture scrolls the way the game's does. None for a ball, which
+    /// has no floor to stand a strip on.
     pub fn of(area: &Area, place: &Place) -> Option<Ring> {
-        if matches!(area.shape, Shape::Sphere(_)) {
-            return None;
-        }
-        let points = area
-            .outline()
+        let outline = match &area.shape {
+            Shape::Sphere(_) => return None,
+            Shape::Path(points) => points.clone(),
+            _ => area.outline(),
+        };
+        let points = outline
             .iter()
             .map(|p| {
                 let w = place.point([p[0], p[1], 0.0]);

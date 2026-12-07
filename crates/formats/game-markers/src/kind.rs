@@ -375,7 +375,7 @@ impl Kind {
     /// A `hill_corner` is `None`, since one flag does not say what it
     /// draws: a hill's only flag is a [`Kind::Hill`] with its own area,
     /// and three or more corners together are one, with the area
-    /// [`Area::of_corners`] gives.
+    /// [`Area::of_hill`] gives.
     pub fn of_label(text: &str) -> Option<Kind> {
         Some(match text {
             "ctf_flag_spawn" => Kind::FlagStand,

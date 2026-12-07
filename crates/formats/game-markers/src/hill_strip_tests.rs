@@ -141,3 +141,109 @@ fn a_strip_of_k_columns_is_two_k_minus_two_triangles() {
     assert_eq!(t.len(), 3 * (s.len() - 2));
     assert_eq!(t[3..6], [s[1], s[2], s[3]]);
 }
+
+/// Lockout's second hill as the disc holds it: flags of type 12,
+/// identifier 0, `netgame_flags[32..40]`, a rounded box of eight.
+const LOCKOUT_HILL_2: [[f32; 3]; 8] = [
+    [6.53, 0.24, -5.84],
+    [8.75, 0.23, -5.84],
+    [8.85, 0.15, -5.84],
+    [8.85, -2.98, -5.84],
+    [8.78, -3.06, -5.84],
+    [6.5, -3.06, -5.84],
+    [6.43, -3.0, -5.84],
+    [6.44, 0.13, -5.84],
+];
+
+fn flat(points: &[[f32; 3]]) -> Vec<[f32; 2]> {
+    points.iter().map(|p| [p[0], p[1]]).collect()
+}
+
+fn mid(a: [f32; 3], b: [f32; 3]) -> [f32; 2] {
+    [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+}
+
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    close(a[0], b[0]) && close(a[1], b[1])
+}
+
+#[test]
+fn the_ring_constants_hold() {
+    assert_eq!((RING_POINTS, MAX_RING_FLAGS, MIN_RING_FLAGS), (32, 16, 4));
+    assert_eq!(crate::area::HILL_BELOW, f32::from_bits(0x3dcc_cccd));
+    assert_eq!(crate::area::HILL_ABOVE, f32::from_bits(0x3f4c_cccd));
+}
+
+/// Eight flags are four segments of eight points, each starting at the
+/// middle of the flags either side of its first pull.
+#[test]
+fn eight_flags_are_four_bezier_segments_of_eight_points() {
+    let p = LOCKOUT_HILL_2;
+    let ring = ring_points(&flat(&p)).unwrap();
+    assert_eq!(ring.len(), RING_POINTS);
+    for k in 0..4 {
+        let start = mid(p[2 * k], p[(2 * k + 7) % 8]);
+        assert!(near(ring[8 * k], start), "segment {k}: {:?} {start:?}", ring[8 * k]);
+    }
+    // Halfway along a segment is (a + 3b + 3c + d) / 8.
+    let (a, d) = (mid(p[0], p[7]), mid(p[2], p[1]));
+    let half = [0, 1].map(|i| (a[i] + 3.0 * p[0][i] + 3.0 * p[1][i] + d[i]) / 8.0);
+    assert!(near(ring[4], half), "{:?} {half:?}", ring[4]);
+    // Every point lies within the flags' box.
+    assert!(ring.iter().all(|q| (6.4..=8.9).contains(&q[0]) && (-3.1..=0.25).contains(&q[1])));
+}
+
+/// Six flags are three segments of 10, 11 and 11 points: 32(k + 1) / 3
+/// less 32k / 3 in whole numbers.
+#[test]
+fn the_segments_share_the_32_points_in_whole_numbers() {
+    let p: Vec<[f32; 2]> = (0..6)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 6.0;
+            [4.0 * a.cos(), 4.0 * a.sin()]
+        })
+        .collect();
+    let ring = ring_points(&p).unwrap();
+    assert_eq!(ring.len(), 32);
+    let m = |a: usize, b: usize| [(p[a][0] + p[b][0]) * 0.5, (p[a][1] + p[b][1]) * 0.5];
+    assert!(near(ring[0], m(0, 5)));
+    assert!(near(ring[10], m(2, 1)));
+    assert!(near(ring[21], m(4, 3)));
+}
+
+/// Fewer than four flags make no ring; an odd last flag and any past
+/// sixteen are left out.
+#[test]
+fn a_ring_takes_an_even_number_of_four_to_sixteen_flags() {
+    let p = flat(&LOCKOUT_HILL_2);
+    assert!(ring_points(&p[..3]).is_none());
+    assert_eq!(ring_points(&p[..5]), ring_points(&p[..4]));
+    let many: Vec<[f32; 2]> = (0..18).map(|i| [i as f32, (i % 2) as f32 * 3.0]).collect();
+    assert_eq!(ring_points(&many), ring_points(&many[..16]));
+}
+
+/// A hill's area is the ring round the flags' mean, from 0.1 under the
+/// lowest flag to 0.8 over the highest; its strip stands on that ring in
+/// the flags' order, on the mean's floor.
+#[test]
+fn a_hills_area_is_its_ring_round_the_flags_mean() {
+    let mut p = LOCKOUT_HILL_2;
+    p[3][2] = -5.0;
+    let (centre, area) = Area::of_hill(&p).unwrap();
+    let mean = [0, 1, 2].map(|i| p.iter().map(|q| q[i]).sum::<f32>() / 8.0);
+    assert!((0..3).all(|i| close(centre[i], mean[i])), "{centre:?} {mean:?}");
+    assert!(close(centre[2] - area.below, -5.84 - 0.1));
+    assert!(close(centre[2] + area.above, -5.0 + 0.8));
+    let Shape::Path(offsets) = &area.shape else { panic!("{:?}", area.shape) };
+    let ring = ring_points(&flat(&p)).unwrap();
+    assert_eq!(offsets.len(), 32);
+    for (o, r) in offsets.iter().zip(&ring) {
+        assert!(near([o[0] + centre[0], o[1] + centre[1]], *r));
+    }
+    let strip_ring = Ring::of(&area, &Place::facing(centre, 0.0)).unwrap();
+    assert!(near(strip_ring.points[0], ring[0]) && near(strip_ring.points[1], ring[1]));
+    assert_eq!(strip_ring.base, centre[2]);
+    // Three flags are their hull, as before; two are nothing.
+    assert_eq!(Area::of_hill(&p[..3]), Area::of_corners(&p[..3]));
+    assert!(Area::of_hill(&p[..2]).is_none());
+}

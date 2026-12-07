@@ -121,8 +121,8 @@ fn a_hill_with_corners_takes_no_area() {
     h.apply(&mut s, Command::area(2, Some(Area::radius(2.0)))).unwrap();
 }
 
-/// Converting a retail hill leaves one flag at the hull's centre whose
-/// zone holds the same points the corners' hull did, in one undo step.
+/// Converting a retail hill leaves one flag at the ring's centre whose
+/// zone holds the same points the corners' ring did, in one undo step.
 #[test]
 fn converting_a_hills_corners_gives_a_zone_that_holds_the_same_points() {
     let mut s = session("convert");
@@ -136,7 +136,7 @@ fn converting_a_hills_corners_gives_a_zone_that_holds_the_same_points() {
         s.apply(Command::set(FLAGS, i, "type", Value::Int(11))).unwrap();
         s.apply(Command::set(FLAGS, i, "identifier", Value::Int(0))).unwrap();
     }
-    let before = Area::of_corners(&corners).unwrap();
+    let before = Area::of_hill(&corners).unwrap();
     assert_eq!(s.hill_corners(2), vec![0, 1, 2, 3]);
     assert!(s.editable_area(2).is_none(), "a corner has no area to edit");
 

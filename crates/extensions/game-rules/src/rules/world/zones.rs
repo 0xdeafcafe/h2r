@@ -14,11 +14,13 @@
 //!    [`Source`] is [`Source::Area`].
 //! 2. The flags that share a label and a number (a King of the Hill hill's
 //!    corners, `hill_corner` 0 to 7), when there are three or more: the
-//!    area [`Area::of_corners`] makes of them, the convex hull of their
-//!    positions across the floor, from [`BELOW`] under the lowest corner to
-//!    [`ABOVE`] over the highest. Each corner names the same zone, and the
-//!    first corner by handle reports its enters and leaves, so a hill
-//!    reports each body once. [`Source::Corners`].
+//!    area [`Area::of_hill`] makes of them in handle order, Halo 2's ring
+//!    of Bézier segments through four or more (the ring its hill test
+//!    `0x002be880` counts crossings of), from 0.1 under the lowest corner
+//!    to 0.8 over the highest, or the convex hull of three. Each corner
+//!    names the same zone, and the first corner by handle reports its
+//!    enters and leaves, so a hill reports each body once.
+//!    [`Source::Corners`].
 //! 3. Any other flag: the default area of its label's marker round it
 //!    ([`default_area`]): the capture plate of a flag return, a bomb goal
 //!    or a siege goal (`Area::plate`), so the plate drawn is the plate
@@ -221,8 +223,8 @@ impl Zones {
                     return None;
                 }
                 let places: Vec<[f32; 3]> = group.iter().map(|(_, q)| *q).collect();
-                let (centre, area) = Area::of_corners(&places)?;
-                // A hull of corners lies on the world's axes.
+                let (centre, area) = Area::of_hill(&places)?;
+                // A hill's ring lies on the world's axes.
                 Some(Zone {
                     shape: Shape::Area { at: centre, yaw: 0.0, area },
                     reporter: group.iter().map(|(h, _)| *h).min().unwrap_or(t.handle()),
@@ -480,10 +482,13 @@ mod tests {
             assert_eq!(z.source, Source::Corners);
             assert!(zones.contains(h, [3.0, 3.0, 1.2]));
             assert!(!zones.contains(h, [7.0, 3.0, 1.2]));
-            // From under the lowest corner to over the highest.
-            assert!(zones.contains(h, [3.0, 3.0, 1.0 - BELOW]));
-            assert!(zones.contains(h, [3.0, 3.0, 1.5 + ABOVE]));
-            assert!(!zones.contains(h, [3.0, 3.0, 1.5 + ABOVE + 0.1]));
+            // Halo 2's ring through four corners rounds them off.
+            assert!(!zones.contains(h, [0.2, 0.2, 1.2]), "a corner is outside the ring");
+            // From 0.1 under the lowest corner to 0.8 over the highest.
+            assert!(zones.contains(h, [3.0, 3.0, 0.95]));
+            assert!(!zones.contains(h, [3.0, 3.0, 0.85]));
+            assert!(zones.contains(h, [3.0, 3.0, 2.25]));
+            assert!(!zones.contains(h, [3.0, 3.0, 2.35]));
         }
         let lone = corners[4].object;
         assert_eq!(zones.get(lone).unwrap().reporter, lone);
