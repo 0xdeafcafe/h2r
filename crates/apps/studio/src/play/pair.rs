@@ -427,6 +427,8 @@ pub struct Bridge {
     /// The Light lens's A/B slots, set cache and light inspector
     /// (`app::light_sets`, `app::light_inspect`).
     pub light_tools: crate::app::light_sets::LightTools,
+    /// The Light lens's Environment section (`app::environment`).
+    pub environment: crate::app::environment::EnvState,
 }
 
 impl Default for Bridge {
@@ -477,6 +479,7 @@ impl Default for Bridge {
             engine: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),
+            environment: Default::default(),
         }
     }
 }

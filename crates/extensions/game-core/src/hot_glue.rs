@@ -165,6 +165,28 @@ fn declare_sun_params(hub: &hot_render::Hub) {
         sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
     });
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
+    declare_cycle_params(hub);
+}
+
+/// The day/night cycle's params (docs/extensions/agent/agent-api-render-passes.md,
+/// "The day/night cycle"): the minutes of game time a day takes (0: no cycle)
+/// and the hour it starts at, written to `native_render::sun_cycle`, which
+/// the live sun reads every frame.
+#[cfg(feature = "gpu")]
+fn declare_cycle_params(hub: &hot_render::Hub) {
+    use native_render::sun_cycle;
+    hub.declare_param_with(
+        "sun.cycle_start",
+        12.0,
+        "the hour (0 to 24) the day/night cycle stands at from now (6 sunrise, 12 noon, 18 sunset)",
+        sun_cycle::set_start_hour,
+    );
+    hub.declare_param_with(
+        "sun.cycle_period",
+        0.0,
+        "the day/night cycle: minutes of game time a day takes (0: off, the sun stands)",
+        sun_cycle::set_period_minutes,
+    );
 }
 
 /// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a

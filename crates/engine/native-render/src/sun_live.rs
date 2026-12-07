@@ -308,7 +308,9 @@ pub fn note_tick(tick: u32) {
     TICK.store(tick, Ordering::Relaxed);
 }
 
-fn tick() -> u32 {
+/// The last game tick a frame noted (the sweeps' and the day/night
+/// cycle's clock, `sun_cycle`).
+pub fn tick() -> u32 {
     TICK.load(Ordering::Relaxed)
 }
 
@@ -330,14 +332,20 @@ pub fn note_tag(to_sun: [f32; 3]) {
     live().tag = Some(to_sun);
 }
 
-/// The direction toward the sun to draw for the tag's `tag_to_sun`.
+/// The direction toward the sun to draw for the tag's `tag_to_sun`: the
+/// day/night cycle's while one runs (`sun_cycle`), else the override's.
 pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {
+    if let Some(p) = crate::sun_cycle::pose_now() {
+        return sun_direction(p.yaw.to_radians(), p.pitch.to_radians());
+    }
     live().direction_at(tag_to_sun, tick())
 }
 
-/// The strength multiplier (1: the tag's).
+/// The strength multiplier (1: the tag's), times the cycle's daylight while
+/// one runs (0 at night).
 pub fn scale() -> f32 {
-    live().scale
+    let light = crate::sun_cycle::pose_now().map_or(1.0, |p| p.light);
+    live().scale * light
 }
 
 /// The state now, for the API.
@@ -347,9 +355,11 @@ pub fn snapshot() -> Snapshot {
 
 /// `render.sun`: optional `{yaw, pitch}` (degrees; null: the tag's),
 /// `scale`, `sweep: {from, to, seconds}` (degrees) and `reset`; answers
-/// [`answer`].
+/// [`answer`], with the day/night cycle as `cycle` (`sun_cycle::Cycle::json`).
 pub fn call(params: &Value) -> Result<Value, String> {
-    live().apply(params, tick())
+    let mut v = live().apply(params, tick())?;
+    v["cycle"] = crate::sun_cycle::json_now();
+    Ok(v)
 }
 
 #[cfg(test)]

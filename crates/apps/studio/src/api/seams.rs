@@ -132,6 +132,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::world::WorldApi));
     // The Light lens's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
+    // The Light lens's Environment section: time of day and cycle type.
+    api.register(Box::new(super::environment::EnvApi));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
     // studio.perf: the window's frame timing (crate::perf).

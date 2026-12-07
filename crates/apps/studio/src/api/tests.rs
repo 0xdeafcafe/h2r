@@ -41,6 +41,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod light_tools_tests;
+mod env_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
@@ -1776,6 +1777,8 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
+                        // A time of day goes to a game (api/tests/env_tests.rs).
+                        | m::ENV_SET
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
