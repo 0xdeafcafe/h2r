@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:film",
+    "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -105,6 +105,8 @@ variants = { path = "../../formats/variants", optional = true }
 rules = { workspace = true, optional = true }
 hopper-edit = { path = "../../tools/hopper-edit", optional = true }
 live-proto = { workspace = true, optional = true }
+# Signing in with a sign-in code (live_hle::account_setup), as the game does.
+live-hle = { path = "../../live/live-hle", optional = true }
 # Convert to Halo 2: the Halo 1 converter, over Halo 1 and Halo 2 maps.
 h1-convert = { path = "../../games/h1-convert", optional = true }
 # The Halo 1 sandbox's objects.

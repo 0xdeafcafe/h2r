@@ -55,6 +55,7 @@ mod bsp_mesh_tests;
 mod bsp_whole_tests;
 mod interact_tests;
 mod forge_tests;
+mod live_account_tests;
 mod mods_tests;
 mod packages_tests;
 mod edit_target_tests;
@@ -297,7 +298,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FORGE_VARIANT_SAVE
         | m::FORGE_VARIANT_PLACE
         | m::FORGE_VARIANT_MOVE
-        | m::FORGE_VARIANT_DELETE => {
+        | m::FORGE_VARIANT_DELETE
+        | m::FORGE_UPLOAD => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
@@ -1895,6 +1897,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::MAKE_CODE_RUN
                         | m::MAKE_CODE_RESULT
                         | m::MAKE_CODE_KEEP
+                        // Signed out, and no Live to reach, under test
+                        // (api/tests/live_account_tests.rs signs in to a fake one).
+                        | m::LIVE_SIGN_IN
+                        | m::FORGE_UPLOAD
                 ) && e.code == code::REFUSED => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).

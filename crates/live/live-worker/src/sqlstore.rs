@@ -682,6 +682,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// The Forge map variant routes on the Worker's own composition (the
+    /// parity suite's map variant cases).
+    #[tokio::test]
+    async fn worker_map_variants() {
+        use live_server::{
+            Live, Policy, ServerIdentity,
+            app::Timers,
+            blobs::{BlobStore, Blobs},
+            titleblobs::BlobsElsewhere,
+        };
+        let path = temp_db("map-variants");
+        let store = SqlStore::open(Sqlite(pool(&path).await)).await.unwrap();
+        let private = BlobStore::memory();
+        let store = BlobsElsewhere::new(Arc::new(store), private.clone());
+        let identity = ServerIdentity::open(path.parent().unwrap(), Some("live.test")).unwrap();
+        let policy = Policy {
+            write_rate: (1000., 1000),
+            ..Policy::default()
+        };
+        let live = Live::start_with(Arc::new(store), identity, policy, Timers::Driven)
+            .await
+            .unwrap();
+        live.set_blobs(Blobs {
+            private,
+            public: None,
+        });
+        crate::map_variants_parity::exercise(live).await;
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
     /// The package routes on the Worker's own composition (the parity
     /// suite's package cases).
     #[tokio::test]

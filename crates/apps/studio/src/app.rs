@@ -31,6 +31,7 @@ mod restore;
 pub mod hud;
 pub mod kinds;
 pub mod live;
+pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
 pub mod slot_art;
@@ -827,6 +828,8 @@ pub struct App {
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
     pub forge_variants: forge_variants::ForgeVariants,
+    /// The Live account Studio is signed in to ([`live_account`]).
+    pub live_account: live_account::LiveAccount,
     /// The open Map Pack, beside the Halo 2 source (its maps resolve their
     /// shared caches from that source).
     mappack: Option<MapPack>,
@@ -1078,6 +1081,7 @@ impl App {
             browse: assets::Browse::default(),
             fields_only: Default::default(),
             forge_variants: Default::default(),
+            live_account: Default::default(),
             mappack: None,
             pack: Vec::new(),
             pack_notes: Vec::new(),

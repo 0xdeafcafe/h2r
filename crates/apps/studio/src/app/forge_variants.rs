@@ -826,6 +826,14 @@ pub enum ForgeAction {
     /// Start the own game in Forge on the open map, opening with this
     /// document when it is a variant of that map (`game.start {forge}`).
     Play,
+    /// Sign in to Live with a gamertag and a sign-in code
+    /// ([`super::live_account`]).
+    LiveSignIn { gamertag: String, code: String },
+    /// Forget the Live sign-in.
+    LiveSignOut,
+    /// Upload the open variant to the signed-in Live account, with the
+    /// PNG at `preview` when there is one.
+    Upload { preview: Option<String> },
 }
 
 /// The Forge variant document's state.
@@ -1055,6 +1063,15 @@ impl App {
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
         use crate::play::pair::Request;
+        // The Live account's own steps need no open edit.
+        match &action {
+            ForgeAction::LiveSignIn { gamertag, code } => {
+                return self.live_sign_in_start(gamertag, code);
+            }
+            ForgeAction::LiveSignOut => return self.live_sign_out(),
+            ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
+            _ => {}
+        }
         let live = self.forge_variants.live.things.clone();
         let driving = self.forge_game();
         let Some(open) = self.forge_variants.open.as_mut() else {
@@ -1125,6 +1142,7 @@ impl App {
             }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
             ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
+            ForgeAction::LiveSignIn { .. } | ForgeAction::LiveSignOut | ForgeAction::Upload { .. } => {}
         }
     }
 

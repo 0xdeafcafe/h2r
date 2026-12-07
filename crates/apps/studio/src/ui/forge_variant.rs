@@ -27,6 +27,10 @@ pub struct ForgeVariantUi {
     drafts: HashMap<String, (String, String)>,
     /// Why the last text was not a value.
     error: Option<String>,
+    /// The Live sign-in's boxes and the preview picture's path.
+    gamertag: String,
+    code: String,
+    preview: String,
 }
 
 /// A thing's row: what it places, its block and where it comes from.
@@ -70,6 +74,59 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+/// The Live account, under the header: who is signed in and the variant's
+/// upload, or the gamertag and sign-in code that sign in
+/// ([`crate::app::live_account`]).
+fn live_account(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
+    let off = app.live_account.busy().then_some("Live is busy with the last request");
+    match app.shown_gamertag() {
+        Some(who) => {
+            ui.text(format!("{} Signed in to Live as {who}", icon::USERS));
+            ui.same_line();
+            if controls::ghost(ui, "Sign out", "forge-live-sign-out") {
+                actions.push(Action::Forge(ForgeAction::LiveSignOut));
+            }
+            ui.set_item_tooltip("Forget this sign-in on this Mac");
+            ui.set_next_item_width(280.0);
+            ui.input_text("##forge-live-preview", &mut st.preview)
+                .hint("Preview picture, a PNG of at most 512 KB (optional)")
+                .build();
+            ui.same_line();
+            if controls::action_off(ui, "Upload to Live", "forge-live-upload", off) {
+                actions.push(Action::Forge(ForgeAction::Upload {
+                    preview: Some(st.preview.clone()).filter(|p| !p.trim().is_empty()),
+                }));
+            }
+            ui.set_item_tooltip("Put this variant in your Live account's list");
+        }
+        None => {
+            ui.set_next_item_width(160.0);
+            ui.input_text("##forge-live-gamertag", &mut st.gamertag).hint("Gamertag").build();
+            ui.same_line();
+            ui.set_next_item_width(120.0);
+            ui.input_text("##forge-live-code", &mut st.code).hint("Sign-in code").build();
+            ui.same_line();
+            if controls::action_off(ui, "Sign in to Live", "forge-live-sign-in", off) {
+                actions.push(Action::Forge(ForgeAction::LiveSignIn {
+                    gamertag: st.gamertag.clone(),
+                    code: st.code.clone(),
+                }));
+            }
+            ui.set_item_tooltip("Sign in with your gamertag and its sign-in code");
+            ui.same_line();
+            if controls::ghost(ui, "Upload to Live", "forge-live-upload") {
+                actions.push(Action::Forge(ForgeAction::Upload { preview: None }));
+            }
+            ui.set_item_tooltip("Sign in first, then put this variant in your Live list");
+        }
+    }
+    match &app.live_account.note {
+        Some(Ok(line)) => ui.text_disabled(line),
+        Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
+        None => {}
+    }
+}
+
 /// The window, when the front document is a Forge map variant.
 pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
     if app.front_doc() != Some(Doc::Forge) || app.tool != app.doc_tool(Doc::Forge) {
@@ -108,6 +165,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 crate::ui::states::failed(ui, "The variant was not changed", e);
             }
             live(ui, app, actions);
+            live_account(ui, app, st, actions);
             ui.separator();
             if rows.is_empty() {
                 ui.text_disabled("This variant places and edits nothing.");
