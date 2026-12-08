@@ -960,6 +960,81 @@ fn the_gpu_transport_gives_the_cpus_links() {
     assert_eq!(build(Some((&ctx.device, &ctx.queue))).receiver_links, gpu.receiver_links);
 }
 
+/// The fold on the device (`gpu_fold`) against the CPU's fold of the very
+/// same hits: both builds trace on the device, and the rays and hits are
+/// the same, so only the fold differs. The links are the CPU's but for a
+/// ray whose hit point the device's arithmetic puts in the next cell (a
+/// handful of rays in a thousand, a unit each): under 0.5% of the link
+/// units apart. The back and lost rays are within 0.1% of the rays, the
+/// probes' directions within a few snorm16 steps where their links agree
+/// and their mean distances within 1e-3. The device's fold is the same
+/// every time. Skips with no GPU device.
+#[test]
+fn the_device_fold_gives_the_cpu_folds_links() {
+    let Some(ctx) = gfx::GfxContext::headless().ok() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let level = rooms::level([2, 2], 2, 7);
+    let tris: Vec<Tri> = level
+        .tris
+        .iter()
+        .filter(|t| !t.p.iter().all(|p| p[2] == 3.0))
+        .copied()
+        .collect();
+    let masks = mask::Masks::new(&level.coverage);
+    let world = World::new(tris, vec![GREY; 4], &masks);
+    let sources = sky(1);
+    let receivers = floor([0.1, 0.1], [7.9, 7.9], 0.0, 24, 0);
+    let build = |fold| {
+        transport::build_timed_on(
+            Inputs {
+                world: &world,
+                sources: &sources,
+                receivers: receivers.clone(),
+                cluster_of: None,
+                gpu: Some((&ctx.device, &ctx.queue)),
+            },
+            fold,
+        )
+        .unwrap()
+    };
+    let (cpu, cpu_phases) = build(transport::FoldOn::Cpu);
+    let (gpu, gpu_phases) = build(transport::FoldOn::Gpu);
+    assert!(cpu_phases.fold > std::time::Duration::ZERO && cpu_phases.fold_gpu == std::time::Duration::ZERO);
+    assert!(gpu_phases.fold_gpu > std::time::Duration::ZERO && gpu_phases.fold == std::time::Duration::ZERO);
+    assert_eq!(gpu.surfels, cpu.surfels);
+    assert_eq!(gpu.probes.len(), cpu.probes.len());
+    let rays = (cpu.surfels.len() + cpu.receivers.len() + cpu.probes.len()) as u64 * u64::from(transport::RAYS);
+    for (what, a, b) in [
+        ("surfel", &gpu.surfel_links, &cpu.surfel_links),
+        ("receiver", &gpu.receiver_links, &cpu.receiver_links),
+        ("probe", &gpu.probe_links, &cpu.probe_links),
+    ] {
+        let (rows, units) = links_apart(a, b);
+        let whole = b.packed.iter().map(|&l| (weight(l) * 256.0).round() as u64).sum::<u64>();
+        eprintln!("{what} links: {rows} of {} rows differ, {units} of {whole} units", a.len());
+        assert!(units * 200 <= whole, "{what} links part by {units} of {whole} units");
+    }
+    let parted = |a: u64, b: u64| a.abs_diff(b) * 1000 <= rays;
+    assert!(parted(gpu.back_rays, cpu.back_rays), "{} {}", gpu.back_rays, cpu.back_rays);
+    assert!(parted(gpu.lost_rays, cpu.lost_rays), "{} {}", gpu.lost_rays, cpu.lost_rays);
+    for (g, c) in gpu.probes.iter().zip(&cpu.probes) {
+        for (a, b) in g.distance.iter().zip(&c.distance) {
+            assert!((a - b).abs() <= 1e-3 * b.abs().max(1.0), "{a} {b}");
+        }
+    }
+    if gpu.probe_links == cpu.probe_links {
+        assert_eq!(gpu.probe_dirs.len(), cpu.probe_dirs.len());
+        for (a, b) in gpu.probe_dirs.iter().zip(&cpu.probe_dirs) {
+            for k in 0..2 {
+                assert!((i32::from(a[k]) - i32::from(b[k])).abs() <= 16, "{a:?} {b:?}");
+            }
+        }
+    }
+    assert_eq!(build(transport::FoldOn::Gpu).0.receiver_links, gpu.receiver_links);
+}
+
 /// A cutout that gives the CPU's test and no grid: the device traces its
 /// varying materials as solid and the CPU tests each hit (the send-on path).
 struct NoGrid<'a>(&'a mask::Masks);
