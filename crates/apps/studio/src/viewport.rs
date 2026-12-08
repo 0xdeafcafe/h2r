@@ -25,6 +25,7 @@ pub(crate) mod place_tools;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
+pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
