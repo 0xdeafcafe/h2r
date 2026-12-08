@@ -1,7 +1,7 @@
 # Block-out and sketch to terrain: a new map in an afternoon
 
 Status: Slice 6, first cut (the plan document and the generator, `plan_gen`; `plan.get`, `.set`, `.check`, `.generate`, `.result`, `.accept`, `.discard`; Accept as one undo step of the block-out with a source-revision check; the Plan layer in block-out mode) is built and its unit tests pass (`plan-gen`, `api::tests::plan_tests`, `app::blockout_plan`); not yet tried on a running game. The Plan tool and the Plan bench, `plan:<map>` (`app::plan_marks`, `plan.place`), are written and not yet compiled or run. Slice 4 (the live path: a brush edited in Studio is a live instance in the paired game, `app::blockout_live`; the structure's collision is committed again for brushes the edit leaves behind; the fallback is a Problems row; Play here is a button of the brush's bench) is built and its unit tests pass (studio, agent, game-render, native-render); not yet proven on a paired game, and the game draws and collides with instances (`world.instance.*` keeps them; the bodies' stage draws them and the whole collision query consults their planes, so it answers `drawn: true` and `collides: true`; a face draws its material's base map, lit by the level's sun and ambient, with a depth offset over coplanar structure, culled per part). Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
-Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built faces as the Draft renderer's vertices), `crates/apps/studio/src/viewport/blockout_textured.rs` (the built faces as a textured, Quick-lit scene), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`) and `render.rs` (`Viewport::set_brushed`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`, `crates/tools/plan-gen` (the plan, `generate`, the receipt, the Boarding Lock fixtures), `crates/apps/studio/src/api/plan.rs` (`plan.*`), `crates/apps/studio/src/app/blockout_plan.rs` (proposals, Accept, the marks the Plan layer draws), `crates/apps/studio/src/viewport/blockout.rs` (`paint_plan`, `plan_input`), `crates/apps/studio/src/app/plan_marks.rs` (the Plan tool's operations and bench), `crates/apps/studio/src/ui/frame/plan_lens.rs` (the Plan bench). Planned: `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built structure's edges over the game's picture), `crates/apps/studio/src/viewport/blockout_textured.rs` (the lights the build and the look flow use, the disc maps a pick's shader is read from), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`, `crates/tools/plan-gen` (the plan, `generate`, the receipt, the Boarding Lock fixtures), `crates/apps/studio/src/api/plan.rs` (`plan.*`), `crates/apps/studio/src/app/blockout_plan.rs` (proposals, Accept, the marks the Plan layer draws), `crates/apps/studio/src/viewport/blockout.rs` (`paint_plan`, `plan_input`), `crates/apps/studio/src/app/plan_marks.rs` (the Plan tool's operations and bench), `crates/apps/studio/src/ui/frame/plan_lens.rs` (the Plan bench). Planned: `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
 Switch: none.
 
 Two ways to get a level off the ground. **Block-out** is a mode of the
@@ -284,16 +284,15 @@ so portals are never laid automatically over open ground.
 
 | Stage | Light | Runs | Cost |
 |---|---|---|---|
-| Draft | every face at one flat level, shaded by its angle to the sun | on each edit | none |
-| Quick | the sun and a sky fill with the sun's shadows, direct only (`content_kit::stage::light`) | on each rebuild | under a second for a courtyard (**S**) |
+| Live | the level's sun and ambient on each live instance's faces, in the game ("Into the running game") | on each edit | the live edit's |
+| Quick | the sun and a sky fill with the sun's shadows, direct only (`content_kit::stage::light`) | on a build into the map | under a second for a courtyard (**S**) |
 | Bake | bounced light on the GPU: [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md) | on demand, and before a package is shared | that page's |
 
-Draft is drawn the moment the document builds. Quick runs on a thread
-after each rebuild (`blockout_textured::make`): `light::bake` of the faces
-with the template's `lights` block, the document's `mood` over it, into
-one lightmap page, and the World
-swaps the Draft's faces for the textured scene lit by it (the Draft's edges
-stay). A failed bake leaves the faces sun-lit and says why in the report.
+The World is the game's picture ([frame.md](frame.md#one-world)): the
+brushes are drawn by the game as live instances, and Studio draws the
+construction grid and the built structure's edges over the picture
+(`blockout::overlay`, `crease_lines`, `grid_lines`) the moment the document
+builds.
 
 The sun, the fill and the sky are the template's `lights` block with the
 document's `mood` over it (above, "Mood"). A baked page that is stale against
@@ -564,20 +563,13 @@ Terrain takes these by rule when its slice lands: cliffs the set's rock, ground 
 team trims take the team's colour. A slot is rebound in the level's bench
 to any shader of the base by key, or to a bitmap ([pixels.md](pixels.md)).
 
-**How the World draws them.** `viewport::blockout_textured` pushes the
-built faces into a `scenario_edit::scene::Scene`, each under its material's
-`Look` (the shader's base map, scale and detail maps), read by
-`scene::shader_looks` from the document's base map, else from the map its
-set was picked from (`Starter::map_of_path`). An unresolved shader uses a
-neutral surface and is named in the report. `Viewport::set_brushed` draws that
-scene through the batch pipelines a retail level's structure uses. The
+**How the World draws them.** The game draws each brush's faces as a
+live instance under its material's base map ("Into the running game"). The
 texture coordinates are the build's: world position over a 2.56 unit tile
 along the face's dominant axis, so touching brushes read the same texel
-either side of their join. Bump maps are outside this preview pipeline.
-
-Quick light samples a broad sun and lifts the ambient fill for previewing
-brush shapes. The preview lightmap samples its original level so neighboring
-atlas cells do not bleed into the edges of a face.
+either side of their join. A pick's swatch is read by
+`scene::shader_looks` from the document's base map, else from the map its
+set was picked from (`blockout_textured::Sources`, `app::look`).
 
 **Picking a material.** The brush's bench has a Material menu (the grid and
 the three sets by name, a tooltip for each role) sets every face role; a
