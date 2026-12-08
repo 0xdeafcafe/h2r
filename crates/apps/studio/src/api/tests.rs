@@ -2131,7 +2131,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     assert_eq!(kept["keep_game_loaded"], false);
     assert!(!app.pairing.keep_game_loaded);
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
-    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "live_only":true, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 

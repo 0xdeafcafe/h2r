@@ -917,11 +917,11 @@ impl PlayUi {
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
 /// The choice applies at the next start; `bots.add` and `bots.remove`
 /// change a running game's.
-/// The World's "Lighting out of date" chip, up after a Stop with edits the
-/// background bake held back (`Auto::ask`): **Bake** starts them, Esc or the
+/// The World's "Lighting out of date" chip, up once edits settle, hidden
+/// while a game is played and back after Stop (`Auto::ask_up`): **Bake** starts them, Esc or the
 /// close mark drops the ask and bakes nothing.
 fn lighting_chip(ui: &Ui, app: &mut App) {
-    if !app.light_bake.auto.ask {
+    if !app.light_bake.auto.ask_up(crate::app::light_bake_auto::now_ms()) {
         return;
     }
     super::controls::readout(ui, crate::app::light_bake_auto::ASK_WORDS, None);
