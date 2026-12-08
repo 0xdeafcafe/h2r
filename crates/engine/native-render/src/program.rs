@@ -2643,7 +2643,7 @@ pub(crate) struct Gpu {
     /// by every resource they bind, the newest last: a frame that binds
     /// what the last did makes none
     /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
-    kept: std::sync::Mutex<Vec<(Vec<(u32, KeptBound)>, wgpu::BindGroup)>>,
+    kept: std::sync::Mutex<Kept>,
     stage_views: [Option<wgpu::TextureView>; 4],
     /// Every image of each stage an animated bitmap frame reaches
     /// ([`MaterialProgram::frame_images`]), in image order.
@@ -3156,9 +3156,38 @@ pub(crate) fn uniform_entry(
     }
 }
 
-/// Accumulation groups a material keeps ([`Gpu`]'s `kept`): a view's
-/// target and the other eye's, and one more across a resize.
-const KEPT_GROUPS: usize = 4;
+/// Targets a material keeps accumulation groups for ([`Gpu`]'s `kept`): a
+/// view's target and the other eye's, and one more across a resize. Every
+/// group of a kept target stays, whatever its page count: a material over
+/// many lightmap pages binds one group per page and target each frame, and
+/// a count cap below that rebuilt them all each frame.
+const KEPT_TARGETS: usize = 3;
+
+/// A material's kept accumulation groups, and the targets they were made
+/// for, the newest last.
+#[derive(Default)]
+struct Kept {
+    targets: Vec<Vec<wgpu::TextureView>>,
+    groups: Vec<(Vec<wgpu::TextureView>, Vec<(u32, KeptBound)>, wgpu::BindGroup)>,
+}
+
+impl Kept {
+    /// Marks `target` the newest; drops the groups of the oldest target
+    /// past [`KEPT_TARGETS`].
+    fn touch(&mut self, target: &[wgpu::TextureView]) {
+        match self.targets.iter().position(|t| t == target) {
+            Some(at) => {
+                let t = self.targets.remove(at);
+                self.targets.push(t);
+            }
+            None => self.targets.push(target.to_vec()),
+        }
+        if self.targets.len() > KEPT_TARGETS {
+            let old = self.targets.remove(0);
+            self.groups.retain(|(t, ..)| *t != old);
+        }
+    }
+}
 
 /// One resource a group binds, by identity.
 #[derive(Clone, PartialEq, Eq)]
@@ -3545,13 +3574,17 @@ impl Gpu {
             entries.extend(sky.entries());
         }
         let key = if keep { bound_key(&entries) } else { None };
+        // The views supplied at the stages (the accumulation target) tell
+        // which target a kept group belongs to.
+        let mut target: Vec<_> = supplied.iter().collect();
+        target.sort_by_key(|(n, _)| **n);
+        let target: Vec<wgpu::TextureView> = target.into_iter().map(|(_, v)| v.clone()).collect();
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(key) = &key
-            && let Some(at) = kept.iter().position(|(k, _)| k == key)
+            && let Some((.., group)) = kept.groups.iter().find(|(t, k, _)| *t == target && k == key)
         {
-            let entry = kept.remove(at);
-            let group = entry.1.clone();
-            kept.push(entry);
+            let group = group.clone();
+            kept.touch(&target);
             return Some(group);
         }
         let group = gfx::churn::create_bind_group(
@@ -3563,10 +3596,8 @@ impl Gpu {
             },
         );
         if let Some(key) = key {
-            if kept.len() >= KEPT_GROUPS {
-                kept.remove(0);
-            }
-            kept.push((key, group.clone()));
+            kept.groups.push((target.clone(), key, group.clone()));
+            kept.touch(&target);
         }
         Some(group)
     }
@@ -6912,6 +6943,30 @@ mod tests {
             panic!("the retail group is made per draw too");
         };
         assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, None, &target).is_some());
+    }
+
+    #[test]
+    fn a_material_over_many_pages_keeps_one_accumulation_group_per_page_and_target() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let program = accumulating_lit_program(false);
+        let (world, _) = one_lit_wall();
+        let set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, program)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        let pages: Vec<_> = (0..12).map(|_| accumulation_target(&ctx.device)).collect();
+        let target = accumulation_target(&ctx.device);
+        let frame = |target: &wgpu::TextureView| -> Vec<wgpu::BindGroup> {
+            pages.iter().map(|p| set.accumulation_group(&ctx.device, 0, Some(p), None, None, target).expect("group")).collect()
+        };
+        let first = frame(&target);
+        // Past the old four-group cap: every later frame binds the same groups.
+        assert_eq!(first, frame(&target));
+        assert_eq!(first, frame(&target));
+        let kept = set.materials[&0].kept.lock().unwrap();
+        assert_eq!((kept.groups.len(), kept.targets.len()), (12, 1));
     }
 
     #[test]
