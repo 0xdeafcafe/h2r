@@ -498,7 +498,7 @@ as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 The picture reaches Studio through the game's shared GPU surfaces, drawn
 with no copy at the game's own size and rate, else through the
 shared-memory ring, one CPU copy a frame ([Frames](#frames)).
-`view.stats`' `render_view` reads which, and the frames a second.
+`view.stats`' `render_view` reads which, the game's and Studio's frames a second, and the input-to-photon estimate.
 
 ### When the game exits
 
@@ -590,8 +590,9 @@ session controls, under the game's map, phase and the link plate's state.
 Under it, the size, rate, dropped frames and the frame's tick; a picture
 that has published nothing for two seconds says how long, and keeps the
 last frame. A hidden panel does
-not poll, and the game stops reading frames back a second after the newest
-one went unread. A game over `tcp://` has no ring and the panel says why
+not read, and the game stops copying frames a second after the newest one
+went unread; a shown one is read every event-loop turn (`Picture::pump`),
+so it never idles out. See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
 session and is opened again after the game closed it. An independently
 launched game keeps its own window and its own input. Studio does not load
